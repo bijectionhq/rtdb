@@ -1,4 +1,12 @@
-use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step}};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erase_retirement_w50_step;
+
+use rtdb_erase_ledger::{
+    closed_units, erase_ledger::{self, Entry}, purge_archive::ArchivedPurge,
+    retirement::{self, EligibleRetirement, EnabledRetirement, Retirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step},
+};
+use rtdb_fold_core::erasure::ErasedSubjects;
+use rtdb_log::Witnessed;
 use rtdb_lineage::Birth;
 use rtdb_unit_store::lineage::{Ancestry, fence_forks};
 use rtdb_value::{coord::DatabaseId, error::Result};
@@ -7,8 +15,21 @@ use uuid::Uuid;
 
 use super::{Collected, CollectionRecords, Reclamation};
 use crate::passes::erasure::ErasureIncident;
+use crate::settlement::ErasureRecords;
 use rtdb_gc::{retirement_members::{Closing, closing, shared}, retirement_review_step::{self as review_step, Told}};
 
+enum Progress {
+    Pending,
+    OutOfOrder,
+    Recorded,
+    Retired(Retirement),
+}
+
+struct ReviewedSources {
+    scope: Vec<Uuid>,
+    images: BTreeMap<u64, BTreeSet<Uuid>>,
+    review: Review,
+}
 
 /// What the next erase in the order waits for.
 #[derive(Clone, Copy, Debug)]
@@ -117,12 +138,34 @@ impl Reclamation<'_> {
         &self, issuer: Uuid, enabled: Option<EnabledRetirement>, held: &mut Option<(u64, HeldBy)>,
     ) -> Result<Collected> {
         let Some(archive) = self.storage.purge_archive() else { return Ok(Collected::default()) };
+        let mut result = Collected::default();
+        let (mut previous, positions) = self.review_prefix(issuer, enabled, &mut result).await?;
+        let collector = crate::Collector::over(self.storage, self.time.clone());
+        // Exact invitations review later cuts independently of this ordered prefix.
+        for position in positions {
+            *held = Some((position, HeldBy::Receipt));
+            let progress = self.review_archived(&archive, &collector, issuer, position, enabled, previous, held).await?;
+            match progress {
+                Progress::Pending => { result.pending += 1; break; }
+                Progress::OutOfOrder => break,
+                Progress::Recorded => *held = None,
+                Progress::Retired(record) => {
+                    previous = Some(record);
+                    result.deleted += 1;
+                    *held = None;
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    async fn review_prefix(
+        &self, issuer: Uuid, enabled: Option<EnabledRetirement>, result: &mut Collected,
+    ) -> Result<(Option<Retirement>, Vec<u64>)> {
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
         let objects = self.storage.object_retirement();
-        let mut result = Collected::default();
-        let records = crate::settlement::ErasureRecords::new(store, domain, issuer, self.storage.masking_marks());
-        let mut previous = retirement::frontier(store, domain, issuer).await?;
+        let previous = retirement::frontier(store, domain, issuer).await?;
         if enabled.is_some() && let Some(record) = previous {
             let stored = erase_ledger::stored_positions(store, domain, issuer).await?;
             let passed = review_step::passed_entries(&stored, Some(record.through));
@@ -135,179 +178,236 @@ impl Reclamation<'_> {
         if enabled.is_none() && let Some(standing) = settled::frontier(store, domain, issuer).await? {
             positions.retain(|position| !review_step::is_passed(*position, Some(standing.through)));
         }
-        let collector = crate::Collector::over(self.storage, self.time.clone());
-        // Exact invitations review later cuts independently of this ordered prefix.
-        'positions: for position in positions {
-            *held = Some((position, HeldBy::Receipt));
-            let archived = archive.read(issuer, position).await?;
-            if let Some(receipt) = &archived && !collector.settle_archived(receipt, 0).await? {
-                result.pending += 1;
-                break;
-            }
-            let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
-            *held = Some((position, HeldBy::RecoveryRegion));
-            if entry.recovery_bucket.as_deref() != store.recovery_bucket() {
-                result.pending += 1;
-                break;
-            }
-            if enabled.is_some() {
-                *held = Some((position, HeldBy::NamedErase));
-                // The entry of an erase and its parts are found through each other, so none goes before the erase they name.
-                for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
-                    if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
-                        result.pending += 1;
-                        break 'positions;
-                    }
-                }
-            }
-            let now = self.time.witness_scope().await?;
-            *held = Some((position, HeldBy::Receipt));
-            let Some(receipt) = &archived else { result.pending += 1; break };
-            let covered = retirement::is_covered(issuer, position, &entry, &subjects, receipt);
-            let Some(review) = Review::of(position, entry.number).passed(Step::Receipt, covered) else { result.pending += 1; break };
-            let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
-            *held = Some((position, HeldBy::Sources));
-            let Some(mut images) = records.sources_current(receipt, &entry, now.lower().0).await? else {
-                result.pending += 1;
-                break;
-            };
-            let joined = self.join_reviewed(receipt, issuer, position, &scope, &mut images).await?;
-            let Some(review) = review.passed(Step::Sources, settled::all_answered(&joined)) else {
-                *held = Some((position, HeldBy::Family));
-                result.pending += 1;
-                break;
-            };
-            let mut retiring = None;
-            if let Some(enabled) = enabled {
-                *held = Some((position, HeldBy::Window));
-                let Some(eligible) = retirement::retire_through(issuer, position, &entry, &subjects, archived.as_ref(), enabled, now.witnessed_lower(), previous) else {
-                    result.pending += 1;
-                    break;
-                };
-                retiring = Some(eligible);
-            }
-            let collection = CollectionRecords::new(store);
-            if retiring.is_some() {
-                *held = Some((position, HeldBy::Family));
-                // A racing birth either acquired permanent custody before its parent's
-                // CAS (so the rescan must cover it), or inherited the new floor.
-                let mut origins = BTreeMap::from([(issuer, position)]);
-                let mut losses = Ancestry::of(store, issuer);
-                while let Some(inherited) = losses.parent().await? {
-                    if inherited.birth.birth != Birth::DeclaredLoss { break; }
-                    origins.insert(inherited.birth.database, shared(inherited.through, position));
-                }
-                for &parent in &scope {
-                    // A fork off a loss predecessor shares only the prefix up to
-                    // both cuts. Its independent later history remains available.
-                    let mut through = origins.get(&parent).copied();
-                    let mut ancestry = Ancestry::of(store, parent);
-                    while through.is_none() {
-                        let Some(inherited) = ancestry.parent().await? else { break };
-                        through = origins.get(&inherited.birth.database).map(|cut| shared(inherited.through, *cut));
-                    }
-                    let ended = through.is_none() && collection.disposal_settled(parent).await?.is_some();
-                    match closing(through, ended) {
-                        Closing::Fence(floor) => fence_forks(store, parent, floor).await?,
-                        Closing::Gone => {}
-                        // Permanent custody can precede the manifest. Without a shared
-                        // cut or terminal disposal there is no evidence this branch closed.
-                        Closing::Waits => {
-                            result.pending += 1;
-                            break 'positions;
-                        }
-                    }
-                }
-            } else {
-                *held = Some((position, HeldBy::Images));
-                // Nothing is fenced for the record alone. A birth pins its root before it looks whether the root still stands. So
-                // an old root that it takes is among those read here, or it finds only roots that stand from here on, and each of
-                // them is clean. This holds only where the images of every relative are read, or the relative is gone.
-                for &member in &scope {
-                    if !images.values().any(|members| members.contains(&member)) && collection.disposal_settled(member).await?.is_none() {
-                        result.pending += 1;
-                        break 'positions;
-                    }
-                }
-            }
-            *held = Some((position, HeldBy::Images));
-            // A duplicate can finish between archive review and the staging
-            // scan without changing a name. Read staging before the live image
-            // inventory, bypassing review_member_images' historical fast path.
-            let fenced: BTreeSet<_> = scope.iter().copied().collect();
-            let mut family: Vec<ReadRoots> = Vec::new();
-            for (at, members) in images {
-                let borrowed;
-                let units = if at == position {
-                    &entry.units
-                } else {
-                    let Some(source) = records.committed(at).await? else {
-                        result.pending += 1;
-                        break 'positions;
-                    };
-                    borrowed = source;
-                    &borrowed.entry().units
-                };
-                for member in members {
-                    if !fenced.contains(&member) && collection.disposal_settled(member).await?.is_none() {
-                        result.pending += 1;
-                        break 'positions;
-                    }
-                    let Ok(kept) = collector.images_through(member, issuer, at, now, units).await? else {
-                        result.pending += 1;
-                        break 'positions;
-                    };
-                    family.extend(kept.read);
-                }
-            }
-            // The marker names these too. A database that it does not name is taken for one that was born after it.
-            for &member in &scope {
-                if !family.iter().any(|read| read.database() == member) && collection.disposal_settled(member).await?.is_none() {
-                    family.push(ReadRoots::unread(member));
-                }
-            }
-            let Some(review) = review.passed(Step::Images, true) else { break };
-            *held = Some((position, HeldBy::Family));
-            // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved. Nobody asked it for its
-            // deadlines, so an entry that leaves waits for the next review, which knows the fork.
-            let joins = crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?;
-            let reads = settled::second_reading(&joins.answers_for(), review_step::reviews_named_departure(retiring.is_some(), !named.is_empty()));
-            let Some(review) = review.passed(Step::Family, reads) else {
-                result.pending += 1;
-                break;
-            };
-            // Nothing is stored for a database whose disposal ended its erases, however long this review slept.
-            let (marks, marking) = self.storage.issuer_marks(issuer).await?;
-            let standing = settled::raise(store, marking.as_ref(), domain, issuer, review, family).await?;
-            let Some(standing) = standing.filter(|standing| standing.through >= position) else {
-                result.pending += 1;
-                break;
-            };
-            marks.publish().await?;
-            let mut closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
-            if review_step::check_unit_survival(closed.is_ok(), retiring.is_some()) {
-                let leaving = Settled { through: position, entries: entry.number };
-                closed = closed_units::outlives(store, &marks, &marking, domain, issuer, leaving, &entry.units).await;
-            }
-            if let Err(error) = &closed && error.code == rtdb_erase_ledger::errors::CLOSED_UNITS_SHORT {
-                ErasureIncident::ClosedUnitsShort { issuer, refusal: error.to_string() }.raise(self.storage.incidents());
-            }
-            let Some(eligible) = retiring else {
-                // The entry stays, and its units with it. The next settled erase tries again.
-                if let Err(error) = closed {
-                    tracing::warn!(%issuer, position, code = %error.code.name, "The units of the settled erases were not written into a run");
-                }
-                *held = None;
-                continue;
-            };
-            *held = Some((position, HeldBy::ClosedUnits));
-            closed?;
-            let record = retirement::publish(store, domain, eligible).await?;
-            retirement::remove(store, objects, domain, issuer, position).await?;
-            previous = Some(record);
-            *held = None;
-            result.deleted += 1;
+        Ok((previous, positions))
+    }
+
+    async fn review_archived(
+        &self, archive: &rtdb_erase_ledger::purge_archive::PurgeArchive<'_>, collector: &crate::Collector,
+        issuer: Uuid, position: u64, enabled: Option<EnabledRetirement>, previous: Option<Retirement>, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Progress> {
+        let archived = archive.read(issuer, position).await?;
+        if let Some(receipt) = &archived && !collector.settle_archived(receipt, 0).await? {
+            return Ok(Progress::Pending);
         }
-        Ok(result)
+        self.review_position(collector, issuer, position, archived, enabled, previous, held).await
+    }
+
+    async fn review_position(
+        &self, collector: &crate::Collector, issuer: Uuid, position: u64, archived: Option<ArchivedPurge>,
+        enabled: Option<EnabledRetirement>, previous: Option<Retirement>, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Progress> {
+        let store = self.storage.store().as_ref();
+        let domain = self.storage.domain_name();
+        let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
+        *held = Some((position, HeldBy::RecoveryRegion));
+        if entry.recovery_bucket.as_deref() != store.recovery_bucket() { return Ok(Progress::Pending); }
+        if enabled.is_some() {
+            *held = Some((position, HeldBy::NamedErase));
+            if !self.ancestors_retired(&entry).await? { return Ok(Progress::Pending); }
+        }
+        let now = self.time.witness_scope().await?;
+        *held = Some((position, HeldBy::Receipt));
+        let Some(receipt) = &archived else { return Ok(Progress::Pending) };
+        let covered = retirement::is_covered(issuer, position, &entry, &subjects, receipt);
+        let Some(review) = Review::of(position, entry.number).passed(Step::Receipt, covered) else { return Ok(Progress::Pending) };
+        let records = ErasureRecords::new(store, domain, issuer, self.storage.masking_marks());
+        let Some(sources) = self.review_sources(&records, receipt, issuer, position, &entry, now, review, held).await?
+            else { return Ok(Progress::Pending) };
+        self.review_window(collector, &records, issuer, position, &entry, &subjects, archived.as_ref(), enabled, now,
+            previous, sources, held).await
+    }
+
+    async fn ancestors_retired(&self, entry: &Entry) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let domain = self.storage.domain_name();
+        for &(ancestor, erase) in entry.resolves.iter().chain(&entry.part_of) {
+            if retirement::at(store, domain, Uuid::from_bytes(ancestor), erase).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    async fn review_sources(
+        &self, records: &ErasureRecords<'_>, receipt: &ArchivedPurge, issuer: Uuid, position: u64,
+        entry: &Entry, now: Witnessed, review: Review, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Option<ReviewedSources>> {
+        let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
+        *held = Some((position, HeldBy::Sources));
+        let Some(mut images) = records.sources_current(receipt, entry, now.lower().0).await? else { return Ok(None) };
+        let joined = self.join_reviewed(receipt, issuer, position, &scope, &mut images).await?;
+        let Some(review) = review.passed(Step::Sources, settled::all_answered(&joined)) else {
+            *held = Some((position, HeldBy::Family));
+            return Ok(None);
+        };
+        Ok(Some(ReviewedSources { scope, images, review }))
+    }
+
+    async fn review_window(
+        &self, collector: &crate::Collector, records: &ErasureRecords<'_>, issuer: Uuid, position: u64,
+        entry: &Entry, subjects: &ErasedSubjects, archived: Option<&ArchivedPurge>, enabled: Option<EnabledRetirement>,
+        now: Witnessed, previous: Option<Retirement>, sources: ReviewedSources, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Progress> {
+        let retiring = if let Some(enabled) = enabled {
+            *held = Some((position, HeldBy::Window));
+            let Some(eligible) = retirement::retire_through(issuer, position, entry, subjects, archived, enabled, now.witnessed_lower(), previous)
+                else { return Ok(Progress::Pending) };
+            Some(eligible)
+        } else { None };
+        let ReviewedSources { scope, images, review } = sources;
+        if !self.prepare_images(issuer, position, retiring.is_some(), &scope, &images, held).await? { return Ok(Progress::Pending); }
+        *held = Some((position, HeldBy::Images));
+        let Some(family) = self.read_family(collector, records, issuer, position, entry, now, &scope, images).await?
+            else { return Ok(Progress::Pending) };
+        let Some(review) = review.passed(Step::Images, true) else { return Ok(Progress::OutOfOrder) };
+        *held = Some((position, HeldBy::Family));
+        let named = subjects.versions.values().any(|rows| !rows.is_empty());
+        self.settle_family(issuer, position, entry, &scope, review, family, retiring, named, held).await
+    }
+
+    async fn prepare_images(
+        &self, issuer: Uuid, position: u64, retiring: bool, scope: &[Uuid],
+        images: &BTreeMap<u64, BTreeSet<Uuid>>, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<bool> {
+        if retiring {
+            *held = Some((position, HeldBy::Family));
+            self.fence_family(issuer, position, scope).await
+        } else {
+            *held = Some((position, HeldBy::Images));
+            self.accounted_images(scope, images).await
+        }
+    }
+
+    // A racing birth either acquired permanent custody before its parent's CAS or inherited the new floor.
+    async fn fence_family(&self, issuer: Uuid, position: u64, scope: &[Uuid]) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let mut origins = BTreeMap::from([(issuer, position)]);
+        let mut losses = Ancestry::of(store, issuer);
+        while let Some(inherited) = losses.parent().await? {
+            if inherited.birth.birth != Birth::DeclaredLoss { break; }
+            origins.insert(inherited.birth.database, shared(inherited.through, position));
+        }
+        for &parent in scope {
+            if !self.fence_parent(parent, &origins).await? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    async fn fence_parent(&self, parent: Uuid, origins: &BTreeMap<Uuid, u64>) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        let collection = CollectionRecords::new(store);
+        // A fork off a loss predecessor shares only the prefix up to both cuts.
+        let mut through = origins.get(&parent).copied();
+        let mut ancestry = Ancestry::of(store, parent);
+        while through.is_none() {
+            let Some(inherited) = ancestry.parent().await? else { break };
+            through = origins.get(&inherited.birth.database).map(|cut| shared(inherited.through, *cut));
+        }
+        let ended = through.is_none() && collection.disposal_settled(parent).await?.is_some();
+        match closing(through, ended) {
+            Closing::Fence(floor) => fence_forks(store, parent, floor).await?,
+            Closing::Gone => {}
+            Closing::Waits => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    // Without a fence each relative must have its images read or be gone.
+    async fn accounted_images(&self, scope: &[Uuid], images: &BTreeMap<u64, BTreeSet<Uuid>>) -> Result<bool> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        for &member in scope {
+            if !images.values().any(|members| members.contains(&member)) && collection.disposal_settled(member).await?.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    async fn read_family(
+        &self, collector: &crate::Collector, records: &ErasureRecords<'_>, issuer: Uuid, position: u64,
+        entry: &Entry, now: Witnessed, scope: &[Uuid], images: BTreeMap<u64, BTreeSet<Uuid>>,
+    ) -> Result<Option<Vec<ReadRoots>>> {
+        let fenced: BTreeSet<_> = scope.iter().copied().collect();
+        let mut family = Vec::new();
+        for (at, members) in images {
+            let borrowed;
+            let units = if at == position {
+                &entry.units
+            } else {
+                let Some(source) = records.committed(at).await? else { return Ok(None) };
+                borrowed = source;
+                &borrowed.entry().units
+            };
+            if !self.read_members(collector, issuer, at, now, units, members, &fenced, &mut family).await? { return Ok(None); }
+        }
+        self.mark_unread(scope, &mut family).await?;
+        Ok(Some(family))
+    }
+
+    async fn mark_unread(&self, scope: &[Uuid], family: &mut Vec<ReadRoots>) -> Result<()> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        for &member in scope {
+            if !family.iter().any(|read| read.database() == member) && collection.disposal_settled(member).await?.is_none() {
+                family.push(ReadRoots::unread(member));
+            }
+        }
+        Ok(())
+    }
+
+    // Read staging before the live inventory, even after an archive review of the same name.
+    async fn read_members(
+        &self, collector: &crate::Collector, issuer: Uuid, at: u64, now: Witnessed, units: &[[u8; 32]],
+        members: BTreeSet<Uuid>, fenced: &BTreeSet<Uuid>, family: &mut Vec<ReadRoots>,
+    ) -> Result<bool> {
+        let collection = CollectionRecords::new(self.storage.store().as_ref());
+        for member in members {
+            if !fenced.contains(&member) && collection.disposal_settled(member).await?.is_none() { return Ok(false); }
+            let Ok(kept) = collector.images_through(member, issuer, at, now, units).await? else { return Ok(false) };
+            family.extend(kept.read);
+        }
+        Ok(true)
+    }
+
+    async fn settle_family(
+        &self, issuer: Uuid, position: u64, entry: &Entry, scope: &[Uuid], review: Review, family: Vec<ReadRoots>,
+        retiring: Option<EligibleRetirement>, named: bool, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Progress> {
+        let store = self.storage.store().as_ref();
+        let domain = self.storage.domain_name();
+        let joins = crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, scope).await?;
+        let reads = settled::second_reading(&joins.answers_for(), erase_retirement_w50_step::reviews_named_departure(retiring.is_some(), named));
+        let Some(review) = review.passed(Step::Family, reads) else { return Ok(Progress::Pending) };
+        let (marks, marking) = self.storage.issuer_marks(issuer).await?;
+        let standing = settled::raise(store, marking.as_ref(), domain, issuer, review, family).await?;
+        let Some(standing) = standing.filter(|standing| standing.through >= position) else { return Ok(Progress::Pending) };
+        marks.publish().await?;
+        let mut closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
+        if erase_retirement_w50_step::check_unit_survival(closed.is_ok(), retiring.is_some()) {
+            let leaving = Settled { through: position, entries: entry.number };
+            closed = closed_units::outlives(store, &marks, &marking, domain, issuer, leaving, &entry.units).await;
+        }
+        self.finish_retirement(issuer, position, retiring, closed, held).await
+    }
+
+    async fn finish_retirement(
+        &self, issuer: Uuid, position: u64, retiring: Option<EligibleRetirement>, closed: Result<()>, held: &mut Option<(u64, HeldBy)>,
+    ) -> Result<Progress> {
+        if let Err(error) = &closed && error.code == rtdb_erase_ledger::errors::CLOSED_UNITS_SHORT {
+            ErasureIncident::ClosedUnitsShort { issuer, refusal: error.to_string() }.raise(self.storage.incidents());
+        }
+        let Some(eligible) = retiring else {
+            if let Err(error) = closed {
+                tracing::warn!(%issuer, position, code = %error.code.name, "The units of the settled erases were not written into a run");
+            }
+            return Ok(Progress::Recorded);
+        };
+        *held = Some((position, HeldBy::ClosedUnits));
+        closed?;
+        let store = self.storage.store().as_ref();
+        let domain = self.storage.domain_name();
+        let objects = self.storage.object_retirement();
+        let record = retirement::publish(store, domain, eligible).await?;
+        retirement::remove(store, objects, domain, issuer, position).await?;
+        Ok(Progress::Retired(record))
     }
 }

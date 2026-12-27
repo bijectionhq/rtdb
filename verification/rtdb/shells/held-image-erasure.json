@@ -92,7 +92,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "R53 patches each retained file using that file's held attachment selection": "let held = pages\\.held_versions\\(table, &slug, descriptor, &trie,\\s*source, unnamed\\.get\\(&file\\.meta\\.object\\.name\\)\\.copied\\(\\)\\)\\.await\\?;\\s*let with_held = held\\.as_ref\\(\\)\\.map\\(\\|held\\| super::plan::held_subjects\\(&subjects, table, &held\\.versions\\)\\);[\\s\\S]*?patcher\\.patch_file\\(\\s*&site, file_subjects,"
+        "R53 patches each retained file using that file's held attachment selection": "(?s)let\\s+held\\s+=\\s+pages\\.held_versions\\(table,\\s+slug,\\s+descriptor,\\s+&trie,\\s+source,\\s+unnamed\\.get\\(&file\\.meta\\.object\\.name\\)\\.copied\\(\\)\\)\\.await\\?;\\s+let\\s+with_held\\s+=\\s+held\\.as_ref\\(\\)\\.map\\(\\|held\\|\\s+super::plan::held_subjects\\(&subjects,\\s+table,\\s+&held\\.versions\\)\\);\\s+let\\s+file_subjects\\s+=\\s+with_held\\.as_ref\\(\\)\\.unwrap_or\\(&subjects\\);\\s+let\\s+reached\\s+=\\s+footprint\\(&Site::File\\s+\\{\\s+table,\\s+file:\\s+descriptor\\s+\\},\\s+file_subjects,\\s+&index\\)\\.await\\?;(?>.*?self\\.write_patch\\(erased,\\s+table,\\s+descriptor,\\s+&trie,\\s+&view,\\s+&metadata,\\s+original,\\s+seal,\\s+sealed_pages,\\s+&overlay,\\s+data\\.map\\(\\|object\\|\\s+&object\\.reach\\),\\s+source,\\s+file_subjects,\\s+retracted,\\s+routers,\\s+work,\\s+patches\\)\\.await)(?>.*?written\\.push\\(patcher\\.patch_file\\(\\s+&site,\\s+file_subjects,\\s+erased\\.closed_units,\\s+source,\\s+retracted,\\s+routers,\\s+sealing\\.as_ref\\(\\),\\s+\\(issuer,\\s+erased\\.position\\),\\s+leaves,\\s+\\)\\.await\\?\\);)"
       }
     },
     {

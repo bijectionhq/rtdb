@@ -1,5 +1,9 @@
 //! Suspends and resumes a database at the selected writer epoch.
 
+#[path = "suspension_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod suspension_w50_step;
+
 use rtdb_value::error::public;
 use std::convert::Infallible;
 
@@ -12,7 +16,7 @@ use super::*;
 use super::pending_resume::{Left, Withdrawal, left, withdrawal};
 use super::resume_run::{self, Act, Found, Told, Unfinished};
 use super::suspend_run;
-use super::verbs::{over, require_live};
+use super::verbs::require_live;
 use crate::seat::SeatKind;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -157,16 +161,27 @@ impl LifecycleActs {
             self.settle_left(db, &tenancy).await?;
             view = self.heads.head_view(db).await?.ok_or_else(Anomaly::ended)?;
         }
+        if let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &view.standing
+            && (completed.selected.order == order || completed.answers(db, suspension, expected_cut))
+        {
+            self.report_resume(db, completed).await?;
+            return self.resume_outcome(db, completed, &order).await;
+        }
+        let (resuming, found) = self.resume_selection(db, view, suspension, expected_cut, &order).await?;
+        // A wake elsewhere may complete this order first.
+        let completed = self.seal_resume(db, &tenancy, &resuming, found, true).await?;
+        self.conclude_resume(db, &tenancy, &completed).await?;
+        self.resume_outcome(db, &completed, &order).await
+    }
+
+    async fn resume_selection(
+        &self, db: Db, view: HeadView, suspension: &ResumeTarget, expected_cut: TerminalCut, order: &ResumeOrder,
+    ) -> Result<(Standing, Found)> {
         let current = view.standing;
         let exhausted = || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted);
-        let (resuming, found) = match &current {
-            Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. }
-                if completed.selected.order == order || completed.answers(db, suspension, expected_cut) => {
-                self.report_resume(db, completed).await?;
-                return self.resume_outcome(db, completed, &order).await;
-            }
+        Ok(match &current {
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
-                if selected.order != order {
+                if &selected.order != order {
                     return Err(rtdb_cell_registers::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
                 }
                 (current, Found::Selected { version: view.version, writer_epoch: view.writer_epoch })
@@ -195,22 +210,18 @@ impl LifecycleActs {
                 let resuming = current.step(StandingEvent::BeginResume {
                     expected_head: ExpectedHead { position: view.position.0, version: view.version },
                     // Every epoch up to the head's, so that no late suspension under one of them freezes the resumed writer.
-                    retire_through: retired_through.max(identity.writer_epoch).max(view.writer_epoch),
+                    retire_through: suspension_w50_step::retire_through(retired_through, identity.writer_epoch, view.writer_epoch),
                     selected,
                 }).map_err(rtdb_cell_registers::standing::StandingRefusal::into_anomaly)?;
                 (resuming, Found::Suspended)
             }
-            Standing::Ended(decision) => return Err(over(db, decision)),
-            Standing::Live { .. } => {
+            Standing::Ended(_) | Standing::Live { .. } => {
+                require_live(db, &current)?;
                 // A quarantine retires a Resume that has not completed, so its retry finds no pending selection.
                 current.require_unquarantined(db)?;
                 return Err(Anomaly::from_code(STANDING_STATE, "Database is not suspended"));
             }
-        };
-        // A wake elsewhere may complete this order first.
-        let completed = self.seal_resume(db, &tenancy, &resuming, found, true).await?;
-        self.conclude_resume(db, &tenancy, &completed).await?;
-        self.resume_outcome(db, &completed, &order).await
+        })
     }
 
     /// Ends what another caller left pending on the head of `db`, a restore or a Resume, before an act reads the head under

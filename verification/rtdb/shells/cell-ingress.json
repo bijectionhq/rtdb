@@ -21,7 +21,7 @@
         "rust/crates/adapter-services/src/cell/service.rs"
       ],
       "require": {
-        "a Cell call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\)"
+        "a Cell call that names an unknown feature is refused before its path is read": "fn dispatch\\([^{]*\\{\\s*if let Err\\(status\\) = require_known_features\\(request\\.headers\\(\\)\\) \\{\\s*return Box::pin\\(async move \\{ Ok\\(status\\.into_http\\(\\)\\) \\}\\);\\s*\\}\\s*let Some\\(call\\) = cell_call\\(request\\.uri\\(\\)\\.path\\(\\)\\) else \\{\\s*return Box::pin\\(async move \\{ Ok\\(unimplemented\\(\\)\\) \\}\\);\\s*\\};\\s*let service = self\\.clone\\(\\);\\s*match dispatch_route\\(call\\) \\{"
       }
     },
     {

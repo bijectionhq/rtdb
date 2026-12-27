@@ -56,6 +56,8 @@ mod lineage_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership;
 mod stored;
 pub mod unconfirmed_holds;
@@ -1312,9 +1314,20 @@ pub async fn record_loss(
 }
 
 async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<()> {
-    if child == born.database {
+    if !lineage_w50_step::distinct(child.as_u128(), born.database.as_u128()) {
         return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent"));
     }
+    let accepted = accept_birth(store, child, born).await?;
+    let linked = change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop);
+    // A closed parent never linked this child and never will, so the birth is over. Its catalog reference would otherwise
+    // keep the parent's files for a child that nothing bears.
+    if let Err(refused) = &linked && refused.code == crate::errors::LINEAGE_UNLINKED && lineage(store, accepted.database).await?.closed {
+        forget_child(store, accepted.database, child).await?;
+    }
+    linked
+}
+
+async fn accept_birth(store: &UnitStore, child: Uuid, born: Parent) -> Result<Parent> {
     let mut accepted = born;
     edit(store, child, |lineage| {
         let recorded = lineage.born_of.filter(|recorded| recorded.is_birth(born));
@@ -1325,13 +1338,7 @@ async fn record_parent(store: &UnitStore, child: Uuid, born: Parent) -> Result<(
             Bearing::Record(next) => { lineage.decide(next); Ok(true) }
         }
     }).await?;
-    let linked = change_child(store, accepted.database, child, ChildChange::Link(accepted)).await.map(drop);
-    // A closed parent never linked this child and never will, so the birth is over. Its catalog reference would otherwise
-    // keep the parent's files for a child that nothing bears.
-    if let Err(refused) = &linked && refused.code == crate::errors::LINEAGE_UNLINKED && lineage(store, accepted.database).await?.closed {
-        forget_child(store, accepted.database, child).await?;
-    }
-    linked
+    Ok(accepted)
 }
 
 fn parent_conflict() -> Anomaly {

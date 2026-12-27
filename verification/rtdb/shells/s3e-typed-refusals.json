@@ -50,7 +50,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "a top page refuses the retired anchor-table reference": "if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*let _: PageRef = read\\(&mut rest\\)\\?;\\s*if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*return Err\\(corrupt\\(\"Bytes follow a top page's anchor table\"\\)\\);\\s*\\}\\s*return Err\\(super::extension::retired_layout\\(\\)\\);\\s*\\}"
+        "a top page refuses the retired anchor-table reference": "(?s)if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*read_top_tail\\(&mut page, rest\\)\\?;\\s*\\}.*?fn read_top_tail\\(.*?if codec_step::has_tail\\(rest\\.len\\(\\)\\) \\{\\s*let _anchor: PageRef = read\\(&mut rest\\)\\?;\\s*return Err\\(match codec_w50_step::anchor_fault\\(rest\\.len\\(\\)\\) \\{\\s*codec_w50_step::AnchorFault::TrailingBytes => corrupt\\(\"Bytes follow a top page's anchor table\"\\),\\s*codec_w50_step::AnchorFault::Retired => super::extension::retired_layout\\(\\),\\s*\\}\\);\\s*\\}"
       }
     },
     {

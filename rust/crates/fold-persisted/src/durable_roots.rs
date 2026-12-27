@@ -59,6 +59,9 @@ mod roots_step;
 mod durable_roots_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod durable_roots_w40_step;
+#[path = "durable_roots_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod durable_roots_w50_step;
 mod stored;
 
 pub use fetch::{ParentRoots, StoredRoots};
@@ -1538,37 +1541,15 @@ async fn select_listed(
 ) -> Result<Found<ColdImage, Anomaly>> {
     let mut search = RootSearch::new();
     for key in keys {
-        if search.best_key().is_some_and(|best| publication_prefix(best) != publication_prefix(&key)) {
+        let same_publication = search.best_key().map(|best| publication_prefix(best) == publication_prefix(&key));
+        if !durable_roots_w50_step::keep_searching(same_publication) {
             break;
         }
-        if let Some(held) = held
-            && let Some(root) = root_key_identity(db, &key)
-            && !replay_base_unambiguous(held, root)
-        {
+        if !opens_listed(&search, held, db, &key) {
             continue;
         }
-        let standing = held.and_then(|held| root_key_identity(db, &key).map(|root| Standing::of(held.holds(root), held.supplies(root))));
-        if !search.opens(standing) {
-            continue;
-        }
-        let opened = match read_listed(store, &key, named.is_some()).await {
-            Listed::Open(bytes) => RootObject::stored(db, &key, &bytes),
-            Listed::Gone(_) => continue,
-            Listed::Unread(error) => return Err(error.into()),
-        };
-        let image = match opened {
-            Ok(image) => image,
-            Err(error) => {
-                warn_damaged(db, &key, &error);
-                search.pass_damaged(error.with_context("object", key.to_string().into()));
-                continue;
-            }
-        };
-        if let Some(named) = named && !named.names(&image)? {
-            continue;
-        }
-        let published = held.is_some_and(|held| held.root_published().next().is_some());
-        if search.needs_empty_birth(names_birth(db, &key), published) && !matches!(image.decode()?, ColdRoot::Empty { .. }) {
+        let Some(image) = load_listed(store, db, &key, named, &mut search).await? else { continue };
+        if !matches_listed(&search, db, &key, &image, named, held)? {
             continue;
         }
         let sealed = sealed(&image);
@@ -1577,6 +1558,51 @@ async fn select_listed(
         }
     }
     Ok(search.found())
+}
+
+type ListedSearch = RootSearch<ObjectKey, ColdImage, Anomaly>;
+
+fn opens_listed(search: &ListedSearch, held: Option<&RootRegister>, db: Uuid, key: &ObjectKey) -> bool {
+    let standing = if let Some(held) = held && let Some(root) = root_key_identity(db, key) {
+        if !replay_base_unambiguous(held, root) {
+            return false;
+        }
+        Some(Standing::of(held.holds(root), held.supplies(root)))
+    } else {
+        None
+    };
+    search.opens(standing)
+}
+
+async fn load_listed(
+    store: &UnitStore, db: Uuid, key: &ObjectKey, named: Option<RootNamed<'_>>, search: &mut ListedSearch,
+) -> Result<Option<ColdImage>> {
+    let opened = match read_listed(store, key, named.is_some()).await {
+        Listed::Open(bytes) => RootObject::stored(db, key, &bytes),
+        Listed::Gone(_) => return Ok(None),
+        Listed::Unread(error) => return Err(error.into()),
+    };
+    match opened {
+        Ok(image) => Ok(Some(image)),
+        Err(error) => {
+            warn_damaged(db, key, &error);
+            search.pass_damaged(error.with_context("object", key.to_string().into()));
+            Ok(None)
+        }
+    }
+}
+
+fn matches_listed(
+    search: &ListedSearch, db: Uuid, key: &ObjectKey, image: &ColdImage, named: Option<RootNamed<'_>>, held: Option<&RootRegister>,
+) -> Result<bool> {
+    if let Some(named) = named && !named.names(image)? {
+        return Ok(false);
+    }
+    let published = held.is_some_and(|held| held.root_published().next().is_some());
+    if search.needs_empty_birth(names_birth(db, key), published) && !matches!(image.decode()?, ColdRoot::Empty { .. }) {
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 /// Reads the whole root object at `key` ([`listed`]).
@@ -1807,8 +1833,28 @@ pub async fn put_birth_root(
     let parent = birth.parent();
     require_birth_open(store, child, parent).await?;
     let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
+    let version = prepare_birth(store, child, cold, &root, birth, settled).await?;
+    let borrowed = borrowed_catalog(child, &root);
+    let write = BirthWrite {
+        store, child, root: &root, basis: &cold.basis, birth, version, witnessed, borrowed, object, bytes,
+    };
+    let attempt = Attempt { follows: parent.is_some(), borrows: borrowed.is_some() };
+    let mut done = Done::at_start(settled);
+    while let Some(step) = attempt.next(done) {
+        write.apply(step).await?;
+        done = done.and(step);
+    }
+    // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
+    // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
+    // ancestry; its inherited versions lie at or below its parent's settled cut.
+    Ok(())
+}
+
+async fn prepare_birth(
+    store: &UnitStore, child: Uuid, cold: &ColdImage, root: &ColdRoot, birth: Birth<Uuid, &ForkRoot>, settled: bool,
+) -> Result<Version> {
     if roots_step::birth_source_required(settled, matches!(root, ColdRoot::Imported(_) | ColdRoot::Empty { lost: Some(_), .. })) {
-        require_birth_source(store, child, &root, &cold.basis).await?;
+        require_birth_source(store, child, root, &cold.basis).await?;
     }
     let version = match birth.begins() {
         Begins::At(version) => version,
@@ -1817,79 +1863,115 @@ pub async fn put_birth_root(
             .map(|parent| Version(parent.source_through)).ok_or_else(retained::unregistered)?,
         Begins::Selected(fork) => registered_fork_version(store, cold, fork).await?,
     };
-    if !settled && let Some(parent) = parent
+    if let Some(parent) = durable_roots_w50_step::pending_parent(settled, birth.parent())
         && !rtdb_unit_store::lineage::has_child(store, parent, child).await?
     {
         rtdb_unit_store::lineage::require_fork_cut(store, parent, version.0).await?;
     }
-    let t_birth_hi = witnessed.map(|witness| witness.upper());
-    let borrowed = borrowed_catalog(child, &root);
-    let born_on = BornOn {
-        source: inherits(&root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
-    };
-    let attempt = Attempt { follows: parent.is_some(), borrows: borrowed.is_some() };
-    let mut done = Done::at_start(settled);
-    while let Some(step) = attempt.next(done) {
+    Ok(version)
+}
+
+/// The immutable inputs shared by all writes of one birth attempt.
+struct BirthWrite<'a> {
+    store: &'a UnitStore,
+    child: Uuid,
+    root: &'a ColdRoot,
+    basis: &'a RootBasis,
+    birth: Birth<Uuid, &'a ForkRoot>,
+    version: Version,
+    witnessed: Option<Witnessed>,
+    borrowed: Option<(Uuid, u64, [u8; 32])>,
+    object: Passthrough,
+    bytes: Bytes,
+}
+
+impl BirthWrite<'_> {
+    async fn apply(&self, step: Step) -> Result<()> {
+        let (store, child) = (self.store, self.child);
         match step {
-            Step::Place => { record_birth(store, child, &root).await?; }
-            Step::Refer => if let Some((owner, at, digest)) = borrowed {
+            Step::Place => record_birth(store, child, self.root).await?,
+            Step::Refer => if let Some((owner, at, digest)) = self.borrowed {
                 rtdb_unit_store::lineage::reference_birth_root(store, owner, child, at, digest).await?;
             },
-            // What kept the catalog until now may have let it go before the reference was durable: a fork edge that its timer
-            // or another attempt closed, or a lost birth that was released. Collection may then have passed without seeing the
-            // reference, so the child is not born. Its manifest settles whether an earlier attempt already was, whose reference this is too.
-            Step::Recheck => if let Err(refused) = require_birth_source(store, child, &root, &cold.basis).await {
-                if refused.code == crate::errors::BASIS_RETIRED && let Some((owner, ..)) = borrowed {
-                    rtdb_unit_store::lineage::refuse_birth(store, owner, child).await?;
-                }
-                return Err(refused);
-            },
-            // Recording the parent admits the birth. From here the reference ends only with the child's disposal.
-            Step::Admit => {
-                let admitted = match birth {
-                    Birth::Founder => Ok(()),
-                    Birth::Successor { lost, .. } => {
-                        rtdb_unit_store::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
-                    }
-                    Birth::Fork { parent, fork } => {
-                        rtdb_unit_store::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
-                    }
-                };
-                if let Err(error) = admitted {
-                    // If `child` was refused or admitted under another parent while this attempt held a reference under `owner`,
-                    // `refuse_birth` drops only the losing `owner`'s reference and never touches the winning birth.
-                    if roots_step::birth_admit_rollback(
-                        borrowed.is_some(),
-                        error.code == rtdb_unit_store::errors::FORK_PARENT_CONFLICT,
-                        error.code == rtdb_unit_store::errors::LINEAGE_UNLINKED,
-                    ) && let Some((owner, ..)) = borrowed
-                    {
-                        let _ = rtdb_unit_store::lineage::refuse_birth(store, owner, child).await;
-                    }
-                    return Err(error);
-                }
-            }
-            Step::Store => if let Err(refused) = object.write(store, bytes.clone()).await {
-                let refused = Anomaly::from(refused);
-                // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
-                // that disposal refuses before it.
-                if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
-                    require_birth_open(store, child, parent).await?;
-                }
-                return Err(refused);
-            },
-            Step::Confirm => if parent.is_some() {
-                withdrawn(store, child, rtdb_unit_store::lineage::confirm_birth(store, child).await).await?;
-            } else {
-                require_birth_open(store, child, parent).await?;
-            },
+            Step::Recheck => self.recheck().await?,
+            Step::Admit => self.admit_birth().await?,
+            Step::Store => self.store_object().await?,
+            Step::Confirm => self.confirm().await?,
         }
-        done = done.and(step);
+        Ok(())
     }
-    // §2.10-H.19 G7: the child is registered before its first slot read, and births are never refused by a fence
-    // instance. An eraser's post-create scan finds it, or its first slot read follows the create and gates it by its
-    // ancestry; its inherited versions lie at or below its parent's settled cut.
-    Ok(())
+
+    // Collection may have passed between the previous hold ending and the reference becoming durable.
+    async fn recheck(&self) -> Result<()> {
+        let (store, child) = (self.store, self.child);
+        if let Err(refused) = require_birth_source(store, child, self.root, self.basis).await {
+            if refused.code == crate::errors::BASIS_RETIRED && let Some((owner, ..)) = self.borrowed {
+                rtdb_unit_store::lineage::refuse_birth(store, owner, child).await?;
+            }
+            return Err(refused);
+        }
+        Ok(())
+    }
+
+    async fn admit_birth(&self) -> Result<()> {
+        let (store, child, version, witnessed, borrowed) = (self.store, self.child, self.version, self.witnessed, self.borrowed);
+        let t_birth_hi = witnessed.map(|witness| witness.upper());
+        let born_on = BornOn {
+            source: inherits(self.root), borrowed: borrowed.map(|(owner, at, digest)| NamedRoot { owner, at, digest }),
+        };
+        let admitted = match self.birth {
+            Birth::Founder => Ok(()),
+            Birth::Successor { lost, .. } => {
+                rtdb_unit_store::lineage::record_loss(store, lost, child, version.0, t_birth_hi, born_on).await
+            }
+            Birth::Fork { parent, fork } => {
+                rtdb_unit_store::lineage::record_child(store, parent, child, fork.manifest_birth(version), t_birth_hi, born_on).await
+            }
+        };
+        if let Err(error) = admitted {
+            self.rollback(&error).await;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    // A competing birth keeps its reference. Only the losing owner's reference is withdrawn.
+    async fn rollback(&self, error: &Anomaly) {
+        let (store, child, borrowed) = (self.store, self.child, self.borrowed);
+        if roots_step::birth_admit_rollback(
+            borrowed.is_some(),
+            error.code == rtdb_unit_store::errors::FORK_PARENT_CONFLICT,
+            error.code == rtdb_unit_store::errors::LINEAGE_UNLINKED,
+        ) && let Some((owner, ..)) = borrowed
+        {
+            let _ = rtdb_unit_store::lineage::refuse_birth(store, owner, child).await;
+        }
+    }
+
+    async fn store_object(&self) -> Result<()> {
+        let (store, child, parent) = (self.store, self.child, self.birth.parent());
+        let (object, bytes) = (&self.object, &self.bytes);
+        if let Err(refused) = object.write(store, bytes.clone()).await {
+            let refused = Anomaly::from(refused);
+            // Only a deletion closes the name, and the disposal of `child` can be the one. The register then says so. The mark of
+            // that disposal refuses before it.
+            if [rtdb_unit_store::retirement::ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED].contains(&refused.code) {
+                require_birth_open(store, child, parent).await?;
+            }
+            return Err(refused);
+        }
+        Ok(())
+    }
+
+    async fn confirm(&self) -> Result<()> {
+        let (store, child, parent) = (self.store, self.child, self.birth.parent());
+        if parent.is_some() {
+            withdrawn(store, child, rtdb_unit_store::lineage::confirm_birth(store, child).await).await?;
+        } else {
+            require_birth_open(store, child, parent).await?;
+        }
+        Ok(())
+    }
 }
 
 /// How the birth on `root` joins the lineage. A root that a database cut after its birth is refused.

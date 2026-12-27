@@ -93,7 +93,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi, born_on\\)\\.await\\s*\\}\\s*Birth::Fork\\s*\\{\\s*parent,\\s*fork\\s*\\}\\s*=>\\s*\\{\\s*rtdb_lineage::lineage::record_child\\(store, parent, child, fork\\.manifest_birth\\(version\\), t_birth_hi, born_on\\)\\.await\\s*\\}\\s*\\};"
+        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "(?s)let write = BirthWrite \\{\\s*store, child, root: &root, basis: &cold\\.basis, birth, version, witnessed, borrowed, object, bytes,\\s*\\};.*?Step::Admit => self\\.admit_birth\\(\\)\\.await\\?,.*?async fn admit_birth\\(&self\\) -> Result<\\(\\)> \\{\\s*let \\(store, child, version, witnessed, borrowed\\) = \\(self\\.store, self\\.child, self\\.version, self\\.witnessed, self\\.borrowed\\);\\s*let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?rtdb_unit_store::lineage::record_loss\\(store, lost, child, version\\.0, t_birth_hi, born_on\\)\\.await\\s*\\}\\s*Birth::Fork\\s*\\{\\s*parent,\\s*fork\\s*\\}\\s*=>\\s*\\{\\s*rtdb_unit_store::lineage::record_child\\(store, parent, child, fork\\.manifest_birth\\(version\\), t_birth_hi, born_on\\)\\.await\\s*\\}\\s*\\};"
       }
     },
     {

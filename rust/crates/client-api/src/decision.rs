@@ -15,6 +15,9 @@ use rtdb_value::{
 
 mod decision_step;
 mod decision_w41_step;
+#[allow(unexpected_cfgs)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_w50_step;
 use decision_step::{Recovered, Told};
 use decision_w41_step::receipt_after;
 
@@ -36,28 +39,40 @@ impl Rejection {
     pub fn key_occupied(&self) -> bool { matches!(self.0, Refusal::KeyConflict) }
 
     pub fn class(&self) -> ErrorClass {
-        use ErrorClass as Class;
-        match &self.0 {
-            Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } => Class::GuardFailed,
-            Refusal::Duplicate { .. } => Class::UniqueViolation,
-            Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) => Class::CounterBound,
-            Refusal::Unauthorized | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter => Class::Unauthorized,
-            Refusal::UnknownTable { .. } => Class::NotFound,
-            Refusal::InvalidKey | Refusal::InvalidMutation { .. } | Refusal::CounterType { .. }
+        use decision_w50_step::Failure;
+        let failure = match &self.0 {
+            Refusal::ReservationDeferred { .. } => Failure::Reservation,
+            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } => Failure::InconsistentHistory,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Failure::MissingEvidence,
+            Refusal::KeyExpired => Failure::ExpiredKey,
+            Refusal::RetryUnverifiable { .. } => Failure::UnverifiableRetry,
+            Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } | Refusal::Duplicate { .. }
+            | Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
+            | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter | Refusal::UnknownTable { .. }
+            | Refusal::InvalidKey | Refusal::InvalidMutation { .. } | Refusal::CounterType { .. }
             | Refusal::ZeroVector { .. } | Refusal::IncompatibleDefinition { .. } | Refusal::InvalidPredicate { .. }
-            | Refusal::ErasedAggregateField | Refusal::Unsupported { .. } => Class::InvalidRequest,
-            Refusal::BasisRetired { .. } => Class::RetainedFloorViolated,
-            Refusal::Erased { .. } => Class::Erased,
-            Refusal::ReservationDeferred { .. } => Class::Overloaded,
-            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable
-            | Refusal::BoundUnread { .. }
-            | Refusal::UniqueUnread(_) => Class::Unavailable,
-            Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } => Class::UnknownOutcome,
+            | Refusal::ErasedAggregateField | Refusal::Unsupported { .. } | Refusal::BasisRetired { .. }
+            | Refusal::Erased { .. } => return request_class(&self.0),
             Refusal::OutsideWindow(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. }
             | Refusal::LeadsTooFar | Refusal::ClockExhausted | Refusal::BasisAfterPredecessor { .. }
             | Refusal::Expired { .. } | Refusal::IndexBuilding { .. } | Refusal::KeyConflict
-            | Refusal::Fence(_) | Refusal::IncarnationChanged => Class::Conflict,
-        }
+            | Refusal::Fence(_) | Refusal::IncarnationChanged => return ErrorClass::Conflict,
+        };
+        decision_w50_step::report(failure, ErrorClass::UnknownOutcome, ErrorClass::Overloaded, ErrorClass::Unavailable)
+    }
+}
+
+fn request_class(reason: &Refusal) -> ErrorClass {
+    use ErrorClass as Class;
+    match reason {
+        Refusal::AssertFailed { .. } | Refusal::InvalidReadWitness { .. } => Class::GuardFailed,
+        Refusal::Duplicate { .. } => Class::UniqueViolation,
+        Refusal::CounterBound { .. } | Refusal::CapacityExceeded(_) => Class::CounterBound,
+        Refusal::Unauthorized | Refusal::ProtectedRowUnreadable | Refusal::ConstraintAboveWriter => Class::Unauthorized,
+        Refusal::UnknownTable { .. } => Class::NotFound,
+        Refusal::BasisRetired { .. } => Class::RetainedFloorViolated,
+        Refusal::Erased { .. } => Class::Erased,
+        _ => Class::InvalidRequest,
     }
 }
 

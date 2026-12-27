@@ -1,6 +1,8 @@
 #[path = "runtime_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod runtime_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod runtime_w50_step;
 use runtime_step as step;
 
 use std::sync::Arc;
@@ -231,6 +233,343 @@ impl Exporters {
         }
     }
 }
+
+fn validated_options(
+    config: &NodeConfiguration, allocation_limit_bytes: usize, memory: &MemoryBudget,
+) -> Result<rtdb_session::node_runtime::NodeOptions> {
+    config.validate_client_auth()?;
+    if matches!(config.auth, rtdb_auth::AuthConfig::InsecureLocalRoot) {
+        ::tracing::warn!("INSECURE LOCAL AUTHENTICATION ENABLED: loopback clients can log in as rtdb without a password");
+    }
+    config.validate_analytical()?;
+    let options = config.node_options(allocation_limit_bytes)?;
+    let execution_memory_bytes = runtime_w50_step::execution_budget(memory.limit_bytes(), options.execution_memory_bytes)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET,
+            "Supplied execution budget differs from the configured allocation split"))?;
+    crate::config::require_page_schema(execution_memory_bytes)?;
+    if let Some(missing) = crate::config::erase_reserve_shortage(allocation_limit_bytes) {
+        ::tracing::warn!(allocation_limit_bytes, missing, "The memory limit of this node is below what the largest erase may hold, so such an erase can end the process. Raise the memory limit by the missing bytes");
+    }
+    Ok(options)
+}
+
+struct HostedTelemetry {
+    metrics: Arc<Registry>,
+    tracing: Option<(rtdb_telemetry::tracing::TraceExportHandle, rtdb_telemetry::tracing::TraceExporter)>,
+    metric_export: Option<(rtdb_telemetry::metric_export::MetricExportHandle, rtdb_telemetry::metric_export::MetricsExporter)>,
+}
+
+impl HostedTelemetry {
+    fn open(
+        config: &NodeConfiguration, memory: &Arc<MemoryBudget>, effects: &rtdb_effects::Effects,
+        network: &Arc<dyn Network>, process: rtdb_telemetry::metric_export::Process, reports: &Arc<rtdb_tx::unexplained::Reports>,
+    ) -> Result<Self> {
+        let metrics = Registry::new(&config.node_id, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
+        let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
+            rtdb_outbound::binding::ExportEndpoint {
+                url: config.tracing.endpoint.clone(),
+                anchors: config.tracing.ca_anchors.clone(),
+            },
+            network,
+            memory,
+        ));
+        let metric_export = rtdb_telemetry::metric_export::MetricsExporter::open(
+            &config.modules, #[cfg(feature = "cloudwatch")] config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(Arc::clone(reports)), effects, network,
+        )?;
+        let tracing = if let Some(export) = telemetry {
+            match export.and_then(|export| rtdb_telemetry::tracing::TraceExporter::open(
+                &config.tracing,
+                Arc::clone(memory),
+                Arc::clone(effects.monotonic()),
+                Arc::clone(effects.wall()),
+                Arc::clone(effects.entropy()),
+                export,
+            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!(code = %error.code.name, "Failed to create tracer; tracing is disabled"); None } }
+        } else { None };
+        Ok(Self { metrics, tracing, metric_export })
+    }
+
+    fn register(
+        &self, node: &Node, key_homes: &[crate::NodeKeyHome], registrations: &mut Vec<rtdb_observe::registry::MetricRegistration>,
+    ) -> Result<()> {
+        let metrics = &self.metrics;
+        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
+        if let Some((handle, _)) = &self.tracing {
+            registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
+        }
+        registrations.extend(crate::meters::register_key_homes(metrics, key_homes)?);
+        Ok(())
+    }
+}
+
+fn oidc_transport(
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, effects: &rtdb_effects::Effects, network: &Arc<dyn Network>,
+) -> Option<rtdb_auth::OidcTransport> {
+    match &config.auth {
+        rtdb_auth::AuthConfig::OpenIdConnect(issuer) => {
+            let connector = rtdb_outbound::External::new(Arc::new(issuer.egress()), Arc::clone(network));
+            Some(rtdb_auth::OidcTransport {
+                http: Arc::new(rtdb_outbound::HttpClient::new(connector, Arc::clone(memory))),
+                wall: Arc::clone(effects.wall()),
+            })
+        }
+        _ => None,
+    }
+}
+
+async fn open_authenticator(
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, effects: &rtdb_effects::Effects, oidc: Option<rtdb_auth::OidcTransport>,
+) -> Result<Arc<Authenticator>> {
+    // A cell node's configured access holds only while the cell records its policy. Every serving placement is in a
+    // cell; only a test opens a node outside one, which has no grant-root stream.
+    match &config.cell_trust {
+        Some(trust) => Authenticator::open_in_cell(
+            config.auth.clone(), Arc::clone(memory), Arc::clone(effects.monotonic()), effects.entropy().as_ref(), oidc, trust.realm.clone(), trust.roots.clone(),
+        ).await,
+        #[cfg(any(test, feature = "test-support"))]
+        None => Authenticator::open(config.auth.clone(), Arc::clone(memory), Arc::clone(effects.monotonic()), oidc).await,
+        #[cfg(not(any(test, feature = "test-support")))]
+        None => Err(Anomaly::from_code(crate::errors::CELL_TRUST, "A serving node is placed in a cell")),
+    }
+}
+
+async fn open_placed_node(
+    config: &NodeConfiguration, options: rtdb_session::node_runtime::NodeOptions, memory: Arc<MemoryBudget>,
+    effects: &rtdb_effects::Effects, telemetry: &HostedTelemetry, placed: &mut HostedOptions,
+) -> Result<(Node, NodeDriver)> {
+    let metrics = &telemetry.metrics;
+    let tracer = telemetry.tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
+    let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
+        ..rtdb_engine::node_assembly::local_services(effects, metrics.clone()) };
+    if !config.search.enabled {
+        // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
+        services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
+    }
+    let serving_role = config.serving_role();
+    let (node, driver) = rtdb_engine::node_assembly::open_with_role(options, services, memory, serving_role).await?;
+    let node = if effects.monotonic().parallel() {
+        let additional = std::thread::available_parallelism().map_or(0, |n| runtime_w50_step::additional_workers(n.get()));
+        node.with_workers(Arc::new(ScopedWorkers(additional)))
+    } else {
+        node
+    };
+    let node = match placed.stateless_analytical.take() {
+        Some(port) => node.with_stateless_analytical(port),
+        None => node,
+    };
+    Ok((node, driver))
+}
+
+async fn close_cache_on_error<T>(result: Result<T>, cache: Option<&Arc<rtdb_read_tiers::DiskCache>>) -> Result<T> {
+    if result.is_err() && let Some(cache) = cache { cache.close_and_wait().await; }
+    result
+}
+
+#[cfg(not(feature = "servers"))]
+async fn reject_listeners(driver: NodeDriver, cache: Option<&Arc<rtdb_read_tiers::DiskCache>>) -> Anomaly {
+    let _ = driver.close_without_run().await;
+    if let Some(cache) = cache { cache.close_and_wait().await; }
+    Anomaly::from_code(crate::errors::NOT_SERVING, "pgwire and gRPC listeners require the rtdb-host `servers` feature")
+}
+
+async fn close_failed_start(
+    driver: NodeDriver, cache: Option<&Arc<rtdb_read_tiers::DiskCache>>, error: Anomaly,
+) -> Anomaly {
+    let closed = driver.close_without_run().await;
+    if let Some(cache) = cache { cache.close_and_wait().await; }
+    match closed {
+        Ok(()) => error,
+        Err(close) => error.with_context("resource-close-error", close.to_string().into()),
+    }
+}
+
+#[derive(Default)]
+struct Listeners {
+    #[cfg(feature = "pgwire")]
+    pgwire: Option<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
+    #[cfg(feature = "servers")]
+    grpc: Option<(rtdb_grpc::server::ServerHandle, rtdb_grpc::server::ServerDriver, rtdb_grpc::router::GrpcPathRouter)>,
+    #[cfg(feature = "flight-sql")]
+    flight: Option<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
+    #[cfg(feature = "flight-sql")]
+    flight_transport: Option<rtdb_flight_sql::FlightTransport>,
+    #[cfg(feature = "flight-sql")]
+    analytical_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>>,
+}
+
+#[cfg(feature = "servers")]
+struct ListenerSetup<'a> {
+    config: &'a NodeConfiguration,
+    effects: &'a rtdb_effects::Effects,
+    node: &'a Node,
+    auth: &'a Arc<Authenticator>,
+    cancellation: &'a CancellationToken,
+    #[cfg(feature = "pgwire")]
+    metrics: &'a Registry,
+    #[cfg(feature = "flight-sql")]
+    execution_memory_bytes: usize,
+}
+
+#[cfg(feature = "servers")]
+impl ListenerSetup<'_> {
+    fn open_listeners(
+        &self, placed: &mut HostedOptions, session_state: rtdb_session::portable::SessionStateKeyring,
+        #[cfg(feature = "pgwire")] registrations: &mut Vec<rtdb_observe::registry::MetricRegistration>,
+    ) -> Result<Listeners> {
+        let config = self.config;
+        let mut listeners = Listeners::default();
+        // Native Transact/TxStatus and every SQL commit resolve a client key's original birth through one port.
+        let session_node = match placed.key_births.take() {
+            Some(births) => self.node.clone().with_key_births(births),
+            None => self.node.clone(),
+        };
+        #[cfg(any(feature = "pgwire", feature = "native-api", feature = "flight-sql"))]
+        let sessions = rtdb_session::host::SessionHost::new(session_node, Arc::new(session_state));
+        #[cfg(not(any(feature = "pgwire", feature = "native-api", feature = "flight-sql")))]
+        drop((session_node, session_state));
+        #[cfg(feature = "pgwire")]
+        if let Some(settings) = &config.pgwire {
+            listeners.pgwire = Some(self.open_pgwire(settings, &sessions, registrations)?);
+        }
+        #[cfg(not(feature = "pgwire"))]
+        if config.pgwire.is_some() {
+            return Err(Anomaly::from_code(
+                crate::errors::NOT_SERVING,
+                "pgwire listener requires the rtdb-host `pgwire` feature",
+            ));
+        }
+        if let Some(settings) = &config.grpc {
+            self.open_grpc(settings, placed, &mut listeners,
+                #[cfg(any(feature = "native-api", feature = "flight-sql"))] &sessions,
+            )?;
+        }
+        Ok(listeners)
+    }
+
+    #[cfg(feature = "pgwire")]
+    fn open_pgwire(
+        &self, settings: &crate::config::PgwireSettings, sessions: &rtdb_session::host::SessionHost,
+        registrations: &mut Vec<rtdb_observe::registry::MetricRegistration>,
+    ) -> Result<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)> {
+        let config = self.config;
+        let mut configuration = rtdb_pgwire::ServerConfig { scratch_parent: config.scratch_parent.clone(), maximum_connections: settings.connections,
+            pending_connections: settings.connections, ..Default::default() };
+        configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
+        let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
+        let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), self.auth.clone(), roots)?;
+        registrations.push(self.metrics.register_provider(handle.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
+        Ok((handle, driver))
+    }
+
+    fn open_grpc(
+        &self, settings: &crate::config::GrpcSettings, placed: &mut HostedOptions, listeners: &mut Listeners,
+        #[cfg(any(feature = "native-api", feature = "flight-sql"))] sessions: &rtdb_session::host::SessionHost,
+    ) -> Result<()> {
+        let (handle, driver) = rtdb_grpc::server::ServerDriver::new(self.cancellation.child_token());
+        let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(self.effects.monotonic()));
+        self.register_services(settings, placed, &mut router, #[cfg(feature = "native-api")] sessions);
+        #[cfg(feature = "flight-sql")]
+        if let Some(flight_settings) = &settings.flight_sql {
+            self.open_flight(settings, flight_settings, placed, sessions, &mut router, listeners)?;
+        }
+        #[cfg(not(feature = "flight-sql"))]
+        if settings.flight_sql.is_some() {
+            return Err(Anomaly::from_code(
+                crate::errors::NOT_SERVING,
+                "Flight SQL requires the rtdb-host `flight-sql` feature",
+            ));
+        }
+        listeners.grpc = Some((handle, driver, router));
+        Ok(())
+    }
+
+    // All but Flight SQL, which admits inside its session protocol, pass the shared gRPC admission.
+    fn register_services(
+        &self, settings: &crate::config::GrpcSettings, placed: &mut HostedOptions, router: &mut rtdb_grpc::router::GrpcPathRouter,
+        #[cfg(feature = "native-api")] sessions: &rtdb_session::host::SessionHost,
+    ) {
+        let (config, effects, node, auth, cancellation) = (self.config, self.effects, self.node, self.auth, self.cancellation);
+        let admission = rtdb_grpc::admission::AdmissionLayer::new(
+            auth.clone(), config.cell_trust.as_ref().map(|trust| trust.roots.clone()), node.memory(),
+            Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), cancellation.child_token(),
+            rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
+        );
+        let data = rtdb_adapter_services::data::service::RtdbService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match placed.pool_data.take() {
+            Some(pool) => rtdb_adapter_services::data::service::DataRoutes::Pool(pool),
+            None => rtdb_adapter_services::data::service::DataRoutes::Catalog,
+        }, admission.bearers().cloned(), settings.typed_read_time);
+        let cell = rtdb_adapter_services::cell::service::Observations::new(
+            rtdb_adapter_services::cell::service::CellRoutes {
+                lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
+                recovery_coverage: placed.recovery_coverage.take(),
+            },
+        );
+        #[cfg(feature = "native-api")]
+        let data = {
+            let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
+            let native = match placed.exact_replicas.take() {
+                Some(resolver) => native.with_exact_replicas(resolver),
+                None => native,
+            };
+            data.with_statements(native)
+        };
+        let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
+            retention: Some(data.clone()),
+            lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
+                lifecycle as Arc<dyn rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle>
+            }),
+            authority: config.database_admin.clone(),
+        });
+        rtdb_adapter_server::AdapterServer {
+            rtdb: admission.admit(data),
+            directory: admission.admit(cell.peer_directory()),
+            admin: admission.admit(admin.with_observations(cell)),
+        }.register(router);
+    }
+
+    #[cfg(feature = "flight-sql")]
+    fn open_flight(
+        &self, settings: &crate::config::GrpcSettings, flight_settings: &crate::config::FlightSettings, placed: &mut HostedOptions,
+        sessions: &rtdb_session::host::SessionHost, router: &mut rtdb_grpc::router::GrpcPathRouter, listeners: &mut Listeners,
+    ) -> Result<()> {
+        let config = self.config;
+        let dynamic_endpoints = crate::process::resolved_analytical_endpoints(
+            &[],
+            placed.analytical_directory.as_deref(),
+        );
+        let transport = config.flight_transport(
+            flight_settings,
+            settings.page_token_ttl,
+            self.execution_memory_bytes,
+            &dynamic_endpoints,
+        )?;
+        listeners.flight_transport = Some(transport.clone());
+        let live_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>> =
+            if transport.is_stateless_analytical() {
+                None
+            } else {
+                placed.analytical_directory.as_ref().map(|directory| {
+                    Arc::new(LiveAnalyticalRouter::new(
+                        Arc::clone(directory),
+                        config.analytical.endpoints().to_vec(),
+                    )) as Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>
+                })
+            };
+        listeners.analytical_router = live_router.clone();
+        let ports = rtdb_flight_sql::FlightPorts {
+            forwarded_peer: placed.flight_peer.take(),
+            // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
+            bearers: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
+                .map(|roots| rtdb_auth::bearer::BearerAdmission::new(self.auth.clone(), roots)),
+            analytical_router: live_router,
+        };
+        let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(transport, ports, sessions.clone(), self.auth.clone())?;
+        flight_driver.register_flight(router);
+        listeners.flight = Some((flight_handle, flight_driver));
+        Ok(())
+    }
+}
+
 impl ServerDriver {
     /// Opens the placed application engine and its connection services.
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
@@ -258,297 +597,72 @@ impl ServerDriver {
             &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry, Arc<rtdb_tx::unexplained::Reports>,
         ) -> Result<(HostedOptions, T)>,
     ) -> Result<((ServerHandle, Self), T)> {
-        config.validate_client_auth()?;
-        if matches!(config.auth, rtdb_auth::AuthConfig::InsecureLocalRoot) {
-            ::tracing::warn!("INSECURE LOCAL AUTHENTICATION ENABLED: loopback clients can log in as rtdb without a password");
-        }
-        config.validate_analytical()?;
-        let options = config.node_options(allocation_limit_bytes)?;
+        let options = validated_options(&config, allocation_limit_bytes, &memory)?;
+        #[cfg(feature = "flight-sql")]
         let execution_memory_bytes = options.execution_memory_bytes;
-        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
-        crate::config::require_page_schema(execution_memory_bytes)?;
-        if let Some(missing) = crate::config::erase_reserve_shortage(allocation_limit_bytes) {
-            ::tracing::warn!(allocation_limit_bytes, missing, "The memory limit of this node is below what the largest erase may hold, so such an erase can end the process. Raise the memory limit by the missing bytes");
-        }
-        let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
-        let telemetry = config.tracing.enabled.then(|| rtdb_outbound::binding::bind(
-            rtdb_outbound::binding::ExportEndpoint {
-                url: config.tracing.endpoint.clone(),
-                anchors: config.tracing.ca_anchors.clone(),
-            },
-            &network,
-            &memory,
-        ));
         let reports = Arc::default();
-        let metric_export = rtdb_telemetry::metric_export::MetricsExporter::open(
-            &config.modules, #[cfg(feature = "cloudwatch")] config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(Arc::clone(&reports)), &effects, &network,
+        let telemetry = HostedTelemetry::open(&config, &memory, &effects, &network, process, &reports)?;
+        let oidc = oidc_transport(&config, &memory, &effects, &network);
+        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(
+            &config, &memory, &telemetry.metrics, Arc::clone(effects.monotonic()),
         )?;
-        let tracing = if let Some(export) = telemetry {
-            match export.and_then(|export| rtdb_telemetry::tracing::TraceExporter::open(
-                &config.tracing,
-                Arc::clone(&memory),
-                Arc::clone(effects.monotonic()),
-                Arc::clone(effects.wall()),
-                Arc::clone(effects.entropy()),
-                export,
-            )) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!(code = %error.code.name, "Failed to create tracer; tracing is disabled"); None } }
-        } else { None };
-        let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
-        let oidc = match &config.auth {
-            rtdb_auth::AuthConfig::OpenIdConnect(issuer) => {
-                let connector = rtdb_outbound::External::new(Arc::new(issuer.egress()), Arc::clone(&network));
-                Some(rtdb_auth::OidcTransport {
-                    http: Arc::new(rtdb_outbound::HttpClient::new(connector, Arc::clone(&memory))),
-                    wall: Arc::clone(effects.wall()),
-                })
-            }
-            _ => None,
-        };
-        let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
-        let (placed, placement) = match place(&mut config, disk_cache.as_ref(), &metrics, reports) {
-            Ok(placement) => placement,
-            Err(error) => {
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return Err(error);
-            }
-        };
-        // A cell node's configured access holds only while the cell records its policy. Every serving placement is in a
-        // cell; only a test opens a node outside one, which has no grant-root stream.
-        let opened = match &config.cell_trust {
-            Some(trust) => Authenticator::open_in_cell(
-                config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), effects.entropy().as_ref(), oidc, trust.realm.clone(), trust.roots.clone(),
-            ).await,
-            #[cfg(any(test, feature = "test-support"))]
-            None => Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await,
-            #[cfg(not(any(test, feature = "test-support")))]
-            None => Err(Anomaly::from_code(crate::errors::CELL_TRUST, "A serving node is placed in a cell")),
-        };
-        let auth = match opened {
-            Ok(auth) => auth,
-            Err(error) => {
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return Err(error);
-            }
-        };
-        let HostedOptions {
-            #[cfg(feature = "flight-sql")]
-            flight_peer,
-            #[cfg(feature = "native-api")]
-            exact_replicas,
-            #[cfg(feature = "servers")]
-            pool_data,
-            recovery_coverage,
-            key_homes,
-            key_births,
-            analytical_directory,
-            stateless_analytical,
-        } = placed;
+        let placed = place(&mut config, disk_cache.as_ref(), &telemetry.metrics, reports);
+        let (mut placed, placement) = close_cache_on_error(placed, disk_cache.as_ref()).await?;
+        let opened = open_authenticator(&config, &memory, &effects, oidc).await;
+        let auth = close_cache_on_error(opened, disk_cache.as_ref()).await?;
+        let opened = open_placed_node(&config, options, memory, &effects, &telemetry, &mut placed).await;
+        let (node, driver) = close_cache_on_error(opened, disk_cache.as_ref()).await?;
+        let cancellation = CancellationToken::new();
         #[cfg(not(feature = "servers"))]
-        let _ = (&recovery_coverage, &session_state, execution_memory_bytes);
-        #[cfg(all(feature = "servers", not(feature = "flight-sql")))]
-        let _ = execution_memory_bytes;
-        let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
-            ..rtdb_engine::node_assembly::local_services(&effects, metrics.clone()) };
-        if !config.search.enabled {
-            // Search off reads every scan exactly except through the ordered index, as it did before side indexes.
-            services.side_indexes = Arc::new(services.side_indexes.retaining(|kind| *kind == rtdb_format::ordered_index_key::ORDERED_KIND));
+        if config.pgwire.is_some() || config.grpc.is_some() {
+            return Err(reject_listeners(driver, disk_cache.as_ref()).await);
         }
-        let serving_role = config.serving_role();
-        let (node, driver) = match rtdb_engine::node_assembly::open_with_role(options, services, memory, serving_role).await {
-            Ok(opened) => opened,
-            Err(error) => {
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return Err(error);
-            }
+        let setup = telemetry.register(&node, &placed.key_homes, &mut registrations);
+        #[cfg(feature = "servers")]
+        let setup = setup.and_then(|()| ListenerSetup {
+            config: &config, effects: &effects, node: &node, auth: &auth, cancellation: &cancellation,
+            #[cfg(feature = "pgwire")]
+            metrics: &telemetry.metrics,
+            #[cfg(feature = "flight-sql")]
+            execution_memory_bytes,
+        }.open_listeners(&mut placed, session_state, #[cfg(feature = "pgwire")] &mut registrations));
+        #[cfg(not(feature = "servers"))]
+        let setup = setup.map(|()| {
+            drop(session_state);
+            Listeners::default()
+        });
+        let listeners = match setup {
+            Ok(listeners) => listeners,
+            Err(error) => return Err(close_failed_start(driver, disk_cache.as_ref(), error).await),
         };
-        let node = if effects.monotonic().parallel() {
-            let additional = std::thread::available_parallelism().map_or(0, |n| n.get() - 1);
-            node.with_workers(Arc::new(ScopedWorkers(additional)))
-        } else {
-            node
-        };
-        let node = match stateless_analytical {
-            Some(port) => node.with_stateless_analytical(port),
+        #[cfg(not(feature = "servers"))]
+        let node = match placed.key_births.take() {
+            Some(births) => node.with_key_births(births),
             None => node,
         };
-        let cancellation = CancellationToken::new();
-        #[cfg(feature = "servers")]
-        let listeners = async {
-        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
-        if let Some((handle, _)) = &tracing {
-            registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
-        }
-        registrations.extend(crate::meters::register_key_homes(&metrics, &key_homes)?);
-        // Native Transact/TxStatus and every SQL commit resolve a client key's original birth through one port.
-        let session_node = match key_births {
-            Some(births) => node.clone().with_key_births(births),
-            None => node.clone(),
-        };
-        #[cfg(any(feature = "pgwire", feature = "native-api", feature = "flight-sql"))]
-        let sessions = rtdb_session::host::SessionHost::new(session_node, Arc::new(session_state));
-        #[cfg(not(any(feature = "pgwire", feature = "native-api", feature = "flight-sql")))]
-        let _ = (session_node, session_state);
-        #[cfg(feature = "pgwire")]
-        let pgwire = match &config.pgwire {
-            Some(settings) => {
-                let mut configuration = rtdb_pgwire::ServerConfig { scratch_parent: config.scratch_parent.clone(), maximum_connections: settings.connections,
-                    pending_connections: settings.connections, ..Default::default() };
-                configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
-                let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
-                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
-                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
-                Some((handle, driver))
-            }
-            None => None,
-        };
-        #[cfg(not(feature = "pgwire"))]
-        if config.pgwire.is_some() {
-            return Err(Anomaly::from_code(
-                crate::errors::NOT_SERVING,
-                "pgwire listener requires the rtdb-host `pgwire` feature",
-            ));
-        }
-        let mut grpc = None;
-        #[cfg(feature = "flight-sql")]
-        let mut flight = None;
-        #[cfg(feature = "flight-sql")]
-        let mut flight_transport = None;
-        #[cfg(feature = "flight-sql")]
-        let mut analytical_router = None;
-        if let Some(settings) = &config.grpc {
-            let (handle, driver) = rtdb_grpc::server::ServerDriver::new(cancellation.child_token());
-            // `rtdb.v1.Rtdb`, `rtdb.admin.v1.Admin`
-            // and Flight SQL share one gRPC server, routed by path; all but Flight SQL, which admits inside its session protocol, pass the
-            // shared gRPC admission.
-            let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
-            let admission = rtdb_grpc::admission::AdmissionLayer::new(
-                auth.clone(), config.cell_trust.as_ref().map(|trust| trust.roots.clone()), node.memory(),
-                Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), cancellation.child_token(),
-                rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
-            );
-            let data = rtdb_adapter_services::data::service::RtdbService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
-                Some(pool) => rtdb_adapter_services::data::service::DataRoutes::Pool(pool),
-                None => rtdb_adapter_services::data::service::DataRoutes::Catalog,
-            }, admission.bearers().cloned(), settings.typed_read_time);
-            let cell = rtdb_adapter_services::cell::service::Observations::new(
-                rtdb_adapter_services::cell::service::CellRoutes {
-                    lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
-                    recovery_coverage,
-                },
-            );
-            #[cfg(feature = "native-api")]
-            let data = {
-                let native = rtdb_native_api::grpc::NativeService::new(sessions.clone(), settings.page_token_ttl);
-                let native = match exact_replicas {
-                    Some(resolver) => native.with_exact_replicas(resolver),
-                    None => native,
-                };
-                data.with_statements(native)
-            };
-            let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
-                retention: Some(data.clone()),
-                lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
-                    lifecycle as Arc<dyn rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle>
-                }),
-                authority: config.database_admin.clone(),
-            });
-            rtdb_adapter_server::AdapterServer {
-                rtdb: admission.admit(data),
-                directory: admission.admit(cell.peer_directory()),
-                admin: admission.admit(admin.with_observations(cell)),
-            }.register(&mut router);
+        let server = Self::assemble(node, driver, auth, telemetry, placed, cancellation, disk_cache, registrations, listeners);
+        Ok((server, placement))
+    }
+
+    fn assemble(
+        node: Node, driver: NodeDriver, auth: Arc<Authenticator>, telemetry: HostedTelemetry, placed: HostedOptions,
+        cancellation: CancellationToken, disk_cache: Option<Arc<rtdb_read_tiers::DiskCache>>,
+        registrations: Vec<rtdb_observe::registry::MetricRegistration>, listeners: Listeners,
+    ) -> (ServerHandle, Self) {
+        let HostedTelemetry { metrics, tracing, metric_export } = telemetry;
+        let HostedOptions { key_homes, analytical_directory, .. } = placed;
+        let Listeners {
+            #[cfg(feature = "pgwire")]
+            pgwire,
+            #[cfg(feature = "servers")]
+            grpc,
             #[cfg(feature = "flight-sql")]
-            if let Some(flight_settings) = &settings.flight_sql {
-                let dynamic_endpoints = crate::process::resolved_analytical_endpoints(
-                    &[],
-                    analytical_directory.as_deref(),
-                );
-                let transport = config.flight_transport(
-                    flight_settings,
-                    settings.page_token_ttl,
-                    execution_memory_bytes,
-                    &dynamic_endpoints,
-                )?;
-                flight_transport = Some(transport.clone());
-                let live_router: Option<Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>> =
-                    if transport.is_stateless_analytical() {
-                        None
-                    } else {
-                        analytical_directory.as_ref().map(|directory| {
-                            Arc::new(LiveAnalyticalRouter::new(
-                                Arc::clone(directory),
-                                config.analytical.endpoints().to_vec(),
-                            )) as Arc<dyn rtdb_flight_sql::AnalyticalEndpointRouter>
-                        })
-                    };
-                analytical_router = live_router.clone();
-                let ports = rtdb_flight_sql::FlightPorts {
-                    forwarded_peer: flight_peer,
-                    // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
-                    bearers: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
-                        .map(|roots| rtdb_auth::bearer::BearerAdmission::new(auth.clone(), roots)),
-                    analytical_router: live_router,
-                };
-                let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(transport, ports, sessions.clone(), auth.clone())?;
-                flight_driver.register_flight(&mut router);
-                flight = Some((flight_handle, flight_driver));
-            }
-            #[cfg(not(feature = "flight-sql"))]
-            if settings.flight_sql.is_some() {
-                return Err(Anomaly::from_code(
-                    crate::errors::NOT_SERVING,
-                    "Flight SQL requires the rtdb-host `flight-sql` feature",
-                ));
-            }
-            grpc = Some((handle, driver, router));
-        }
-        #[cfg(not(feature = "pgwire"))]
-        let pgwire = ();
-        #[cfg(not(feature = "flight-sql"))]
-        let (flight, flight_transport, analytical_router) = ((), (), ());
-        Ok::<_, Anomaly>((pgwire, grpc, flight, flight_transport, analytical_router))
-        }.await;
-        #[cfg(feature = "servers")]
-        let (pgwire, grpc, flight, flight_transport, analytical_router) = match listeners {
-            Ok(listeners) => listeners,
-            Err(error) => {
-                let closed = driver.close_without_run().await;
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
-            }
-        };
-        #[cfg(not(feature = "servers"))]
-        let node = {
-            if config.pgwire.is_some() || config.grpc.is_some() {
-                let _ = driver.close_without_run().await;
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return Err(Anomaly::from_code(
-                    crate::errors::NOT_SERVING,
-                    "pgwire and gRPC listeners require the rtdb-host `servers` feature",
-                ));
-            }
-            let setup = (|| -> Result<()> {
-                registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
-                if let Some((handle, _)) = &tracing {
-                    registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
-                }
-                registrations.extend(crate::meters::register_key_homes(&metrics, &key_homes)?);
-                Ok(())
-            })();
-            if let Err(error) = setup {
-                let closed = driver.close_without_run().await;
-                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
-                return match closed { Ok(()) => Err(error), Err(close) => Err(error.with_context("resource-close-error", close.to_string().into())) };
-            }
-            match key_births {
-                Some(births) => node.with_key_births(births),
-                None => node,
-            }
-        };
-        #[cfg(all(feature = "servers", not(feature = "pgwire")))]
-        let _ = pgwire;
-        #[cfg(all(feature = "servers", not(feature = "flight-sql")))]
-        let _ = (flight, flight_transport, analytical_router);
+            flight,
+            #[cfg(feature = "flight-sql")]
+            flight_transport,
+            #[cfg(feature = "flight-sql")]
+            analytical_router,
+        } = listeners;
         let handle = ServerHandle {
             #[cfg(feature = "servers")]
             grpc_router: grpc.as_ref().map(|(_, _, router)| Arc::new(router.clone())),
@@ -570,7 +684,7 @@ impl ServerDriver {
         let exporters = Exporters { tracing: trace_exporter, metrics: metrics_exporter, _ended: ended.clone().drop_guard() };
         let exports = Exports { tracing, metrics, ended };
         let second_key_buckets = key_homes.into_iter().map(|home| home.second).collect();
-        Ok(((handle.clone(), Self {
+        (handle.clone(), Self {
             handle, node: driver,
             #[cfg(feature = "pgwire")]
             pgwire,
@@ -579,7 +693,7 @@ impl ServerDriver {
             #[cfg(feature = "flight-sql")]
             flight,
             registrations, second_key_buckets, exports, exporters: Some(exporters),
-        }), placement))
+        })
     }
 
     /// Releases services and drains an unstarted node's resources without starting its workers.

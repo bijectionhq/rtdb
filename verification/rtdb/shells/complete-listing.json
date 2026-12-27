@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
         "the birth index is whole or refused": "async fn indexed_with_limit\\([\\s\\S]*?let mut pages = Gathering::begin\\(BTreeSet::new\\(\\)\\);\\s*while let Some\\(after\\) = pages\\.asks\\(\\) \\{[\\s\\S]*?if ids\\.len\\(\\) > limit \\{ return Err\\(reach_limit\\(\\)\\); \\}\\s*\\}\\s*\\}\\s*Ok\\(pages\\.finish\\(Some\\(&directory\\)\\)\\?\\)"

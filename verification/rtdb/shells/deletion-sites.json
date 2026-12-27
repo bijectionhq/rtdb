@@ -129,7 +129,7 @@
         "rust/crates/cell/src/disposal.rs",
         "rust/crates/erase-ledger/src/masking_mark.rs",
         "rust/crates/fold-persisted/src/persisted/page_reader.rs",
-        "rust/crates/lineage/src/lineage.rs",
+        "rust/crates/unit-store/src/lineage.rs",
         "rust/crates/lineage/src/lineage/fork_fence.rs",
         "rust/crates/lineage/src/birth_records.rs",
         "rust/crates/log/src/scoped_head/kept_evidence.rs",

@@ -1,0 +1,15 @@
+#![feature(proc_macro_hygiene)]
+#![forbid(unsafe_code)]
+
+#[path = "../../../rust/crates/erasure/src/passes/collection/collection_w50_step.rs"]
+mod collection_w50_step;
+#[path = "../../../rust/crates/erasure/src/passes/collector/collector_w50_step.rs"]
+mod collector_w50_step;
+#[path = "../../../rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs"]
+mod swap_w50_step;
+#[path = "../../../rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs"]
+mod disposal_evidence_w50_step;
+
+mod laws;
+
+fn main() {}

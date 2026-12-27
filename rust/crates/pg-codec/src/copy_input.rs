@@ -21,6 +21,9 @@ use rtdb_ipc::{
 
 use crate::copy_input_step::{Overflow, by_columns, framed};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod copy_input_w50_step;
+
 const BASE: usize = 65_536;
 
 /// Keep framing refusals, malformed metadata/read errors and pass-through
@@ -124,11 +127,11 @@ fn message_allocation<R: Read + Seek>(
     if offset == end { return Ok(None); }
     let prefix = read_message_prefix(reader).map_err(read_error)?
         .ok_or_else(|| read_error(io::Error::from(io::ErrorKind::UnexpectedEof)))?;
-    if prefix.metadata_length == 0 {
+    let length = usize::try_from(prefix.metadata_length).map_err(read_error)?;
+    let Some(length) = copy_input_w50_step::metadata_size(length) else {
         inspect(reader, &prefix, &[], None);
         return Ok(None);
-    }
-    let length = usize::try_from(prefix.metadata_length).map_err(read_error)?;
+    };
     let _metadata = memory.reserve(copy_metadata(length, 8192).ok_or(CopyInputError::Framing("IPC metadata allocation overflow"))?)?;
     let mut metadata = vec![0; length];
     reader.read_exact(&mut metadata).map_err(read_error)?;
@@ -139,44 +142,60 @@ fn message_allocation<R: Read + Seek>(
     let next = copy_body_end(body, body_length, end)
         .ok_or(CopyInputError::Framing("IPC body exceeds file"))?;
     let record = message.header_as_record_batch().is_some();
-    let body_bytes = usize::try_from(body_length).map_err(read_error)?;
-    let mut bound = framed(length, body_bytes).map_err(|why| CopyInputError::Framing(match why {
-        Overflow::Metadata => "IPC metadata allocation overflow",
-        Overflow::Body => "IPC body allocation overflow",
-        Overflow::Total => "COPY allocation overflow",
-    }))?;
-    if let Some(batch) = stream_batch_header(&message) {
-        let compressed = batch.compression().is_some();
-        if by_columns(record, compressed) && let Ok(descriptors) = record_batch_descriptor_bound(batch) {
-            bound = add(bound, descriptors)?;
-        } else if let Some(nodes) = batch.nodes() {
-            for node in nodes {
-                let rows = usize::try_from(node.length()).map_err(read_error)?;
-                let descriptors = row_descriptors(rows).ok_or(CopyInputError::Framing("IPC node allocation overflow"))?;
-                bound = add(bound, descriptors)?;
-            }
-        }
-        for buffer in batch.buffers().into_iter().flatten() {
-            let (_, decoded, _) = checked_buffer_layout(buffer, body_bytes, compressed, |start| {
-                reader.seek(SeekFrom::Start(body + start as u64))?;
-                let mut value = [0; 8];
-                reader.read_exact(&mut value)?;
-                Ok::<_, io::Error>(i64::from_le_bytes(value))
-            }).map_err(|error| match error {
-                BufferLayoutError::Unfit(LayoutFault::NotACount) => read_error(NOT_A_COUNT),
-                BufferLayoutError::Unfit(LayoutFault::Overflow | LayoutFault::Outside) => {
-                    CopyInputError::Framing("Arrow buffer exceeds IPC body")
-                }
-                BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => CopyInputError::Framing("Compressed Arrow buffer has no length"),
-                BufferLayoutError::Read(error) => read_error(error),
-            })?;
-            let bytes = decoded_buffer_bound(decoded).ok_or(CopyInputError::Framing("Arrow decompression allocation overflow"))?;
-            bound = add(bound, bytes)?;
-        }
-    }
+    let bound = message_bound(reader, &message, length, body, body_length, record)?;
     reader.seek(SeekFrom::Start(next)).map_err(read_error)?;
     inspect(reader, &prefix, &metadata, Some(&message));
     Ok(Some((record, bound)))
+}
+
+fn message_bound<R: Read + Seek>(
+    reader: &mut R, message: &rtdb_arrow_ipc::Message<'_>, length: usize, body: u64, body_length: u64, record: bool,
+) -> Result<usize> {
+    let body_bytes = usize::try_from(body_length).map_err(read_error)?;
+    let mut bound = framed(length, body_bytes).map_err(framing_error)?;
+    let Some(batch) = stream_batch_header(message) else { return Ok(bound); };
+    let compressed = batch.compression().is_some();
+    if by_columns(record, compressed) && let Ok(descriptors) = record_batch_descriptor_bound(batch) {
+        bound = add(bound, descriptors)?;
+    } else if let Some(nodes) = batch.nodes() {
+        for node in nodes {
+            let rows = usize::try_from(node.length()).map_err(read_error)?;
+            let descriptors = row_descriptors(rows).ok_or(CopyInputError::Framing("IPC node allocation overflow"))?;
+            bound = add(bound, descriptors)?;
+        }
+    }
+    buffer_bound(reader, batch, body, body_bytes, compressed, bound)
+}
+
+fn buffer_bound<R: Read + Seek>(
+    reader: &mut R, batch: rtdb_arrow_ipc::RecordBatch<'_>, body: u64, body_bytes: usize, compressed: bool, mut bound: usize,
+) -> Result<usize> {
+    for buffer in batch.buffers().into_iter().flatten() {
+        let (_, decoded, _) = checked_buffer_layout(buffer, body_bytes, compressed, |start| {
+            reader.seek(SeekFrom::Start(body + start as u64))?;
+            let mut value = [0; 8];
+            reader.read_exact(&mut value)?;
+            Ok::<_, io::Error>(i64::from_le_bytes(value))
+        }).map_err(|error| match error {
+            BufferLayoutError::Unfit(LayoutFault::NotACount) => read_error(NOT_A_COUNT),
+            BufferLayoutError::Unfit(LayoutFault::Overflow | LayoutFault::Outside) => {
+                CopyInputError::Framing("Arrow buffer exceeds IPC body")
+            }
+            BufferLayoutError::Unfit(LayoutFault::MissingPrefix) => CopyInputError::Framing("Compressed Arrow buffer has no length"),
+            BufferLayoutError::Read(error) => read_error(error),
+        })?;
+        let bytes = decoded_buffer_bound(decoded).ok_or(CopyInputError::Framing("Arrow decompression allocation overflow"))?;
+        bound = add(bound, bytes)?;
+    }
+    Ok(bound)
+}
+
+fn framing_error(why: Overflow) -> CopyInputError {
+    CopyInputError::Framing(match why {
+        Overflow::Metadata => "IPC metadata allocation overflow",
+        Overflow::Body => "IPC body allocation overflow",
+        Overflow::Total => "COPY allocation overflow",
+    })
 }
 
 fn add(left: usize, right: usize) -> Result<usize> { summed(checked_allocation_add(left, right)) }

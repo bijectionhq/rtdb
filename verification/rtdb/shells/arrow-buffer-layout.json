@@ -48,7 +48,7 @@
         "rust/crates/pg-codec/src/copy_input.rs"
       ],
       "require": {
-        "a COPY file is charged for the judged layout of each buffer, read from its own place": "let \\(_, decoded, _\\) = checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?let bytes = decoded_buffer_bound\\(decoded\\)\\.ok_or\\(CopyInputError::Framing\\(\"Arrow decompression allocation overflow\"\\)\\)\\?;\\s*bound = add\\(bound, bytes\\)\\?;"
+        "a COPY file is charged for the judged layout of each buffer, read from its own place": "buffer_bound\\(reader, batch, body, body_bytes, compressed, bound\\)\\s*\\}\\s*fn buffer_bound<R: Read \\+ Seek>\\([^{]*\\{\\s*for buffer in batch\\.buffers\\(\\)\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*let \\(_, decoded, _\\) = checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?let bytes = decoded_buffer_bound\\(decoded\\)\\.ok_or\\(CopyInputError::Framing\\(\"Arrow decompression allocation overflow\"\\)\\)\\?;\\s*bound = add\\(bound, bytes\\)\\?;\\s*\\}\\s*Ok\\(bound\\)\\s*\\}"
       }
     },
     {

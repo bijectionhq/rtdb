@@ -13,6 +13,9 @@
 //! doesn't wait for somebody: its follow-up opens the writer, also of a suspended database, and the root of its park covers the
 //! upload.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unrooted_uploads_w50_step;
+
 use super::*;
 use rtdb_reclaim::{WriterFence, kernel_step::{RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered_step}};
 use rtdb_domain::lapse::{WitnessedLower, lapsed};
@@ -44,7 +47,7 @@ impl RootCover {
 
     /// Whether only the head of the log can tell that the writer of `claim` is fenced. A later registered writer tells it too.
     fn asks_fence(&self, claim: &Claim) -> bool {
-        matches!(claim.claimant, Claimant::WriterEpoch { epoch, .. } if unrooted_step::asks_fence(epoch.0, self.registered_epoch))
+        matches!(claim.claimant, Claimant::WriterEpoch { epoch, .. } if unrooted_uploads_w50_step::asks_fence(epoch.0, self.registered_epoch))
     }
 
     /// The end of the lease of `claim`, where the missing root holds it. The birth of a fork has its own rule.
@@ -57,18 +60,25 @@ impl RootCover {
 }
 
 impl Reclamation<'_> {
+    async fn read_tenures(&self, db: Uuid, log: Option<&DatabaseLog>, tags: &ClaimsAfter, cover: &mut RootCover) {
+        // Both parts come from one reading of the head.
+        if let Some(log) = log
+            && tags.values().flatten().any(|claim| {
+                unrooted_uploads_w50_step::needs_tenure(cover.asks_fence(claim), cover.waits(claim, tags.lower()).is_some())
+            })
+            && let Some((fence, ended)) = read_cover(db, "tenure", tenures_ended(log).await)
+        {
+            (cover.fence, cover.ended) = (Some(fence), Some(ended));
+        }
+    }
+
     /// Reads which writers are fenced and what the newest published root of `roots` covers, only as far as an upload among
     /// `tags` needs it. A reading that fails leaves the upload where it is, and the rest of the pass goes on.
     pub(super) async fn root_cover(
         &self, db: Uuid, log: Option<&DatabaseLog>, roots: &RootSet, tags: &ClaimsAfter,
     ) -> RootCover {
         let mut cover = RootCover { registered_epoch: roots.registered_epoch, newest: None, ended: None, fence: None };
-        // Both parts come from one reading of the head.
-        if let Some(log) = log && tags.values().flatten().any(|claim| cover.asks_fence(claim) || cover.waits(claim, tags.lower()).is_some())
-            && let Some((fence, ended)) = read_cover(db, "tenure", tenures_ended(log).await)
-        {
-            (cover.fence, cover.ended) = (Some(fence), Some(ended));
-        }
+        self.read_tenures(db, log, tags, &mut cover).await;
         let Some(&(at, digest)) = roots.published.last() else { return cover };
         let mut reach = RootReach { at, version: None, witnessed: None };
         cover.newest = Some(reach);

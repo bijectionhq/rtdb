@@ -51,6 +51,8 @@ mod section_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_w35_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod section_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection;
 
 pub use clock::clock_at_valid_boundary;
@@ -644,18 +646,11 @@ impl Section {
             if !selection.may_meet(read.cut, &self.block(index).reach) { continue; }
             let clip = blocks::clip(index, range.start, range.end, self.data.entries.len());
             let entries = self.run(clip.first..clip.past);
-            let selected = |entry: &SignedEntry| weight(selection, read.cut, entry) > 0;
-            // Only occurrences in this prefix can disqualify it. Never cache a reader's admission.
-            if clip.whole && ((read.mask.is_empty() && read.admitted.is_none())
-                || entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {
+            if read.can_sum_block(clip.whole, selection, entries) {
                 let block = self.block(index).summary.get_or_init(|| SummaryBlock::new(entries));
                 block.add_at(read.cut, window, total);
-                continue;
-            }
-            for entry in entries {
-                if selected(entry) && read.admits_version(entry) {
-                    *total = total.add(&SectionSummary::signed(entry));
-                }
+            } else {
+                read.add_selected(selection, entries, total);
             }
         }
     }
@@ -1291,6 +1286,27 @@ impl<'a> IndexRead<'a> {
     /// Applies to assertions and retractions alike, before any statistics are computed.
     pub fn with_admitted_versions(self, admitted: Option<&'a BTreeSet<VersionId>>) -> Self {
         Self { admitted, ..self }
+    }
+
+    // Only selected occurrences can disqualify a whole block. Never cache a reader's admission.
+    fn can_sum_block(&self, whole: bool, selection: Selection, entries: &[SignedEntry]) -> bool {
+        use section_w50_step::BlockUse;
+        match section_w50_step::block_use(whole, self.mask.is_empty(), self.admitted.is_none()) {
+            BlockUse::Entries => false,
+            BlockUse::Sum => true,
+            BlockUse::Check => {
+                let selected = |entry: &SignedEntry| weight(selection, self.cut, entry) > 0;
+                entries.iter().all(|entry| !selected(entry) || self.admits_version(entry))
+            }
+        }
+    }
+
+    fn add_selected(&self, selection: Selection, entries: &[SignedEntry], total: &mut SectionSummary) {
+        for entry in entries {
+            if weight(selection, self.cut, entry) > 0 && self.admits_version(entry) {
+                *total = total.add(&SectionSummary::signed(entry));
+            }
+        }
     }
 
     fn counted(&self, entry: &SignedEntry) -> bool { self.amount(Selection::All, entry) > 0 }

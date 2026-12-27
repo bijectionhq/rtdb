@@ -16,6 +16,11 @@ use super::register::selected_move;
 use super::*;
 use crate::refusal::HeadRefusal;
 
+#[path = "judge_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judge_w50_step;
+use judge_w50_step::Review;
+
 /// What the put of one judged seal has to know beside its bytes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Said {
@@ -115,14 +120,7 @@ impl ScopedHeadRegisters {
         Ok(Judgement { registers: self, id })
     }
 
-    /// Judges `envelope` over the head that stands now. `turn` is that of an End under a restore, and nothing else has one
-    /// here.
-    ///
-    /// A head at another version, or one that ended, is Logkeeper's to answer: the seal may have landed already, and only
-    /// Logkeeper can tell. Logkeeper also has the last word on everything that the head itself rules out.
-    pub(crate) async fn judge_seal(
-        &self, turn: Option<&RestoreTurn>, envelope: &SealEnvelope,
-    ) -> Result<Judgement<'_>, HeadRefusal> {
+    fn seal_facts(turn: Option<&RestoreTurn>, envelope: &SealEnvelope) -> Result<Said, HeadRefusal> {
         let db = envelope.log_ref();
         let recovers = envelope.recovery().is_some();
         let mut said = Said { roll: envelope.roll(), recovers, ends_over: None };
@@ -132,6 +130,19 @@ impl ScopedHeadRegisters {
             if recovers || !matches!(envelope.next(), Next::End(Ending::Closed { .. })) { return Err(Cause::Busy.into()); }
             said.ends_over = Some(turn.mark().clone());
         }
+        Ok(said)
+    }
+
+    /// Judges `envelope` over the head that stands now. `turn` is that of an End under a restore, and nothing else has one
+    /// here.
+    ///
+    /// A head at another version, or one that ended, is Logkeeper's to answer: the seal may have landed already, and only
+    /// Logkeeper can tell. Logkeeper also has the last word on everything that the head itself rules out.
+    pub(crate) async fn judge_seal(
+        &self, turn: Option<&RestoreTurn>, envelope: &SealEnvelope,
+    ) -> Result<Judgement<'_>, HeadRefusal> {
+        let db = envelope.log_ref();
+        let said = Self::seal_facts(turn, envelope)?;
         // It is held before the head is read, so nothing else is said of this version in between.
         let judgement = self.hold(head_key(db), Some(envelope.expected()), said)?;
         let observed = self.read_log(db, turn).await?;
@@ -142,9 +153,13 @@ impl ScopedHeadRegisters {
             }
             check_seal_predecessor(head, envelope.expected())?;
         }
-        if head.version != envelope.expected() || matches!(&head.value, Head::Ended { .. }) { return Ok(judgement); }
-        // The restore is gone, and an ordinary End decides.
-        if turn.is_some() && !observed.is_hidden() { return Err(Cause::Busy.into()); }
+        match judge_w50_step::review(
+            head.version == envelope.expected(), matches!(&head.value, Head::Ended { .. }), turn.is_some(), observed.is_hidden(),
+        ) {
+            Review::Defer => return Ok(judgement),
+            Review::Busy => return Err(Cause::Busy.into()),
+            Review::Judge => {}
+        }
         self.judge_over(head, envelope).await.map_err(Unwritten::refusal)?;
         Ok(judgement)
     }
@@ -162,50 +177,67 @@ impl ScopedHeadRegisters {
     }
 
     async fn judge_over(&self, head: &Versioned<Head>, envelope: &SealEnvelope) -> Result<(), Unwritten> {
-        let recovers = envelope.recovery().is_some();
-        let mut consumes = false;
-        match envelope.next() {
-            Next::Open { .. } => {
-                let annex = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?;
-                if let Some(resume) = annex.selected_control(ControlKind::Resume) {
-                    if !ownership::prepares_resume(
-                        matches!(&head.value, Head::Sealed { .. }), head.owner == envelope.log_ref().owner,
-                        matches!(envelope.next(), Next::Open { checkpoint: None, last_allowed: None }),
-                        matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == head.annex),
-                    ) {
-                        return Err(Ruling::Resuming.into());
-                    }
-                    self.prepare_resume_seal(envelope, resume).await?;
-                    consumes = true;
-                }
-            }
-            Next::Park { cut } => if matches!(&head.value, Head::Open { .. }) {
-                self.open_park_cut(envelope.log_ref(), head.version, cut, &envelope.annex_over(&head.annex), None).await?;
-            },
+        let consumes = match envelope.next() {
+            Next::Open { .. } => self.judge_open(head, envelope).await?,
             Next::Move { to } => {
-                // Logkeeper would fence a live writer for good before the register could refuse.
-                if !matches!(&head.value, Head::Sealed { .. }) { return Err(Cause::NotFenced.into()); }
-                // The sender names the very Move that it adopts by the whole annex, so a Move that replaced it is refused.
-                let seal = ownership::MoveSeal {
-                    names_destination: self.source.get().is_none_or(|bound| bound.served.owner == *to),
-                    keeps_annex: true,
-                    consumes: selected_move(&head.annex)?.is_some()
-                        && matches!(envelope.annex(), SealAnnex::Set(annex) if *annex == head.annex),
-                    leaves_source: head.owner != *to,
-                };
-                if !matches!(
-                    ownership::adopts(seal, true, ownership::Unchanged { annex: true, image: true }), ownership::Adoption::Adopted,
-                ) {
-                    return Err(Cause::NotFenced.into());
-                }
-                consumes = true;
+                let destination = self.source.get().is_none_or(|bound| bound.served.owner == *to);
+                Self::judge_move(head, envelope, destination, head.owner != *to)?;
+                true
             }
-            Next::End(_) => if !matches!(self.cut_source(envelope.log_ref()), CutSource::Own { .. }) {
-                let annex = envelope.annex_over(&head.annex);
-                self.check_order(envelope.log_ref(), head.version, false, &annex, envelope.recovery()).await?;
-            },
+            Next::Park { cut } => {
+                if matches!(&head.value, Head::Open { .. }) {
+                    self.open_park_cut(envelope.log_ref(), head.version, cut, &envelope.annex_over(&head.annex), None).await?;
+                }
+                false
+            }
+            Next::End(_) => {
+                self.judge_end(head, envelope).await?;
+                false
+            }
+        };
+        Self::passes(&head.annex, consumes, matches!(envelope.next(), Next::End(_)), envelope.recovery().is_some())
+    }
+
+    async fn judge_open(&self, head: &Versioned<Head>, envelope: &SealEnvelope) -> Result<bool, Unwritten> {
+        let annex = HeadAnnex::decode(&head.annex).ok_or(Cause::Corrupted)?;
+        if let Some(resume) = annex.selected_control(ControlKind::Resume) {
+            if !ownership::prepares_resume(
+                matches!(&head.value, Head::Sealed { .. }), head.owner == envelope.log_ref().owner,
+                matches!(envelope.next(), Next::Open { checkpoint: None, last_allowed: None }),
+                matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == head.annex),
+            ) {
+                return Err(Ruling::Resuming.into());
+            }
+            self.prepare_resume_seal(envelope, resume).await?;
+            return Ok(true);
         }
-        Self::passes(&head.annex, consumes, matches!(envelope.next(), Next::End(_)), recovers)
+        Ok(false)
+    }
+
+    fn judge_move(
+        head: &Versioned<Head>, envelope: &SealEnvelope, names_destination: bool, leaves_source: bool,
+    ) -> Result<(), Unwritten> {
+        // Logkeeper would fence a live writer for good before the register could refuse.
+        if !matches!(&head.value, Head::Sealed { .. }) { return Err(Cause::NotFenced.into()); }
+        let seal = ownership::MoveSeal {
+            names_destination, keeps_annex: true, leaves_source,
+            consumes: judge_w50_step::consumes_move(
+                selected_move(&head.annex)?.is_some(),
+                matches!(envelope.annex(), SealAnnex::Set(annex) if *annex == head.annex),
+            ),
+        };
+        match ownership::adopts(seal, true, ownership::Unchanged { annex: true, image: true }) {
+            ownership::Adoption::Adopted => Ok(()),
+            ownership::Adoption::Lost | ownership::Adoption::Malformed => Err(Cause::NotFenced.into()),
+        }
+    }
+
+    async fn judge_end(&self, head: &Versioned<Head>, envelope: &SealEnvelope) -> Result<(), Unwritten> {
+        if !matches!(self.cut_source(envelope.log_ref()), CutSource::Own { .. }) {
+            let annex = envelope.annex_over(&head.annex);
+            self.check_order(envelope.log_ref(), head.version, false, &annex, envelope.recovery()).await?;
+        }
+        Ok(())
     }
 
     /// Whether the control and the quarantine of the head with `annex` let a seal pass. `consumes` says that the seal is the

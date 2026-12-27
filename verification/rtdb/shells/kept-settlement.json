@@ -99,7 +99,7 @@
         "rust/crates/fold-persisted/src/history/lineage_mask.rs"
       ],
       "require": {
-        "a masked row's group is one of its own projections, once, at the row's own place (SHARD-v2 R44)": "if !projections\\.contains\\(&projection\\) \\|\\| groups\\.iter\\(\\)\\.any\\(\\|held\\| held\\.projection == projection\\)\\s*\\|\\| !rtdb_value::index_key::split_ordered_place\\(group\\.key\\(\\)\\)\\.is_some_and\\(\\|\\(at, _\\)\\| at == place\\.as_slice\\(\\)\\)"
+        "a masked row's group is one of its own projections, once, at the row's own place (SHARD-v2 R44)": "(?s)let groups = masked_groups\\(stored, &projections, &place\\)\\?;.*?fn masked_groups\\(.*?if !lineage_mask_w50_step::accept_group\\(\\s*projections\\.contains\\(&projection\\),\\s*groups\\.iter\\(\\)\\.any\\(\\|held\\| held\\.projection == projection\\),\\s*rtdb_value::index_key::split_ordered_place\\(group\\.key\\(\\)\\)\\.is_some_and\\(\\|\\(at, _\\)\\| at == place\\),\\s*\\) \\{\\s*return Err\\(invalid\\("
       }
     },
     {

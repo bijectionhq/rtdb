@@ -12,6 +12,10 @@
 //!    version it may hold, and refuses `rtdb/unit-unreadable` otherwise. Where the masks left rows of old erases in the
 //!    ledger, those are read first, and a ledger that cannot be read refuses `rtdb.erasure/erases-not-known`.
 
+#[path = "read_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w50_step;
+
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_budget::memory::MemoryBudget;
@@ -229,29 +233,7 @@ pub fn published_text_statistics_at_clock(
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     use rtdb_domain::scope::RowAccess;
 
-    if !head.meta.admits_text_statistics(&key.table, erasures) {
-        return Ok(None);
-    }
-    // An issuer's coordinates cannot certify a fork's historical text epochs.
-    // Exact summaries net the signed entries under the captured unit mask.
-    if erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty() {
-        return Ok(None);
-    }
-    if erasures.table(&key.table).is_some_and(|table| {
-        table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))
-            || table.marks().any(|(_, mark)| (mark.time, mark.version) > (system_time, at.0))
-    }) {
-        return Ok(None);
-    }
-    // Names that the masks left in the ledger are not asked for: the exact summary answers instead.
-    let later = |issuer, position| head.meta.erase_on_history(issuer, position).is_none_or(|erased_at| erased_at > at);
-    let Ok(named) = erasures.named_rows(&key.table, |left| later(left.issuer, left.position)) else { return Ok(None) };
-    if named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0))) {
-        return Ok(None);
-    }
-    let visibility = head.meta.definition_at_version(&key.table, at).and_then(|table| table.visibility.as_ref())
-        .map(|held| held.column.as_str());
-    let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
+    let Some(epochs) = admitted_text_epochs(head, erasures, key, place, system_time, at) else {
         return Ok(None);
     };
     let lineage = head.snapshot().lineage_keys();
@@ -263,6 +245,47 @@ pub fn published_text_statistics_at_clock(
         RowAccess::Hidden => return Ok(None),
     };
     epochs.select(at, clock.0, allowed, &terms, limit)
+}
+
+fn admitted_text_epochs<'a>(
+    head: &'a HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey,
+    place: &[u8], system_time: Timestamp, at: Version,
+) -> Option<&'a rtdb_text_epochs::epochs::PlaceEpochs> {
+    if !head.meta.admits_text_statistics(&key.table, erasures) {
+        return None;
+    }
+    if masks_text_statistics(erasures, key, system_time, at) || named_erase_after_cut(head, erasures, key, at) {
+        return None;
+    }
+    let visibility = head.meta.definition_at_version(&key.table, at).and_then(|table| table.visibility.as_ref())
+        .map(|held| held.column.as_str());
+    head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility))
+}
+
+fn masks_text_statistics(
+    erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, system_time: Timestamp, at: Version,
+) -> bool {
+    // An issuer's coordinates cannot certify a fork's historical text epochs.
+    // Exact summaries net the signed entries under the captured unit mask.
+    if erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty() {
+        return true;
+    }
+    erasures.table(&key.table).is_some_and(|table| {
+        table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))
+            || table.marks().any(|(_, mark)| (mark.time, mark.version) > (system_time, at.0))
+    })
+}
+
+fn named_erase_after_cut(
+    head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, at: Version,
+) -> bool {
+    // An unreadable ledger or an erase outside this history requires the exact summary.
+    let later = |issuer, position| {
+        let version = head.meta.erase_on_history(issuer, position);
+        read_w50_step::outside_cut(version.map(|v| v.0), at.0)
+    };
+    let Ok(named) = erasures.named_rows(&key.table, |left| later(left.issuer, left.position)) else { return true };
+    named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0)))
 }
 
 impl Read {

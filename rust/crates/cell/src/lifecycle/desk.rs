@@ -35,6 +35,10 @@ use rtdb_cell_registers::name::DatabaseName;
 use super::caller_step::{CallerStep, Stand, caller_step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod desk_w50_step;
+use desk_w50_step::Tag;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod desk_step;
 mod genesis;
 
@@ -239,6 +243,21 @@ pub enum LifecycleRequest {
     Extension { name: DatabaseName, pool: Pool, db: Db, order: ExtensionPayload },
 }
 
+// Extension receipts have a fixed wire tag even after the order is retired.
+const _: () = assert!(desk_w50_step::request_tag(Tag::Extension) == 22);
+
+fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
+    let bytes = serde_json::to_vec(value)
+        .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+    h.update((bytes.len() as u64).to_be_bytes());
+    h.update(bytes);
+    Ok(())
+}
+
+fn window(h: &mut Sha256, window: Option<Duration>) {
+    h.update(step::window_seconds(window.map(|window| window.as_secs())).to_be_bytes());
+}
+
 impl LifecycleRequest {
     /// The name that the fingerprint covers: the one the request binds or addresses, if it states one.
     fn stated_name(&self) -> Option<&DatabaseName> {
@@ -317,97 +336,115 @@ impl LifecycleRequest {
 
     /// Deterministic SHA-256 fingerprint of the typed request for receipt idempotence.
     fn fingerprint(&self) -> Result<[u8; 32]> {
-        fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
-            let bytes = serde_json::to_vec(value)
-                .map_err(|error| Anomaly::from_code(rtdb_cell_registers::errors::REQUEST_FINGERPRINT, error.to_string()))?;
-            h.update((bytes.len() as u64).to_be_bytes());
-            h.update(bytes);
-            Ok(())
-        }
-        fn window(h: &mut Sha256, window: Option<Duration>) {
-            h.update(step::window_seconds(window.map(|window| window.as_secs())).to_be_bytes());
-        }
         let mut h = Sha256::new();
         h.update(b"rtdb/lifecycle-request/v2\0");
-        let tag: u8 = match self {
-            Self::Create { .. } => 1,
-            Self::Fork { .. } => 2,
-            Self::Drop { .. } => 3,
-            Self::Restore { .. } => 4,
-            Self::Suspend { .. } => 5,
-            Self::Resume { .. } => 6,
-            Self::MovePool { .. } => 7,
-            Self::EditHistoryWindow { .. } => 8,
-            Self::ClearQuarantine { .. } => 9,
-            Self::SealTerminal { .. } => 11,
-            // 12 was retired with the operator's retry key for a declared loss, whose statement has its own digest.
-            // 13 was retired with the operator edit of a census declaration.
-            // Retired placed orders: 18 (split), 19 (merge), 21 (owner loss).
-            // 20 was retired with the operator switch to scoped erasure.
-            Self::Extension { .. } => 22,
+        self.fingerprint_birth(&mut h)?;
+        self.fingerprint_disposition(&mut h)?;
+        self.fingerprint_tenure(&mut h);
+        self.fingerprint_order(&mut h);
+        let custody_edep = match self {
+            Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
+            Self::Restore { custody_edep, .. } => custody_edep,
+            _ => &None,
         };
-        h.update([tag]);
+        if let Some(cover) = custody_edep {
+            h.update(b"rtdb.lifecycle/custody-edep/v1\0");
+            h.update(cover.to_be_bytes());
+        }
+        Ok(h.finalize().into())
+    }
+
+    fn fingerprint_header(&self, h: &mut Sha256, tag: Tag) {
+        h.update([desk_w50_step::request_tag(tag)]);
         if let Some(name) = self.stated_name() {
             h.update(name.as_str().as_bytes());
         }
         h.update([0]);
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
+    }
+
+    fn fingerprint_birth(&self, h: &mut Sha256) -> Result<()> {
         match self {
             Self::Create { founder, history_window, planned, custody, statement, audience, ceilings, .. } => {
+                self.fingerprint_header(h, Tag::Create);
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
-                window(&mut h, *history_window);
+                window(h, *history_window);
                 h.update([u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
-                json(&mut h, audience)?;
+                json(h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
                 if !ceilings.is_empty() {
-                    json(&mut h, ceilings)?;
+                    json(h, ceilings)?;
                 }
                 match founder {
                     FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
                         h.update([step::founder_tag(Some(*id_chosen))]);
-                        json(&mut h, stale_work_bound_micros)?;
+                        json(h, stale_work_bound_micros)?;
                     }
                     FounderProvision::Reserved(provision) => {
                         h.update([step::founder_tag(None)]);
-                        json(&mut h, provision)?;
+                        json(h, provision)?;
                     }
                 }
             }
             Self::Fork { parent, parent_db, cut_position, history_window, planned, .. } => {
+                self.fingerprint_header(h, Tag::Fork);
                 h.update(parent.as_str().as_bytes());
                 h.update([0]);
                 h.update(parent_db.0.as_bytes());
                 h.update(cut_position.0.to_be_bytes());
                 h.update(planned.0.as_bytes());
-                window(&mut h, *history_window);
+                window(h, *history_window);
             }
-            // The statement stays out: a retry may carry a later one, and the receipt keeps the first.
+            Self::Drop { .. } | Self::Restore { .. } | Self::Suspend { .. }
+            | Self::Resume { .. } | Self::MovePool { .. } | Self::EditHistoryWindow { .. }
+            | Self::ClearQuarantine { .. } | Self::SealTerminal { .. } | Self::Extension { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn fingerprint_disposition(&self, h: &mut Sha256) -> Result<()> {
+        match self {
+            // The receipt keeps the first statement, even if a retry carries a later one.
             Self::Drop { db, record, scope, lost, .. } => {
+                self.fingerprint_header(h, Tag::Drop);
                 h.update(db.0.as_bytes());
-                json(&mut h, &record.origin.caller_label)?;
-                json(&mut h, &record.origin.scope_epoch)?;
-                json(&mut h, &record.counters.abandoned)?;
-                json(&mut h, scope)?;
-                json(&mut h, lost)?;
+                json(h, &record.origin.caller_label)?;
+                json(h, &record.origin.scope_epoch)?;
+                json(h, &record.counters.abandoned)?;
+                json(h, scope)?;
+                json(h, lost)?;
             }
             Self::ClearQuarantine { db, seal, .. } => {
+                self.fingerprint_header(h, Tag::ClearQuarantine);
                 h.update(db.0.as_bytes());
                 h.update((seal.len() as u64).to_be_bytes());
                 h.update(seal);
             }
             Self::Restore { db, target, statement, .. } => {
+                self.fingerprint_header(h, Tag::Restore);
                 h.update(db.0.as_bytes());
-                json(&mut h, target)?;
-                json(&mut h, statement)?;
+                json(h, target)?;
+                json(h, statement)?;
             }
+            Self::Create { .. } | Self::Fork { .. } | Self::Suspend { .. }
+            | Self::Resume { .. } | Self::MovePool { .. } | Self::EditHistoryWindow { .. }
+            | Self::SealTerminal { .. } | Self::Extension { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn fingerprint_tenure(&self, h: &mut Sha256) {
+        match self {
             Self::Suspend { db, identity, .. } => {
+                self.fingerprint_header(h, Tag::Suspend);
                 h.update(db.0.as_bytes());
                 h.update(identity.writer_epoch.to_be_bytes());
                 h.update(&identity.retry_key);
             }
             Self::Resume { db, suspension, expected_cut, .. } => {
+                self.fingerprint_header(h, Tag::Resume);
                 h.update(db.0.as_bytes());
                 h.update(suspension.writer_epoch.to_be_bytes());
                 h.update(expected_cut.position.to_be_bytes());
@@ -421,20 +458,32 @@ impl LifecycleRequest {
                 h.update(&suspension.retry_key);
             }
             Self::MovePool { to_pool, db, route_generation, .. } => {
+                self.fingerprint_header(h, Tag::MovePool);
                 h.update(to_pool.as_str().as_bytes());
                 h.update([0]);
                 h.update(db.0.as_bytes());
                 h.update(route_generation.0.to_be_bytes());
             }
+            Self::Create { .. } | Self::Fork { .. } | Self::Drop { .. }
+            | Self::Restore { .. } | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. }
+            | Self::SealTerminal { .. } | Self::Extension { .. } => {}
+        }
+    }
+
+    fn fingerprint_order(&self, h: &mut Sha256) {
+        match self {
             Self::EditHistoryWindow { db, window: edited, .. } => {
+                self.fingerprint_header(h, Tag::EditHistoryWindow);
                 h.update(db.0.as_bytes());
                 h.update(edited.as_secs().to_be_bytes());
             }
             Self::SealTerminal { db, evidence, .. } => {
+                self.fingerprint_header(h, Tag::SealTerminal);
                 h.update(db.0.as_bytes());
                 h.update(evidence.digest());
             }
             Self::Extension { db, order, .. } => {
+                self.fingerprint_header(h, Tag::Extension);
                 h.update(db.0.as_bytes());
                 let (family, payload) = order.parts();
                 for bytes in [family.as_bytes(), payload] {
@@ -442,17 +491,10 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
+            Self::Create { .. } | Self::Fork { .. } | Self::Drop { .. }
+            | Self::Restore { .. } | Self::Suspend { .. } | Self::Resume { .. }
+            | Self::MovePool { .. } | Self::ClearQuarantine { .. } => {}
         }
-        let custody_edep = match self {
-            Self::Create { custody_edep, .. } | Self::Fork { custody_edep, .. } |
-            Self::Restore { custody_edep, .. } => custody_edep,
-            _ => &None,
-        };
-        if let Some(cover) = custody_edep {
-            h.update(b"rtdb.lifecycle/custody-edep/v1\0");
-            h.update(cover.to_be_bytes());
-        }
-        Ok(h.finalize().into())
     }
 
     /// What the database's own log and records know this restore order by. It covers the retry key, since two orders can ask

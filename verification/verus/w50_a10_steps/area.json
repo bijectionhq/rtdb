@@ -1,0 +1,173 @@
+{
+  "summary": "A wake pins the handed version, a roll keeps the prior epoch on failure, and a Drop checks deliverable counters. A terminal fork binds its frontier and time. Receipt tags and public error precedence stay stable.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/acts/wake.rs",
+    "rust/crates/cell/src/lifecycle/desk.rs",
+    "rust/crates/cell/src/lifecycle/node_heads.rs",
+    "rust/crates/cell/src/lifecycle/seats/terminal.rs",
+    "rust/crates/cell/src/lifecycle/seats/wake.rs",
+    "rust/crates/value/src/error/class.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::wake_w50_step::seat_version": "rust/crates/cell/src/lifecycle/acts/wake/wake_w50_step.rs",
+    "proof::desk_w50_step::request_tag": "rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs",
+    "proof::node_heads_w50_step::before_mark": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+    "proof::node_heads_w50_step::after_park": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+    "proof::terminal_w50_step::fork_version": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+    "proof::terminal_w50_step::published_at": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+    "proof::roll_w50_step::opening": "rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs",
+    "proof::class_w50_step::classify": "rust/crates/value/src/error/class/class_w50_step.rs",
+    "proof::laws::handoff_overrides_the_located_version": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::a_strayed_writer_keeps_the_prior_epoch": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::counter_checks_follow_the_last_delivery_opportunity": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::an_inherited_birth_cannot_substitute_for_a_published_root": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::a_published_root_supersedes_an_inherited_birth": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::receipt_tags_are_injective": "verification/verus/w50_a10_steps/laws.rs",
+    "proof::laws::the_public_detail_is_independent_of_kind": "verification/verus/w50_a10_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a10-seat-version": {
+      "defect": "Ignores the handed version when a different head was located.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/wake_w50_step.rs",
+          "find": "        Some(version) => version,",
+          "replace": "        Some(version) => located,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/wake_w50_step.rs",
+          "function": "seat_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-request-tag": {
+      "defect": "Aliases terminal seals to extension receipts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs",
+          "find": "        Tag::SealTerminal => 11,",
+          "replace": "        Tag::SealTerminal => 22,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs",
+          "function": "request_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-before-mark": {
+      "defect": "Defers the counter refusal until after relying on the suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+          "find": "    waits && !relied_on",
+          "replace": "    waits && relied_on"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+          "function": "before_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-after-park": {
+      "defect": "Refuses outstanding counters even when delivery has been abandoned.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+          "find": "    waits && serving",
+          "replace": "    waits || serving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
+          "function": "after_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-fork-version": {
+      "defect": "Substitutes the last batch for the authenticated published frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "find": "if let Some(version) = root { return version; }",
+          "replace": "if let Some(version) = root { return basis; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "function": "fork_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-published-at": {
+      "defect": "Admits a branch at a different version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "find": "if actual != expected { return false; }",
+          "replace": "if actual != expected { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs",
+          "function": "published_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-opening": {
+      "defect": "Replaces the epoch of a continuing writer with its previous epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs",
+          "find": "if let Some(epoch) = writer { return Opening::Opened(epoch); }",
+          "replace": "if let Some(epoch) = writer { return Opening::Opened(prior); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a10-classify": {
+      "defect": "Lets the general kind mask the public error detail.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/class/class_w50_step.rs",
+          "find": "        Some(class) => class,",
+          "replace": "        Some(class) => kind,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/class/class_w50_step.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

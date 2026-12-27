@@ -74,6 +74,8 @@ mod judge_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judge_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mutation_policy;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
@@ -788,14 +790,15 @@ fn declare_indexes(
             continue;
         }
         let previous = committed.def.index(&index.name);
-        if let Some(held) = committed.staged.iter().find(|held| held.definition_digest == digest && held.index == index && held.ordinal as usize == ordinal) {
-            if let Some(previous) = previous { active.push(previous.clone()); }
+        if let Some(previous) = previous { active.push(previous.clone()); }
+        if let Some(held) = committed.staged.iter().find(|held| {
+            judge_w50_step::reuse_stage(held.definition_digest == digest, held.index == index, held.ordinal, ordinal)
+        }) {
             staged.push(held.clone());
             continue;
         }
         let seed = index.bound().filter(|_| previous.and_then(IndexDef::bound).is_none())
-            .map(|bound| committed.seeded(&index.name, bound).unwrap_or(position.0));
-        if let Some(previous) = previous { active.push(previous.clone()); }
+            .map(|bound| judge_w50_step::generation(committed.seeded(&index.name, bound), position.0));
         staged.push(StagedIndex {
             index, ordinal: u32::try_from(ordinal).map_err(|_| Refusal::EvidenceUnavailable)?,
             added_columns: Vec::new(), target_expires: next.expires, definition_digest: digest,
@@ -940,167 +943,222 @@ fn take_ends(view: &impl Predecessor, writes: &mut [Write]) -> Result<(), Refusa
     Ok(())
 }
 
-fn materialize<'v, V: Predecessor>(
-    judged: &'v AtCommit<'v, V>, submit: &Submit, initial: Vec<Write>, ops: &[Mutation],
-    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
-) -> Result<BatchOutcome, Refusal> {
-    let view = judged.view;
-    let mut overlay = Overlay::new(judged);
-    let mut series = BTreeMap::new();
-    let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
-        Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
-        _ => None,
-    }).flatten().collect();
-    let mut writes = Vec::with_capacity(initial.len());
-    for (mutation, write) in initial.into_iter().enumerate() {
-        unerased(view, &closing, &write, mutation)?;
-        labelled(&overlay, &write, mutation)?;
-        append(&mut overlay, &mut writes, write)?;
+type SeriesEdits = BTreeMap<(TableName, Vec<u8>, Vec<u8>), rtdb_typed_model::instant::Reduction>;
+
+/// Evidence accumulated across operations, in submitted order.
+#[derive(Default)]
+struct BatchEffects<'v> {
+    series: SeriesEdits,
+    erased: ErasedVersions<'v>,
+    named: NamedErased,
+    adds: Vec<AddResult>,
+    erasures: Vec<[u8; 16]>,
+}
+
+/// A read-only view of the batch immediately before this mutation.
+struct MutationAt<'a, 'v, V> {
+    overlay: &'a Overlay<'v, V>,
+    closing: &'a BTreeSet<Vec<u8>>,
+    identity: BatchIdentity<'a>,
+    ordinal: u32,
+}
+
+fn check_definition_label(def: &TableDef, label: Option<&str>, mutation: usize) -> Result<(), Refusal> {
+    let invalid = || Refusal::InvalidMutation { mutation };
+    if !judge_w32_step::series_label_admitted(
+        def.instant_series(), label.map(|name| matches!(name, rtdb_typed_model::model::KEY_PREFIX | "label")),
+    ) {
+        return Err(invalid());
     }
-    let mut mutation_starts = Vec::with_capacity(ops.len());
-    let mut adds = Vec::new();
-    let mut erasures = Vec::new();
-    let mut erased = ErasedVersions::default();
-    let mut named = NamedErased::default();
-    for (mutation, op) in ops.iter().enumerate() {
-        mutation_starts.push((op, writes.len()));
-        if let Some(work) = judged.work { work.mutation_checked(); }
-        let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
-        let mut emitted = Vec::new();
+    if let Some(column) = label && column != rtdb_typed_model::model::KEY_PREFIX
+        && !accepts_column_label(def, column)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn accepts_column_label(def: &TableDef, column: &str) -> bool {
+    judge_w32_step::column_label_admitted(
+        def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary),
+        def.indexes.iter().any(|index| matches!(index.kind,
+            rtdb_typed_model::model::IndexKind::Total { on_expire: rtdb_typed_model::model::OnExpire::Fold, .. })),
+        def.indexes.iter().any(|index| matches!(&index.kind,
+            rtdb_typed_model::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
+                if !group_by.is_empty() || !sums.is_empty())),
+    )
+}
+
+fn definition_coverage(
+    op: &Mutation, committed: Option<&Defined>, def: &TableDef, mutation: usize,
+) -> Result<BTreeSet<String>, Refusal> {
+    let invalid = || Refusal::InvalidMutation { mutation };
+    let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
+    let uncovered_fields = match (op, committed) {
+        (Mutation::DefineWithCoverage { uncovered_fields, .. }, Some(current))
+            if uncovered_fields != &current.uncovered_fields => return Err(incompatible()),
+        (Mutation::DefineWithCoverage { uncovered_fields, .. }, _) => uncovered_fields.clone(),
+        (_, Some(current)) => current.uncovered_fields.clone(),
+        (_, None) => BTreeSet::new(),
+    };
+    if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
+    if rtdb_typed_model::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
+    Ok(uncovered_fields)
+}
+
+impl<'v, V: Predecessor> MutationAt<'_, 'v, V> {
+    fn emit_definition(&self, op: &Mutation, def: &TableDef, emitted: &mut Vec<Write>) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let mutation = self.ordinal as usize;
+        overlay.view.require_change(Written::EveryRow)?;
+        let visibility = match op {
+            Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
+            Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
+            _ => None,
+        };
+        let proposed = visibility.as_ref().map(|visibility| visibility.column.as_str());
+        let label = proposed.or_else(|| overlay.label_column(&def.table));
+        check_definition_label(def, label, mutation)?;
+        // The only earlier schema operation on this table can be a drop.
+        let committed = if overlay.fresh.contains(&def.table) { None } else { overlay.view.definition(&def.table)? };
+        let uncovered_fields = definition_coverage(op, committed, def, mutation)?;
+        def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
+        overlay.builds(def, mutation)?;
+        if let Some(committed) = committed {
+            if let Some((def, lineage)) = self.evolved_definition(def, committed, label, proposed)? {
+                emitted.push(Write::Define { def, lineage, visibility, uncovered_fields });
+            }
+        } else {
+            emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility, uncovered_fields });
+        }
+        Ok(())
+    }
+
+    fn evolved_definition(
+        &self, def: &TableDef, committed: &Defined, label: Option<&str>, proposed: Option<&str>,
+    ) -> Result<Option<(TableDef, Lineage)>, Refusal> {
+        let overlay = self.overlay;
+        let identity = self.identity;
+        let mutation = self.ordinal as usize;
+        let invalid = || Refusal::InvalidMutation { mutation };
+        let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
+        let current = &committed.def;
+        // Retained series changes are scoped by the visibility fixed at registration.
+        if current.instant_series() && label != overlay.label_column(&def.table) { return Err(incompatible()); }
+        let mut next = def.evolution(current).map_err(|_| incompatible())?;
+        let digest = def.digest().map_err(|_| invalid())?;
+        let staged = declare_indexes(committed, &mut next, identity.position, identity.time.0, digest)?;
+        let relabels = proposed.is_some_and(|name| overlay.label_column(&def.table) != Some(name));
+        if !judge_w32_step::redefines(next != *current, staged != committed.staged, relabels) {
+            return Ok(None);
+        }
+        let adds: BTreeSet<String> = next.columns.iter()
+            .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
+        // The put and the column addition would have the same written position.
+        if judge_w32_step::adds_behind_put(adds.len(), overlay.put.contains(&def.table)) { return Err(incompatible()); }
+        let bounds = committed.kept_bounds(&next);
+        let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged, bounds };
+        Ok(Some((next, lineage)))
+    }
+
+    fn emit_series(
+        &self, edit: &rtdb_typed_model::instant::Edit, series: &mut SeriesEdits, emitted: &mut Vec<Write>,
+    ) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let identity = self.identity;
+        let mutation = self.ordinal as usize;
+        let def = overlay.defined(&edit.table)?;
+        let invalid = || Refusal::InvalidMutation { mutation };
+        if mutation_policy::invalid_series_edit(def.instant_series(), edit.names_no_series()) { return Err(invalid()); }
+        let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
+        let column = overlay.label_column(&edit.table);
+        if judge_w32_step::series_label_strays(column == Some(rtdb_typed_model::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
+        self.check_series_labels(column, &edit, series)?;
+        if let rtdb_typed_model::instant::Op::Put(row) = &edit.op {
+            if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
+            if judge_w32_step::born_over(row.expires_micros, identity.time.0) { return Err(Refusal::Expired { mutation }); }
+            admit_removal(overlay.view.view, self.closing, &row.units, mutation)?;
+        }
+        emitted.push(Write::InstantSeries(edit));
+        Ok(())
+    }
+
+    fn check_series_labels(
+        &self, column: Option<&str>, edit: &rtdb_typed_model::instant::Edit, series: &mut SeriesEdits,
+    ) -> Result<(), Refusal> {
+        let judged = self.overlay.view;
+        let view = judged.view;
+        judged.require_write_label(Some(&edit.label))?;
+        match column {
+            Some(rtdb_typed_model::model::KEY_PREFIX) => {}
+            None => view.require_series_labels(edit, &|row| judged.writes_label(Some(&row.label)))?,
+            Some(_) => {
+                // Only subscribers to this edit's label see its removal. A change of label
+                // needs an explicit removal on the old label before the new put.
+                let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
+                let prior = series.entry(key).or_default();
+                if prior.displaces_other_label(edit) { return Err(Refusal::ProtectedRowUnreadable); }
+                view.require_series_labels(edit, &|row| prior.masks(row.at_micros) || row.label == edit.label)?;
+                prior.push(&edit.op);
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_drop(&self, table: &TableName, emitted: &mut Vec<Write>) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let mutation = self.ordinal as usize;
+        if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
+        overlay.view.require_change(Written::EveryRow)?;
+        // The new generation begins at this position, so a row put before the drop would be a row of the next table.
+        if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
+        emitted.push(Write::Drop(table.clone()));
+        Ok(())
+    }
+
+    fn emit_delete(
+        &self, table: &TableName, place: &[u8], id: &[u8], units: &BTreeSet<Vec<u8>>, emitted: &mut Vec<Write>,
+    ) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let judged = overlay.view;
+        let identity = self.identity;
+        let mutation = self.ordinal as usize;
+        let def = overlay.defined(table)?;
+        if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
+        let column = overlay.label_column(table);
+        judged.require_place_write(column, place)?;
+        let key = row_key(place, id);
+        let valid = DeleteValidTime::of(def.valid_time());
+        let stands = overlay.row(table, &key)?.is_some();
+        if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
+        // Whoever may not delete the row hears nothing of its units.
+        admit_removal(judged.view, self.closing, units, mutation)?;
+        if stands {
+            emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
+        }
+        Ok(())
+    }
+
+    fn check_retract_address(&self, table: &TableName, place: &[u8], id: &[u8]) -> Result<(), Refusal> {
+        let def = self.overlay.defined(table)?;
+        if !decision_step::retract_args_valid(
+            def.instant_series(), def.valid_time(), place.len(), id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
+        ) {
+            return Err(Refusal::InvalidMutation { mutation: self.ordinal as usize });
+        }
+        Ok(())
+    }
+
+    fn emit_removal(&self, op: &Mutation, emitted: &mut Vec<Write>) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let judged = overlay.view;
+        let identity = self.identity;
+        let mutation = self.ordinal as usize;
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => {
-                judged.require_change(Written::EveryRow)?;
-                let visibility = match op {
-                    Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
-                    Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
-                    _ => None,
-                };
-                let invalid = || Refusal::InvalidMutation { mutation };
-                let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
-                let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
-                    .or_else(|| overlay.label_column(&def.table));
-                if !judge_w32_step::series_label_admitted(
-                    def.instant_series(), label.map(|name| matches!(name, rtdb_typed_model::model::KEY_PREFIX | "label")),
-                ) {
-                    return Err(invalid());
-                }
-                if let Some(column) = label && column != rtdb_typed_model::model::KEY_PREFIX
-                    && !judge_w32_step::column_label_admitted(
-                        def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary),
-                        def.indexes.iter().any(|index| matches!(index.kind,
-                            rtdb_typed_model::model::IndexKind::Total { on_expire: rtdb_typed_model::model::OnExpire::Fold, .. })),
-                        def.indexes.iter().any(|index| matches!(&index.kind,
-                            rtdb_typed_model::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
-                                if !group_by.is_empty() || !sums.is_empty())),
-                    )
-                {
-                    return Err(invalid());
-                }
-                // The only earlier schema operation on this table can be a drop.
-                let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
-                let uncovered_fields = match (op, committed) {
-                    (Mutation::DefineWithCoverage { uncovered_fields, .. }, Some(current))
-                        if uncovered_fields != &current.uncovered_fields => return Err(incompatible()),
-                    (Mutation::DefineWithCoverage { uncovered_fields, .. }, _) => uncovered_fields.clone(),
-                    (_, Some(current)) => current.uncovered_fields.clone(),
-                    (_, None) => BTreeSet::new(),
-                };
-                if uncovered_fields.iter().any(|field| def.column(field).is_none()) { return Err(invalid()); }
-                if rtdb_typed_model::index_projection::reads_erased_field(def, &uncovered_fields) { return Err(Refusal::ErasedAggregateField); }
-                def.validate().map_err(|_| invalid())?;
-                overlay.builds(def, mutation)?;
-                match (op, committed) {
-                    (_, Some(committed)) => {
-                        let current = &committed.def;
-                        // Retained series changes are scoped by the visibility fixed at registration.
-                        if current.instant_series() && label != overlay.label_column(&def.table) { return Err(incompatible()); }
-                        let mut next = def.evolution(current).map_err(|_| incompatible())?;
-                        let digest = def.digest().map_err(|_| invalid())?;
-                        let staged = declare_indexes(committed, &mut next, identity.position, identity.time.0, digest)?;
-                        let relabels = visibility.as_ref()
-                            .is_some_and(|visibility| overlay.label_column(&def.table) != Some(visibility.column.as_str()));
-                        if judge_w32_step::redefines(next != *current, staged != committed.staged, relabels) {
-                            let adds: BTreeSet<String> = next.columns.iter()
-                                .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
-                            // The put and the column addition would have the same written position.
-                            if judge_w32_step::adds_behind_put(adds.len(), overlay.put.contains(&def.table)) { return Err(incompatible()); }
-                            let bounds = committed.kept_bounds(&next);
-                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged, bounds };
-                            emitted.push(Write::Define { def: next, lineage, visibility, uncovered_fields });
-                        }
-                    }
-                    (_, None) => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility, uncovered_fields }),
-                }
-            }
-            Mutation::InstantSeries(edit) => {
-                let def = overlay.defined(&edit.table)?;
-                let invalid = || Refusal::InvalidMutation { mutation };
-                if mutation_policy::invalid_series_edit(def.instant_series(), edit.names_no_series()) { return Err(invalid()); }
-                let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
-                let column = overlay.label_column(&edit.table);
-                if judge_w32_step::series_label_strays(column == Some(rtdb_typed_model::model::KEY_PREFIX), edit.label == edit.place) { return Err(invalid()); }
-                judged.require_write_label(Some(&edit.label))?;
-                match column {
-                    Some(rtdb_typed_model::model::KEY_PREFIX) => {}
-                    None => view.require_series_labels(&edit, &|row| judged.writes_label(Some(&row.label)))?,
-                    Some(_) => {
-                        // Only subscribers to this edit's label see its removal. A change of label
-                        // needs an explicit removal on the old label before the new put.
-                        let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
-                        let prior = series.entry(key).or_insert_with(rtdb_typed_model::instant::Reduction::default);
-                        if prior.displaces_other_label(&edit) { return Err(Refusal::ProtectedRowUnreadable); }
-                        view.require_series_labels(&edit, &|row| prior.masks(row.at_micros) || row.label == edit.label)?;
-                        prior.push(&edit.op);
-                    }
-                }
-                if let rtdb_typed_model::instant::Op::Put(row) = &edit.op {
-                    if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
-                    if judge_w32_step::born_over(row.expires_micros, identity.time.0) { return Err(Refusal::Expired { mutation }); }
-                    admit_removal(view, &closing, &row.units, mutation)?;
-                }
-                emitted.push(Write::InstantSeries(edit));
-            }
-            Mutation::DropTable { table, .. } => {
-                if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                judged.require_change(Written::EveryRow)?;
-                // The new generation begins at this position, so a row put before the drop would be a row of the next table.
-                if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
-                emitted.push(Write::Drop(table.clone()));
-            }
-            Mutation::Put { table, row } => {
-                let def = overlay.defined(table)?;
-                if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                let row = identity.row(&def, row, mutation)?;
-                if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
-                let column = overlay.label_column(table);
-                judged.require_row_write(column, &row)?;
-                judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
-                overlay.searchable(table, &def, &row, mutation)?;
-                emitted.push(Write::Put { table: table.clone(), row });
-            }
-            Mutation::Delete { table, place, id, units } => {
-                let def = overlay.defined(table)?;
-                if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
-                let column = overlay.label_column(table);
-                judged.require_place_write(column, place)?;
-                let key = row_key(place, id);
-                let valid = DeleteValidTime::of(def.valid_time());
-                let stands = overlay.row(table, &key)?.is_some();
-                if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
-                // Whoever may not delete the row hears nothing of its units.
-                admit_removal(view, &closing, units, mutation)?;
-                if stands {
-                    emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
-                }
-            }
+            Mutation::Delete { table, place, id, units } => self.emit_delete(table, place, id, units, emitted)?,
             Mutation::Retract { table, place, id, from, to, units } => {
-                let def = overlay.defined(table)?;
+                self.check_retract_address(table, place, id)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
-                if !decision_step::retract_args_valid(
-                    def.instant_series(), def.valid_time(), place.len(), id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
-                ) {
-                    return Err(invalid());
-                }
                 let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
                 let column = overlay.label_column(table);
                 judged.require_place_write(column, place)?;
@@ -1115,119 +1173,241 @@ fn materialize<'v, V: Predecessor>(
                         intervals.insert(overlap);
                     }
                 }
-                admit_removal(view, &closing, units, mutation)?;
+                admit_removal(judged.view, self.closing, units, mutation)?;
                 emitted.extend(intervals.into_iter().map(|valid| Write::Delete {
                     table: table.clone(), key: key.clone(), valid: DeleteValidTime::Interval(valid), units: units.clone(),
                 }));
             }
+            // Fences are judged before the arm, unique conditions against the final overlay.
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn counter_row(&self, d: &rtdb_typed_model::submit::AtomicAdd) -> Result<Row, Refusal> {
+        let overlay = self.overlay;
+        let judged = overlay.view;
+        let mutation = self.ordinal as usize;
+        let def = overlay.defined(&d.table)?;
+        if mutation_policy::invalid_delta_address(
+            def.instant_series(), d.place.len(), d.id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
+        )
+        {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
+        int64_column(&def, &d.column, mutation)?;
+        let governed = overlay.label_column(&d.table);
+        if let Some(column) = governed {
+            judged.clear_point(column, &d.place)?;
+            judged.require_place_write(governed, &d.place)?;
+        }
+        let row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
+            .ok_or(Refusal::CounterBound { mutation })?;
+        judged.require_row_write(governed, &row)?;
+        Ok(row)
+    }
+
+    fn emit_row(&self, op: &Mutation, adds: &mut Vec<AddResult>, emitted: &mut Vec<Write>) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let judged = overlay.view;
+        let identity = self.identity;
+        let ordinal = self.ordinal;
+        let mutation = ordinal as usize;
+        match op {
+            Mutation::Put { table, row } => {
+                let def = overlay.defined(table)?;
+                if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
+                let row = identity.row(&def, row, mutation)?;
+                if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
+                let column = overlay.label_column(table);
+                judged.require_row_write(column, &row)?;
+                judged.require_replaced_writes(column, &row, || Ok(overlay.slices(table, &row.key())?.into_owned()))?;
+                overlay.searchable(table, &def, &row, mutation)?;
+                emitted.push(Write::Put { table: table.clone(), row });
+            }
             Mutation::AtomicAdd(d) => {
-                let def = overlay.defined(&d.table)?;
-                if mutation_policy::invalid_delta_address(
-                    def.instant_series(), d.place.len(), d.id.len(), rtdb_typed_model::model::MAX_KEY_BYTES,
-                )
-                {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-                int64_column(&def, &d.column, mutation)?;
-                let governed = overlay.label_column(&d.table);
-                if let Some(column) = governed {
-                    judged.clear_point(column, &d.place)?;
-                    judged.require_place_write(governed, &d.place)?;
-                }
-                let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
-                    .ok_or(Refusal::CounterBound { mutation })?;
-                judged.require_row_write(governed, &row)?;
-                unclosed(view, &closing, &row.units, mutation)?;
+                let mut row = self.counter_row(d)?;
+                let (min, max) = judge_w50_step::delta_limits(d.min, d.max);
+                unclosed(judged.view, self.closing, &row.units, mutation)?;
                 let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {
                     return Err(Refusal::CounterType { mutation });
                 };
-                *value = required_sum(*value, d.delta, d.min.unwrap_or(i64::MIN), d.max.unwrap_or(i64::MAX), mutation)?;
+                *value = required_sum(*value, d.delta, min, max, mutation)?;
                 emitted.push(Write::Put { table: d.table.clone(), row });
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: d.delta });
             }
-            Mutation::Erase(erase) => {
-                // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if view.has_open_ancestor()
-                    || erase.requested_at.is_some_and(|requested| requested > identity.time)
-                {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-                // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
-                // slice; every other version of their rows stays as it was, history included.
-                let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
-                // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
-                for source in erased.carrying(view, &erase.units)? {
-                    let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
-                    versions.insert(source.version);
-                    units.extend(source.units.intersection(&erase.units).cloned());
-                }
-                for ((table, key), (versions, units)) in rows {
-                    let current = overlay.stored(&table, &key)?;
-                    if let Some(row) = &current {
-                        judged.require_visible(&table, row)?;
-                    }
-                    if !named.adds(&table, &key, &versions, &units) { continue; }
-                    let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
-                    emitted.push(Write::Erase {
-                        table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
-                        expiries: BTreeSet::new(),
-                    });
-                }
-                erasures.push(erasure_id(identity.position, ordinal));
-            }
-            Mutation::ActivateIndexStage(expiry) => {
-                let Some(current) = view.definition(&expiry.table)? else { continue; };
-                let Some(held) = current.staged.first() else { continue; };
-                if &held.activation(&expiry.table).map_err(|_| Refusal::EvidenceUnavailable)? != expiry { continue; }
-                let mut bounds = current.bounds.clone();
-                for stage in &current.staged {
-                    for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
-                        if !view.coverage(&expiry.table, &projection.identity())?.complete() {
-                            return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
-                        }
-                    }
-                    if let Some(seed) = stage.seed {
-                        if !bounds::seed_row(judged, &expiry.table, &stage.index.name, seed)?.whole {
-                            return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
-                        }
-                        bounds.insert(stage.index.name.clone(), seed);
-                    }
-                }
-                let def = current.activated_definition().ok_or(Refusal::EvidenceUnavailable)?;
-                emitted.push(Write::Define {
-                    def,
-                    lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged: Vec::new(), bounds },
-                    visibility: None,
-                    uncovered_fields: current.uncovered_fields.clone(),
-                });
-            }
-            Mutation::AddOwnerCounter(add) => {
-                if !decision_step::owner_counter_add_valid(add.valid(), identity.time.0, add.key.window_end_micros) {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-            }
-            Mutation::SettleOwnerCounter(settlement) => {
-                if !decision_step::owner_counter_settle_valid(settlement.valid(), submit.ops.len()) {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-            }
-            Mutation::SetGlobal { key, value_digest } => {
-                if !decision_step::set_global_key_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
-                    return Err(Refusal::InvalidMutation { mutation });
-                }
-                emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
-            }
-            Mutation::RequireUnique(_) | Mutation::Fence(_) => {}
-            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) =>
-                return Err(Refusal::InvalidMutation { mutation }),
+            _ => self.emit_removal(op, emitted)?,
         }
+        Ok(())
+    }
+
+    fn emit_erase(
+        &self, erase: &rtdb_typed_model::submit::EraseUnits, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
+    ) -> Result<(), Refusal> {
+        let overlay = self.overlay;
+        let judged = overlay.view;
+        let view = judged.view;
+        let BatchEffects { erased, named, erasures, .. } = effects;
+        // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
+        if !judge_w50_step::erase_allowed(view.has_open_ancestor(), erase.requested_at.map(|at| at.0), self.identity.time.0) {
+            return Err(Refusal::InvalidMutation { mutation: self.ordinal as usize });
+        }
+        // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
+        // slice; every other version of their rows stays as it was, history included.
+        let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
+        // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
+        for source in erased.carrying(view, &erase.units)? {
+            let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
+            versions.insert(source.version);
+            units.extend(source.units.intersection(&erase.units).cloned());
+        }
+        for ((table, key), (versions, units)) in rows {
+            let current = overlay.stored(&table, &key)?;
+            if let Some(row) = &current {
+                judged.require_visible(&table, row)?;
+            }
+            if !named.adds(&table, &key, &versions, &units) { continue; }
+            let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
+            emitted.push(Write::Erase {
+                table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
+                expiries: BTreeSet::new(),
+            });
+        }
+        erasures.push(erasure_id(self.identity.position, self.ordinal));
+        Ok(())
+    }
+
+    fn emit_activation(
+        &self, expiry: &rtdb_domain::typed_tables::IndexActivation, emitted: &mut Vec<Write>,
+    ) -> Result<(), Refusal> {
+        let judged = self.overlay.view;
+        let view = judged.view;
+        let Some(current) = view.definition(&expiry.table)? else { return Ok(()); };
+        let Some(held) = current.staged.first() else { return Ok(()); };
+        if &held.activation(&expiry.table).map_err(|_| Refusal::EvidenceUnavailable)? != expiry { return Ok(()); }
+        let bounds = activation_bounds(judged, current, &expiry.table)?;
+        let def = current.activated_definition().ok_or(Refusal::EvidenceUnavailable)?;
+        emitted.push(Write::Define {
+            def,
+            lineage: Lineage::Evolves { added: current.added.clone(), adds: BTreeSet::new(), staged: Vec::new(), bounds },
+            visibility: None,
+            uncovered_fields: current.uncovered_fields.clone(),
+        });
+        Ok(())
+    }
+
+    fn emit(
+        &self, op: &Mutation, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
+    ) -> Result<(), Refusal> {
+        match op {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } =>
+                self.emit_definition(op, def, emitted),
+            Mutation::InstantSeries(edit) => self.emit_series(edit, &mut effects.series, emitted),
+            Mutation::DropTable { table, .. } => self.emit_drop(table, emitted),
+            Mutation::Erase(erase) => self.emit_erase(erase, effects, emitted),
+            Mutation::ActivateIndexStage(expiry) => self.emit_activation(expiry, emitted),
+            _ => self.emit_row(op, &mut effects.adds, emitted),
+        }
+    }
+}
+
+fn activation_bounds<V: Predecessor>(
+    judged: &AtCommit<'_, V>, current: &Defined, table: &TableName,
+) -> Result<BTreeMap<String, u64>, Refusal> {
+    let view = judged.view;
+    let mut bounds = current.bounds.clone();
+    for stage in &current.staged {
+        for projection in rtdb_typed_model::index_projection::staged_projections(&current.def, stage) {
+            if !view.coverage(table, &projection.identity())?.complete() {
+                return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+            }
+        }
+        if let Some(seed) = stage.seed {
+            if !bounds::seed_row(judged, table, &stage.index.name, seed)?.whole {
+                return Err(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early));
+            }
+            bounds.insert(stage.index.name.clone(), seed);
+        }
+    }
+    Ok(bounds)
+}
+
+fn emit_request<'v, V: Predecessor>(
+    at: &MutationAt<'_, 'v, V>, op: &Mutation, submit: &Submit, effects: &mut BatchEffects<'v>, emitted: &mut Vec<Write>,
+) -> Result<(), Refusal> {
+    let mutation = at.ordinal as usize;
+    let valid = match op {
+        Mutation::AddOwnerCounter(add) =>
+            decision_step::owner_counter_add_valid(add.valid(), at.identity.time.0, add.key.window_end_micros),
+        Mutation::SettleOwnerCounter(settlement) =>
+            decision_step::owner_counter_settle_valid(settlement.valid(), submit.ops.len()),
+        Mutation::SetGlobal { key, value_digest } => {
+            if !decision_step::set_global_key_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
+                return Err(Refusal::InvalidMutation { mutation });
+            }
+            emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
+            true
+        }
+        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) => false,
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+        | Mutation::InstantSeries(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::ActivateIndexStage(_)
+        | Mutation::Put { .. } | Mutation::AtomicAdd(_) | Mutation::Delete { .. } | Mutation::Retract { .. }
+        | Mutation::RequireUnique(_) | Mutation::Fence(_) => return at.emit(op, effects, emitted),
+    };
+    if !valid { return Err(Refusal::InvalidMutation { mutation }); }
+    Ok(())
+}
+
+fn closing_units(ops: &[Mutation]) -> BTreeSet<Vec<u8>> {
+    ops.iter().filter_map(|op| match op {
+        Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+        _ => None,
+    }).flatten().collect()
+}
+
+fn initial_writes<V: Predecessor>(
+    overlay: &mut Overlay<'_, V>, closing: &BTreeSet<Vec<u8>>, initial: Vec<Write>,
+) -> Result<Vec<Write>, Refusal> {
+    let mut writes = Vec::with_capacity(initial.len());
+    for (mutation, write) in initial.into_iter().enumerate() {
+        unerased(overlay.view.view, closing, &write, mutation)?;
+        labelled(overlay, &write, mutation)?;
+        append(overlay, &mut writes, write)?;
+    }
+    Ok(writes)
+}
+
+fn materialize<'v, V: Predecessor>(
+    judged: &'v AtCommit<'v, V>, submit: &Submit, initial: Vec<Write>, ops: &[Mutation],
+    identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
+) -> Result<BatchOutcome, Refusal> {
+    let view = judged.view;
+    let mut overlay = Overlay::new(judged);
+    let closing = closing_units(ops);
+    let mut writes = initial_writes(&mut overlay, &closing, initial)?;
+    let mut effects = BatchEffects::default();
+    let mut mutation_starts = Vec::with_capacity(ops.len());
+    for (mutation, op) in ops.iter().enumerate() {
+        mutation_starts.push((op, writes.len()));
+        if let Some(work) = judged.work { work.mutation_checked(); }
+        let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
+        let mut emitted = Vec::new();
+        let at = MutationAt { overlay: &overlay, closing: &closing, identity, ordinal };
+        emit_request(&at, op, submit, &mut effects, &mut emitted)?;
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted {
             unerased(view, &closing, &write, mutation)?;
             append(&mut overlay, &mut writes, write)?;
         }
     }
-    let mut changed_holders = ChangedHolders::of(&overlay);
+    check_mandatory(&overlay, ops)?;
+    take_ends(view, &mut writes)?;
+    let rows_owed = defer_erases(view, &mut writes, &mut mutation_starts, effects.erasures.len())?;
+    finish_batch(overlay, submit, ops, identity.position, writes, mutation_starts, effects, rows_owed, reclaims)
+}
+
+fn check_mandatory<V: Predecessor>(overlay: &Overlay<'_, V>, ops: &[Mutation]) -> Result<(), Refusal> {
+    let mut changed_holders = ChangedHolders::of(overlay);
     let mandatory = ops.iter().enumerate().filter_map(|(mutation, op)| match op {
         Mutation::RequireUnique(condition) => Some((condition, mutation)),
         _ => None,
@@ -1235,16 +1415,20 @@ fn materialize<'v, V: Predecessor>(
     // The first mandatory condition that lacks evidence asks for that of every condition up to one that is refused.
     let unique = UniqueChecks::of(&mut changed_holders, mandatory, |check| matches!(check, Checked::Duplicate | Checked::Refused));
     match arm::mandatory(&unique.checks) {
-        Together::Hold => {}
-        Together::Unread => return Err(Refusal::UniqueUnread(unique.unread)),
-        Together::Duplicate | Together::Refused => return Err(unique.cause.unwrap_or(Refusal::EvidenceUnavailable)),
+        Together::Hold => Ok(()),
+        Together::Unread => Err(Refusal::UniqueUnread(unique.unread)),
+        Together::Duplicate | Together::Refused => Err(unique.cause.unwrap_or(Refusal::EvidenceUnavailable)),
     }
-    take_ends(view, &mut writes)?;
+}
+
+fn defer_erases(
+    view: &impl Predecessor, writes: &mut Vec<Write>, mutation_starts: &mut [(&Mutation, usize)], erasures: usize,
+) -> Result<usize, Refusal> {
     // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
-    let left = if mutation_policy::splits_erase(view.erases_in_parts(), erasures.len()) {
+    let left = if mutation_policy::splits_erase(view.erases_in_parts(), erasures) {
         crate::erase::parts::leave(
-            &mut writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
+            writes, mutation_starts.iter_mut().map(|(_, start)| start), crate::erase::parts::ERASE_PART_BYTES,
             |table, key| view.unnamed_versions(table, key),
         )
     } else {
@@ -1254,6 +1438,16 @@ fn materialize<'v, V: Predecessor>(
     if writes.iter().any(|write| matches!(write, Write::Erase { table, key, .. } if view.unnamed_versions(table, key) != 0)) {
         return Err(Refusal::EvidenceUnavailable);
     }
+    Ok(left.map_or(0, |left| left.versions))
+}
+
+fn finish_batch<V: Predecessor>(
+    overlay: Overlay<'_, V>, submit: &Submit, ops: &[Mutation], position: Version,
+    mut writes: Vec<Write>, mutation_starts: Vec<(&Mutation, usize)>, effects: BatchEffects<'_>,
+    rows_owed: usize, reclaims: &mut bounds::Reclaims,
+) -> Result<BatchOutcome, Refusal> {
+    let judged = overlay.view;
+    let BatchEffects { adds, erasures, .. } = effects;
     // Maintenance writes have no submitted ordinal.
     let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
@@ -1263,7 +1457,7 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(ended);
     // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
-        writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, position: identity.position,
+        writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, position,
         seed: submit.bound_seed(),
         removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| op.answers(Ask::Erase)),
     };
@@ -1274,7 +1468,7 @@ fn materialize<'v, V: Predecessor>(
     };
     writes.extend(bounded);
     Ok(BatchOutcome::Writes {
-        writes, adds, erasures, rows_owed: left.map_or(0, |left| left.versions),
+        writes, adds, erasures, rows_owed,
     })
 }
 

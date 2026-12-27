@@ -2,6 +2,10 @@
 //!
 //! No `async`, no IO, and no `why`/`Explanation`/`PathStep`.
 
+#[path = "reach_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reach_w50_step;
+
 #[path = "reach_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
@@ -152,47 +156,12 @@ pub fn reach(
     let mut members = Vec::new();
     let first = member_id(&mut members, &mut ids, start);
     // The walk runs over integer ids, each an index into `members`.
-    let (seen, reader) = reach_walk::walk(first, Seen { members, ids, readings: Readings::default() }, |mut seen, id, visited| {
+    let (seen, reader) = reach_walk::walk(first, Seen { members, ids, readings: Readings::default() }, |seen, id, visited| {
         // An id the walk never interned cannot be judged: refuse rather than call the object unreached.
-        let Some(&member) = usize::try_from(id).ok().and_then(|index| seen.members.get(index)) else {
+        let Some(&member) = reach_w50_step::member_index(id, seen.members.len()).and_then(|index| seen.members.get(index)) else {
             return Err(MissingEvidence::MemberRoots(start));
         };
-        // A member's birth edges are projected together with its roots, so a member with no projected roots is
-        // missing evidence even when the readers exclude its own roots.
-        let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
-        let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
-        let all_roots: &BTreeSet<CatalogRoot> = read_roots;
-        let roots = match readers.counted(member, evidence.disposed.contains(&member)) {
-            Counted::ForkPins => evidence.fork_pins.get(&member),
-            Counted::Nothing => None,
-            Counted::All => Some(all_roots),
-        };
-        if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
-            return Ok((seen, Met::Reader(member)));
-        }
-        // A successor that was visited is named all the same, because the order holds between it and this member too.
-        let mut relatives = Relatives::default();
-        let mut successors = Vec::new();
-        if let Some(incoming) = evidence.incoming_birth.get(&member) {
-            let parent = member_id(&mut seen.members, &mut seen.ids, incoming.database);
-            if kernel_step::is_visited(visited, parent) || evidence.birth_may_share(incoming.root, key)? {
-                relatives.parent = Some(incoming.database);
-                successors.push(parent);
-            }
-        }
-        for child in outgoing.iter() {
-            let id = member_id(&mut seen.members, &mut seen.ids, child.database);
-            if kernel_step::is_visited(visited, id) || evidence.birth_may_share(child.root, key)? {
-                relatives.children.push(child.database);
-                successors.push(id);
-            }
-        }
-        for &child in evidence.births_without_catalog.get(&member).into_iter().flatten() {
-            relatives.children.push(child);
-            successors.push(member_id(&mut seen.members, &mut seen.ids, child));
-        }
-        seen.readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
-        Ok((seen, Met::Onward(successors)))
+        visit_member(evidence, seen, member, visited, key, readers)
     })?;
     if reader.is_some() {
         return Ok(reader);
@@ -201,6 +170,55 @@ pub fn reach(
         Again::Settled => Ok(None),
         Again::Visit(due) | Again::List(due) | Again::Read(due) => Err(MissingEvidence::MemberRoots(due.first().copied().unwrap_or(start))),
     }
+}
+
+fn visit_member(
+    evidence: &ReachEvidence, mut seen: Seen, member: Uuid, visited: &[u64], key: &ObjectKey, readers: ReachReaders,
+) -> Result<(Seen, Met<Uuid>), MissingEvidence> {
+    // A member's birth edges are projected together with its roots, so a member with no projected roots is
+    // missing evidence even when the readers exclude its own roots.
+    let read_roots = evidence.member_roots.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
+    let outgoing = evidence.outgoing_births.get(&member).ok_or(MissingEvidence::MemberRoots(member))?;
+    let all_roots: &BTreeSet<CatalogRoot> = read_roots;
+    let roots = match readers.counted(member, evidence.disposed.contains(&member)) {
+        Counted::ForkPins => evidence.fork_pins.get(&member),
+        Counted::Nothing => None,
+        Counted::All => Some(all_roots),
+    };
+    if let Some(roots) = roots && evidence.roots_reach(roots, key)? {
+        return Ok((seen, Met::Reader(member)));
+    }
+    let (mut relatives, mut successors) = follow_births(evidence, &mut seen, member, visited, key, outgoing)?;
+    for &child in evidence.births_without_catalog.get(&member).into_iter().flatten() {
+        relatives.children.push(child);
+        successors.push(member_id(&mut seen.members, &mut seen.ids, child));
+    }
+    seen.readings.record(member, Reading::of(evidence.word(member), read_roots, outgoing), relatives);
+    Ok((seen, Met::Onward(successors)))
+}
+
+fn follow_births(
+    evidence: &ReachEvidence, seen: &mut Seen, member: Uuid, visited: &[u64], key: &ObjectKey,
+    outgoing: &[BirthReference],
+) -> Result<(Relatives, Vec<u64>), MissingEvidence> {
+    // A successor that was visited is named all the same, because the order holds between it and this member too.
+    let mut relatives = Relatives::default();
+    let mut successors = Vec::new();
+    if let Some(incoming) = evidence.incoming_birth.get(&member) {
+        let parent = member_id(&mut seen.members, &mut seen.ids, incoming.database);
+        if kernel_step::is_visited(visited, parent) || evidence.birth_may_share(incoming.root, key)? {
+            relatives.parent = Some(incoming.database);
+            successors.push(parent);
+        }
+    }
+    for child in outgoing.iter() {
+        let id = member_id(&mut seen.members, &mut seen.ids, child.database);
+        if kernel_step::is_visited(visited, id) || evidence.birth_may_share(child.root, key)? {
+            relatives.children.push(child.database);
+            successors.push(id);
+        }
+    }
+    Ok((relatives, successors))
 }
 
 /// What the visits of a walk know together.

@@ -5,6 +5,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retirement_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retirement_w50_step;
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
@@ -478,14 +480,18 @@ impl UnitStore {
                 Barred::Closed => closed_name(object),
                 Barred::Conflict => Error::ConflictingObject(object.to_string()),
             })?;
-            let bytes = stored(bytes);
-            let mount = self.admission_mount();
-            let installed = match tag {
-                None => matches!(mount.create(&key, bytes).await?, CreateOutcome::Created(_)),
-                Some(tag) => matches!(mount.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if installed { return Ok(()); }
+            let write = retirement_w50_step::write(tag, stored(bytes));
+            if self.install_admission(&key, write).await? { return Ok(()); }
         }
+    }
+
+    async fn install_admission(&self, key: &ObjectKey, write: retirement_w50_step::Write<Tag, Bytes>) -> StorageResult<bool> {
+        use retirement_w50_step::Write;
+        let mount = self.admission_mount();
+        Ok(match write {
+            Write::Create(bytes) => matches!(mount.create(key, bytes).await?, CreateOutcome::Created(_)),
+            Write::Replace(tag, bytes) => matches!(mount.replace(key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        })
     }
 
     pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {

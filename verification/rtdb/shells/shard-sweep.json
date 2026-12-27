@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "the author derives the automatic-expiry delta of the rows it stages and of the versions it erases, one shard or many (SHARD-v2 R69)": "let\\s+expiries\\s*=\\s*matches!\\(text_writes,\\s*RecordTextWrites::Author\\)\\s*\\.then\\(\\|\\|\\s*crate::typed::derive::ExpiryChanges::beside\\(&mut automatic_expiries,\\s*&masked\\)\\);\\s*let index = crate::index_settlement::settle_write\\(&write,\\s*cut\\.basis\\.position\\(\\),\\s*histories,\\s*base,\\s*&mut\\s+meta,\\s*text_erase,\\s*publication,\\s*expiries\\)\\?;"
+        "the author derives the automatic-expiry delta of the rows it stages and of the versions it erases, one shard or many (SHARD-v2 R69)": "let expiries = matches!\\(text_writes, RecordTextWrites::Author\\)\\s*\\.then\\(\\|\\| crate::typed::derive::ExpiryChanges::beside\\(&mut automatic_expiries, masked\\)\\);\\s*let index = crate::index_settlement::settle_write\\(write, cut\\.basis\\.position\\(\\), histories, base, meta, text_erase, publication, expiries\\)\\?;"
       }
     },
     {

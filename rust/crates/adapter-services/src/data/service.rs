@@ -25,6 +25,9 @@ mod call_step;
 mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
+#[path = "service_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_w50_step;
 #[path = "service_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_w45_step;
@@ -1828,7 +1831,7 @@ impl RtdbService {
         for right in rights.iter() {
             self.admit(&admitted, &name, right)?;
         }
-        let (mut call, held) = match self.writer(&admitted, &name, writer_epoch, opens).await? {
+        let (call, held) = match self.writer(&admitted, &name, writer_epoch, opens).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay_to_peer(peer).await?;
@@ -1839,24 +1842,31 @@ impl RtdbService {
             }
         };
         let _held = held;
-        let binding = run(&admitted, call.bind_submit_writer(), relay_effect(Verb::Transact)).await?.map_err(pre)?;
+        self.local_batch(&admitted, call, first_decoded, deadline).await
+    }
+
+    async fn local_batch(
+        &self, admitted: &Admitted, mut call: WriteCall, first_decoded: DecodedSubmit, deadline: Option<Tick>,
+    ) -> Result<Result<Response<v1::BatchReceipt>, WriteStatus>, Status> {
+        let binding = run(admitted, call.bind_submit_writer(), relay_effect(Verb::Transact)).await?.map_err(pre)?;
         let database = Arc::clone(call.database());
         let session = verbs::SubmitSession::new(binding);
         let (decided, mut progress) = tokio::sync::oneshot::channel();
         let submitted = session.submit(first_decoded, |writer, order| {
             call.submit(writer, order, Box::new(move |place| drop(decided.send(place))))
         });
-        let result = run_until(&admitted, self.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Transact)).await;
+        let result = run_until(admitted, self.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Transact)).await;
         let submitted = match result.and_then(|answer| answer) {
             Ok(answer) => answer,
             Err(status) => return Ok(Err(WriteStatus::unsettled(status))),
         };
-        if let Err(status) = self.check_handed(&admitted, &database).await { return Ok(Err(status)); }
-        let publication = progress.try_recv().ok().map(|decided| proto::Decided {
+        if let Err(status) = self.check_handed(admitted, &database).await { return Ok(Err(status)); }
+        let (terminal, publication) = service_w50_step::receipt_parts(submitted.reply, progress.try_recv());
+        let publication = publication.map(|decided| proto::Decided {
             position: decided.position,
             generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(decided.generation)),
         });
-        Ok(Ok(Response::new(v1::BatchReceipt { publication, terminal: Some(submitted.reply) })))
+        Ok(Ok(Response::new(v1::BatchReceipt { publication, terminal })))
     }
 
     async fn transact(&self, request: Request<v1::TransactRequest>) -> Result<Response<v1::Receipt>, Status> {

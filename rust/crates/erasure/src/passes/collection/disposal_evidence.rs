@@ -1,5 +1,8 @@
 //! Storage projection for the reclamation kernel's disposal decision.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_evidence_w50_step;
+
 use super::{Reclamation, lineage};
 use crate::passes::collector::{RuledDrop, RuledDrops};
 use rtdb_blob::key::ObjectKey;
@@ -758,16 +761,7 @@ impl DisposalInventory {
     }
 }
 
-/// When the sweep deletes the names of a directory.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SweptWith {
-    /// With the objects and claims, each once nothing reaches it.
-    Objects,
-    /// After every patch, since a patch that stays is read through them.
-    Progress,
-    /// Each patch once no fork follows it.
-    Ledger,
-}
+use disposal_evidence_w50_step::SweptWith;
 
 macro_rules! every_family {
     ($($family:ident),+ $(,)?) => {
@@ -783,22 +777,32 @@ every_family!(Object, CatalogPage, EraseLedger, EraseProgress, ErasurePatch, Ada
 /// The directories of `family` that the disposal sweep of `database` is responsible for. Each belongs to `database` alone, so
 /// the sweep is handed no other database's object.
 fn swept_directories(family: KeyFamily, domain: &str, database: Uuid) -> Result<(SweptWith, Vec<ScopedObjectPath>)> {
-    Ok(match family {
-        // A file's name is an address and says nothing of a database. The records of its root and its retirement lead to it.
-        KeyFamily::Object => (SweptWith::Objects, vec![]),
-        // The steps that end the lineage's edges and birth records remove them. The receipts among them stay.
-        KeyFamily::ManifestOfIds => (SweptWith::Objects, vec![]),
-        KeyFamily::CatalogPage => (SweptWith::Objects, vec![ScopedObjectPath::catalog("catalog", database)?]),
-        KeyFamily::WrappedTokenKey => (SweptWith::Objects, vec![ScopedObjectPath::new("~rtdb-v1", database)?]),
-        KeyFamily::RootOfPositions => (SweptWith::Objects, vec![ScopedObjectPath::hyphenated("db", database)?]),
-        KeyFamily::AdapterEvidence => (SweptWith::Objects, vec![rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?]),
-        KeyFamily::HeldAnswer => (SweptWith::Objects, vec![rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?]),
-        KeyFamily::CollectionOfNames => (SweptWith::Objects, CollectionKind::ALL.iter()
+    let with = disposal_evidence_w50_step::sweep_phase(
+        matches!(family, KeyFamily::ErasurePatch),
+        matches!(family, KeyFamily::EraseLedger | KeyFamily::EraseProgress),
+    );
+    let directories = match family {
+        KeyFamily::EraseLedger => Vec::from(rtdb_erase_ledger::erase_ledger::prefixes(domain, database)?),
+        KeyFamily::EraseProgress => vec![crate::progress::EraseProgressRecords::issuer_prefix(domain, database)?],
+        KeyFamily::ErasurePatch => vec![crate::passes::erasure::patch_prefix(domain, database)?],
+        KeyFamily::CollectionOfNames => CollectionKind::ALL.iter()
             .filter(|kind| kind.on_disposal() == OnDisposal::Swept)
-            .map(|kind| Ok(kind.of(database)?)).collect::<Result<_>>()?),
-        KeyFamily::EraseLedger => (SweptWith::Progress, Vec::from(rtdb_erase_ledger::erase_ledger::prefixes(domain, database)?)),
-        KeyFamily::EraseProgress => (SweptWith::Progress, vec![crate::progress::EraseProgressRecords::issuer_prefix(domain, database)?]),
-        KeyFamily::ErasurePatch => (SweptWith::Ledger, vec![crate::passes::erasure::patch_prefix(domain, database)?]),
+            .map(|kind| Ok(kind.of(database)?)).collect::<Result<_>>()?,
+        other => object_directory(other, domain, database)?.into_iter().collect(),
+    };
+    Ok((with, directories))
+}
+
+fn object_directory(family: KeyFamily, domain: &str, database: Uuid) -> Result<Option<ScopedObjectPath>> {
+    Ok(match family {
+        KeyFamily::CatalogPage => Some(ScopedObjectPath::catalog("catalog", database)?),
+        KeyFamily::WrappedTokenKey => Some(ScopedObjectPath::new("~rtdb-v1", database)?),
+        KeyFamily::RootOfPositions => Some(ScopedObjectPath::hyphenated("db", database)?),
+        KeyFamily::AdapterEvidence => Some(rtdb_reclaim_ledger::receipt_seals::prefix(domain, database)?),
+        KeyFamily::HeldAnswer => Some(rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(database)?),
+        // Addresses and lineage records have no database directory. The other families have dedicated sweeps.
+        KeyFamily::Object | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames
+        | KeyFamily::EraseLedger | KeyFamily::EraseProgress | KeyFamily::ErasurePatch => None,
     })
 }
 

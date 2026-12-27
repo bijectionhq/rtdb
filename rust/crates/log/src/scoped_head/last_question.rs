@@ -13,6 +13,11 @@ use super::register::Unwritten;
 use super::*;
 use crate::{database_scope::DatabaseLog, lost_end::LossRecord, unread::UndecidedOn};
 
+#[path = "last_question_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod last_question_w50_step;
+use last_question_w50_step::Answer;
+
 struct Asker {
     id: u64,
     key: String,
@@ -70,18 +75,32 @@ impl ScopedHeadRegisters {
         if next.head.unrooted_segment().is_none() { return Ok(()); }
         let asker = self.asking().entries.iter().find(|asker| asker.key == key).map(|asker| (asker.id, asker.log.clone()));
         let (Some((id, log)), Head::Open { genesis, .. }) = (asker, &head.head) else { return Err(Cause::InvalidBasis.into()) };
+        let from = self.loss_start(&log, genesis, next).await?;
+        let reply = log.account_replaced(genesis, from, &[]).await.map(|result| {
+            result.map_err(|undecided| (undecided.waits == UndecidedOn::Copy, undecided.through))
+        });
+        let refusal = match last_question_w50_step::answer(reply) {
+            Answer::Proven => return Ok(()),
+            Answer::Needed(through) => Cause::Needed { through: Lsn(through) },
+            Answer::Unreachable => Cause::Unreachable,
+        };
+        self.record_refusal(id, &refusal);
+        Err(refusal.into())
+    }
+
+    async fn loss_start(
+        &self, log: &DatabaseLog, genesis: &logkeeper_proto::SegmentGenesis, next: &HeadRecord,
+    ) -> Result<Lsn, Unwritten> {
         let annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
         let Some(Control::Terminal { digest }) = annex.control else { return Err(Cause::Malformed.into()) };
         let order = self.evidence(&log.db, EvidenceKind::Terminal, digest).await?;
         let order: LossRecord = serde_json::from_slice(&order).map_err(|_| malformed())?;
         let from = genesis.replaced_end().and_then(|end| order.gives_up_from(&end)).ok_or(Cause::InvalidBasis)?;
-        let refusal = match log.account_replaced(genesis, from, &[]).await {
-            Ok(Ok(_)) => return Ok(()),
-            Ok(Err(undecided)) if undecided.waits == UndecidedOn::Copy => Cause::Needed { through: Lsn(undecided.through) },
-            Ok(Err(_)) | Err(_) => Cause::Unreachable,
-        };
+        Ok(from)
+    }
+
+    fn record_refusal(&self, id: u64, refusal: &Cause) {
         if let Some(asker) = self.asking().entries.iter_mut().find(|asker| asker.id == id) { asker.refused = Some(refusal.clone()); }
-        Err(refusal.into())
     }
 }
 

@@ -1,8 +1,15 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod swap_w50_step;
+
 use rtdb_value::error::public;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFlow, num::NonZeroU64, sync::Arc};
 
 use rtdb_catalog::proto::publication;
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
+use rtdb_value::{id::StatsSeed, object::ObjectName, value::Value};
+use super::plan::{SourceCut, Visited};
+use super::retractions::{Beside, ViewVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
@@ -100,25 +107,7 @@ impl RingSwap {
         let mut publish = Vec::new();
         let mut retire = Vec::new();
         for (ring, edits) in by_ring {
-            let mut now = Vec::new();
-            let mut later = Vec::new();
-            for mut edit in edits {
-                if after_metadata.contains(&edit.object) {
-                    // Merging a second role into a deferred object must not pull
-                    // its puncture forward or postpone the link needed by a peer.
-                    match &mut edit.change {
-                        ObjectChange::Puncture(_) => {
-                            later.push(edit);
-                            continue;
-                        }
-                        ObjectChange::Successors { puncture, .. } => {
-                            let removal = puncture.take().ok_or_else(|| super::corrupt("Missing deferred puncture"))?;
-                            later.push(ObjectErasure::puncture(edit.object.clone(), edit.seal, removal));
-                        }
-                    }
-                }
-                now.push(edit);
-            }
+            let (now, later) = Self::partition_edits(edits, after_metadata)?;
             if !now.is_empty() { publish.push((ring, Self::new(now, &mut written)?)); }
             if !later.is_empty() { retire.push((ring, Self::new(later, &mut written)?)); }
         }
@@ -126,18 +115,48 @@ impl RingSwap {
             return Err(super::corrupt("Unselected metadata patch in one swap"));
         }
         publish.extend(retire);
+        Self::check_retained(&publish)?;
+        Ok(publish)
+    }
+
+    fn partition_edits(
+        edits: Vec<ObjectErasure>, after_metadata: &BTreeSet<ObjectKey>,
+    ) -> Result<(Vec<ObjectErasure>, Vec<ObjectErasure>)> {
+        let mut now = Vec::new();
+        let mut later = Vec::new();
+        for mut edit in edits {
+            if after_metadata.contains(&edit.object) {
+                // Merging a second role into a deferred object must not pull
+                // its puncture forward or postpone the link needed by a peer.
+                match &mut edit.change {
+                    ObjectChange::Puncture(_) => {
+                        later.push(edit);
+                        continue;
+                    }
+                    ObjectChange::Successors { puncture, .. } => {
+                        let removal = puncture.take().ok_or_else(|| super::corrupt("Missing deferred puncture"))?;
+                        later.push(ObjectErasure::puncture(edit.object.clone(), edit.seal, removal));
+                    }
+                }
+            }
+            now.push(edit);
+        }
+        Ok((now, later))
+    }
+
+    fn check_retained(publish: &[(KeyringId, Self)]) -> Result<()> {
         let retained_whole: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_whole).collect();
         let retained_pages: BTreeSet<_> = publish.iter().flat_map(|(_, swap)| &swap.retained_pages).collect();
         if let Some(edit) = publish.iter().flat_map(|(_, swap)| &swap.edits).find(|edit| {
             match edit.change.puncture() {
                 None => false,
                 Some(LeafPuncture::Whole) => {
-                    retained_whole.contains(&edit.object)
-                        || retained_pages.iter().any(|(object, _)| *object == edit.object)
+                    swap_w50_step::conflicts(retained_whole.contains(&edit.object),
+                        retained_pages.iter().any(|(object, _)| *object == edit.object))
                 }
                 Some(LeafPuncture::Pages(pages)) => {
-                    retained_whole.contains(&edit.object)
-                        || pages.iter().any(|&page| retained_pages.contains(&(edit.object.clone(), page)))
+                    swap_w50_step::conflicts(retained_whole.contains(&edit.object),
+                        pages.iter().any(|&page| retained_pages.contains(&(edit.object.clone(), page))))
                 }
             }
         }) {
@@ -147,7 +166,7 @@ impl RingSwap {
                 edit.change.puncture(),
             )));
         }
-        Ok(publish)
+        Ok(())
     }
 }
 
@@ -335,6 +354,39 @@ async fn retire_discarded(
         Err(kept) => Err(kept.refusal().into()),
     }
 }
+
+/// Shared by every retained root of one attempt.
+struct PatchWalk<'a> {
+    plan: ErasePlan<'a>,
+    sources: SourceCuts,
+    visited: Visited,
+    routers: BTreeSet<[u8; 32]>,
+    scope: PunctureScope,
+    pages: SegmentPages<'a>,
+    carried: BTreeMap<(ObjectKey, ObjectKey), CarriedFiles>,
+}
+
+#[derive(Default)]
+struct SwapEdits {
+    prior_publishers: BTreeSet<KeyringId>,
+    after_metadata: BTreeSet<ObjectKey>,
+    by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>>,
+    replacements: BTreeMap<ObjectKey, PublishedDependencies>,
+    edits: BTreeMap<ObjectKey, ObjectErasure>,
+    leaves: BTreeMap<(ObjectKey, u32), (SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
+    seen_metadata: BTreeMap<ObjectKey, SourceCut>,
+    outcome: EraseOutcome,
+}
+
+struct MemberPatches<'a> {
+    member: &'a Member,
+    sealing: Arc<UnitStore>,
+    seed: StatsSeed,
+    follows: Vec<[u8; 16]>,
+    written: Vec<WrittenPatch>,
+}
+
+type Originals<'a> = BTreeMap<ObjectName, &'a Arc<publication::File>>;
 
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
@@ -637,196 +689,341 @@ impl<'a> EraseSwap<'a> {
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &PassCoverage,
-        erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
+        _erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
     ) -> Result<SwapAttempt> {
-        let plan = ErasePlan::over(&self.storage);
-        let patcher = Patcher::over(&self.storage);
-        let (issuer, subjects) = (erased.issuer, erased.subjects);
+        let (subtree, due, outcome) = Self::due_members(family, members, covered);
+        if due.is_empty() { return Ok(SwapAttempt::Done(outcome)); }
+        let mut work = SwapEdits { outcome, ..SwapEdits::default() };
+        let Some(walk) = self.prepare_walk(erased, family, members, &subtree, &due, attempt, &mut work).await? else {
+            return Ok(SwapAttempt::MarginSpent);
+        };
+        for member in due {
+            if !self.patch_member(erased, member, &walk, &mut work, content, attempt).await? {
+                return Ok(SwapAttempt::MarginSpent);
+            }
+        }
+        self.send_edits(erased, wait, intent, attempt, work).await
+    }
+
+    fn due_members<'m>(
+        family: &BTreeSet<Uuid>, members: &'m [Member], covered: &PassCoverage,
+    ) -> (BTreeSet<Uuid>, Vec<&'m Member>, EraseOutcome) {
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let due: Vec<&Member> = members.iter()
             .filter(|member| subtree.contains(&member.database))
             .filter(|member| covered.due(member))
             .collect();
-        let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
-        if due.is_empty() { return Ok(SwapAttempt::Done(outcome)); }
+        let outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
+        (subtree, due, outcome)
+    }
+
+    async fn prepare_walk<'w>(
+        &self, erased: &Erased<'w>, family: &BTreeSet<Uuid>, members: &[Member], subtree: &BTreeSet<Uuid>, due: &[&Member],
+        attempt: &mut Attempt, work: &mut SwapEdits,
+    ) -> Result<Option<PatchWalk<'w>>> where 'a: 'w {
+        let plan = ErasePlan::over(self.storage);
+        let (issuer, subjects) = (erased.issuer, erased.subjects);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
-            .ordering(&self.storage, issuer, erased.position, members, family)?;
-        let super::plan::Visited { tables, unnamed, unseen } = erased.tables(&plan, &reading).await?;
-        if !self.fold_chains(issuer, &due, members, &tables, attempt).await? { return Ok(SwapAttempt::MarginSpent); }
+            .ordering(self.storage, issuer, erased.position, members, family)?;
+        let visited = erased.tables(&plan, &reading).await?;
+        let tables = &visited.tables;
+        if !self.fold_chains(issuer, due, members, tables, attempt).await? { return Ok(None); }
         let routers = super::plan::retired_router_sections(subjects);
-        let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
-        let mut prior_publishers = BTreeSet::<KeyringId>::new();
-        let mut after_metadata = BTreeSet::new();
-        let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
-        let mut replacements = BTreeMap::new();
-        let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
-        let mut leaves = BTreeMap::new();
-        let mut seen_metadata = BTreeMap::new();
-        let pages = SegmentPages::new(&self.storage, erased.subjects, erased.closed_units);
-        self.erase_sketch_pages(erased, &reading, &scope, &mut by_ring, &mut outcome).await?;
-        let carried = self.carried(&reading, &tables).await?;
-        for member in due {
-            let lineage = self.storage.open_head(&member.catalog)?.map(|meta| meta.lineage_id())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
-            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
-            let sealing = self.storage.units().sealing(Arc::clone(&keys), attempt.uploads.clone());
-            let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
-            let follows = follows(member.database, &member.chain);
-            let mut written: Vec<WrittenPatch> = Vec::new();
-            for catalog in &plan.retained_catalogs(member).await? {
-                for table in &tables {
-                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
-                    let tries = catalog.erasure_tries(table).await?;
-                    let retracted = pages.view_versions(table, &slug, &tries, &sources, &unnamed).await?;
-                    let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
-                    let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
-                    let mut pieces = Pieces::of(originals.files().iter().collect());
-                    while let Some(original) = pieces.next(&mut attempt.held) {
-                        if !self.moves_on(attempt, &original.meta.object.name).await? { return Ok(SwapAttempt::MarginSpent); }
-                        let prior = super::audit::ErasureAudit::over(self.storage).replaced_by(issuer, &original.descriptor).await?;
-                        for object in prior.objects {
-                            if !scope.may_puncture(&object) { continue; }
-                            if edits.contains_key(&object) {
-                                prior_publishers.extend(&prior.publishers);
-                                continue;
-                            }
-                            match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
-                                Ok(_) => {
-                                    let seal = self.storage.units().seal_of(&object).await?;
-                                    prior_publishers.extend(&prior.publishers);
-                                    add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?;
-                                }
-                                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
-                                Err(error) => return Err(error.into()),
-                            }
-                        }
-                    }
-                    let mut pieces = Pieces::of(tries.files().iter().collect());
-                    while let Some(file) = pieces.next(&mut attempt.held) {
-                        if !self.moves_on(attempt, &file.meta.object.name).await? { return Ok(SwapAttempt::MarginSpent); }
-                        let descriptor = &file.descriptor;
-                        if let Some(original) = stored.get(&file.meta.object.name) {
-                            for (object, seal) in erased.hidden_artefacts(table, original, descriptor)? {
-                                if !scope.may_puncture(&object) { continue; }
-                                match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
-                                    Ok(_) => add_edit(&mut edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?,
-                                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
-                                    Err(error) => return Err(error.into()),
-                                }
-                            }
-                        }
-                        let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
-                        let source = sources.bind(file.source_catalog)?;
-                        let retracted = retracted.beside(unseen.of(table, file.meta.object.name));
-                        let index = pages.at(catalog, source);
-                        let subjects = source.subjects(subjects);
-                        let trie = CatalogTrie::published(descriptor)?;
-                        let (view, metadata) = (trie.data_key(), trie.metadata_key());
-                        let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
-                        if let Some(previous) = seen_metadata.get(&metadata) {
-                            if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
-                            continue;
-                        }
-                        let mut descriptor = descriptor.as_ref().clone();
-                        if let Some(carried) = carried.get(&(view.clone(), metadata.clone())) {
-                            descriptor.artefacts.clone_from(&carried.artefacts);
-                            descriptor.index_backfills.clone_from(&carried.index_backfills);
-                        }
-                        let descriptor = &descriptor;
-                        let held = pages.held_versions(table, &slug, descriptor, &trie, source, unnamed.get(&file.meta.object.name).copied()).await?;
-                        let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
-                        let file_subjects = with_held.as_ref().unwrap_or(&subjects);
-                        let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
-                        let data = reached.iter().find(|object| object.kind == PageKind::Data);
-                        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
-                        if !overlay.is_empty() && scope.may_puncture(&original) {
-                            let reader = super::PrimarySuccessors::resolved(
-                                Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain,
-                            );
-                            let existing = reader.overlay(&original, seal, sealed_pages).await?;
-                            for (&page, target) in &overlay {
-                                if existing.get(&page) == Some(target) { continue; }
-                                let stored = stored.get(&file.meta.object.name)
-                                    .ok_or_else(|| super::corrupt("Overlay repair has no original descriptor"))?;
-                                let (publisher, successor) = repair_link(
-                                    &reader, stored, &metadata, page, existing.get(&page), target, issuer, self.storage.domain_name(),
-                                ).await?;
-                                prior_publishers.insert(publisher);
-                                let (leaf, index, leaf_seal) = match existing.get(&page) {
-                                    None => (original.clone(), page, seal),
-                                    Some(at) => (at.patch.clone(), at.page, self.storage.units().seal_of(&at.patch).await?),
-                                };
-                                let over = successors_over(self.storage.units(), &leaf, leaf_seal, index, &follows).await?;
-                                let removal = puncture(&scope, &leaf, BTreeSet::from([index]), false);
-                                add_edit(&mut edits, leaf, leaf_seal, ObjectChange::Successors {
-                                    successors: NonEmptySuccessors::one(PageSuccessor { page: index, successor, over }),
-                                    puncture: removal,
-                                })?;
-                            }
-                        }
-                        if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
-                            && !retracted.named_beside(self.storage.store().as_ref(), descriptor, source).await?
-                            && content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean
-                        {
-                            continue;
-                        }
-                        seen_metadata.insert(metadata.clone(), source);
-                        let header = self.storage.units().header_of(&original).await?;
-                        let reached_pages: BTreeSet<u32> = match data.map(|object| &object.reach) {
-                            Some(Reach::Pages(pages)) => pages.clone(),
-                            Some(Reach::Whole) => (0..header.page_count()).collect(),
-                            Some(Reach::Untouched) | None => BTreeSet::new(),
-                        };
-                        let lost: BTreeSet<u32> = self.storage.units().keys().primary_keyring(&original, seal).await?
-                            .lost_pages(sealed_pages).into_iter()
-                            .filter(|page| swap_step::patch_original_page(reached_pages.contains(page), overlay.contains_key(page))).collect();
-                        if !lost.is_empty() {
-                            outcome.lost.insert(original, lost);
-                            continue;
-                        }
-                        let site = FileView {
-                            descriptor, trie: &trie, view: &view, metadata: &metadata, original: &original, seal, header: &header,
-                            overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
-                        };
-                        written.push(patcher.patch_file(
-                            &site, file_subjects, erased.closed_units, source, &retracted, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
-                        ).await?);
-                    }
+        let scope = plan.outside_reach(issuer, members, subtree, tables).await?;
+        let pages = SegmentPages::new(self.storage, erased.subjects, erased.closed_units);
+        self.erase_sketch_pages(erased, &reading, &scope, &mut work.by_ring, &mut work.outcome).await?;
+        let carried = self.carried(&reading, tables).await?;
+        let walk = PatchWalk { plan, sources, visited, routers, scope, pages, carried };
+        Ok(Some(walk))
+    }
+
+    async fn patch_member(
+        &self, erased: &Erased<'_>, member: &Member, walk: &PatchWalk<'_>, work: &mut SwapEdits,
+        content: &mut ContentAudit<'_>, attempt: &mut Attempt,
+    ) -> Result<bool> {
+        let plan = &walk.plan;
+        let lineage = self.storage.open_head(&member.catalog)?.map(|meta| meta.lineage_id())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
+        let sealing = self.storage.units().sealing(Arc::clone(&keys), attempt.uploads.clone());
+        let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
+        let follows = follows(member.database, &member.chain);
+        let mut patches = MemberPatches { member, sealing, seed, follows, written: Vec::new() };
+        for catalog in &plan.retained_catalogs(member).await? {
+            for table in &walk.visited.tables {
+                if !self.patch_table(erased, catalog, table, walk, work, &mut patches, content, attempt).await? {
+                    return Ok(false);
                 }
-            }
-            if written.is_empty() {
-                keys.publish().await?;
-                continue;
-            }
-            let published = PublishedPatches::publish(&keys, issuer, erased.position).await?;
-            let mut pieces = Pieces::of(written.into());
-            while let Some(patch) = pieces.next(&mut attempt.held) {
-                if !self.moves_on(attempt, patch.record.key()).await? { return Ok(SwapAttempt::MarginSpent); }
-                for leaf in patch.pages {
-                    let puncture = puncture(&scope, &leaf.object, BTreeSet::from([leaf.page]), false);
-                    let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
-                    add_edit(&mut edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
-                }
-                let whole = |object: &ObjectKey| puncture(&scope, object, BTreeSet::new(), true);
-                let (metadata, metadata_seal, over) = patch.metadata;
-                let (record, dependencies) = patch.record.published_dependencies(self.storage.store()).await?;
-                if replacements.insert(record.clone(), dependencies).is_some() {
-                    return Err(super::corrupt("Duplicate metadata patch in one swap"));
-                }
-                let puncture = whole(&metadata);
-                let successor = PageSuccessor { page: 0, successor: published.successor(&record, 0), over };
-                add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
-                for (object, seal) in patch.derived {
-                    if let Some(puncture) = whole(&object) {
-                        if seal.ring() != metadata_seal.ring() { after_metadata.insert(object.clone()); }
-                        add_edit(&mut edits, object, seal, ObjectChange::Puncture(puncture))?;
-                    }
-                }
-                outcome.patched += 1;
-                outcome.index_sections += patch.sections;
             }
         }
+        self.publish_member(erased, &keys, &walk.scope, patches.written, work, attempt).await
+    }
+
+    async fn patch_table(
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, walk: &PatchWalk<'_>,
+        work: &mut SwapEdits, patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>, attempt: &mut Attempt,
+    ) -> Result<bool> {
+        let (pages, sources, unnamed) = (&walk.pages, &walk.sources, &walk.visited.unnamed);
+        let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(true) };
+        let tries = catalog.erasure_tries(table).await?;
+        let retracted = pages.view_versions(table, &slug, &tries, sources, unnamed).await?;
+        let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
+        let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
+        if !self.patch_originals(erased.issuer, &originals, &walk.scope, work, attempt).await? { return Ok(false); }
+        let mut pieces = Pieces::of(tries.files().iter().collect());
+        while let Some(file) = pieces.next(&mut attempt.held) {
+            if !self.moves_on(attempt, &file.meta.object.name).await? { return Ok(false); }
+            self.patch_retained(erased, catalog, table, &slug, file, &stored, &retracted, walk, work, patches, content).await?;
+        }
+        Ok(true)
+    }
+
+    async fn patch_originals(
+        &self, issuer: Uuid, originals: &TableTries, scope: &PunctureScope, work: &mut SwapEdits, attempt: &mut Attempt,
+    ) -> Result<bool> {
+        let mut pieces = Pieces::of(originals.files().iter().collect());
+        while let Some(original) = pieces.next(&mut attempt.held) {
+            if !self.moves_on(attempt, &original.meta.object.name).await? { return Ok(false); }
+            let prior = super::audit::ErasureAudit::over(self.storage).replaced_by(issuer, &original.descriptor).await?;
+            for object in prior.objects {
+                if self.retire_original(scope, object, &mut work.edits).await? {
+                    work.prior_publishers.extend(&prior.publishers);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    async fn retire_original(&self, scope: &PunctureScope, object: ObjectKey, edits: &mut BTreeMap<ObjectKey, ObjectErasure>) -> Result<bool> {
+        if !scope.may_puncture(&object) { return Ok(false); }
+        if edits.contains_key(&object) { return Ok(true); }
+        match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
+            Ok(_) => {
+                let seal = self.storage.units().seal_of(&object).await?;
+                add_edit(edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?;
+                Ok(true)
+            }
+            Err(rtdb_blob::error::Error::KeyPunctured { .. }) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn retire_hidden(
+        &self, erased: &Erased<'_>, file: &CatalogFile, table: &TableRef, stored: &Originals<'_>, scope: &PunctureScope,
+        edits: &mut BTreeMap<ObjectKey, ObjectErasure>,
+    ) -> Result<()> {
+        let descriptor = &file.descriptor;
+        if let Some(original) = stored.get(&file.meta.object.name) {
+            for (object, seal) in erased.hidden_artefacts(table, original, descriptor)? {
+                if !scope.may_puncture(&object) { continue; }
+                match self.storage.store().read_object(&object, ObjectRead::Range(0..1)).await {
+                    Ok(_) => add_edit(edits, object, seal, ObjectChange::Puncture(LeafPuncture::Whole))?,
+                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn patch_retained(
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug,
+        file: &CatalogFile, stored: &Originals<'_>, retracted: &ViewVersions<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
+        patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>,
+    ) -> Result<()> {
+        self.retire_hidden(erased, file, table, stored, &walk.scope, &mut work.edits).await?;
+        let descriptor = &file.descriptor;
+        let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { return Ok(()) };
+        let source = walk.sources.bind(file.source_catalog)?;
+        let retracted = retracted.beside(walk.visited.unseen.of(table, file.meta.object.name));
+        let trie = CatalogTrie::published(descriptor)?;
+        let (view, metadata) = (trie.data_key(), trie.metadata_key());
+        if Self::already_seen(&work.seen_metadata, &metadata, source)? { return Ok(()); }
+        self.patch_view(erased, catalog, table, slug, file, stored, &retracted, walk, work, patches, content,
+            original, seal, sealed_pages, source, trie, view, metadata).await
+    }
+
+    fn already_seen(seen_metadata: &BTreeMap<ObjectKey, SourceCut>, metadata: &ObjectKey, source: SourceCut) -> Result<bool> {
+        if let Some(previous) = seen_metadata.get(metadata) {
+            if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn patch_view(
+        &self, erased: &Erased<'_>, catalog: &BoundedCatalog, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug,
+        file: &CatalogFile, stored: &Originals<'_>, retracted: &Beside<'_>, walk: &PatchWalk<'_>, work: &mut SwapEdits,
+        patches: &mut MemberPatches<'_>, content: &mut ContentAudit<'_>, original: ObjectKey, seal: UnitSeal, sealed_pages: u32,
+        source: SourceCut, trie: CatalogTrie, view: ObjectKey, metadata: ObjectKey,
+    ) -> Result<()> {
+        let (pages, routers, descriptor) = (&walk.pages, &walk.routers, &file.descriptor);
+        let index = pages.at(catalog, source);
+        let subjects = source.subjects(erased.subjects);
+        let routed = Self::routes_retired(descriptor, routers);
+        let descriptor = Self::carried_descriptor(descriptor, &walk.carried, &view, &metadata);
+        let descriptor = &descriptor;
+        let unnamed = &walk.visited.unnamed;
+        let held = pages.held_versions(table, slug, descriptor, &trie, source, unnamed.get(&file.meta.object.name).copied()).await?;
+        let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
+        let file_subjects = with_held.as_ref().unwrap_or(&subjects);
+        let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
+        let data = reached.iter().find(|object| object.kind == PageKind::Data);
+        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
+        self.repair_overlay(erased.issuer, file, stored, patches, &walk.scope, work, &original, seal, sealed_pages, &metadata, &overlay).await?;
+        if self.clean_view(erased, descriptor, &reached, data.is_none(), routed, retracted, table, source, file_subjects, content).await? {
+            return Ok(());
+        }
+        work.seen_metadata.insert(metadata.clone(), source);
+        self.write_patch(erased, table, descriptor, &trie, &view, &metadata, original, seal, sealed_pages, &overlay,
+            data.map(|object| &object.reach), source, file_subjects, retracted, routers, work, patches).await
+    }
+
+    fn routes_retired(descriptor: &publication::File, routers: &BTreeSet<[u8; 32]>) -> bool {
+        descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, routers))
+    }
+
+    fn carried_descriptor(
+        descriptor: &Arc<publication::File>, carried: &BTreeMap<(ObjectKey, ObjectKey), CarriedFiles>, view: &ObjectKey, metadata: &ObjectKey,
+    ) -> publication::File {
+        let mut descriptor = descriptor.as_ref().clone();
+        if let Some(carried) = carried.get(&(view.clone(), metadata.clone())) {
+            descriptor.artefacts.clone_from(&carried.artefacts);
+            descriptor.index_backfills.clone_from(&carried.index_backfills);
+        }
+        descriptor
+    }
+
+    async fn repair_overlay(
+        &self, issuer: Uuid, file: &CatalogFile, stored: &Originals<'_>, patches: &MemberPatches<'_>, scope: &PunctureScope,
+        work: &mut SwapEdits, original: &ObjectKey, seal: UnitSeal, sealed_pages: u32, metadata: &ObjectKey,
+        overlay: &BTreeMap<u32, PatchPage>,
+    ) -> Result<()> {
+        let (member, follows) = (patches.member, &patches.follows);
+        let SwapEdits { prior_publishers, edits, .. } = work;
+        if !overlay.is_empty() && scope.may_puncture(original) {
+            let reader = super::PrimarySuccessors::resolved(
+                Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain,
+            );
+            let existing = reader.overlay(original, seal, sealed_pages).await?;
+            for (&page, target) in overlay {
+                if existing.get(&page) == Some(target) { continue; }
+                let stored = stored.get(&file.meta.object.name)
+                    .ok_or_else(|| super::corrupt("Overlay repair has no original descriptor"))?;
+                let (publisher, successor) = repair_link(
+                    &reader, stored, metadata, page, existing.get(&page), target, issuer, self.storage.domain_name(),
+                ).await?;
+                prior_publishers.insert(publisher);
+                let (leaf, index, leaf_seal) = match existing.get(&page) {
+                    None => (original.clone(), page, seal),
+                    Some(at) => (at.patch.clone(), at.page, self.storage.units().seal_of(&at.patch).await?),
+                };
+                let over = successors_over(self.storage.units(), &leaf, leaf_seal, index, follows).await?;
+                let removal = puncture(scope, &leaf, BTreeSet::from([index]), false);
+                add_edit(edits, leaf, leaf_seal, ObjectChange::Successors {
+                    successors: NonEmptySuccessors::one(PageSuccessor { page: index, successor, over }),
+                    puncture: removal,
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn clean_view(
+        &self, erased: &Erased<'_>, descriptor: &publication::File, reached: &[crate::footprint::ObjectReach], no_data: bool,
+        routed: bool, retracted: &Beside<'_>, table: &TableRef, source: SourceCut, file_subjects: &rtdb_fold_core::erasure::ErasedSubjects,
+        content: &mut ContentAudit<'_>,
+    ) -> Result<bool> {
+        Ok(swap_w50_step::check_sections(no_data, routed) && erased.held(descriptor, reached)?.is_empty()
+            && !retracted.named_beside(self.storage.store().as_ref(), descriptor, source).await?
+            && content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean)
+    }
+
+    async fn write_patch(
+        &self, erased: &Erased<'_>, table: &TableRef, descriptor: &publication::File, trie: &CatalogTrie, view: &ObjectKey,
+        metadata: &ObjectKey, original: ObjectKey, seal: UnitSeal, sealed_pages: u32, overlay: &BTreeMap<u32, PatchPage>,
+        data: Option<&Reach>, source: SourceCut, file_subjects: &rtdb_fold_core::erasure::ErasedSubjects, retracted: &Beside<'_>,
+        routers: &BTreeSet<[u8; 32]>, work: &mut SwapEdits, patches: &mut MemberPatches<'_>,
+    ) -> Result<()> {
+        let patcher = Patcher::over(self.storage);
+        let issuer = erased.issuer;
+        let SwapEdits { leaves, outcome, .. } = work;
+        let MemberPatches { written, seed, sealing, follows, .. } = patches;
+        let header = self.storage.units().header_of(&original).await?;
+        let reached_pages: BTreeSet<u32> = match data {
+            Some(Reach::Pages(pages)) => pages.clone(),
+            Some(Reach::Whole) => (0..header.page_count()).collect(),
+            Some(Reach::Untouched) | None => BTreeSet::new(),
+        };
+        let lost: BTreeSet<u32> = self.storage.units().keys().primary_keyring(&original, seal).await?
+            .lost_pages(sealed_pages).into_iter()
+            .filter(|page| swap_step::patch_original_page(reached_pages.contains(page), overlay.contains_key(page))).collect();
+        if !lost.is_empty() {
+            outcome.lost.insert(original, lost);
+            return Ok(());
+        }
+        let site = FileView {
+            descriptor, trie, view, metadata, original: &original, seal, header: &header,
+            overlay, reached: &reached_pages, table, seed: *seed, follows,
+        };
+        written.push(patcher.patch_file(
+            &site, file_subjects, erased.closed_units, source, retracted, routers, sealing.as_ref(), (issuer, erased.position), leaves,
+        ).await?);
+        Ok(())
+    }
+
+    async fn publish_member(
+        &self, erased: &Erased<'_>, keys: &PublicationKeys, scope: &PunctureScope, written: Vec<WrittenPatch>,
+        work: &mut SwapEdits, attempt: &mut Attempt,
+    ) -> Result<bool> {
+        let issuer = erased.issuer;
+        if written.is_empty() {
+            keys.publish().await?;
+            return Ok(true);
+        }
+        let published = PublishedPatches::publish(keys, issuer, erased.position).await?;
+        let mut pieces = Pieces::of(written.into());
+        while let Some(patch) = pieces.next(&mut attempt.held) {
+            if !self.moves_on(attempt, patch.record.key()).await? { return Ok(false); }
+            self.merge_patch(patch, &published, scope, work).await?;
+        }
+        Ok(true)
+    }
+
+    async fn merge_patch(
+        &self, patch: WrittenPatch, published: &PublishedPatches, scope: &PunctureScope, work: &mut SwapEdits,
+    ) -> Result<()> {
+        let SwapEdits { edits, replacements, after_metadata, outcome, .. } = work;
+        for leaf in patch.pages {
+            let puncture = puncture(scope, &leaf.object, BTreeSet::from([leaf.page]), false);
+            let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
+            add_edit(edits, leaf.object, leaf.seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
+        }
+        let whole = |object: &ObjectKey| puncture(scope, object, BTreeSet::new(), true);
+        let (metadata, metadata_seal, over) = patch.metadata;
+        let (record, dependencies) = patch.record.published_dependencies(self.storage.store()).await?;
+        if replacements.insert(record.clone(), dependencies).is_some() {
+            return Err(super::corrupt("Duplicate metadata patch in one swap"));
+        }
+        let puncture = whole(&metadata);
+        let successor = PageSuccessor { page: 0, successor: published.successor(&record, 0), over };
+        add_edit(edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
+        for (object, seal) in patch.derived {
+            if let Some(puncture) = whole(&object) {
+                if seal.ring() != metadata_seal.ring() { after_metadata.insert(object.clone()); }
+                add_edit(edits, object, seal, ObjectChange::Puncture(puncture))?;
+            }
+        }
+        outcome.patched += 1;
+        outcome.index_sections += patch.sections;
+        Ok(())
+    }
+
+    async fn send_edits(
+        &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt, work: SwapEdits,
+    ) -> Result<SwapAttempt> {
+        let SwapEdits { prior_publishers, after_metadata, mut by_ring, replacements, edits, mut outcome, .. } = work;
         for ring in prior_publishers {
             self.require_publisher(ring).await?;
         }
@@ -834,33 +1031,44 @@ impl<'a> EraseSwap<'a> {
             outcome.punctured += usize::from(edit.punctures());
             by_ring.entry(edit.seal.ring()).or_default().push(edit);
         }
-        for (&ring, edits) in &by_ring {
+        if !self.check_placements(&by_ring, attempt).await? { return Ok(SwapAttempt::MarginSpent); }
+        let ring_edits = RingSwap::ordered(by_ring, &after_metadata, replacements)?;
+        self.admit_edits(erased, wait, intent, attempt, ring_edits, after_metadata, outcome).await
+    }
+
+    async fn check_placements(
+        &self, by_ring: &BTreeMap<KeyringId, Vec<ObjectErasure>>, attempt: &mut Attempt,
+    ) -> Result<bool> {
+        for (&ring, edits) in by_ring {
             let names = self.storage.units().keys().named_objects(ring).await?
                 .ok_or_else(|| super::corrupt("Erase placement has no published keyring"))?;
             let mut pieces = Pieces::of(edits.iter().collect());
             while let Some(edit) = pieces.next(&mut attempt.held) {
-                if !self.moves_on(attempt, &edit.object).await? { return Ok(SwapAttempt::MarginSpent); }
-                if names.get(&u32::from(edit.seal.object)).map(String::as_str) != Some(edit.object.as_str())
-                    || self.storage.units().seal_of(&edit.object).await? != edit.seal
-                {
-                    return Err(super::corrupt("Erase placement disagrees with the keyring or physical header"));
-                }
+                if !self.moves_on(attempt, &edit.object).await? { return Ok(false); }
+                self.check_edit(names.get(&u32::from(edit.seal.object)).map(String::as_str), edit).await?;
             }
         }
-        let ring_edits = RingSwap::ordered(by_ring, &after_metadata, replacements)?;
+        Ok(true)
+    }
+
+    async fn check_edit(&self, named: Option<&str>, edit: &ObjectErasure) -> Result<()> {
+        if named != Some(edit.object.as_str()) || self.storage.units().seal_of(&edit.object).await? != edit.seal {
+            return Err(super::corrupt("Erase placement disagrees with the keyring or physical header"));
+        }
+        Ok(())
+    }
+
+    async fn admit_edits(
+        &mut self, erased: &Erased<'_>, wait: &PostingWait<'_>, intent: &PunctureIntent<'_>, attempt: &mut Attempt,
+        ring_edits: Vec<(KeyringId, RingSwap)>, after_metadata: BTreeSet<ObjectKey>, outcome: EraseOutcome,
+    ) -> Result<SwapAttempt> {
+        let issuer = erased.issuer;
         // The end stays from here on: the intent names it, and a disposal closes the swaps of a dead attempt through it.
         let generation = NonZeroU64::new(attempt.uploads.lease_expires())
             .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "An erase swap requires a leased attempt"))?;
         intent.announce(self.storage.store(), generation, ring_edits.iter().map(|(ring, _)| *ring).collect()).await?;
         if !ring_edits.is_empty() {
-            // A row that an audit still reaches after publication is rewritten all the same. The answer stays.
-            if let Some(archive) = self.storage.purge_archive()
-                && archive.read(issuer, erased.position).await?.is_some()
-                && !EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
-                    .evidence(issuer, erased.position).await?.audits.still_reached()
-            {
-                return Err(rtdb_erase_ledger::retirement::erase_retired());
-            }
+            self.check_archive(issuer, erased).await?;
         }
         if swap_w41_step::probes_cohort(ring_edits.len())
             && let Some(closed) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await
@@ -870,57 +1078,100 @@ impl<'a> EraseSwap<'a> {
         // Every member that the plan saw has resolved the erase, so this swap takes the postings. One may have joined since.
         if super::taken_step::recheck_postings(erased.leaves_postings, ring_edits.len()) { wait.require_nobody().await?; }
         attempt.swapped = true;
+        self.commit_edits(erased, attempt, ring_edits, generation, after_metadata, outcome).await
+    }
+
+    async fn check_archive(&self, issuer: Uuid, erased: &Erased<'_>) -> Result<()> {
+        // A row that an audit still reaches after publication is rewritten all the same. The answer stays.
+        if let Some(archive) = self.storage.purge_archive()
+            && archive.read(issuer, erased.position).await?.is_some()
+            && !EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
+                .evidence(issuer, erased.position).await?.audits.still_reached()
+        {
+            return Err(rtdb_erase_ledger::retirement::erase_retired());
+        }
+        Ok(())
+    }
+
+    async fn commit_edits(
+        &mut self, erased: &Erased<'_>, attempt: &Attempt, ring_edits: Vec<(KeyringId, RingSwap)>, generation: NonZeroU64,
+        after_metadata: BTreeSet<ObjectKey>, outcome: EraseOutcome,
+    ) -> Result<SwapAttempt> {
+        let issuer = erased.issuer;
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();
         for (ring, swap) in &ring_edits {
-            let admission = self.time.witness_scope().await.and_then(|now| admit_swap(attempt.held.until(), now.witnessed_upper()));
-            if !matches!(admission, Ok(SwapAdmission::Send)) {
-                self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
-                return admission.map(|_| SwapAttempt::MarginSpent);
-            }
-            match landed.commit(self.storage.units(), *ring, generation, &swap.edits, &swap.dependencies).await {
-                Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => {
-                    self.above_closed.observe_landed(generation.get());
-                }
-                Ok(KeyringCommit::Behind) => {
-                    // A fallback read can still miss the new successor. Retain its
-                    // claim until collection can close and follow before probing reach.
-                    ambiguous.extend(swap.dependencies.iter().cloned());
-                    if swap_step::requires_publisher(after_metadata.len(), swap.dependencies.len())
-                        && let Err(error) = self.require_publisher(*ring).await
-                    {
-                        self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
-                        return Err(error);
-                    }
-                }
-                Err(rtdb_blob::error::Error::SwapGenerationClosed { key, closed_through }) => {
-                    let mut closed = ClosedSwap { key, closed_through };
-                    if let Some(peer) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await {
-                        closed.observe(peer.closed_through, || peer.key);
-                    }
-                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
-                    return Ok(SwapAttempt::Closed(closed));
-                }
-                Err(error) => {
-                    if swap_step::retain_dependencies(
-                        error.is_unknown_write(),
-                        matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }),
-                    ) {
-                        // Separate successor reads and a live ring cannot witness this CAS.
-                        // Keep its entire dependency set until generation closure and follow.
-                        ambiguous.extend(swap.dependencies.iter().cloned());
-                    }
-                    self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
-                    return Err(error.into());
-                }
-            }
+            let sent = self.send_one(attempt, *ring, swap, &ring_edits, generation, &after_metadata, &mut landed, &mut ambiguous).await;
+            let stopped = match sent {
+                Ok(None) => continue,
+                Ok(Some(reason)) => Ok(reason),
+                Err(error) => Err(error),
+            };
+            self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
+            return stopped;
         }
-        if ambiguous.is_empty() {
-            attempt.uploads.release_landed(&landed, &ambiguous).await?;
-        } else {
-            self.try_settle_partial_swap(issuer, &attempt.uploads, &landed, &ambiguous).await?;
-        }
+        self.finish_commits(issuer, attempt, &landed, &ambiguous).await?;
         Ok(SwapAttempt::Done(outcome))
+    }
+
+    async fn send_one(
+        &mut self, attempt: &Attempt, ring: KeyringId, swap: &RingSwap, ring_edits: &[(KeyringId, RingSwap)],
+        generation: NonZeroU64, after_metadata: &BTreeSet<ObjectKey>, landed: &mut LandedSwaps, ambiguous: &mut BTreeSet<ObjectKey>,
+    ) -> Result<Option<SwapAttempt>> {
+        let now = self.time.witness_scope().await?;
+        if !matches!(admit_swap(attempt.held.until(), now.witnessed_upper())?, SwapAdmission::Send) {
+            return Ok(Some(SwapAttempt::MarginSpent));
+        }
+        let closed = self.commit_ring(ring, swap, ring_edits, generation, after_metadata, landed, ambiguous).await?;
+        Ok(closed.map(SwapAttempt::Closed))
+    }
+
+    async fn finish_commits(
+        &self, issuer: Uuid, attempt: &Attempt, landed: &LandedSwaps, ambiguous: &BTreeSet<ObjectKey>,
+    ) -> Result<()> {
+        if ambiguous.is_empty() {
+            attempt.uploads.release_landed(landed, ambiguous).await
+        } else {
+            self.try_settle_partial_swap(issuer, &attempt.uploads, landed, ambiguous).await
+        }
+    }
+
+    async fn commit_ring(
+        &mut self, ring: KeyringId, swap: &RingSwap, ring_edits: &[(KeyringId, RingSwap)], generation: NonZeroU64,
+        after_metadata: &BTreeSet<ObjectKey>, landed: &mut LandedSwaps, ambiguous: &mut BTreeSet<ObjectKey>,
+    ) -> Result<Option<ClosedSwap>> {
+        match landed.commit(self.storage.units(), ring, generation, &swap.edits, &swap.dependencies).await {
+            Ok(KeyringCommit::InStep | KeyringCommit::NoEdits) => self.above_closed.observe_landed(generation.get()),
+            Ok(KeyringCommit::Behind) => {
+                ambiguous.extend(swap.dependencies.iter().cloned());
+                if swap_step::requires_publisher(after_metadata.len(), swap.dependencies.len()) {
+                    self.require_publisher(ring).await?;
+                }
+            }
+            Err(rtdb_blob::error::Error::SwapGenerationClosed { key, closed_through }) => {
+                let mut closed = ClosedSwap { key, closed_through };
+                if let Some(peer) = ClosedSwap::highest(self.storage.units(), ring_edits, generation).await {
+                    closed.observe(peer.closed_through, || peer.key);
+                }
+                return Ok(Some(closed));
+            }
+            Err(error) => {
+                Self::keep_ambiguous(&error, swap, ambiguous);
+                return Err(error.into());
+            }
+        }
+        Ok(None)
+    }
+
+    fn keep_ambiguous(error: &rtdb_blob::error::Error, swap: &RingSwap, ambiguous: &mut BTreeSet<ObjectKey>) {
+        if swap_step::retain_dependencies(
+            error.is_unknown_write(),
+            matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }),
+        ) {
+            // Separate successor reads and a live ring cannot witness this CAS.
+            // Keep its entire dependency set until generation closure and follow.
+            ambiguous.extend(swap.dependencies.iter().cloned());
+        }
     }
 
     async fn collect_fold_files(

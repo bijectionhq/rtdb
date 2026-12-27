@@ -191,7 +191,7 @@ class NativeDecisions(ShellCase):
             "boundary-basis", label, "self.opened_before_publish || self.rooted_catalog(lsn),",
             ("self.opened_before_publish,",))
         self.check_rejected_replacements(
-            "boundary-basis", label, "self.opened_before_publish = !rooted && self.opened_before_publish && matches!(action, CutReplay::Opening);",
+            "boundary-basis", label, "self.opened_before_publish = replay_w50_step::keep_opening(rooted, self.opened_before_publish, matches!(action, CutReplay::Opening));",
             ("self.opened_before_publish = true;",))
         self.check_rejected_replacements(
             "boundary-basis", label, "if !rooted && matches!(action, CutReplay::Pending) {",
@@ -277,8 +277,8 @@ class NativeDecisions(ShellCase):
             ("unpublished cuts block own and the seal must be adjacent",
              "through_tx, self.cut.is_some(), &seal,", "through_tx, self.cut.is_some(), &another,"),
             ("retained publications enter the checked scan",
-             "checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame|",
-             "checkpoint::prepare(&mut decoded, floor.0, end.0, extension, |frame|"),
+             "checkpoint::prepare(decoded, predecessor.0, end.0, extension, |frame|",
+             "checkpoint::prepare(decoded, floor.0, end.0, extension, |frame|"),
             ("retained publications enter the checked scan",
              "frame.at.0, published.map(|published| published.0), |root| root.through.0,", "frame.at.0, published.map(|published| published.0), |root| root.frontier.0,"),
             ("retained publications enter the checked scan",

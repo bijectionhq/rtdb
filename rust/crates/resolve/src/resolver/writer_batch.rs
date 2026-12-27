@@ -1,4 +1,5 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_value::id::TableRef;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
@@ -16,6 +17,10 @@ use rtdb_tx::transact::RecordRoom;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::values::TxOp;
+
+#[path = "writer_batch_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_batch_w50_step;
 
 #[path = "writer_batch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -121,12 +126,12 @@ impl ResolutionBatch for WriterBatch {
             }
             let mut admission = Admission::read(memory)?;
             let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, &iids, &mut admission).await?;
-            if let Some(column) = base.snapshot().row_iids(&table).ok().and_then(|rows| rows.locality_column().map(str::to_owned)) {
+            if let Some(column) = locality_column(&base, &table) {
                 let entities = rtdb_fold_persisted::persisted::located_entities_ever(
                     base.head(), storage, &table, Some(column.as_str()), &iids, &mut admission,
                 ).await?;
                 localities.entry(table.clone()).or_default().extend(entities.into_iter()
-                    .filter_map(|(iid, (_, locality))| locality.map(|locality| (iid, locality))));
+                    .filter_map(|(iid, (_, locality))| writer_batch_w50_step::located(iid, locality)));
             }
             ids.insert(table, found);
         }
@@ -140,6 +145,10 @@ impl ResolutionBatch for WriterBatch {
         };
         Ok(ResolvedWrite::new(catalog_effects, row_effects, evidence))
     }
+}
+
+fn locality_column(base: &Read, table: &TableRef) -> Option<String> {
+    base.snapshot().row_iids(table).ok()?.locality_column().map(str::to_owned)
 }
 
 fn failed() -> Anomaly {

@@ -44,7 +44,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs"
       ],
       "require": {
-        "an erase by unit seeks its postings and versions from version zero, also below a drop": "let reader = Reader::new\\(head, storage, at, memory\\)\\?\\.from_valid\\(valid_from\\);[\\s\\S]*?set\\.carriers\\.insert\\(read\\.clone\\(\\), reader\\.carriers\\([\\s\\S]*?let found = reader\\.keys\\("
+        "an erase by unit seeks its postings and versions from version zero, also below a drop": "let reader = Reader::new\\(head, storage, at, memory\\)\\?\\.from_valid\\(valid_from\\);[\\s\\S]*?let\\s+mut\\s+round\\s+=\\s+Prefetch\\s+\\{\\s+head,\\s+reader,\\s+valid_from,\\s+set,\\s+charge\\s+\\};[\\s\\S]*?ReadKey::Keys\\s+\\{\\s+table,\\s+lo,\\s+hi\\s+\\}\\s+\\|\\s+ReadKey::Range\\s+\\{\\s+table,\\s+lo,\\s+hi\\s+\\}\\s+\\|\\s+ReadKey::Seek\\s+\\{\\s+table,\\s+lo,\\s+hi\\s+\\}\\s+=>\\s+self\\.fetch_bounds\\(key,\\s+keys,\\s+table,\\s+lo,\\s+hi\\)\\.await,[\\s\\S]*?ReadKey::Carriers\\(read\\)\\s+=>\\s+self\\.fetch_carriers\\(read\\)\\.await,[\\s\\S]*?fn\\s+fetch_bounds<'k>\\(\\s+\\&mut\\s+self,\\s+key:\\s+\\&ReadKey,\\s+keys:\\s+\\&mut\\s+Pending<'k>,\\s+table:\\s+\\&TableRef,\\s+lo:\\s+\\&'k\\s+\\[u8\\],\\s+hi:\\s+\\&'k\\s+\\[u8\\],\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+ReadKey::Range\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+key\\s+\\{\\s+self\\.fetch_ranges\\(keys,\\s+table,\\s+lo,\\s+hi\\)\\.await\\s+\\}\\s+else\\s+if\\s+let\\s+ReadKey::Seek\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+key\\s+\\{\\s+self\\.fetch_seeks\\(keys,\\s+table,\\s+lo,\\s+hi\\)\\.await\\s+\\}\\s+else\\s+\\{\\s+self\\.fetch_keys\\(keys,\\s+table,\\s+lo,\\s+hi\\)\\.await\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+fetch_carriers\\(\\&mut\\s+self,\\s+read:\\s+\\&CarrierRead\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+\\(reader,\\s+set,\\s+charge\\)\\s+=\\s+\\(\\&self\\.reader,\\s+\\&mut\\s+self\\.set,\\s+\\&mut\\s+self\\.charge\\);\\s+set\\.carriers\\.insert\\(read\\.clone\\(\\),\\s+reader\\.carriers\\(read,\\s+charge\\)\\.await\\?\\);\\s+Ok\\(\\(\\)\\)[\\s\\S]*?fn\\s+fetch_keys<'k>\\(\\s+\\&mut\\s+self,\\s+keys:\\s+\\&mut\\s+Pending<'k>,\\s+table:\\s+\\&TableRef,\\s+lo:\\s+\\&'k\\s+\\[u8\\],\\s+hi:\\s+\\&'k\\s+\\[u8\\],\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+\\(reader,\\s+set,\\s+charge\\)\\s+=\\s+\\(\\&self\\.reader,\\s+\\&mut\\s+self\\.set,\\s+\\&mut\\s+self\\.charge\\);\\s+let\\s+mut\\s+bounds\\s+=\\s+vec!\\[\\(lo,\\s+hi\\)\\];\\s+while\\s+let\\s+Some\\(ReadKey::Keys\\s+\\{\\s+table:\\s+next,\\s+lo,\\s+hi\\s+\\}\\)\\s+=\\s+keys\\.peek\\(\\)\\.copied\\(\\)\\s+\\{\\s+if\\s+next\\s+!=\\s+table\\s+\\{\\s+break;\\s+\\}\\s+bounds\\.push\\(\\(lo\\.as_slice\\(\\),\\s+hi\\.as_slice\\(\\)\\)\\);\\s+keys\\.next\\(\\);\\s+\\}\\s+let\\s+found\\s+=\\s+reader\\.keys\\(table,\\s+\\&bounds,\\s+charge\\)\\.await\\?;"
       }
     },
     {
@@ -98,7 +98,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs",
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "a binding park remains an internal judgement result": "BindingRefusal::Park => Refusal::BindingParked,"
@@ -126,7 +127,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs",
+        "rust/crates/typed-model/src/judge.rs",
+        "rust/crates/typed-engine/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
@@ -136,7 +138,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs",
+        "rust/crates/typed-model/src/judge.rs",
+        "rust/crates/typed-engine/src/judge.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
@@ -159,7 +162,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/erase.rs", "rust/crates/typed-engine/src/erase.rs",
+        "rust/crates/typed-model/src/erase.rs",
+        "rust/crates/typed-engine/src/erase.rs",
         "rust/crates/tx/src/erased_units.rs"
       ],
       "require": {
@@ -228,7 +232,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs",
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*//[^\\n]*\\s*if let Write::Put \\{ table, row \\} = &write && !table\\.is_retention_hold\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, judged\\.generations, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*cancellations\\.removes\\(view,\\s*ordinal,\\s*&write\\)\\?;\\s*append\\(",
@@ -281,7 +286,7 @@
         "a left entry records its own issuer table position and time": "self\\.entries\\.insert\\(\\(issuer, Version\\(position\\)\\)\\);\\s*for table in tables \\{\\s*let left = self\\.left_out\\.entry\\(\\(issuer, table\\.clone\\(\\)\\)\\)\\.or_insert_with\\(\\|\\| LeftOut \\{ t_e, positions: BTreeSet::new\\(\\) \\}\\);\\s*left\\.record_entry\\(position, t_e\\);\\s*\\}\\s*\\}",
         "each merged issuer and table keeps the first reading or joins both": "self\\.closings\\.extend\\(closings\\);\\s*for \\(\\(issuer, table\\), left\\) in left_out \\{\\s*match self\\.left_out\\.entry\\(\\(\\*issuer, table\\.clone\\(\\)\\)\\) \\{\\s*Entry::Vacant\\(entry\\) => \\{ entry\\.insert\\(left\\.clone\\(\\)\\); \\}\\s*Entry::Occupied\\(mut entry\\) => entry\\.get_mut\\(\\)\\.join_entries\\(left\\),\\s*\\}\\s*\\}\\s*\\}",
         "row masks join by latest posting widest boundary and earliest exact admission": "fn merge\\(&mut self, other: &Self\\) \\{\\s*let Self \\{ erased, versions, taken \\} = other;\\s*join\\(&mut self\\.taken, taken, later\\);\\s*join\\(&mut self\\.erased, erased, wider\\);\\s*join\\(&mut self\\.versions, versions, admitted_before\\);\\s*\\}",
-        "a descendant's lineage erasures hold every closure of each ledger it merges (R5b)": "pub\\s+fn\\s+extend\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{\\s+self\\.merge\\(other\\);\\s+join\\(\\&mut\\s+self\\.resolved,\\s+\\&other\\.resolved,\\s+earlier\\);[\\s\\S]*?fn\\s+merge\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{[\\s\\S]*?\\}\\s+=\\s+other;\\s+join\\(\\&mut\\s+self\\.retired,\\s+retired,\\s+further\\);\\s+for\\s+\\(\\&issuer,\\s+runs\\)\\s+in\\s+runs\\s+\\{\\s+self\\.open_runs\\(issuer,\\s+Arc::clone\\(\\&runs\\.0\\)\\);\\s+\\}\\s+self\\.close_generations\\(purged_generations\\);\\s+join\\(\\&mut\\s+self\\.closed,\\s+closed,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.due,\\s+due,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.family_due,\\s+family_due,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.inflight_until,\\s+inflight_until,\\s+sooner\\);\\s+self\\.issuers\\.extend\\(issuers\\);\\s+join\\(\\&mut\\s+self\\.custody_edeps,\\s+custody_edeps,\\s+further\\);\\s+for\\s+\\(table,\\s+rows\\)\\s+in\\s+boundaries\\s+\\{\\s+let\\s+boundaries\\s+=\\s+self\\.boundaries\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s+for\\s+\\(\\&iid,\\s+named\\)\\s+in\\s+rows\\s+\\{\\s+match\\s+boundaries\\.entry\\(iid\\)\\s+\\{\\s+Entry::Vacant\\(row\\)\\s+=>\\s+\\{\\s+row\\.insert\\(named\\.clone\\(\\)\\);\\s+\\}\\s+Entry::Occupied\\(mut\\s+row\\)\\s+=>\\s+for\\s+boundary\\s+in\\s+named\\s+\\{\\s+row\\.get_mut\\(\\)\\.insert\\(boundary\\.clone\\(\\)\\);\\s+\\},\\s+\\}\\s+\\}\\s+\\}\\s+for\\s+\\(table,\\s+iids\\)\\s+in\\s+tables\\s+\\{\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.merge\\(iids\\);\\s+\\}\\s+for\\s+\\(table,\\s+iids\\)\\s+in\\s+local\\s+\\{\\s+self\\.local\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.merge\\(iids\\);\\s+\\}\\s+self\\.entries\\.extend\\(entries\\);\\s+self\\.projected\\s+=\\s+None;\\s+self\\.projected_entries\\s+=\\s+None;\\s+self\\.dependents\\s+=\\s+Dependents::default\\(\\);\\s+self\\.closings\\.extend\\(closings\\);",
+        "a descendant's lineage erasures hold every closure of each ledger it merges (R5b)": "fn insert\\(&mut self, boundary: LedgerBoundary\\) \\{\\s*if let Some\\(at\\) = mask_w50_step::insertion\\(self\\.0\\.binary_search\\(&boundary\\), self\\.0\\.len\\(\\)\\) \\{\\s*let mut boundaries = self\\.0\\.to_vec\\(\\);\\s*boundaries\\.insert\\(at, boundary\\);\\s*self\\.0 = boundaries\\.into\\(\\);\\s*\\}\\s*\\}[\\s\\S]*?pub struct LineageErasures \\{(?:(?=[^}]*\\b(?P<generations>purged_generations)\\s*:)|(?![^}]*\\bpurged_generations\\s*:))[\\s\\S]*?pub\\s+fn\\s+extend\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{\\s+self\\.merge\\(other\\);\\s+join\\(\\&mut\\s+self\\.resolved,\\s+\\&other\\.resolved,\\s+earlier\\);[\\s\\S]*?fn\\s+merge\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{\\s+self\\.closure_stamp = ClosureStamp::default\\(\\);\\s*(?://[^\\n]*\\s*)*let Self \\{\\s*tables, local, boundaries, entries, issuers, custody_edeps, family_due, closings, closed, (?(generations)purged_generations, )due,\\s*inflight_until, retired, runs, left_out,[^}]*\\}\\s+=\\s+other;\\s+join\\(\\&mut\\s+self\\.retired,\\s+retired,\\s+further\\);\\s+for\\s+\\(\\&issuer,\\s+runs\\)\\s+in\\s+runs\\s+\\{\\s+self\\.open_runs\\(issuer,\\s+Arc::clone\\(\\&runs\\.0\\)\\);\\s+\\}\\s+(?(generations)self\\.close_generations\\(purged_generations\\);\\s+)join\\(\\&mut\\s+self\\.closed,\\s+closed,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.due,\\s+due,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.family_due,\\s+family_due,\\s+sooner\\);\\s+join\\(\\&mut\\s+self\\.inflight_until,\\s+inflight_until,\\s+sooner\\);\\s+self\\.issuers\\.extend\\(issuers\\);\\s+join\\(\\&mut\\s+self\\.custody_edeps,\\s+custody_edeps,\\s+further\\);\\s+self\\.merge_boundaries\\(boundaries\\);\\s+for\\s+\\(table,\\s+iids\\)\\s+in\\s+tables\\s+\\{\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.merge\\(iids\\);\\s+\\}\\s+for\\s+\\(table,\\s+iids\\)\\s+in\\s+local\\s+\\{\\s+self\\.local\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.merge\\(iids\\);\\s+\\}\\s+self\\.entries\\.extend\\(entries\\);\\s+self\\.projected\\s+=\\s+None;\\s+self\\.projected_entries\\s+=\\s+None;\\s+self\\.dependents\\s+=\\s+Dependents::default\\(\\);\\s+self\\.closings\\.extend\\(closings\\);[\\s\\S]*?fn merge_boundaries\\(&mut self, boundaries: &BTreeMap<TableRef, BTreeMap<Iid, RowBoundaries>>\\) \\{\\s*for\\s+\\(table,\\s+rows\\)\\s+in\\s+boundaries\\s+\\{\\s+let\\s+boundaries\\s+=\\s+self\\.boundaries\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s+for\\s+\\(\\&iid,\\s+named\\)\\s+in\\s+rows\\s+\\{\\s+match\\s+boundaries\\.entry\\(iid\\)\\s+\\{\\s+Entry::Vacant\\(row\\)\\s+=>\\s+\\{\\s+row\\.insert\\(named\\.clone\\(\\)\\);\\s+\\}\\s+Entry::Occupied\\(mut\\s+row\\)\\s+=>\\s+for\\s+boundary\\s+in\\s+named\\s+\\{\\s+row\\.get_mut\\(\\)\\.insert\\(boundary\\.clone\\(\\)\\);\\s+\\},\\s+\\}\\s+\\}\\s+\\}\\s+\\}",
         "a unit is closed exactly when an erase of the chain named its digest (R5b)": "pub fn closes\\(&self, unit: &\\[u8; 32\\]\\) -> Closes \\{\\s*closes_step::closes\\(self\\.closes_in_memory\\(unit\\), self\\.retired\\(\\)\\.any\\(\\|\\(issuer, through\\)\\| self\\.asks\\(issuer, through, unit\\)\\)\\)\\s*\\}[\\s\\S]*?pub fn closes_in_memory\\(&self, unit: &\\[u8; 32\\]\\) -> bool \\{ self\\.closed\\.contains_key\\(unit\\) \\}",
         "a family erase is owed until the reading database's own ledger resolves it, and an ancestor's resolution is not its own (R5c)": "pub\\s+fn\\s+unresolved\\(\\&self\\)\\s+\\->\\s+Vec<FamilyErase>\\s+\\{\\s+all_lacking\\(&self\\.resolved, &self\\.family\\)[\\s\\S]*?pub\\s+fn\\s+extend\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{\\s+self\\.merge\\(other\\);\\s+join\\(\\&mut\\s+self\\.resolved,\\s+\\&other\\.resolved,\\s+earlier\\);[\\s\\S]*?pub\\s+fn\\s+extend_inherited\\(\\&mut\\s+self,\\s+other:\\s+\\&Self\\)\\s+\\{\\s+self\\.merge\\(other\\);\\s+for\\s+\\(\\&key,\\s+units\\)\\s+in\\s+\\&other\\.family\\s+\\{\\s+self\\.family\\.entry\\(key\\)\\.or_default\\(\\)\\.join\\(units\\);\\s+\\}"
       }
@@ -425,7 +430,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
+        "rust/crates/typed-model/src/client_write.rs",
+        "rust/crates/typed-engine/src/client_write.rs"
       ],
       "require": {
         "no transaction writes the xt schema, so only an erase by unit closes a unit": "owner_of\\(Named \\{\\s*engine: engine_table\\(schema, name\\),",
@@ -437,7 +443,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not": "let wait = posting_wait::PostingWait::of\\(self, issuer, &family, position, &entry\\);\\s*let awaited = wait\\.members\\(\\)\\.await\\?;\\s*let erased = Erased \\{[^}]*leaves_postings: !awaited\\.is_empty\\(\\),\\s*\\};[\\s\\S]*?\\} else if !awaited\\.is_empty\\(\\) \\{[\\s\\S]*?\\} else if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{"
+        "a pass asks which members have not resolved an erase before it plans, and covers nothing while one has not": "(?s)let\\s+wait\\s+=\\s+posting_wait::PostingWait::of\\(self,\\s+issuer,\\s+family,\\s+position,\\s+&entry\\);\\s+let\\s+awaited\\s+=\\s+wait\\.members\\(\\)\\.await\\?;\\s+let\\s+erased\\s+=\\s+Erased\\s+\\{\\s+issuer,\\s+position,\\s+subjects:\\s+&subjects,\\s+closed_units,\\s+rows_owed:\\s+entry\\.rows_owed,\\s+leaves_postings:\\s+!awaited\\.is_empty\\(\\),\\s+\\};\\s+let\\s+mut\\s+rewrite\\s+=\\s+self\\.begin_rewrite\\(&run\\.reach,\\s+erased,\\s+&entry,\\s+prior,\\s+audited_mask,\\s+family_mask_digest\\)\\.await\\?;(?>.*?self\\.cover_work\\(run,\\s+&mut\\s+rewrite,\\s+&mut\\s+outcome,\\s+awaited,\\s+audited,\\s+state,\\s+report\\)\\.await\\?;)(?>.*?\\}\\s+else\\s+if\\s+!awaited\\.is_empty\\(\\)\\s+\\{\\s+self\\.wait_on_postings\\(rewrite,\\s+state,\\s+report,\\s+awaited,\\s+outcome\\)\\.await;\\s+\\}\\s+else\\s+if\\s+outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\)\\s+\\{\\s+self\\.cover_audited\\(run,\\s+rewrite,\\s+outcome,\\s+audited,\\s+state,\\s+report\\)\\.await\\?;\\s+\\})"
       }
     },
     {

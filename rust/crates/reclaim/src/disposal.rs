@@ -1,5 +1,9 @@
 //! Stateless disposal verdict recomputed from fresh evidence (Pass D §2, §3.5, N7, N7a, N7b, X13-g'').
 
+#[path = "disposal_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disposal_w50_step;
+
 #[path = "disposal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_step;
@@ -198,15 +202,8 @@ pub fn retention_hold_active(
     kernel_step::retention_hold_step(dropped_until, tombstone_present, lineage_destroyed, witness_lower).map(Timestamp)
 }
 
-/// Computes the next disposal step from fresh evidence alone.
-///
-/// Key destruction happens ONLY on [`DisposalVerdict::Gone`], whose [`CondemnedSeries`] only the kernel step's own
-/// answer forms (Pass D §2, §3.5, X13-g'').
-pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
-    let db = evidence.database;
-    let observed = &evidence.observation;
-    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned(_));
-    let held = match observed.admission {
+fn pending_hold(observed: &DisposalObservation, tombstone_present: bool) -> Option<Timestamp> {
+    match observed.admission {
         DisposalAdmission::Pending(ending) => {
             let active = retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness);
             if rtdb_buggify::buggify!("reclaim.disposal.recheck_retention_hold", 150_000) {
@@ -218,7 +215,18 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             active
         }
         DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned(_) => None,
-    };
+    }
+}
+
+/// Computes the next disposal step from fresh evidence alone.
+///
+/// Key destruction happens ONLY on [`DisposalVerdict::Gone`], whose [`CondemnedSeries`] only the kernel step's own
+/// answer forms (Pass D §2, §3.5, X13-g'').
+pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
+    let db = evidence.database;
+    let observed = &evidence.observation;
+    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned(_));
+    let held = pending_hold(observed, tombstone_present);
     let facts = kernel_step::DisposalFacts {
         ending: ending_step(&observed.admission),
         held,
@@ -241,6 +249,12 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         Ok(admission) => return DisposalVerdict::RecordUnread(admission),
         Err(step) => step,
     };
+    remaining_verdict(db, observed.lineage.parent, step)
+}
+
+fn remaining_verdict(
+    db: Uuid, parent: Option<Uuid>, step: kernel_step::Disposal<Timestamp, Option<Uuid>>,
+) -> DisposalVerdict {
     match step {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
         kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
@@ -258,7 +272,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
                 include_root_objects,
-                parent_for_tombstone: tombstone_names_parent.then_some(observed.lineage.parent),
+                parent_for_tombstone: disposal_w50_step::tombstone_parent(tombstone_names_parent, parent),
             })
         }
         kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,

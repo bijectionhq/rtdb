@@ -1,0 +1,151 @@
+{
+  "summary": "Receipt binding and watermark publication, restore authority, terminal inventory and suspended service transitions.",
+  "caller_sources": [
+    "rust/crates/cell-registers/src/records/principal_receipt_births.rs",
+    "rust/crates/cell-registers/src/records/receipt_reclamation.rs",
+    "rust/crates/cell-registers/src/records/restore.rs",
+    "rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs",
+    "rust/crates/cell-registers/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::principal_receipt_births_w50_step::may_route": "rust/crates/cell-registers/src/records/principal_receipt_births/principal_receipt_births_w50_step.rs",
+    "proof::receipt_reclamation_w50_step::advances": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_w50_step.rs",
+    "proof::restore_w50_step::owner_evidence": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
+    "proof::terminal_evidence_cutover_w50_step::expiry_floor": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
+    "proof::standing_w50_step::blocks_end": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "proof::standing_w50_step::retire_replaced": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "proof::standing_w50_step::selects": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+    "proof::laws::publication_never_reopens_a_receipt": "verification/verus/w50_a11_steps/laws.rs",
+    "proof::laws::authority_is_specific_to_the_order": "verification/verus/w50_a11_steps/laws.rs",
+    "proof::laws::a_restored_writer_is_retired": "verification/verus/w50_a11_steps/laws.rs",
+    "proof::laws::matching_a_cut_does_not_lift_quarantine": "verification/verus/w50_a11_steps/laws.rs"
+  },
+  "controls": {
+    "w50-a11-may-route": {
+      "defect": "Routes the actor to a different feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/principal_receipt_births_w50_step.rs",
+          "find": "    admitted && feed_matches\n}",
+          "replace": "    admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/principal_receipt_births/principal_receipt_births_w50_step.rs",
+          "function": "may_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-advances": {
+      "defect": "Publishes an unchanged receipt watermark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_w50_step.rs",
+          "find": "    match current { Some(prior) => prior < through, None => true }\n}",
+          "replace": "    match current { Some(prior) => prior <= through, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_w50_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-owner-evidence": {
+      "defect": "Attributes an operator suspension order to the owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
+          "find": "    if suspension { Some(caller) } else { None }\n}",
+          "replace": "    if suspension { Some(true) } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
+          "function": "owner_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-expiry-floor": {
+      "defect": "Skips receipts with negative timestamps before any watermark exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
+          "find": "    match watermark { None => i64::MIN, Some(through) => through }\n}",
+          "replace": "    match watermark { None => 0, Some(through) => through }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
+          "function": "expiry_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-blocks-end": {
+      "defect": "Blocks a seal even without quarantine.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "find": "    seal && quarantined\n}",
+          "replace": "    seal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "function": "blocks_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-retire-replaced": {
+      "defect": "Loses a newer replaced writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "find": "    if prior < replaced { replaced } else { prior }\n}",
+          "replace": "    prior\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "function": "retire_replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a11-selects": {
+      "defect": "Accepts a Resume selection for a different verified prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "find": "    same_fence && position == expected_position && version == expected_version && verified == held\n}",
+          "replace": "    same_fence && position == expected_position && version == expected_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/standing/standing_w50_step.rs",
+          "function": "selects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

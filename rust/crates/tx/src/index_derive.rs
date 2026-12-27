@@ -1,5 +1,8 @@
 //! Apply of SQL indexes over prefetched changed-row histories.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_derive_w50_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{
@@ -7,7 +10,7 @@ use rtdb_fold_persisted::{
     history::DbHead,
     live::StagedWrite,
     meta::BranchTable,
-    sections::{SqlTextWriteEdit, TextWriteUpdates},
+    sections::{SqlTextWriteEdit, SqlTextWriteProjections, TextEraseCorrections, TextWriteUpdates},
     snapshot::Snapshot,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -119,6 +122,35 @@ fn due_rows(held: &PlaceEpochs, time: i64) -> BTreeSet<Iid> {
     held.due_rows(time).into_iter().map(Iid).collect()
 }
 
+type SqlEdits = BTreeMap<Vec<u8>, SqlTextWriteEdit>;
+type SqlRows = BTreeMap<Iid, Vec<StoredEvent>>;
+type PlaceWork = (Vec<u8>, SourceDeltas, Option<PlaceEpochs>, BTreeSet<TextLabel>, PlaceStep);
+
+struct TextRecord<'a> {
+    recorded: Option<&'a SqlTextWriteProjections>,
+    text_erase: Option<&'a TextEraseCorrections>,
+    retiring_places: BTreeSet<(TableRef, Vec<u8>)>,
+    consumed: BTreeSet<SectionKey>,
+    unnamed: BTreeSet<(TableRef, u64)>,
+}
+
+struct TextTable<'a> {
+    table: &'a TableRef,
+    class: &'a PlacementClass,
+    histories: &'a dyn RowHistories,
+    snapshot: &'a Snapshot,
+    visibility: Option<ScopeTagColumn>,
+    at: u64,
+    time: i64,
+    cut: rtdb_value::coord::TimedCut,
+    floor: Version,
+    events: Vec<StoredEvent>,
+    written_rows: SqlRows,
+    iids: BTreeSet<Iid>,
+    labels: BTreeMap<VersionId, TextLabel>,
+    corpus: Option<SqlRows>,
+}
+
 /// Derives SQL entries at apply over the same row history used by file repair.
 pub(crate) fn derive_write<'a>(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead, routers: &'a [CommittedRouter],
@@ -136,36 +168,78 @@ pub(crate) fn derive_write<'a>(
         }).collect(),
         TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
     };
-    let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
+    let mut record = TextRecord { recorded, text_erase, retiring_places, consumed: BTreeSet::new(), unnamed: BTreeSet::new() };
     for (table, written) in write.tables() {
-        let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
-        let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
-        let targets: BTreeMap<_, _> = sql::maintained_targets(table, definition, write.tx_key().system_time.0)?
-            .into_iter().map(|target| (target.key.clone(), target)).collect();
-        let Some(batch) = written.batch().filter(|_| !targets.is_empty()) else { continue; };
-        let mut routed = Vec::new();
-        for router in routers {
-            let scope = &router.generation.id().scope;
-            if !index_derive_w41_step::serves(scope.table == *table, scope.table_generation, definition.generation) {
-                continue;
-            }
-            let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
-            if let Some(target) = targets.get(&base) {
-                routed.push(target.with_router(router)?);
-            }
+        derive_table(table, written, write.tx_key().system_time, at, histories, snapshot, meta, routers,
+            &mut record, publication, &mut delta)?;
+    }
+    let TextRecord { consumed, unnamed, .. } = record;
+    if let Some(recorded) = recorded && recorded.len() != consumed.len() {
+        return Err(unread_statistics(recorded, &consumed, &unnamed));
+    }
+    Ok(delta)
+}
+
+fn derive_table(
+    table: &TableRef, written: &rtdb_fold_persisted::live::TableWrite, system_time: Timestamp, at: u64,
+    histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead, routers: &[CommittedRouter],
+    record: &mut TextRecord<'_>, publication: &mut TextPublication<'_>, delta: &mut IndexDelta,
+) -> Result<()> {
+    let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
+    let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { return Ok(()); };
+    let targets: BTreeMap<_, _> = sql::maintained_targets(table, definition, system_time.0)?
+        .into_iter().map(|target| (target.key.clone(), target)).collect();
+    let Some(batch) = written.batch().filter(|_| !targets.is_empty()) else { return Ok(()); };
+    let targets = routed_targets(table, definition, targets, routers)?;
+    let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
+    let rows = sql::WrittenRows::read(events, system_time, |iid, from, erased| {
+        let held = if erased { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
+        held.map(<[_]>::to_vec)
+    })?;
+    let table_delta = sql::write_entries(&targets, &rows, class)?;
+    derive_text(table, class, histories, snapshot, meta, at, system_time.0, rows, &targets, &table_delta, record, publication)?;
+    delta.extend(table_delta);
+    Ok(())
+}
+
+fn derive_text(
+    table: &TableRef, class: &PlacementClass, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead,
+    at: u64, time: i64, rows: sql::WrittenRows, targets: &[IndexTarget<'_>], table_delta: &IndexDelta,
+    record: &mut TextRecord<'_>, publication: &mut TextPublication<'_>,
+) -> Result<()> {
+    let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
+    if text.peek().is_some() {
+        let mut source = TextTable::read(table, class, histories, snapshot, meta, at, time, rows);
+        for target in text {
+            source.derive_target(target, table_delta, meta, record, publication)?;
         }
-        let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
-        let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
-        let rows = sql::WrittenRows::read(events, write.tx_key().system_time, |iid, from, erased| {
-            let held = if erased { histories.standing(table, iid, from) } else { histories.believed(table, iid, from) };
-            held.map(<[_]>::to_vec)
-        })?;
-        let table_delta = sql::write_entries(&targets, &rows, class)?;
-        let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
-        if text.peek().is_none() {
-            delta.extend(table_delta);
+    }
+    Ok(())
+}
+
+fn routed_targets<'a>(
+    table: &TableRef, definition: &BranchTable, targets: BTreeMap<SectionKey, IndexTarget<'static>>, routers: &'a [CommittedRouter],
+) -> Result<Vec<IndexTarget<'a>>> {
+    let mut routed = Vec::new();
+    for router in routers {
+        let scope = &router.generation.id().scope;
+        if !index_derive_w41_step::serves(scope.table == *table, scope.table_generation, definition.generation) {
             continue;
         }
+        let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
+        if let Some(target) = targets.get(&base) {
+            routed.push(target.with_router(router)?);
+        }
+    }
+    let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
+    Ok(targets)
+}
+
+impl<'a> TextTable<'a> {
+    fn read(
+        table: &'a TableRef, class: &'a PlacementClass, histories: &'a dyn RowHistories, snapshot: &'a Snapshot,
+        meta: &DbHead, at: u64, time: i64, rows: sql::WrittenRows,
+    ) -> Self {
         let visibility = meta.visibility(table).cloned();
         let (events, mut written_rows) = rows.into_parts();
         let iids: BTreeSet<_> = written_rows.keys().copied().collect();
@@ -174,151 +248,227 @@ pub(crate) fn derive_write<'a>(
         for event in &events {
             written_rows.entry(event.iid).or_default().push(event.clone());
         }
-        let mut rows = None;
-        let time = write.tx_key().system_time.0;
-        let cut = meta.head();
-        let floor = meta.floor_version();
-        let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
-        for target in text {
-            let name = recorded.and_then(|updates| recorded_name(&target.key, &target.projection, updates));
-            if recorded.is_some() && name.is_none() { unnamed.insert((target.key.table.clone(), target.key.generation)); }
-            let carried = recorded.zip(name).and_then(|(updates, name)| updates.get(&name).map(|places| (name, places)));
-            let only_seeds = carried.as_ref().is_none_or(|(name, places)| *name != target.key
-                || places.values().all(|edit| matches!(edit, SqlTextWriteEdit::Initialize(_))));
-            if author_forgot(&target.key, only_seeds, text_erase) {
-                forget_name_left_behind(meta, &target.key, &target.projection);
-            }
-            if let Some((name, places)) = &carried {
-                keep_only_name(meta, &target.key, &target.projection, name);
-                consumed.insert(name.clone());
-                for (place, edit) in *places {
-                    if text_erase.is_some_and(|evidence| evidence.covers(name, place)) {
-                        return Err(crate::errors::invalid_record());
-                    }
-                    publish_sql_edit(meta, name, place, visibility_column, edit.clone())?;
-                }
-                // The numbers count for the name they were recorded under. This build's next writer counts the rows for its own.
-                if *name != target.key { continue; }
-            }
-            let table_entries = table_delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
-            let mut places = sql_source_deltas(at, time, table_entries, &labels, snapshot, &target.key)?;
-            if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
-            let mut work = Vec::new();
-            for (place, changes) in places {
-                if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
-                if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }
-                let shared = meta.holds_text_partials(&target.key, &place);
-                let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
-                let held = sql_held(previous.as_ref());
-                // An erase corrects a place that this visibility does not count, but takes no changes there: the next write
-                // counts the rows. A typed erase takes them.
-                let joins = (shared || held == Held::Rows)
-                    && matches!(&*publication, TextPublication::Author { erases, .. } if erases.contains_key(&(target.key.clone(), place.clone())));
-                let retiring = retiring_places.contains(&(table.clone(), place.clone()))
-                    || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place));
-                let next = step(Written { held, shared, joins, retiring });
-                match next {
-                    PlaceStep::Leave => continue,
-                    PlaceStep::Partial => {
-                        meta.fold_text_partial(&target.key, &place, Version(at), &changes)?;
-                        continue;
-                    }
-                    // The same-cut changes of a shared place this decision erases at join its correction (R51).
-                    PlaceStep::Join if shared => {
-                        join_erase(publication, &target.key, &place, changes);
-                        continue;
-                    }
-                    PlaceStep::Join | PlaceStep::Advance | PlaceStep::Reconcile | PlaceStep::Count => {}
-                }
-                let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
+        Self {
+            table, class, histories, snapshot, visibility, at, time, cut: meta.head(), floor: meta.floor_version(),
+            events, written_rows, iids, labels, corpus: None,
+        }
+    }
+
+    fn derive_target(
+        &mut self, target: &IndexTarget<'_>, table_delta: &IndexDelta, meta: &mut DbHead,
+        record: &mut TextRecord<'_>, publication: &mut TextPublication<'_>,
+    ) -> Result<()> {
+        let visibility_column = self.visibility.as_ref().map(|label| label.column.as_str());
+        let carried = record.carried(target);
+        if !record.install_carried(meta, target, visibility_column, carried.as_ref())? { return Ok(()); }
+        let table_entries = table_delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
+        let mut places = sql_source_deltas(self.at, self.time, table_entries, &self.labels, self.snapshot, &target.key)?;
+        if self.class.is_home() { places.entry(HOME.to_vec()).or_default(); }
+        let work = self.plan_places(target, places, carried.map(|(_, edits)| edits), meta, record, publication)?;
+        let mut rebuilt = self.rebuild_due(target, &work)?;
+        let (counted, mut written) = self.count_changed(target, &work, publication)?;
+        for (place, changes, previous, due, next) in work {
+            let observed = rebuilt.remove(&place).unwrap_or_default();
+            self.settle_place(meta, target, publication, (place, changes, previous, due, next), observed, &counted, &mut written)?;
+        }
+        if let TextPublication::Author { sql, .. } = &*publication && sql.contains_key(&target.key) {
+            keep_only_name(meta, &target.key, &target.projection, &target.key);
+        }
+        Ok(())
+    }
+
+    fn plan_places(
+        &self, target: &IndexTarget<'_>, places: PlaceSourceDeltas, carried: Option<&SqlEdits>,
+        meta: &mut DbHead, record: &TextRecord<'_>, publication: &mut TextPublication<'_>,
+    ) -> Result<Vec<PlaceWork>> {
+        let text_erase = record.text_erase;
+        let mut work = Vec::new();
+        for (place, changes) in places {
+            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+            if carried.is_some_and(|places| places.contains_key(&place)) { continue; }
+            let shared = meta.holds_text_partials(&target.key, &place);
+            let visibility_column = self.visibility.as_ref().map(|label| label.column.as_str());
+            let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
+            let next = record.place_step(target, &place, shared, sql_held(previous.as_ref()), publication);
+            if let Some(changes) = self.apply_immediate(next, target, &place, changes, shared, meta, publication)? {
+                let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(self.time));
                 work.push((place, changes, previous, due, next));
             }
-            let mut rebuilt = PlaceSourceDeltas::new();
-            if work.iter().any(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time)) {
-                let corpus = match &rows {
-                    Some(corpus) => corpus,
-                    None => &*rows.insert(rows_after_write(table, snapshot, histories, &events)?),
-                };
-                let due_places = work.iter().filter(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time))
-                    .map(|(place, ..)| place.as_slice()).collect();
-                rebuilt = rebuild_partitions(
-                    target, class, corpus.values(),
-                    snapshot, visibility.as_ref(), at, time, &due_places,
-                )?;
-            }
-            let written_places: BTreeSet<_> = work.iter()
-                .filter(|(_, _, previous, ..)| previous.as_ref().is_some_and(PlaceEpochs::has_live_source_history))
-                .map(|(place, ..)| place.as_slice()).collect();
-            // Time changes the counts of the due rows alone, so these are counted again beside the written ones.
-            let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, ..)| previous.as_ref())
-                .filter(|previous| previous.has_live_source_history())
-                .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
-            // A row that is left keeps the boundary that passed. So a read still counts from the rows, and the next write finds it.
-            let (due_iids, due_histories) = {
-                let held = work.iter().filter_map(|(place, _, previous, ..)| Some((place.as_slice(), previous.as_ref()?)))
-                    .filter(|(_, previous)| previous.has_live_source_history()).collect();
-                let mut unbounded = DueRoom::unbounded();
-                let room = match &mut *publication { TextPublication::Author { due, .. } => &mut **due, _ => &mut unbounded };
-                due_rows_with_room(due_iids, &held, room,
-                    |iid| {
-                        let history = histories.standing(table, iid, Timestamp(time))?;
-                        Ok(histories.aside_of(table, history).is_empty().then(|| history.to_vec()))
-                    },
-                    |history| rebuild_partitions(target, class, [history], snapshot, visibility.as_ref(), at, time, &written_places),
-                )?
-            };
-            let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();
-            let mut written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
-                rebuild_partitions(target, class, written_rows.values().chain(&due_histories), snapshot, visibility.as_ref(), at, time, &written_places)?
-            };
-            for (place, changes, previous, due, next) in work {
-                let observed = rebuilt.remove(&place).unwrap_or_default();
-                match previous {
-                    Some(previous) if previous.has_live_source_history() => {
-                        // Signed postings retract only the overwritten slice. The held corpus counts the
-                        // source's whole coverage, so replace that source's numeric image at this cut.
-                        let changes = previous.replace_written_sources(&counted, written.remove(&place).unwrap_or_default())?;
-                        if next == PlaceStep::Join {
-                            join_erase(publication, &target.key, &place, changes);
-                            continue;
-                        }
-                        let edit = SqlTextWriteEdit::Advance(changes);
-                        if let TextPublication::Author { sql, .. } = &mut *publication {
-                            sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
-                        }
-                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?;
-                    }
-                    Some(previous) => {
-                        let mut changes = source_label_deltas(&changes);
-                        let mut partitions = source_label_deltas(&observed);
-                        partitions.retain(|label, _| due.contains(label));
-                        for label in due {
-                            changes.remove(&label);
-                            partitions.entry(label).or_default();
-                        }
-                        let mut next = previous.apply(Version(at), time, changes, floor)?;
-                        next.reconcile_partitions(cut, floor, partitions)?;
-                        meta.install_text_epochs(target.key.clone(), place, next);
-                    }
-                    None => {
-                        let edit = SqlTextWriteEdit::Initialize(observed);
-                        if let TextPublication::Author { sql, .. } = &mut *publication {
-                            sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
-                        }
-                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?;
-                    }
-                }
-            }
-            if let TextPublication::Author { sql, .. } = &*publication && sql.contains_key(&target.key) {
-                keep_only_name(meta, &target.key, &target.projection, &target.key);
-            }
         }
-        delta.extend(table_delta);
+        Ok(work)
     }
-    if let Some(recorded) = recorded && recorded.len() != consumed.len() {
-        return Err(unread_statistics(recorded, &consumed, &unnamed));
+
+    fn apply_immediate(
+        &self, next: PlaceStep, target: &IndexTarget<'_>, place: &[u8], changes: SourceDeltas, shared: bool,
+        meta: &mut DbHead, publication: &mut TextPublication<'_>,
+    ) -> Result<Option<SourceDeltas>> {
+        match next {
+            PlaceStep::Leave => return Ok(None),
+            PlaceStep::Partial => {
+                meta.fold_text_partial(&target.key, place, Version(self.at), &changes)?;
+                return Ok(None);
+            }
+            // The same-cut changes of a shared place this decision erases at join its correction (R51).
+            PlaceStep::Join if shared => {
+                join_erase(publication, &target.key, place, changes);
+                return Ok(None);
+            }
+            PlaceStep::Join | PlaceStep::Advance | PlaceStep::Reconcile | PlaceStep::Count => {}
+        }
+        Ok(Some(changes))
     }
-    Ok(delta)
+
+    fn rebuild_due(&mut self, target: &IndexTarget<'_>, work: &[PlaceWork]) -> Result<PlaceSourceDeltas> {
+        let Self { table, snapshot, histories, class, visibility, events, corpus: rows, .. } = self;
+        let (time, at) = (self.time, self.at);
+        let mut rebuilt = PlaceSourceDeltas::new();
+        if work.iter().any(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time)) {
+            let corpus = match rows {
+                Some(corpus) => &*corpus,
+                None => &*rows.insert(rows_after_write(table, snapshot, *histories, events)?),
+            };
+            let due_places = work.iter().filter(|(_, _, previous, ..)| counts_whole_table(previous.as_ref(), time))
+                .map(|(place, ..)| place.as_slice()).collect();
+            rebuilt = rebuild_partitions(
+                target, class, corpus.values(),
+                snapshot, visibility.as_ref(), at, time, &due_places,
+            )?;
+        }
+        Ok(rebuilt)
+    }
+
+    fn count_changed(
+        &self, target: &IndexTarget<'_>, work: &[PlaceWork], publication: &mut TextPublication<'_>,
+    ) -> Result<(BTreeSet<Iid>, PlaceSourceDeltas)> {
+        let Self { written_rows, iids, visibility, .. } = self;
+        let (time, at, class, snapshot) = (self.time, self.at, self.class, self.snapshot);
+        let written_places: BTreeSet<_> = work.iter()
+            .filter(|(_, _, previous, ..)| previous.as_ref().is_some_and(PlaceEpochs::has_live_source_history))
+            .map(|(place, ..)| place.as_slice()).collect();
+        // Time changes the counts of the due rows alone, so these are counted again beside the written ones.
+        let due_iids: BTreeSet<_> = work.iter().filter_map(|(_, _, previous, ..)| previous.as_ref())
+            .filter(|previous| previous.has_live_source_history())
+            .flat_map(|previous| due_rows(previous, time)).filter(|iid| !iids.contains(iid)).collect();
+        let (due_iids, due_histories) = self.read_due(target, work, due_iids, &written_places, publication)?;
+        let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();
+        let written = if written_places.is_empty() { PlaceSourceDeltas::new() } else {
+            rebuild_partitions(target, class, written_rows.values().chain(&due_histories), snapshot, visibility.as_ref(), at, time, &written_places)?
+        };
+        Ok((counted, written))
+    }
+
+    fn read_due(
+        &self, target: &IndexTarget<'_>, work: &[PlaceWork], due_iids: BTreeSet<Iid>,
+        written_places: &BTreeSet<&[u8]>, publication: &mut TextPublication<'_>,
+    ) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
+        let (table, histories, time) = (self.table, self.histories, self.time);
+        // A row that is left keeps the boundary that passed. So a read still counts from the rows, and the next write finds it.
+        let held = work.iter().filter_map(|(place, _, previous, ..)| Some((place.as_slice(), previous.as_ref()?)))
+            .filter(|(_, previous)| previous.has_live_source_history()).collect();
+        let mut unbounded = DueRoom::unbounded();
+        let room = match &mut *publication { TextPublication::Author { due, .. } => &mut **due, _ => &mut unbounded };
+        due_rows_with_room(due_iids, &held, room,
+            |iid| {
+                let history = histories.standing(table, iid, Timestamp(time))?;
+                Ok(histories.aside_of(table, history).is_empty().then(|| history.to_vec()))
+            },
+            |history| rebuild_partitions(target, self.class, [history], self.snapshot, self.visibility.as_ref(), self.at, time, written_places),
+        )
+    }
+
+    fn settle_place(
+        &self, meta: &mut DbHead, target: &IndexTarget<'_>, publication: &mut TextPublication<'_>,
+        (place, changes, previous, due, next): PlaceWork, observed: SourceDeltas, counted: &BTreeSet<Iid>,
+        written: &mut PlaceSourceDeltas,
+    ) -> Result<()> {
+        let edit = match previous {
+            Some(previous) if previous.has_live_source_history() => {
+                // Signed postings retract only the overwritten slice. The held corpus counts the
+                // source's whole coverage, so replace that source's numeric image at this cut.
+                let changes = previous.replace_written_sources(counted, written.remove(&place).unwrap_or_default())?;
+                if next == PlaceStep::Join {
+                    join_erase(publication, &target.key, &place, changes);
+                    return Ok(());
+                }
+                SqlTextWriteEdit::Advance(changes)
+            }
+            Some(previous) => return self.reconcile_sums(meta, target, place, previous, changes, observed, due),
+            None => SqlTextWriteEdit::Initialize(observed),
+        };
+        let visibility_column = self.visibility.as_ref().map(|label| label.column.as_str());
+        if let TextPublication::Author { sql, .. } = &mut *publication {
+            sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
+        }
+        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)
+    }
+
+    fn reconcile_sums(
+        &self, meta: &mut DbHead, target: &IndexTarget<'_>, place: Vec<u8>, previous: PlaceEpochs,
+        changes: SourceDeltas, observed: SourceDeltas, due: BTreeSet<TextLabel>,
+    ) -> Result<()> {
+        let (at, time, cut, floor) = (self.at, self.time, self.cut, self.floor);
+        let mut changes = source_label_deltas(&changes);
+        let mut partitions = source_label_deltas(&observed);
+        partitions.retain(|label, _| due.contains(label));
+        for label in due {
+            changes.remove(&label);
+            partitions.entry(label).or_default();
+        }
+        let mut next = previous.apply(Version(at), time, changes, floor)?;
+        next.reconcile_partitions(cut, floor, partitions)?;
+        meta.install_text_epochs(target.key.clone(), place, next);
+        Ok(())
+    }
+}
+
+impl<'a> TextRecord<'a> {
+    fn carried(&mut self, target: &IndexTarget<'_>) -> Option<(SectionKey, &'a SqlEdits)> {
+        let recorded = self.recorded;
+        let name = recorded.and_then(|updates| recorded_name(&target.key, &target.projection, updates));
+        if recorded.is_some() && name.is_none() { self.unnamed.insert((target.key.table.clone(), target.key.generation)); }
+        recorded.zip(name).and_then(|(updates, name)| updates.get(&name).map(|places| (name, places)))
+    }
+
+    fn install_carried(
+        &mut self, meta: &mut DbHead, target: &IndexTarget<'_>, visibility_column: Option<&str>,
+        carried: Option<&(SectionKey, &SqlEdits)>,
+    ) -> Result<bool> {
+        let text_erase = self.text_erase;
+        let only_seeds = carried.is_none_or(|(name, places)| *name != target.key
+            || places.values().all(|edit| matches!(edit, SqlTextWriteEdit::Initialize(_))));
+        if author_forgot(&target.key, only_seeds, text_erase) {
+            forget_name_left_behind(meta, &target.key, &target.projection);
+        }
+        if let Some((name, places)) = carried {
+            keep_only_name(meta, &target.key, &target.projection, name);
+            self.consumed.insert(name.clone());
+            self.replay_edits(meta, name, places, visibility_column)?;
+            return Ok(*name == target.key);
+        }
+        Ok(true)
+    }
+
+    fn replay_edits(&self, meta: &mut DbHead, name: &SectionKey, places: &SqlEdits, visibility_column: Option<&str>) -> Result<()> {
+        for (place, edit) in places {
+            if self.text_erase.is_some_and(|evidence| evidence.covers(name, place)) {
+                return Err(crate::errors::invalid_record());
+            }
+            publish_sql_edit(meta, name, place, visibility_column, edit.clone())?;
+        }
+        Ok(())
+    }
+
+    fn place_step(
+        &self, target: &IndexTarget<'_>, place: &[u8], shared: bool, held: Held, publication: &TextPublication<'_>,
+    ) -> PlaceStep {
+        let table = &target.key.table;
+        let erasing = matches!(publication, TextPublication::Author { erases, .. }
+            if erases.contains_key(&(target.key.clone(), place.to_vec())));
+        let joins = index_derive_w50_step::joins_correction(shared, held == Held::Rows, erasing);
+        let retiring = self.retiring_places.contains(&(table.clone(), place.to_vec()))
+            || is_retiring(table, place, self.text_erase);
+        step(Written { held, shared, joins, retiring })
+    }
 }
 
 /// The rows of `due` for which `room` has room, in order, and the histories of those that have one. `held` are the counts that

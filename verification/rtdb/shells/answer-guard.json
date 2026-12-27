@@ -166,7 +166,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/count_contributors.rs", "rust/crates/typed-engine/src/count_contributors.rs"
+        "rust/crates/typed-model/src/count_contributors.rs",
+        "rust/crates/typed-engine/src/count_contributors.rs"
       ],
       "require": {
         "count redemption binds its exact cut scope selection and replay": "(?s)witness\\.check_context\\(cut\\.database_id\\(\\), incarnation, scope\\).*?if witness\\.cut\\(\\)\\.basis != cut.*?WitnessSelection::from\\(&request\\.predicate\\) != \\*witness\\.selection\\(\\).*?request\\.predicate\\.row_filter\\(\\) != recipe\\.predicate\\.row_filter\\(\\).*?request\\.staged != recipe\\.staged \\|\\| request\\.section_after != recipe\\.section_after.*?if witness\\.cut\\(\\) != cut.*?if !observation\\.same_count_selection\\(&replay\\)",
@@ -226,7 +227,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "vector and fused replay use the signed serving scorers and the original logical cursor": "(?s)vector_ann_answer\\(\\s*captured, boundary, defined, query.*?let \\(plan, ranking\\) = boundary\\.vector_rank\\(query, &defined\\.def, generation\\.finalize\\(\\)\\.into\\(\\)\\)\\?;.*?let boundary = RankBoundary::Recorded\\(cut\\);\\s*match &query\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Fuse \\{ \\.\\. \\} if query\\.shares_fuse_selection\\(\\) => \\{\\s*let mut answers = Vec::new\\(\\);\\s*for component in query\\.fuse_queries\\(\\)\\.ok_or_else\\([^)]*\\)\\? \\{\\s*let staged: Vec<_> = admitted_staged_rows\\(&component\\.staged, cut\\.system_time, access, visibility\\)\\.collect\\(\\);\\s*answers\\.push\\(match component\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Spatial \\{ \\.\\. \\} => spatial_answer\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,.*?\\}\\);\\s*\\}\\s*query\\.fuse_rank_bounded\\(cut, None, .*?&answers, None,.*?Self::Recorded\\(cut\\) => query\\.vector_replay_rank\\(def, cut\\),"
@@ -237,12 +239,13 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a router model or calibration change can reach a scoped ranked observation without changing rows": "let learned: BTreeSet<_> = witness\\.footprint\\(\\)\\.router_sections\\(\\)\\s+\\.filter\\(\\|key\\| matches!\\(sections\\.get\\(\\*key\\), Some\\(rtdb_index::projection::Kind::Vector \\{ \\.\\. \\}\\)\\)\\)\\s+\\.collect\\(\\);\\s+let lifecycle = rtdb_index::generation::router_generations_table\\(\\);\\s+let router = if let Some\\(admitted_places\\) = \\&admitted_places \\&\\& !learned\\.is_empty\\(\\) \\&\\& snapshot\\.contains_table\\(\\&lifecycle\\) \\{\\s+if erasures\\.has_unresolved\\(\\) \\{\\s+Some\\(Version\\(latest\\.max\\(since\\)\\)\\)\\s+\\} else \\{\\s+let \\(lo, hi\\) = rtdb_fold_persisted::router_rows::generation_bounds\\(\\&table\\)\\?;\\s+let transition = if view\\.head\\.may_have_written_since\\(\\&lifecycle, Version\\(since\\)\\) \\{\\s+let rows = view\\.reads\\.range\\(\\&lifecycle, \\&lo, \\&hi\\)\\?;\\s+first_router_change\\(rows\\.iter\\(\\)\\.flat_map\\(\\|\\(_, events\\)\\| events\\), \\&learned, admitted_places, at\\)\\?\\s+\\} else \\{\\s+None\\s+\\};\\s*//[^\\n]*\\n\\s*let models = rtdb_index::generation::router_models_table\\(\\);\\s+let calibration = if view\\.head\\.may_have_written_since\\(\\&models, Version\\(since\\)\\) \\{\\s+let rows = view\\.reads\\.range\\(\\&models, \\&lo, \\&hi\\)\\?;\\s+first_calibration\\(rows\\.iter\\(\\)\\.flat_map\\(\\|\\(_, events\\)\\| events\\), \\&learned, admitted_places, at\\)\\?\\s+\\} else \\{\\s+None\\s+\\};\\s+transition\\.into_iter\\(\\)\\.chain\\(calibration\\)\\.min\\(\\)\\s+\\}\\s+\\} else \\{\\s+None\\s+\\};[\\s\\S]*?for event in events\\.filter\\(\\|event\\| event_after\\(event, at\\)\\) \\{\\s+let StoredOperation::Put\\(cells\\) = \\&event\\.operation else \\{ continue \\};\\s+let generation = decode_generation\\(cells\\)\\?;\\s+if !routes\\(\\&generation\\.id\\(\\)\\.scope, learned, predicate\\) \\{ continue; \\}\\s+let Some\\(version\\) = generation_transition\\(\\&generation\\) else \\{ continue; \\};\\s+if version > at\\.basis\\.version\\(\\) \\{\\s+first = Some\\(first\\.map_or\\(version, \\|before: Version\\| before\\.min\\(version\\)\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(first\\)[\\s\\S]*?for event in events\\.filter\\(\\|event\\| event_after\\(event, at\\)\\) \\{\\s+let StoredOperation::Put\\(cells\\) = \\&event\\.operation else \\{ continue \\};\\s+let Some\\(scope\\) = rtdb_fold_persisted::router_rows::calibrated_scope\\(cells\\)\\? else \\{ continue \\};\\s+if !routes\\(\\&scope, learned, predicate\\) \\{ continue; \\}\\s+let version = event_version\\(event\\)\\.map_or\\(at\\.basis\\.version\\(\\), Version\\);\\s+first = Some\\(first\\.map_or\\(version, \\|before: Version\\| before\\.min\\(version\\)\\)\\);\\s+\\}[\\s\\S]*?predicate\\.admits_place\\(\\&scope\\.place\\) \\&\\& learned\\.iter\\(\\)\\.any\\(\\|section\\| \\{\\s+section\\.table == scope\\.table \\&\\& section\\.identity == scope\\.projection \\&\\& section\\.generation == scope\\.table_generation\\s+\\}\\)"
+        "a router model or calibration change can reach a scoped ranked observation without changing rows": "let router = self\\.router_change\\(&basis\\.sections, admitted_places\\)\\?;[\\s\\S]*?let learned: BTreeSet<_> = witness\\.footprint\\(\\)\\.router_sections\\(\\)\\s*\\.filter\\(\\|key\\| matches!\\(sections\\.get\\(\\*key\\), Some\\(rtdb_index::projection::Kind::Vector \\{ \\.\\. \\}\\)\\)\\)\\s*\\.collect\\(\\);\\s*let lifecycle = rtdb_index::generation::router_generations_table\\(\\);\\s*Ok\\(if let Some\\(admitted_places\\) = admitted_places && !learned\\.is_empty\\(\\) && snapshot\\.contains_table\\(&lifecycle\\) \\{\\s*if erasures\\.has_unresolved\\(\\) \\{\\s*Some\\(Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\} else \\{\\s*self\\.router_rows\\(&lifecycle, &learned, admitted_places\\)\\?\\s*\\}\\s*\\} else \\{\\s*None\\s*\\}\\)[\\s\\S]*?fn router_rows\\(&self, lifecycle: &TableRef, learned: &BTreeSet<&SectionKey>, admitted_places: &Predicate\\) -> Result<Option<Version>> \\{[\\s\\S]*?let \\(lo, hi\\) = rtdb_fold_persisted::router_rows::generation_bounds\\(table\\)\\?;\\s*let transition = if view\\.head\\.may_have_written_since\\(lifecycle, Version\\(since\\)\\) \\{\\s*let rows = view\\.reads\\.range\\(lifecycle, &lo, &hi\\)\\?;\\s*first_router_change\\(rows\\.iter\\(\\)\\.flat_map\\(\\|\\(_, events\\)\\| events\\), learned, admitted_places, at\\)\\?\\s*\\} else \\{\\s*None\\s*\\};\\s*//[^\\n]*\\n\\s*let models = rtdb_index::generation::router_models_table\\(\\);\\s*let calibration = if view\\.head\\.may_have_written_since\\(&models, Version\\(since\\)\\) \\{\\s*let rows = view\\.reads\\.range\\(&models, &lo, &hi\\)\\?;\\s*first_calibration\\(rows\\.iter\\(\\)\\.flat_map\\(\\|\\(_, events\\)\\| events\\), learned, admitted_places, at\\)\\?\\s*\\} else \\{\\s*None\\s*\\};\\s*Ok\\(transition\\.into_iter\\(\\)\\.chain\\(calibration\\)\\.min\\(\\)\\)[\\s\\S]*?for event in events\\.filter\\(\\|event\\| event_after\\(event, at\\)\\) \\{\\s+let StoredOperation::Put\\(cells\\) = \\&event\\.operation else \\{ continue \\};\\s+let generation = decode_generation\\(cells\\)\\?;\\s+if !routes\\(\\&generation\\.id\\(\\)\\.scope, learned, predicate\\) \\{ continue; \\}\\s+let Some\\(version\\) = generation_transition\\(\\&generation\\) else \\{ continue; \\};\\s+if version > at\\.basis\\.version\\(\\) \\{\\s+first = Some\\(first\\.map_or\\(version, \\|before: Version\\| before\\.min\\(version\\)\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(first\\)[\\s\\S]*?for event in events\\.filter\\(\\|event\\| event_after\\(event, at\\)\\) \\{\\s+let StoredOperation::Put\\(cells\\) = \\&event\\.operation else \\{ continue \\};\\s+let Some\\(scope\\) = rtdb_fold_persisted::router_rows::calibrated_scope\\(cells\\)\\? else \\{ continue \\};\\s+if !routes\\(\\&scope, learned, predicate\\) \\{ continue; \\}\\s+let version = event_version\\(event\\)\\.map_or\\(at\\.basis\\.version\\(\\), Version\\);\\s+first = Some\\(first\\.map_or\\(version, \\|before: Version\\| before\\.min\\(version\\)\\)\\);\\s+\\}[\\s\\S]*?predicate\\.admits_place\\(\\&scope\\.place\\) \\&\\& learned\\.iter\\(\\)\\.any\\(\\|section\\| \\{\\s+section\\.table == scope\\.table \\&\\& section\\.identity == scope\\.projection \\&\\& section\\.generation == scope\\.table_generation\\s+\\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "captured ranking binds the read scope mask and incarnation even without hits": "(?s)fn ranked_generation.*?chain_update\\(before_request\\(&generation, incarnation\\.to_be_bytes\\(\\), \\*scope, \\*erasures\\)\\)",
@@ -271,7 +274,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "a region page that spent its work notes the cell of the entry that it left": "(?s)match probe\\.meet\\(window, leaf_place\\(&order\\), last\\.as_ref\\(\\)\\.map\\(leaf_place\\)\\) \\{\\s*Met::Taken => \\{\\}\\s*Met::Behind => return Ok\\(None\\),\\s*Met::Left\\(cut\\) => return Ok\\(Some\\(\\(cut, order\\.0\\)\\)\\),",
@@ -283,9 +287,9 @@
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "a witness reads each changed row since its own cut": "let keys = match &admitted_places \\{\\s*Some\\(admitted_places\\) => changed_rows\\([^;]*;\\s*let histories = changed_points\\(view, &table, keys, at\\.basis\\.version\\(\\)\\)\\?;",
+        "a witness reads each changed row since its own cut": "let keys = match admitted_places \\{\\s*Some\\(admitted_places\\) => changed_rows\\([^;]*;\\s*let histories = changed_points\\(view, &self\\.table, keys, at\\.basis\\.version\\(\\)\\)\\?;",
         "a membership reads each changed registry row since the cut of its witness": "(?s)fn membership_commits\\(.*?let at = witness\\.cut\\(\\);.*?let histories = changed_points\\(view, table, keys, at\\.basis\\.version\\(\\)\\)\\?;",
-        "a moving total replays its rows as they stood at the cut of the witness": "(?s)let stood = places\\.iter\\(\\)\\.map\\(\\|place\\| rows_since\\(view, &table, &(?:\\w+::)*place_rows\\(place\\), at\\.basis\\.version\\(\\)\\)\\);\\s*for \\(id, events\\) in all_read\\(stood\\)\\?\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*let history = unmasked_generation\\(view, &table, generation, events\\);.*?\\.filter\\(\\|event\\| !event_after\\(event, at\\)\\)",
+        "a moving total replays its rows as they stood at the cut of the witness": "(?s)let stood = places\\.iter\\(\\)\\.map\\(\\|place\\| rows_since\\(view, table, &(?:\\w+::)*place_rows\\(place\\), at\\.basis\\.version\\(\\)\\)\\);\\s*for \\(id, events\\) in all_read\\(stood\\)\\?\\.into_iter\\(\\)\\.flatten\\(\\) \\{\\s*let history = unmasked_generation\\(view, table, generation, events\\);.*?\\.filter\\(\\|event\\| !event_after\\(event, at\\)\\)",
         "only an observation flagged by its matcher requests a signed comparison": "(?s)if witness_w33_step::before_expiry\\(first\\.is_some\\(\\), expiry\\.map\\(\\|end\\| end\\.0\\), answer\\.clock_at_ordering\\(time\\)\\.0\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.replays_sections\\(&defined\\.def, access, label\\) \\{.*?let agrees = replays\\.request\\(key,.*?Ok\\(self\\.verdict\\(!agrees\\)\\)",
         "an aggregate page matches prefix changes independently of valid time": "let\\s*valid\\s*=\\s*\\(!answer\\.is_some_and\\(RecordedAnswer::is_aggregate_page\\)\\)\\.then_some\\(predicate\\.valid\\);\\s*let\\s*mut\\s*commits\\s*=\\s*crate::typed::derive::witness_commits\\(defined,\\s*generation,\\s*histories,\\s*at,\\s*valid,",
         "signed comparison uses the current members from every sealed registry dependency": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships.*?registry_replay\\.take_members\\(\\s*&registry\\.def, generation, membership, rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,\\s*\\).*?members\\.extend\\(places\\);.*?if answer\\.requires_local_signed_replay\\(\\).*?witness_w33_step::redefined\\(key\\.table == data, key\\.generation, generation\\).*?let places = match members \\{\\s*Some\\(places\\) => places,.*?let agrees = replays\\.request\\(key,.*?places,"
@@ -310,7 +314,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "answer guards retain candidate ranges without the live summary values": "(?s)pub\\(crate\\) fn capture.*?let selection = WitnessSelection::from\\(&query\\.predicate\\);.*?WitnessEvidence::new\\(cut, incarnation, scope, selection, footprint\\.into_answer_ranges\\(\\), cut\\.system_time\\);",
@@ -361,7 +366,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "recognized obsolete held-image evidence retires, and malformed current evidence is refused": "(?s)pub fn recorded_erasure_for_purge\\(body: &\\[u8\\]\\) -> Result<Option<\\(TimedCut, AnswerErasure\\)>> \\{\\s*if body\\.starts_with\\(HELD_ERASURE_PREMISE\\) \\{\\s*return Self::recorded_erasure\\(body\\)\\.map\\(Some\\);\\s*\\}\\s*let \\(held, _\\) = decode_tagged_recorded_body\\(body\\)\\?;\\s*if held\\.reads_held_images\\(\\) \\{ return Ok\\(None\\); \\}\\s*Ok\\(Some\\(\\(held\\.witness\\.cut\\(\\), held\\.erasure\\)\\)\\).*?if recorded_erasure\\.is_some\\(\\) != held\\.reads_held_images\\(\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?\\.deserialize\\(body\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?",
@@ -450,7 +456,7 @@
         "a stable signed dependency skips re-evaluation": "if\\s*view\\.head\\.check_answer_erasure\\(answer\\.erasure\\(\\),\\s*answer\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.is_err\\(\\)\\s*\\{\\s*return\\s*Ok\\(WitnessCheck::Invalid\\);\\s*\\}[\\s\\S]*?let\\s*check\\s*=\\s*witnessed_changes\\(view,\\s*definitions,\\s*answer\\.witness\\(\\),\\s*scope,\\s*Some\\(answer\\)\\)\\?;\\s*let\\s*WitnessCheck::Checked\\s*\\{\\s*first,\\s*expiry\\s*\\}\\s*=\\s*check\\s*else\\s*\\{\\s*return\\s*Ok\\(WitnessCheck::Invalid\\);\\s*\\};[\\s\\S]*?if witness_w33_step::before_expiry\\(first\\.is_some\\(\\), expiry\\.map\\(\\|end\\| end\\.0\\), answer\\.clock_at_ordering\\(time\\)\\.0\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return\\s*Ok\\(WitnessCheck::Checked\\s*\\{\\s*first:\\s*None,\\s*expiry:\\s*None\\s*\\}\\);[\\s\\S]*?rows::sought_versions\\(view, defined, selection, [\\s\\S]*?seek\\(&selection\\)\\?",
         "only a different logical answer conflicts after re-evaluation": "Ok\\(self\\.verdict\\(!answer\\.agrees\\(&defined\\.def, rows\\.iter\\(\\)\\.map\\(\\|\\(row, position\\)\\| \\(row, \\*position\\)\\), time, access, label\\)\\?\\)\\)",
         "ordered replay reads only places in the current membership": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships \\{.*?let Ok\\(places\\) = registry_replay\\.take_members\\(\\s*&registry\\.def, generation, membership, rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,.*?members\\.extend\\(places\\);\\s*\\}\\s*Some\\(members\\).*?let rows = match &members \\{\\s*Some\\(places\\) => match selection\\.at\\(places\\.clone\\(\\)\\) \\{\\s*Some\\(selection\\) => seek\\(&selection\\)\\?,\\s*None => Vec::new\\(\\),",
-        "an answer without sections rechecks writes only in admitted places and visibility": "(?s)let reads = \\|event: &StoredEvent\\| matches!\\(&event\\.operation, StoredOperation::Put\\(stored\\)\\s*if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\);\\s*let reached = if place_selection \\{.*?split_key\\(key\\)\\.is_some\\(\\).*?first_woken\\(&images, since\\).*?if let Some\\(first\\) = reached \\{.*?return stale\\(Version\\(live_verdict::cause\\(&causes, latest\\)\\)\\);",
+        "an answer without sections rechecks writes only in admitted places and visibility": "let place_selection = witness_w50_step::reads_images\\(witness\\.footprint\\(\\)\\.is_place_selection\\(\\), row_scope\\.is_some\\(\\)\\);\\s*if let Some\\(first\\) = self\\.first_place_change\\(basis, &histories, place_selection\\) \\{\\s*if use_as == Use::Unchanged \\{ return stale\\(conflict\\); \\}\\s*causes\\.push\\(Some\\(first\\)\\);\\s*return stale\\(Version\\(live_verdict::cause\\(&causes, latest\\)\\)\\);[\\s\\S]*?fn first_place_change\\(&self, basis: &SelectionBasis<'_>, histories: &ChangedPoints<'_>, place_selection: bool\\) -> Option<u64> \\{[\\s\\S]*?let reads = \\|event: &StoredEvent\\| matches!\\(&event\\.operation, StoredOperation::Put\\(stored\\)\\s*if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\);\\s*if place_selection \\{\\s*let images: Vec<_> = histories\\.iter\\(\\)\\s*\\.filter\\(\\|\\(key, _\\)\\| rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)\\s*\\.flat_map\\(\\|\\(_, events\\)\\| row_images\\(&unmasked_generation\\(view, table, generation, events\\), at, witness_step::unplaced_at\\(latest, since\\), predicate\\.valid, reads\\)\\)\\s*\\.collect\\(\\);\\s*first_woken\\(&images, since\\)",
         "a witness asks the admitted rows of the judged head for their expiries": "let mut rows = expiring_rows\\(view, defined, admitted_places, None, at\\.system_time\\)\\?;\\s*rows\\.retain\\(\\|\\(_, row\\)\\| predicate\\.valid\\.admits\\(&row\\.valid\\)\\s*&& access\\.admits\\(label\\.and_then\\(\\|column\\| row\\.scope_label\\(column\\)\\)\\)\\);\\s*rows\\.sort_by_key\\(\\|\\(_, row\\)\\| row\\.expires\\);[\\s\\S]*?rows\\.into_iter\\(\\)\\.find_map\\(\\|\\(_, row\\)\\| \\{\\s*rtdb_typed_engine::witness_expiry::ends_answer\\(witness\\.footprint\\(\\), &mut matcher, defined, generation, row, latest\\)",
         "ordered total replay admits carries only from current cleared members": "(?s)answer\\.agrees_total\\(defined, generation, rows\\.iter\\(\\)\\.map\\(\\|\\(row, _\\)\\| row\\), members\\.as_ref\\(\\), time, access, label, \\|section, admitted, valid_until\\| \\{.*?kept_erased_places\\(section, through\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\).*?view\\.meta\\(\\)\\.kept_erased_total\\(section, place, through, valid_until\\)\\?"
       }
@@ -467,7 +473,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = self\\.clock_at_ordering\\(time\\);\\s*let Some\\(basis\\) = TotalBasis::new\\(kind, &self\\.query\\.predicate, members, \\*frame, live_at, access, visibility\\).*?basis\\.counts\\(row\\) && access\\.admits.*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?carries\\(&key, &carried, Timestamp\\(window\\.to\\)\\)\\?.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
@@ -478,7 +485,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "a partial row page witnesses the candidates remaining after its work bound": "(?s)if ordered\\.stops_short\\(row_work\\.examined, row_work\\.limit\\) \\{\\s*if let Some\\(last\\) = examined_here \\{ output\\.note_examined\\(last\\); \\}\\s*return Ok\\(Some\\(OrderedEnd::Work\\)\\);.*?if let Some\\(last\\) = examined_here \\{ output\\.note_examined\\(last\\); \\}\\s*Ok\\(None\\).*?OrderedEnd::Work => \\{\\s*let \\(suffix, place\\) = last_examined\\s*\\.ok_or_else\\(.*?let context = self\\.context\\.unwrap_or_else\\(\\|\\| self\\.boundary\\.context\\(self\\.query, &self\\.section\\)\\);.*?let footprint = self\\.observed_rows\\(None\\);\\s*let resume = SectionCursor \\{\\s*cut: self\\.boundary\\.cut\\(\\)\\.basis, context,\\s*position: SectionPosition::Rows \\{ suffix, place \\},\\s*\\};\\s*Ok\\(\\(Answer::SectionRows \\{ rows, resume \\}, footprint\\)\\).*?fn note_examined\\(.*?self\\.last_examined = Some\\(\\(last\\.suffix\\.to_vec\\(\\), last\\.place\\.to_vec\\(\\)\\)\\);",
@@ -492,7 +500,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "an ordered page is compared by reading its index sections again": "(?s)fn is_ordered_page.*?!self\\.query\\.reads_expiry\\(\\) && self\\.query\\.staged\\.is_empty\\(\\).*?ordered_rows_admitted\\(&self\\.query\\.predicate, visibility, access\\).*?fn replays_sections.*?self\\.requires_local_signed_replay\\(\\) \\|\\| self\\.is_ordered_page\\(def, access, visibility\\).*?Shape::Rows \\{ \\.\\. \\} => replay_ordered\\(source, cut, defined, &self\\.query, self\\.spans_places, places, budget\\)\\.await\\?,.*?_ => replay_ranked\\(source, cut, defined, &self\\.query, places, budget, access\\)\\.await\\?,.*?self\\.agrees_signed_answer\\(&answer\\)",
@@ -512,7 +521,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/ranked.rs", "rust/crates/typed-engine/src/query/ranked.rs"
+        "rust/crates/typed-model/src/query/ranked.rs",
+        "rust/crates/typed-engine/src/query/ranked.rs"
       ],
       "require": {
         "a spatial answer replay excludes the same logical cursor row": "(?s)After::Version\\(position\\) => compare\\(position\\),\\s*After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, table, &row\\.id, &row\\.place, position\\),.*?\\};\\s*!order\\.is_gt\\(\\)"
@@ -520,7 +530,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/query/ranked.rs", "rust/crates/typed-engine/src/query/ranked.rs"
+        "rust/crates/typed-model/src/query/ranked.rs",
+        "rust/crates/typed-engine/src/query/ranked.rs"
       ],
       "require": {
         "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\)",
@@ -551,7 +562,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/text.rs", "rust/crates/typed-engine/src/text.rs"
+        "rust/crates/typed-model/src/text.rs",
+        "rust/crates/typed-engine/src/text.rs"
       ],
       "require": {
         "text orders its first chunk before consulting the pivot": "(?s)fn take_chunk.*?if led && beyond\\(&self\\.hits\\[from\\]\\).*?tail\\.select_nth_unstable_by\\(take, rank_order\\);.*?tail\\[\\.\\.take\\]\\.sort_unstable_by\\(rank_order\\);.*?if !led && beyond\\(&chunk\\[0\\]\\).*?self\\.consumed = end;",
@@ -560,7 +572,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "the signed candidate hydrates only its own valid slice in vector and text scoring": "(?s)let slice = defined\\.def\\.valid_time\\(\\)\\.then_some\\(candidate\\.slice\\);.*?points\\.entry\\(candidate\\.key\\)\\.or_default\\(\\)\\.insert\\(\\(candidate\\.version, slice\\)\\);.*?versions\\.remove\\(&\\(version, visible_rank_slice\\(defined, &row\\)\\)\\).*?passing\\.entry\\(\\(partition, version, visible_rank_slice\\(defined, &row\\.0\\)\\)\\).*?passing\\.remove\\(&\\(partition, version, defined\\.def\\.valid_time\\(\\)\\.then_some\\(slice\\)\\)\\).*?row\\.id != hit\\.id \\|\\| row\\.place != hit\\.place.*?window\\.add_version\\(&row, &origin, hit\\.score",
@@ -605,7 +618,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "shared page recording retains each answer and each fused component with its own dependencies": "(?s)if queries\\.len\\(\\) != self\\.answers\\.len\\(\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?slot != index.*?windows\\.len\\(\\) != components\\.len\\(\\).*?footprints\\.len\\(\\) != windows\\.len\\(\\).*?window\\.read_footprint\\(\\) != Some\\(footprint\\).*?inputs\\.next\\(\\)\\.is_some\\(\\).*?for \\(index, \\(query, answer\\)\\) in queries\\.iter\\(\\)\\.zip\\(&self\\.answers\\)\\.enumerate\\(\\) \\{\\s*let recorded = RecordedAnswer::record\\(source, budget, definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;\\s*if recorded\\.is_none\\(\\) && let Some\\(queries\\) = query\\.fuse_queries\\(\\) \\{\\s*let inputs = self\\.fuse_inputs\\.get\\(&index\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let mut components = Vec::with_capacity\\(inputs\\.len\\(\\)\\);\\s*for \\(component, input\\) in queries\\.zip\\(inputs\\) \\{\\s*let record = RecordedAnswer::record\\(source, budget, definitions, cut, incarnation, scope, &component, input\\)\\.await\\?;\\s*components\\.push\\(record\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);\\s*\\}\\s*records\\.components\\.insert\\(index, components\\);\\s*\\}\\s*records\\.answers\\.push\\(recorded\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);"
@@ -616,9 +630,9 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "journaled answers cannot be recorded by a volatile read": "if recorded && matches!\\(&target, AnswerTarget::Memory\\) && self\\.publication\\.is_journaled\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::Invalid\\)\\.code\\(\\),\\s+\"[^\"]+\"\\)\\);\\s+\\}",
+        "journaled answers cannot be recorded by a volatile read": "async\\s+fn\\s+evaluate_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.check_read_target\\(recorded,\\s+unwitnessed,\\s+held\\.is_some\\(\\),\\s+&target\\)\\?;[\\s\\S]*?fn\\s+check_read_target\\(&self,\\s+recorded:\\s+bool,\\s+unwitnessed:\\s+bool,\\s+held:\\s+bool,\\s+target:\\s+&AnswerTarget<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*if recorded && matches!\\(&target, AnswerTarget::Memory\\) && self\\.publication\\.is_journaled\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(Kind::Incorrect\\(IncorrectKind::Invalid\\)\\.code\\(\\),\\s+\"[^\"]+\"\\)\\);\\s+\\}",
         "the staged page and answer bytes belong to one journal evaluation": "let mut batch = None;\\s+let page = self\\.read_at\\(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Journal\\(&mut batch\\)\\)\\s+\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\)\\?;\\s+Ok\\(\\(page, batch\\)\\)",
-        "embedded held custody binds its address to its own unit dependencies": "fn\\s*stage_read_answer\\(\\s*&self,\\s*answer:\\s*RecordedAnswer,\\s*pending:\\s*&mut\\s*Vec<\\(AnswerHandle,\\s*HeldAnswer\\)>,\\s*\\)\\s*->\\s*Result<AnswerObservation>\\s*\\{\\s*let\\s*\\(handle,\\s*body,\\s*recipe\\)\\s*=\\s*answer\\.record_parts\\(\\)\\?;\\s*let\\s*sealer\\s*=\\s*TokenSealer::new\\(self\\.id\\);\\s*let\\s*sealed\\s*=\\s*GuardToken::sealed\\(sealer\\.seal::<AnswerReadToken>\\(0,\\s*&self\\.key,\\s*&handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\)\\)\\.encode\\(\\);\\s*let\\s*recipe\\s*=\\s*sealer\\.seal::<AnswerRecipeToken>\\(0,\\s*&self\\.key,\\s*&recipe\\)\\?\\.into_bytes\\(\\);\\s*pending\\.push\\(\\(handle,\\s*HeldAnswer\\s*\\{\\s*body,\\s*erasure:\\s*answer\\.erasure\\(\\)\\.clone\\(\\)\\s*\\}\\)\\);\\s*Ok\\(AnswerObservation\\s*\\{\\s*sealed,\\s*recipe\\s*\\}\\)[\\s\\S]*?let\\s*mut\\s*pending\\s*=\\s*Vec::new\\(\\);\\s*let\\s*records\\s*=\\s*result\\.record_pages\\(\\s*&source,\\s*&mut\\s*budget,\\s*definitions,\\s*cut,\\s*self\\.state\\.incarnation,\\s*scope,\\s*queries,\\s*recorded,\\s*\\|record\\|\\s*self\\.stage_read_answer\\(record,\\s*&mut\\s*pending\\),\\s*\\)\\.await\\?;\\s*let\\s*recorded_answers\\s*=\\s*records\\.answers;\\s*let\\s*fuse_records\\s*=\\s*records\\.components;\\s*if !pending\\.is_empty\\(\\)\\s*\\{\\s*//\\s*Another\\s*family\\s*member\\s*may\\s*have\\s*erased\\s*inputs\\s*across\\s*an\\s*await\\.\\s*Validate\\s*the\\s*entire\\s*//\\s*batch\\s*under\\s*the\\s*ledger\\s*lock\\s*before\\s*publishing\\s*any\\s*observations\\.\\s*let\\s*family\\s*=\\s*self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s*erase\\s*ledger\"\\);\\s*let\\s*id\\s*=\\s*DatabaseId\\(self\\.id\\);\\s*let\\s*closed\\s*=\\s*family\\.closed_units\\(id\\);\\s*for\\s*\\(_,\\s*held\\)\\s*in\\s*&pending\\s*\\{\\s*held\\.erasure\\.check\\(\\|unit\\|\\s*closed\\.contains\\(unit\\),\\s*\\|_,\\s*_\\|\\s*false\\)\\?;\\s*\\}\\s*if let AnswerTarget::Journal\\(record\\) = target \\{\\s*(?://[^\\n]*\\n\\s*)*\\*record = self\\.encode_answer_batch\\(pending\\)\\?;\\s*\\} else \\{\\s*//\\s*A\\s*page\\s*cursor\\s*and\\s*a\\s*replay\\s*token\\s*have\\s*independent\\s*lifetimes\\.\\s*Even\\s*an\\s*exhausted\\s*//\\s*page\\s*can\\s*issue\\s*a\\s*guard,\\s*and\\s*fetching\\s*it\\s*never\\s*consumes\\s*an\\s*earlier\\s*page's\\s*token\\.\\s*let\\s*mut\\s*answers\\s*=\\s*self\\.answers\\.lock\\(\\)\\.expect\\(\"memory\\s*answer\\s*holds\"\\);\\s*for\\s*\\(handle,\\s*held\\)\\s*in\\s*pending\\s*\\{\\s*if\\s*!answers\\.contains_key\\(&handle\\)\\s*\\{\\s*answers\\.insert\\(handle,\\s*Arc::new\\(held\\)\\);"
+        "embedded held custody binds its address to its own unit dependencies": "fn\\s*stage_read_answer\\(\\s*&self,\\s*answer:\\s*RecordedAnswer,\\s*pending:\\s*&mut\\s*Vec<\\(AnswerHandle,\\s*HeldAnswer\\)>,\\s*\\)\\s*->\\s*Result<AnswerObservation>\\s*\\{\\s*let\\s*\\(handle,\\s*body,\\s*recipe\\)\\s*=\\s*answer\\.record_parts\\(\\)\\?;\\s*let\\s*sealer\\s*=\\s*TokenSealer::new\\(self\\.id\\);\\s*let\\s*sealed\\s*=\\s*GuardToken::sealed\\(sealer\\.seal::<AnswerReadToken>\\(0,\\s*&self\\.key,\\s*&handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\)\\)\\.encode\\(\\);\\s*let\\s*recipe\\s*=\\s*sealer\\.seal::<AnswerRecipeToken>\\(0,\\s*&self\\.key,\\s*&recipe\\)\\?\\.into_bytes\\(\\);\\s*pending\\.push\\(\\(handle,\\s*HeldAnswer\\s*\\{\\s*body,\\s*erasure:\\s*answer\\.erasure\\(\\)\\.clone\\(\\)\\s*\\}\\)\\);\\s*Ok\\(AnswerObservation\\s*\\{\\s*sealed,\\s*recipe\\s*\\}\\)[\\s\\S]*?self\\.evaluate_pages\\(source,\\s+budget,\\s+batch,\\s+redemption,\\s+queries,\\s+now,\\s+unwitnessed,\\s+target,\\s+cut_token\\)\\.await[\\s\\S]*?async\\s+fn\\s+evaluate_pages\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+TypedBatch\\s+\\{\\s+definitions,\\s+cut,\\s+scope,\\s+records:\\s+recorded,\\s+\\.\\.\\s+\\}\\s+=\\s+batch;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*mut\\s*pending\\s*=\\s*Vec::new\\(\\);\\s*let\\s*records\\s*=\\s*result\\.record_pages\\(\\s*&source,\\s*&mut\\s*budget,\\s*definitions,\\s*cut,\\s*self\\.state\\.incarnation,\\s*scope,\\s*queries,\\s*recorded,\\s*\\|record\\|\\s*self\\.stage_read_answer\\(record,\\s*&mut\\s*pending\\),\\s*\\)\\.await\\?;\\s*let\\s*recorded_answers\\s*=\\s*records\\.answers;\\s*let\\s*fuse_records\\s*=\\s*records\\.components;\\s*self\\.publish_read_answers\\(pending,\\s+target\\)\\?;[\\s\\S]*?fn\\s+publish_read_answers\\(&self,\\s+pending:\\s+Vec<\\(AnswerHandle,\\s+HeldAnswer\\)>,\\s+target:\\s+AnswerTarget<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*if !pending\\.is_empty\\(\\)\\s*\\{\\s*//\\s*Another\\s*family\\s*member\\s*may\\s*have\\s*erased\\s*inputs\\s*across\\s*an\\s*await\\.\\s*Validate\\s*the\\s*entire\\s*//\\s*batch\\s*under\\s*the\\s*ledger\\s*lock\\s*before\\s*publishing\\s*any\\s*observations\\.\\s*let\\s*family\\s*=\\s*self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory\\s*erase\\s*ledger\"\\);\\s*let\\s*id\\s*=\\s*DatabaseId\\(self\\.id\\);\\s*let\\s*closed\\s*=\\s*family\\.closed_units\\(id\\);\\s*for\\s*\\(_,\\s*held\\)\\s*in\\s*&pending\\s*\\{\\s*held\\.erasure\\.check\\(\\|unit\\|\\s*closed\\.contains\\(unit\\),\\s*\\|_,\\s*_\\|\\s*false\\)\\?;\\s*\\}\\s*if let AnswerTarget::Journal\\(record\\) = target \\{\\s*(?://[^\\n]*\\n\\s*)*\\*record = self\\.encode_answer_batch\\(pending\\)\\?;\\s*\\} else \\{\\s*//\\s*A\\s*page\\s*cursor\\s*and\\s*a\\s*replay\\s*token\\s*have\\s*independent\\s*lifetimes\\.\\s*Even\\s*an\\s*exhausted\\s*//\\s*page\\s*can\\s*issue\\s*a\\s*guard,\\s*and\\s*fetching\\s*it\\s*never\\s*consumes\\s*an\\s*earlier\\s*page's\\s*token\\.\\s*let\\s*mut\\s*answers\\s*=\\s*self\\.answers\\.lock\\(\\)\\.expect\\(\"memory\\s*answer\\s*holds\"\\);\\s*for\\s*\\(handle,\\s*held\\)\\s*in\\s*pending\\s*\\{\\s*if\\s*!answers\\.contains_key\\(&handle\\)\\s*\\{\\s*answers\\.insert\\(handle,\\s*Arc::new\\(held\\)\\);"
       }
     },
     {
@@ -655,7 +669,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs",
+        "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "the same held erasure premise applies to staged-free recipe registration": "(?s)pub fn into_live_witness.*?check_erasure\\(&self\\.erasure, self\\.witness\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s*if !self\\.query\\.staged\\.is_empty\\(\\)",
@@ -690,7 +705,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/typed-model/src/read.rs",
+        "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "a nearest join passes on a right list only when it is whole": "(?s)fn nearest_right_page\\(.*?let Some\\(Answer::Ranked\\(page\\)\\) = side else .*?if !rtdb_typed_model::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), per\\) \\{\\s*return Err\\(exceeded\\(\\)\\);\\s*\\}\\s*bytes\\.ranked_page\\(&page\\);\\s*if !bytes\\.fits\\(\\) \\{ return Err\\(exceeded\\(\\)\\); \\}\\s*Ok\\(page\\).*?async fn nearest_answer<.*?pages\\.push\\(nearest_right_page\\(side, \\*per as usize, &mut bytes, max_page_bytes\\)\\?\\);"

@@ -41,6 +41,10 @@ use call_step::{Carriage, CellCall, ToCapability, carriage, to_capability};
 mod call_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
+#[path = "service_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_w50_step;
+use service_w50_step::{Dispatch, Unary, dispatch_route};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
@@ -329,19 +333,26 @@ impl Observations {
             return Box::pin(async move { Ok(unimplemented()) });
         };
         let service = self.clone();
-        match call {
-            CellCall::WatchSession => streaming_route!(
+        match dispatch_route(call) {
+            Dispatch::Watch => streaming_route!(
                 streaming, request, move |request: Request<Streaming<proto::WatchSessionRequest>>| async move { service.watch_session(request).await },
                 crate::protocol::decode::data::checked_codec(), Some(crate::protocol::watch::WATCH_FRAME_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            CellCall::Heads => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::RestoreChain => unary_route!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::ServingScope => unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::WriterContinuation => unary_route!(service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::ConfirmScopes => unary_route!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::DatabaseEnd => unary_route!(service, request, database_end, proto::DatabaseEndRequest, proto::DatabaseEndReply, crate::protocol::decode::data::checked_codec()),
-            CellCall::ReadSuspension => unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply, crate::protocol::decode::data::checked_codec()),
+            Dispatch::Unary(method) => service.dispatch_unary(method, request),
+        }
+    }
+
+    fn dispatch_unary(self, method: Unary, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
+        let service = self;
+        match method {
+            Unary::Heads => unary_route!(service, request, heads, proto::HeadsRequest, proto::HeadsReply, crate::protocol::decode::data::checked_codec()),
+            Unary::SealsAfter => unary_route!(service, request, seals_after, proto::SealsAfterRequest, proto::SealsAfterReply, crate::protocol::decode::data::checked_codec()),
+            Unary::RestoreChain => unary_route!(service, request, restore_chain, proto::RestoreChainRequest, proto::RestoreChainReply, crate::protocol::decode::data::checked_codec()),
+            Unary::ServingScope => unary_route!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply, crate::protocol::decode::data::checked_codec()),
+            Unary::WriterContinuation => unary_route!(service, request, writer_continuation, proto::WriterContinuationRequest, proto::WriterContinuationReply, crate::protocol::decode::data::checked_codec()),
+            Unary::ConfirmScopes => unary_route!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply, crate::protocol::decode::data::checked_codec()),
+            Unary::DatabaseEnd => unary_route!(service, request, database_end, proto::DatabaseEndRequest, proto::DatabaseEndReply, crate::protocol::decode::data::checked_codec()),
+            Unary::ReadSuspension => unary_route!(service, request, read_suspension, proto::ReadSuspensionRequest, proto::ReadSuspensionReply, crate::protocol::decode::data::checked_codec()),
         }
     }
 }

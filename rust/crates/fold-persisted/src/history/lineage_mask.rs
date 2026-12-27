@@ -1,6 +1,9 @@
 #[path = "lineage_mask_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_mask_step;
+#[path = "lineage_mask_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_mask_w50_step;
 
 use prost::Message;
 use rtdb_value::{
@@ -161,38 +164,48 @@ fn masked_subject_of_proto(
     Ok(((issuer_slot, table, rtdb_value::id::Iid(row)), InheritedEraseMarks { through, exact }))
 }
 
+const MISSING_ROW_EVIDENCE: &str = "A lineage mask row requires every field of its evidence";
+
 fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
-    let missing = || invalid("A lineage mask row requires every field of its evidence");
+    let missing = || invalid(MISSING_ROW_EVIDENCE);
     let MaskedFields { schema, table, generation, place, cell, row, version, deadline, projections, groups: stored } = fields::masked_row(row);
     let place = place.ok_or_else(missing)?;
     let projections = projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<[u8; 32]>>>()?;
-    let mut groups: Vec<MaskedGroup> = Vec::with_capacity(stored.len());
-    for entry in stored {
-        let projection: [u8; 32] = entry.projection.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
-        let sums = entry.sums_i128.into_iter()
-            .map(|sum| <[u8; 16]>::try_from(sum).map(i128::from_be_bytes).map_err(|_| missing()))
-            .collect::<Result<Vec<_>>>()?;
-        let group = rtdb_index::kept_total::KeptGroup::new(entry.ordered_group.ok_or_else(missing)?, sums).ok_or_else(missing)?;
-        // A group is one of the row's own projections, once, at the row's own place.
-        if !projections.contains(&projection) || groups.iter().any(|held| held.projection == projection)
-            || !rtdb_value::index_key::split_ordered_place(group.key()).is_some_and(|(at, _)| at == place.as_slice())
-        {
-            return Err(invalid("A lineage mask row's group must be one of its projections, once, at its place"));
-        }
-        groups.push(MaskedGroup { projection, expiry_folded: entry.expiry_folded.ok_or_else(missing)?, group });
-    }
+    let groups = masked_groups(stored, &projections, &place)?;
     let version = erase_mark(version.ok_or_else(missing)?);
     Ok(MaskedRow {
         table: rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?),
         generation: generation.ok_or_else(missing)?,
         place,
         cell: cell.map_or(rtdb_domain::cell::Cell::Home, rtdb_domain::cell::Cell::At),
-        row: row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
+        row: row.as_deref().and_then(lineage_mask_step::identifier).ok_or_else(missing)?,
         version,
         deadline,
         projections,
         groups,
     })
+}
+
+fn masked_groups(stored: Vec<proto::MaskedGroupEntry>, projections: &[[u8; 32]], place: &[u8]) -> Result<Vec<MaskedGroup>> {
+    let missing = || invalid(MISSING_ROW_EVIDENCE);
+    let mut groups: Vec<MaskedGroup> = Vec::with_capacity(stored.len());
+    for entry in stored {
+        let projection: [u8; 32] = entry.projection.ok_or_else(missing)?.try_into().map_err(|_| missing())?;
+        let sums = entry.sums_i128.into_iter()
+            .map(|sum| <[u8; 16]>::try_from(sum).map(i128::from_be_bytes).map_err(|_| missing()))
+            .collect::<Result<Vec<_>>>()?;
+        let group = rtdb_index::kept_total::KeptGroup::new(entry.ordered_group.ok_or_else(missing)?, sums).ok_or_else(missing)?;
+        // A group is one of the row's own projections, once, at the row's own place.
+        if !lineage_mask_w50_step::accept_group(
+            projections.contains(&projection),
+            groups.iter().any(|held| held.projection == projection),
+            rtdb_value::index_key::split_ordered_place(group.key()).is_some_and(|(at, _)| at == place),
+        ) {
+            return Err(invalid("A lineage mask row's group must be one of its projections, once, at its place"));
+        }
+        groups.push(MaskedGroup { projection, expiry_folded: entry.expiry_folded.ok_or_else(missing)?, group });
+    }
+    Ok(groups)
 }
 
 #[cfg(test)]

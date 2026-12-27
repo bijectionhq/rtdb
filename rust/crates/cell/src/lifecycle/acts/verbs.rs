@@ -6,6 +6,10 @@
 //! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
 //! answers the outcome the head records, so the exact report lands before the request's receipt.
 
+#[path = "verbs_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verbs_w50_step;
+
 #[path = "verbs_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verbs_step;
@@ -15,16 +19,22 @@ use std::sync::Arc;
 
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_registers::standing::errors::STANDING_STATE;
-use rtdb_store::register::Db;
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::{ActDispatch, LifecycleActs, PostSealRecord, TerminalSeal};
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
 use crate::lifecycle::desk::LifecycleAct;
-use rtdb_cell_registers::records::{LifecycleOutcome};
+use rtdb_cell_registers::name::DatabaseName;
+use rtdb_cell_registers::records::{LifecycleOutcome, MoveAuthority};
 use crate::residency::{Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{Standing, TerminalDecision, quarantined};
+
+type PoolTransfer = verbs_w50_step::Transfer<
+    (Db, Pool, MoveAuthority),
+    (Db, Option<DatabaseName>, Pool, MoveAuthority),
+>;
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
@@ -94,9 +104,22 @@ impl LifecycleActs {
     /// Returns terminal work to the dispatcher before any part of that seal runs.
     pub(crate) async fn dispatch_act(&self, act: LifecycleAct) -> Result<ActDispatch> {
         let outcome = match act {
-            LifecycleAct::RetirePool { .. } => {
-                Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
-            }
+            LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),
+            LifecycleAct::Extension { .. } => Err(rtdb_cell_registers::extension::unsupported()),
+            LifecycleAct::Suspend { db, identity } => self.suspend(db, identity).await,
+            LifecycleAct::Resume { db, suspension, expected_cut, order } => self.resume(db, &suspension, expected_cut, order).await,
+            LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
+            LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
+            LifecycleAct::Create { .. } | LifecycleAct::Fork { .. } | LifecycleAct::Drop { .. }
+            | LifecycleAct::Restore { .. } | LifecycleAct::DeclareLost { .. } | LifecycleAct::RetirePool { .. }
+            | LifecycleAct::MovePool { .. } | LifecycleAct::Adopt { .. } | LifecycleAct::MarkMoved { .. }
+            | LifecycleAct::RefuseMove { .. } => self.dispatch_change(act).await,
+        }?;
+        Ok(ActDispatch::Completed(outcome))
+    }
+
+    async fn dispatch_change(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        match act {
             LifecycleAct::Create { name, db, window, custody, access, statement, claim, custody_edep } => {
                 self.create(db, &name, super::Created { window, custody, access, statement, claim, custody_edep }).await
             }
@@ -107,21 +130,36 @@ impl LifecycleActs {
             LifecycleAct::Restore { db, target, statement, sender, retry_digest, custody_edep } => {
                 self.restore(db, super::RestoreOrder { target, statement, sender, retry_digest, custody_edep }).await
             }
-            LifecycleAct::Suspend { db, identity } => self.suspend(db, identity).await,
-            LifecycleAct::Resume { db, suspension, expected_cut, order } => self.resume(db, &suspension, expected_cut, order).await,
-            LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
-            LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
-            LifecycleAct::RefuseMove { db, to_pool, authority } => self.refuse_move(db, to_pool, &authority).await,
-            LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
-            LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
-            LifecycleAct::Extension { .. } => Err(rtdb_cell_registers::extension::unsupported()),
-            LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
-            LifecycleAct::SealTerminal { db, evidence, .. } => return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence })),
             LifecycleAct::DeclareLost { name, db, successor, expected_version, window, evidence, stated, custody_edep } => {
                 self.declare_lost(db, &name, successor, expected_version, window, evidence, stated, custody_edep).await
             }
-        }?;
-        Ok(ActDispatch::Completed(outcome))
+            pool => self.dispatch_pool(pool).await,
+        }
+    }
+
+    async fn dispatch_pool(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        use verbs_w50_step::PoolOrder;
+        let order = match act {
+            LifecycleAct::MovePool { db, to_pool, authority } => PoolOrder::Move((db, to_pool, authority)),
+            LifecycleAct::RefuseMove { db, to_pool, authority } => PoolOrder::Refuse((db, to_pool, authority)),
+            LifecycleAct::Adopt { name, db, from_pool, authority } => PoolOrder::Adopt((db, name, from_pool, authority)),
+            LifecycleAct::MarkMoved { name, db, to_pool, authority } => PoolOrder::Mark((db, name, to_pool, authority)),
+            _ => PoolOrder::Retire,
+        };
+        let transfer = verbs_w50_step::transfer(order).map_err(|()| Anomaly::from_code(
+            rtdb_cell_registers::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool",
+        ))?;
+        self.dispatch_transfer(transfer).await
+    }
+
+    async fn dispatch_transfer(&self, transfer: PoolTransfer) -> Result<LifecycleOutcome> {
+        use verbs_w50_step::Transfer;
+        match transfer {
+            Transfer::Move((db, to_pool, authority)) => self.move_out(db, to_pool, &authority).await,
+            Transfer::Refuse((db, to_pool, authority)) => self.refuse_move(db, to_pool, &authority).await,
+            Transfer::Adopt((db, name, from_pool, authority)) => self.adopt(db, name.as_ref(), from_pool, &authority).await,
+            Transfer::Mark((db, name, to_pool, authority)) => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
+        }
     }
 
     /// The disposition `db` stands in on this node: `Serving` while a seat is held, else `Parked`.

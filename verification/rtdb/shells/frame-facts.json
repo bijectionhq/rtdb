@@ -105,7 +105,7 @@
       ],
       "require": {
         "a refused cut stops the seal before anything is written": "\\(self\\.cut\\(source,\\s+next,\\s+Some\\(before\\)\\)\\.await\\.map_err\\(cut_refusal\\)\\?,\\s+evidence\\)",
-        "a cut that could not be recorded says nothing definite about the records": "pub\\(super\\)\\s+fn\\s+cut_refusal\\(error:\\s+Anomaly\\)\\s+->\\s+Unwritten\\s+\\{\\s+if\\s+let\\s+Some\\(denied\\)\\s+=\\s+crate::register_denial\\(&error,\\s+logkeeper_contract::ObjectOperation::Get\\)\\s+\\{\\s+return\\s+denied\\.into\\(\\);\\s+\\}\\s+if\\s+error\\.code\\s+==\\s+crate::errors::REFUSED_BUSY\\s+\\{\\s+return\\s+RegisterError::Busy\\.into\\(\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?RegisterError::Failed\\(error\\.message\\.unwrap_or_default\\(\\)\\.to_string\\(\\)\\)\\.into\\(\\)\\s+\\}"
+        "a cut that could not be recorded says nothing definite about the records": "pub\\(super\\)\\s+fn\\s+cut_refusal\\(error:\\s+Anomaly\\)\\s+->\\s+Unwritten\\s+\\{\\s+if\\s+let\\s+Some\\(denied\\)\\s+=\\s+crate::register_denial\\(&error,\\s+bijection_object_store::ObjectOperation::Get\\)\\s+\\{\\s+return\\s+denied\\.into\\(\\);\\s+\\}\\s+if\\s+error\\.code\\s+==\\s+crate::errors::REFUSED_BUSY\\s+\\{\\s+return\\s+RegisterError::Busy\\.into\\(\\);\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?RegisterError::Failed\\(error\\.message\\.unwrap_or_default\\(\\)\\.to_string\\(\\)\\)\\.into\\(\\)\\s+\\}"
       }
     }
   ]

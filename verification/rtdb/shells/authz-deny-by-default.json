@@ -21,7 +21,7 @@
         "rust/crates/flight-sql/src/service.rs"
       ],
       "require": {
-        "a Flight session is taken up only from where the login rules let its login in": "let peer = if session\\.is_forwarded\\(\\) \\{ None \\} else \\{[\\s\\S]+?self\\.0\\.auth\\.authenticator\\.admits_from\\(&session\\.caller\\.principal, peer\\.as_deref\\(\\)\\)\\.map_err\\(login::auth_error\\)\\?;[\\s\\S]+?if let Some\\(raw\\) = credentials\\.raw\\(\\) \\{"
+        "a Flight session is taken up only from where the login rules let its login in": "(?s)let id = session_id\\(&credentials, auth::cookie\\(request\\), forwarded_peer\\.is_some\\(\\)\\)\\?;\\s*let \\(lease, minted, place\\) = if let Some\\(id\\) = id \\{\\s*let \\(lease, place\\) = self\\.resume_session\\(request, id, &credentials, route, call_bytes\\)\\.await\\?;.*?async fn resume_session<T>.*?self\\.check_session\\(request, &session, credentials, route, bearer\\)\\?;\\s*let place = self\\.place_call\\(&session\\.caller\\.principal, call_bytes\\)\\?;.*?fn check_session<T>.*?let peer = if session\\.is_forwarded\\(\\) \\{ None \\} else \\{[\\s\\S]+?self\\.0\\.auth\\.authenticator\\.admits_from\\(&session\\.caller\\.principal, peer\\.as_deref\\(\\)\\)\\.map_err\\(login::auth_error\\)\\?;[\\s\\S]+?if let Some\\(raw\\) = credentials\\.raw\\(\\) \\{.*?fn session_id<.*?match service_w50_step::conflict\\(kind, cookie\\.is_some\\(\\), mismatch, forwarded\\) \\{.*?None => Ok\\(bearer\\.or\\(cookie\\)\\),"
       }
     },
     {
@@ -119,7 +119,7 @@
         "rust/crates/host/src/runtime.rs"
       ],
       "require": {
-        "listeners validate authentication and log the explicit insecure root mode": "config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);"
+        "listeners validate authentication and log the explicit insecure root mode": "fn validated_options\\([^{]*\\{\\s*config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);\\s*\\}\\s*config\\.validate_analytical\\(\\)\\?;\\s*let options = config\\.node_options\\(allocation_limit_bytes\\)\\?;\\s*let execution_memory_bytes = runtime_w50_step::execution_budget\\(memory\\.limit_bytes\\(\\), options\\.execution_memory_bytes\\)[\\s\\S]*?fn open_hosted_application_with<T>\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let options = validated_options\\(&config, allocation_limit_bytes, &memory\\)\\?;"
       }
     },
     {
@@ -394,7 +394,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "create retry identity binds the typed audience": "Self::Create \\{ founder, history_window, planned, custody, lineage_policy, statement, audience, ceilings, \\.\\. \\} => \\{\\s*h\\.update\\(planned\\.0\\.as_bytes\\(\\)\\);\\s*h\\.update\\(statement\\.bytes\\(\\)\\);\\s*window\\(&mut h, \\*history_window\\);\\s*h\\.update\\(\\[step::lineage_policy_tag\\(matches!\\(lineage_policy, LineagePolicy::Immutable\\)\\), u8::from\\(\\*custody == rtdb_history::disposal::Custody::Standalone\\)\\]\\);\\s*json\\(&mut h, audience\\)\\?;\\s*(?://[^\\n]*\\s*)*if !ceilings\\.is_empty\\(\\) \\{\\s*json\\(&mut h, ceilings\\)\\?;\\s*\\}"
+        "create retry identity binds the typed audience": "self\\.fingerprint_birth\\(&mut h\\)\\?;[\\s\\S]*?Self::Create \\{ founder, history_window, planned, custody, statement, audience, ceilings, \\.\\. \\} => \\{\\s*self\\.fingerprint_header\\(h, Tag::Create\\);\\s*h\\.update\\(planned\\.0\\.as_bytes\\(\\)\\);\\s*h\\.update\\(statement\\.bytes\\(\\)\\);\\s*window\\(h, \\*history_window\\);\\s*h\\.update\\(\\[u8::from\\(\\*custody == rtdb_history::disposal::Custody::Standalone\\)\\]\\);\\s*json\\(h, audience\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*\\s*if !ceilings\\.is_empty\\(\\) \\{\\s*json\\(h, ceilings\\)\\?;\\s*\\}"
       }
     },
     {

@@ -56,6 +56,35 @@ pub mod pool_not_empty {
     pub enum Kind { Unspecified = 0, Route = 1, Attach = 2, Timer = 3, Segments = 4 }
 }
 
+// This file is included directly into v1::tables. Keep the module at its crate path.
+#[path = r"v1/tables/causes_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod causes_w50_step;
+
+// Only the wire has an unspecified class. All other names must match in both directions.
+macro_rules! refusal_class {
+    ($value:expr, $from:ident => $to:ident $(, $other:pat => $answer:expr)?) => {
+        match $value {
+            $($other => $answer,)?
+            $from::GuardFailed => $to::GuardFailed,
+            $from::UniqueViolation => $to::UniqueViolation,
+            $from::CounterBound => $to::CounterBound,
+            $from::CursorExpired => $to::CursorExpired,
+            $from::Unauthorized => $to::Unauthorized,
+            $from::NotFound => $to::NotFound,
+            $from::AlreadyExists => $to::AlreadyExists,
+            $from::LimitExceeded => $to::LimitExceeded,
+            $from::InvalidRequest => $to::InvalidRequest,
+            $from::RetainedFloorViolated => $to::RetainedFloorViolated,
+            $from::Erased => $to::Erased,
+            $from::Overloaded => $to::Overloaded,
+            $from::Unavailable => $to::Unavailable,
+            $from::UnknownOutcome => $to::UnknownOutcome,
+            $from::Conflict => $to::Conflict,
+        }
+    };
+}
+
 // Evidence is a projection. Never encode a route destination, writer epoch or pool inventory.
 macro_rules! causes {
     (evidence { $($fact:ident : $payload:ident),* }
@@ -70,6 +99,17 @@ macro_rules! causes {
         }
 
         impl Reason {
+            fn class(&self) -> ErrorKind {
+                use causes_w50_step::{Cause, Class};
+                let cause = match self {
+                    $(Self::$fact(_) => Cause::$fact,)*
+                    $(Self::$local(_) => Cause::$local,)*
+                    $(Self::$plain(_) => Cause::$plain,)*
+                    Self::ClockExhausted(_) => Cause::ClockExhausted,
+                };
+                refusal_class!(causes_w50_step::classify(cause), Class => ErrorKind)
+            }
+
             fn evidence(self) -> Option<Evidence> {
                 match self {
                     $(Self::$fact(value) => Some(Evidence::$fact(value)),)*
@@ -127,44 +167,56 @@ causes! {
     }
 }
 
-impl Reason {
-    fn class(&self) -> ErrorKind {
-        use ErrorKind as Class;
-        match self {
-            Self::AssertFailed(_) | Self::InvalidReadWitness(_) | Self::VersionMismatch(_) => Class::GuardFailed,
-            Self::Duplicate(_) => Class::UniqueViolation,
-            Self::CounterBound(_) | Self::CapacityExceeded(_) => Class::CounterBound,
-            Self::CursorExpired(_) | Self::FeedPinLapsed(_) | Self::RankedContinuationStale(_) => Class::CursorExpired,
-            Self::Unauthorized(_) | Self::Forbidden(_) | Self::BirthPoolUncovered(_) | Self::ProtectedRowUnreadable(_) |
-            Self::ConstraintAboveWriter(_) | Self::LifecycleCapabilityRequired(_) | Self::GrantRootRotationNotAuthorized(_) |
-            Self::NoStableActor(_) | Self::ConfigurationDrift(_) | Self::FenceEnrolledCellMove(_) => Class::Unauthorized,
-            Self::Gone(_) | Self::Terminal(_) | Self::UnknownTable(_) | Self::FounderUndeclared(_) => Class::NotFound,
-            Self::NameTaken(_) | Self::DatabaseIdTaken(_) => Class::AlreadyExists,
-            Self::AppendEnvelopeExceeded(_) | Self::LimitExceeded(_) | Self::VectorWork(_) | Self::RowPageUnbounded(_) => Class::LimitExceeded,
-            Self::InvalidRequest(_) | Self::InvalidMutation(_) | Self::InvalidPredicate(_) | Self::CounterType(_) |
-            Self::ZeroVector(_) | Self::Unsupported(_) | Self::NotErasable(_) | Self::ErasedAggregateField(_) |
-            Self::IncompatibleDefinition(_) | Self::Unindexed(_) | Self::MemberIpv4(_) |
-            Self::FounderAuthorityIntegrity(_) | Self::NotAFounder(_) | Self::ReservationDisabled(_) |
-            Self::PublicationWrongDatabase(_) | Self::OutOfWindow(_) => Class::InvalidRequest,
-            Self::BasisRetired(_) | Self::HistoryTruncated(_) | Self::CutRetired(_) | Self::CutUnsealable(_) |
-            Self::IncompleteHistory(_) | Self::GenerationBelowFloor(_) | Self::EraseRetired(_) => Class::RetainedFloorViolated,
-            Self::Erased(_) | Self::UnitErasedSinceDecision(_) | Self::ReadOvertaken(_) | Self::BackupErased(_) => Class::Erased,
-            Self::Overloaded(_) | Self::SpanBusy(_) | Self::Busy(_) | Self::StagingExhausted(_) | Self::NoBirthPool(_) |
-            Self::ErasureBehind(_) | Self::EraseStagingHeld(_) | Self::ErasureFenced(_) => Class::Overloaded,
-            Self::NotWriter(_) | Self::NotSeat(_) | Self::Redirect(_) | Self::NotResident(_) | Self::Moved(_) |
-            Self::WriterEpochStale(_) | Self::Fenced(_) | Self::Unavailable(_) | Self::ReplicationDiffers(_) |
-            Self::Suspended(_) | Self::SealUnavailable(_) | Self::Internal(_) | Self::Cancelled(_) | Self::KeyMissing(_) |
-            Self::WriterQuarantined(_) | Self::Withheld(_) | Self::VectorUncalibrated(_) | Self::CertificateRequired(_) |
-            Self::UnrecordableDecision(_) | Self::LogRegressed(_) => Class::Unavailable,
-            Self::KeyExpired(_) | Self::RetryUnverifiable(_) | Self::RetryHistoryLost(_) | Self::RetryAnotherPlace(_) |
-            Self::GenerationEnded(_) => Class::UnknownOutcome,
-            Self::Conflict(_) | Self::IncarnationChanged(_) | Self::NotAfterPredecessor(_) | Self::LeadsTooFar(_) |
-            Self::ClockExhausted(_) | Self::BasisAfterPredecessor(_) | Self::KeyConflict(_) | Self::OutsideWindow(_) |
-            Self::Expired(_) | Self::PinConflict(_) | Self::HeadMoved(_) | Self::IndexBuilding(_) | Self::Undone(_) |
-            Self::NoDecision(_) | Self::NotForkedAt(_) | Self::PoolNotEmpty(_) | Self::PoolClosed(_) |
-            Self::ErasureIssuedByAncestor(_) | Self::FusionImageConflict(_) | Self::RetryBirthRebound(_) |
-            Self::ForkIdSpent(_) | Self::RestoreGivenUp(_) | Self::BirthEndedUnborn(_) | Self::Withdrawn(_) => Class::Conflict,
-        }
+fn retry_reason(reason: causes_w50_step::Retry) -> Reason {
+    use causes_w50_step::Retry;
+    match reason {
+        Retry::KeyConflict => Reason::KeyConflict(Empty {}),
+        Retry::ForkIdSpent => Reason::ForkIdSpent(Empty {}),
+        Retry::Conflict => Reason::Conflict(Default::default()),
+        Retry::KeyExpired => Reason::KeyExpired(Empty {}),
+        Retry::RetryAnotherPlace => Reason::RetryAnotherPlace(Empty {}),
+        Retry::RetryUnverifiable(position) => Reason::RetryUnverifiable(RetryUnverifiable { position }),
+        Retry::GenerationEnded => Reason::GenerationEnded(Empty {}),
+    }
+}
+
+fn service_reason(reason: causes_w50_step::Service, overload: Option<i32>) -> Reason {
+    use causes_w50_step::Service;
+    match reason {
+        Service::Unavailable => Reason::Unavailable(Empty {}),
+        Service::Forbidden => Reason::Forbidden(Empty {}),
+        Service::UnknownTable => Reason::UnknownTable(Default::default()),
+        Service::NameTaken => Reason::NameTaken(Default::default()),
+        Service::Overloaded => Reason::Overloaded(Overloaded { dimension: overload.unwrap_or_default() }),
+    }
+}
+
+fn request_reason(reason: causes_w50_step::Request, feature: &Option<String>) -> Option<Reason> {
+    use causes_w50_step::Request;
+    Some(match reason {
+        Request::ReadOvertaken => Reason::ReadOvertaken(Empty {}),
+        Request::AppendEnvelopeExceeded => Reason::AppendEnvelopeExceeded(Empty {}),
+        Request::RankedContinuationStale => Reason::RankedContinuationStale(Empty {}),
+        Request::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
+        Request::Unsupported => Reason::Unsupported(Unsupported { feature: feature.clone()? }),
+        Request::InvalidRequest => Reason::InvalidRequest(Default::default()),
+    })
+}
+
+fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
+    use causes_w50_step::{Class, Fallback, Key};
+    let class = refusal_class!(class, ErrorKind => Class, ErrorKind::Unspecified => return None);
+    let key = match error.key_state() {
+        KeyState::Unspecified => Key::Unspecified,
+        KeyState::Expired => Key::Expired,
+        KeyState::OtherAnchor => Key::OtherAnchor,
+        KeyState::Unverifiable => Key::Unverifiable,
+        KeyState::Occupied => Key::Occupied,
+    };
+    match causes_w50_step::fallback(class, key, error.fork_id_spent, error.receipt_position, error.feature.is_some())? {
+        Fallback::Retry(reason) => Some(retry_reason(reason)),
+        Fallback::Service(reason) => Some(service_reason(reason, error.overload)),
+        Fallback::Request(reason) => request_reason(reason, &error.feature),
     }
 }
 
@@ -192,31 +244,7 @@ impl Refusal {
             let reason = Reason::witnessed(evidence.clone());
             return (reason.class() == class).then_some(reason);
         }
-        let empty = Empty {};
-        Some(match (class, error.key_state()) {
-            (ErrorKind::Unspecified, _) => return None,
-            (ErrorKind::Conflict, KeyState::Occupied) => Reason::KeyConflict(empty),
-            (ErrorKind::Conflict, _) if error.fork_id_spent => Reason::ForkIdSpent(empty),
-            (ErrorKind::UnknownOutcome, KeyState::Expired) => Reason::KeyExpired(empty),
-            (ErrorKind::UnknownOutcome, KeyState::OtherAnchor) => Reason::RetryAnotherPlace(empty),
-            (ErrorKind::UnknownOutcome, KeyState::Unverifiable) => Reason::RetryUnverifiable(RetryUnverifiable { position: error.receipt_position? }),
-            (ErrorKind::UnknownOutcome, _) => Reason::GenerationEnded(empty),
-            (ErrorKind::Unavailable, _) => Reason::Unavailable(empty),
-            (ErrorKind::Unauthorized, _) => Reason::Forbidden(empty),
-            (ErrorKind::NotFound, _) => Reason::UnknownTable(Default::default()),
-            (ErrorKind::AlreadyExists, _) => Reason::NameTaken(Default::default()),
-            (ErrorKind::Overloaded, _) => Reason::Overloaded(Overloaded { dimension: error.overload.unwrap_or_default() }),
-            (ErrorKind::Erased, _) => Reason::ReadOvertaken(empty),
-            (ErrorKind::LimitExceeded, _) => Reason::AppendEnvelopeExceeded(empty),
-            (ErrorKind::CursorExpired, _) => Reason::RankedContinuationStale(empty),
-            (ErrorKind::RetainedFloorViolated, _) => Reason::IncompleteHistory(empty),
-            (ErrorKind::InvalidRequest, _) => match &error.feature {
-                Some(feature) => Reason::Unsupported(Unsupported { feature: feature.clone() }),
-                None => Reason::InvalidRequest(Default::default()),
-            },
-            (ErrorKind::Conflict, _) => Reason::Conflict(Default::default()),
-            (ErrorKind::GuardFailed | ErrorKind::UniqueViolation | ErrorKind::CounterBound, _) => return None,
-        })
+        unwitnessed_reason(class, error)
     }
 }
 
@@ -240,9 +268,22 @@ mod semantic_error_tests {
     }
 
     #[test]
+    fn a_retry_without_evidence_requires_the_original_position() {
+        let mut reply = Refusal::new(Reason::KeyExpired(Empty {}), RefusalEffect::MayHaveApplied);
+        let error = reply.error.as_mut().unwrap();
+        error.key_state = KeyState::Unverifiable.into();
+        error.receipt_position = None;
+        assert!(reply.reason().is_none());
+        reply.error.as_mut().unwrap().receipt_position = Some(17);
+        assert!(matches!(reply.reason(), Some(Reason::RetryUnverifiable(retry)) if retry.position == 17));
+    }
+
+    #[test]
     fn a_key_conflict_needs_an_occupied_key_and_consistent_effects() {
         let mut reply = Refusal::new(Reason::KeyConflict(Empty {}), RefusalEffect::NotApplied);
         assert_eq!(reply.error.as_ref().unwrap().key_state(), KeyState::Occupied);
+        assert!(matches!(reply.reason(), Some(Reason::KeyConflict(_))));
+        reply.error.as_mut().unwrap().fork_id_spent = true;
         assert!(matches!(reply.reason(), Some(Reason::KeyConflict(_))));
         reply.effect = 2;
         assert!(reply.reason().is_none());

@@ -72,6 +72,8 @@ mod memory_w29_step;
 mod memory_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_w50_step;
 mod purge;
 pub(crate) use purge::JournalErases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1199,6 +1201,23 @@ impl<'a> CommitPuts<'a> {
 }
 
 type FeedPosition = (u64, u64);
+type Candidates<'a> = Box<dyn Iterator<Item = (FeedPosition, Timestamp, &'a StoredChange)> + 'a>;
+
+struct FeedScan<'a> {
+    cursor: ChangeCursor,
+    selection: FeedSelection<'a>,
+    scope: &'a ScopeFilter,
+    valid: ValidSelect,
+    def: Option<&'a rtdb_typed_model::model::TableDef>,
+    erased: BTreeSet<KeyId>,
+    starts_empty: bool,
+}
+
+enum FeedItem {
+    Pass,
+    End,
+    Show(Selected),
+}
 
 #[derive(Clone, Default)]
 struct KeyedHistory {
@@ -2086,48 +2105,72 @@ impl MemoryDatabase {
     /// event names to him.
     fn told_events(&self, feed: &MemoryFeed<'_>, through: u64) -> Result<Option<NativePage>> {
         let &MemoryFeed { cursor, limits, selection, valid, scope, .. } = feed;
-        let after = cursor.version().0;
-        let ended = || Ok(None);
-        let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
-        let start = match cursor.ordinal() {
-            Some(ordinal) => {
-                let entry = self.history.get(&after);
-                if !memory_step::valid_feed_ordinal(entry.is_some(), ordinal.get(), entry.map_or(0, |e| e.feed.len())) {
-                    return Err(invalid());
-                }
-                Included(after)
-            }
-            None => Excluded(after),
-        };
+        let start = self.feed_start(cursor)?;
         let Some(selection) = selection else {
             return Ok(Some(NativePage { through: self.timed_cut(through, &self.history[&through].state),
                 cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() }));
         };
         // The page after a drop reads the name again, under its next definition.
         let through = self.before_drop(&selection.rows().table, cursor, through);
-        type Candidates<'a> = Box<dyn Iterator<Item = (FeedPosition, Timestamp, &'a StoredChange)> + 'a>;
-        let (rows, candidates): (&Selection, Candidates<'_>) = match selection {
-            FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => (rows, Box::new(self.history.range((start, Included(through))).flat_map(|(&at, entry)| {
+        let candidates = self.feed_candidates(selection, cursor, start, through);
+        let def = self.feed_definition(selection, through, valid)?;
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        let starts_empty = memory_w29_step::starts_empty(cursor.version().0, cursor.ordinal().is_some());
+        let scan = FeedScan { cursor, selection, scope, valid, def, erased, starts_empty };
+        if self.series_ends_feed(start, through, &scan) { return Ok(None); }
+        self.collect_feed(&scan, candidates, limits, through)
+    }
+
+    fn invalid_feed_bound() -> Anomaly {
+        Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound")
+    }
+
+    fn feed_start(&self, cursor: ChangeCursor) -> Result<Bound<u64>> {
+        let after = cursor.version().0;
+        Ok(match cursor.ordinal() {
+            Some(ordinal) => {
+                let entry = self.history.get(&after);
+                if !memory_step::valid_feed_ordinal(entry.is_some(), ordinal.get(), entry.map_or(0, |e| e.feed.len())) {
+                    return Err(Self::invalid_feed_bound());
+                }
+                Included(after)
+            }
+            None => Excluded(after),
+        })
+    }
+
+    fn feed_candidates<'a>(
+        &'a self, selection: FeedSelection<'a>, cursor: ChangeCursor, start: Bound<u64>, through: u64,
+    ) -> Candidates<'a> {
+        let after = cursor.version().0;
+        match selection {
+            FeedSelection::Ordinary(_) | FeedSelection::Derived(_) => Box::new(self.history.range((start, Included(through))).flat_map(move |(&at, entry)| {
                 let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
                 entry.feed.iter().enumerate().skip(skip).map(move |(index, event)| {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
                 })
-            }))),
+            })),
             FeedSelection::Keyed(keyed) => {
                 let skip = cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize);
                 // A definition has no key, so every key range of the table is told of it.
                 let mut defined = self.schema_events(&keyed.rows().table, start, skip, through).peekable();
                 let mut keys = self.keyed_history.read(keyed, cursor, through).peekable();
                 let positions = std::iter::from_fn(move || {
-                    let schema = defined.peek().is_some_and(|schema| keys.peek().is_none_or(|key| schema < key));
+                    let schema = memory_w50_step::schema_first(defined.peek().copied(), keys.peek().copied());
                     if schema { defined.next() } else { keys.next() }
                 });
-                (keyed.rows(), Box::new(positions.map(|(at, ordinal)| {
+                Box::new(positions.map(move |(at, ordinal)| {
                     let entry = &self.history[&at];
                     ((at, ordinal), entry.state.time.expect("a logged change has a system time"), &entry.feed[(ordinal - 1) as usize])
-                })))
+                }))
             }
-        };
+        }
+    }
+
+    fn feed_definition(
+        &self, selection: FeedSelection<'_>, through: u64, valid: ValidSelect,
+    ) -> Result<Option<&rtdb_typed_model::model::TableDef>> {
+        let rows = selection.rows();
         let def = self.history[&through].state.tables.get(&rows.table).map(|table| &table.def.def);
         if matches!(
             memory_step::check_series_feed(
@@ -2135,83 +2178,141 @@ impl MemoryDatabase {
             ),
             memory_step::SeriesFeedCheck::Invalid
         ) {
-            return Err(invalid());
+            return Err(Self::invalid_feed_bound());
         }
         // No row of a dropped table is left to project.
         if let Some(def) = def {
             rows.check_projection(def)?;
         }
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-        let starts_empty = after == 0 && cursor.ordinal().is_none();
+        Ok(def)
+    }
+
+    fn series_ends_feed(&self, start: Bound<u64>, through: u64, scan: &FeedScan<'_>) -> bool {
+        let rows = scan.selection.rows();
+        let FeedScan { scope, starts_empty, .. } = *scan;
         for (&at, entry) in self.history.range((start, Included(through))) {
             for IntervalErase { reads, may_read, .. } in entry.erased.series_erases(at, &entry.state, Some(rows), scope) {
                 if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
-                    return ended();
+                    return true;
                 }
             }
         }
+        false
+    }
+
+    fn collect_feed(
+        &self, scan: &FeedScan<'_>, candidates: Candidates<'_>, limits: ChangeLimits, through: u64,
+    ) -> Result<Option<NativePage>> {
         let mut budget = NativeBudget::new(limits);
         let mut groups: Vec<ChangeGroup<ReceiptedChange>> = Vec::new();
         let mut next = ChangeCursor::Commit(Version(through));
         let mut puts = CommitPuts::default();
         for ((at, ordinal), time, stored) in candidates {
-            if stored.change.table != rows.table { continue; }
-            // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
-            // can have given a reader of labels the sample that the edit replaced.
-            if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
-                let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, stored.visibility.as_ref());
-                match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
-                    EraseNotice::Show => {}
-                    EraseNotice::Pass => continue,
-                    EraseNotice::End => return ended(),
-                }
-            }
-            let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased, &mut puts))? else {
-                if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
-                    return ended();
-                }
-                continue;
+            let selected = match self.select_feed_item(scan, at, time, stored, &mut puts)? {
+                FeedItem::Pass => continue,
+                FeedItem::End => return Ok(None),
+                FeedItem::Show(selected) => selected,
             };
-            let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
-            let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
-            let clear_point = self.state.tables.get(&rows.table).is_some_and(|table| {
-                table.defined_at.0 < at && stored.change.clear_point(&table.def.def, &rows.projection)
-            });
-            let transition = if memory_step::admits_feed_transition(
-                matches!(selection, FeedSelection::Ordinary(_)),
-                at == after && cursor.ordinal().is_some(),
-                scope.for_table(stored.visibility.is_some()) == RowAccess::All,
-                stored.removal.masks_image,
-                stored.removal.masked,
-                stored.removal.units.is_empty(),
-                clear_point,
-                self.history[&at].sole_edit(ordinal, &stored.change),
-            ) {
-                change.transition(rows, valid, receipt.commit, 0, &ordinal.get().to_be_bytes())
-            } else {
-                None
-            };
-            let again = self.put_again_beside(at, stored, &change, rows, valid, scope, &erased, time, def)?;
-            let charge = again.iter().fold(change_bytes(&change), |bytes, held| bytes.saturating_add(change_bytes(&held.change)));
-            let new_group = groups.last().is_none_or(|group| group.at.0 != at);
-            if !budget.reserve(groups.len() + usize::from(new_group), charge) {
-                let Some(last) = groups.last() else {
-                    return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the hard native page byte limit"));
-                };
-                next = if new_group {
-                    ChangeCursor::Commit(last.at)
-                } else {
-                    last.events.last().expect("a group holds an event").receipt.cursor()
-                };
+            let event = self.receipted_event(scan, at, ordinal, stored, selected);
+            let again = self.put_again_beside(
+                at, stored, &event.change, scan.selection.rows(), scan.valid, scan.scope, &scan.erased, time, scan.def,
+            )?;
+            if let Some(resume) = Self::append_delivery(&mut budget, &mut groups, at, event, again)? {
+                next = resume;
                 break;
             }
-            if new_group {
-                groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
-            }
-            let group = groups.last_mut().expect("current group");
-            group.events.push(ReceiptedChange { receipt, change, transition, replaced });
-            group.events.extend(again.into_iter().map(|Selected { change, replaced }| ReceiptedChange { receipt, change, transition: None, replaced }));
         }
+        Ok(Some(self.finish_feed(scan.selection, next, groups)))
+    }
+
+    fn select_feed_item<'a>(
+        &'a self, scan: &FeedScan<'_>, at: u64, time: Timestamp, stored: &StoredChange, puts: &mut CommitPuts<'a>,
+    ) -> Result<FeedItem> {
+        let rows = scan.selection.rows();
+        let FeedScan { valid, scope, starts_empty, def, ref erased, .. } = *scan;
+        match Self::feed_notice(rows, stored, scope, starts_empty) {
+            EraseNotice::Show => {}
+            EraseNotice::Pass => return Ok(FeedItem::Pass),
+            EraseNotice::End => return Ok(FeedItem::End),
+        }
+        let Some(selected) = stored.select(rows, valid, scope, erased, time, def, (&self.history[&at], at), self.names_series(at, stored, erased, puts))? else {
+            if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
+                return Ok(FeedItem::End);
+            }
+            return Ok(FeedItem::Pass);
+        };
+        Ok(FeedItem::Show(selected))
+    }
+
+    fn feed_notice(rows: &Selection, stored: &StoredChange, scope: &ScopeFilter, starts_empty: bool) -> EraseNotice {
+        if stored.change.table != rows.table { return EraseNotice::Pass; }
+        // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
+        // can have given a reader of labels the sample that the edit replaced.
+        if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
+            let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, stored.visibility.as_ref());
+            return erase_notice(ErasedRow { reads, may_read, starts_empty, named: true });
+        }
+        EraseNotice::Show
+    }
+
+    fn receipted_event(
+        &self, scan: &FeedScan<'_>, at: u64, ordinal: u64, stored: &StoredChange, selected: Selected,
+    ) -> ReceiptedChange {
+        let FeedScan { cursor, selection, valid, scope, .. } = *scan;
+        let rows = selection.rows();
+        let after = cursor.version().0;
+        let Selected { change, replaced } = selected;
+        let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
+        let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
+        let clear_point = self.state.tables.get(&rows.table).is_some_and(|table| {
+            table.defined_at.0 < at && stored.change.clear_point(&table.def.def, &rows.projection)
+        });
+        let transition = if memory_step::admits_feed_transition(
+            matches!(selection, FeedSelection::Ordinary(_)),
+            at == after && cursor.ordinal().is_some(),
+            scope.for_table(stored.visibility.is_some()) == RowAccess::All,
+            stored.removal.masks_image,
+            stored.removal.masked,
+            stored.removal.units.is_empty(),
+            clear_point,
+            self.history[&at].sole_edit(ordinal, &stored.change),
+        ) {
+            change.transition(rows, valid, receipt.commit, 0, &ordinal.get().to_be_bytes())
+        } else {
+            None
+        };
+        ReceiptedChange { receipt, change, transition, replaced }
+    }
+
+    fn append_delivery(
+        budget: &mut NativeBudget, groups: &mut Vec<ChangeGroup<ReceiptedChange>>, at: u64, event: ReceiptedChange, again: Vec<Selected>,
+    ) -> Result<Option<ChangeCursor>> {
+        let receipt = event.receipt;
+        let charge = again.iter().fold(change_bytes(&event.change), |bytes, held| bytes.saturating_add(change_bytes(&held.change)));
+        let new_group = memory_w50_step::new_group(groups.last().map(|group| group.at.0), at);
+        if !budget.reserve(groups.len() + usize::from(new_group), charge) {
+            let Some(last) = groups.last() else {
+                return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the hard native page byte limit"));
+            };
+            let next = if new_group {
+                ChangeCursor::Commit(last.at)
+            } else {
+                last.events.last().expect("a group holds an event").receipt.cursor()
+            };
+            return Ok(Some(next));
+        }
+        if new_group {
+            groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
+        }
+        let group = groups.last_mut().expect("current group");
+        group.events.push(event);
+        group.events.extend(again.into_iter().map(|Selected { change, replaced }| ReceiptedChange { receipt, change, transition: None, replaced }));
+        Ok(None)
+    }
+
+    fn finish_feed(
+        &self, selection: FeedSelection<'_>, next: ChangeCursor, mut groups: Vec<ChangeGroup<ReceiptedChange>>,
+    ) -> NativePage {
         let through = next.version().0;
         if next.ordinal().is_some() && let Some(partial) = groups.last_mut() {
             for event in &mut partial.events { event.transition = None; }
@@ -2220,7 +2321,7 @@ impl MemoryDatabase {
             FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
             FeedSelection::Keyed(_) => Vec::new(),
         };
-        Ok(Some(NativePage { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness }))
+        NativePage { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness }
     }
 
     pub fn next_expiry(&self) -> Option<Timestamp> {

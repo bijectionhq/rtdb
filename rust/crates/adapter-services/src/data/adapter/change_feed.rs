@@ -2,6 +2,9 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_feed_step;
+#[path = "change_feed_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_feed_w50_step;
 
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
@@ -113,6 +116,23 @@ impl FeedPort {
         Ok(ended)
     }
 
+    async fn witness_round(
+        &self, interests: &InterestIndex<ReadCall>, wall: WallTime, cut: Timestamp,
+    ) -> (WitnessClock, Timestamp) {
+        // Beyond the ordered cut only a fresh keeper floor can lapse a premise.
+        // One due wake requests a round for the entire deadline index.
+        let due = interests.next_witness_wake().map(|wake| wake.as_micros());
+        let clock = if change_feed_step::witness_due(due, wall.as_micros()) {
+            match self.opened.attachment().adapter_witnessed_lower().await {
+                Ok(lower) => WitnessClock::Witnessed { lower, wall },
+                Err(_) => WitnessClock::Unwitnessed { wall },
+            }
+        } else {
+            WitnessClock::Unasked { wall }
+        };
+        (clock, clock.stamp(cut))
+    }
+
     async fn witness_advances(
         &self, interests: &InterestIndex<ReadCall>,
         head: Option<&rtdb_adapter_feeds::read_capture::AdapterWitnessHead>, after: u64,
@@ -123,18 +143,7 @@ impl FeedPort {
             let cut = head.cut();
             advances.observed = Some(cut.basis.position());
             let wall = self.opened.wall.now();
-            // Beyond the ordered cut only a fresh keeper floor can lapse a premise.
-            // One due wake requests a round for the entire deadline index.
-            let due = interests.next_witness_wake().map(|wake| wake.as_micros());
-            let clock = if change_feed_step::witness_due(due, wall.as_micros()) {
-                match self.opened.attachment().adapter_witnessed_lower().await {
-                    Ok(lower) => WitnessClock::Witnessed { lower, wall },
-                    Err(_) => WitnessClock::Unwitnessed { wall },
-                }
-            } else {
-                WitnessClock::Unasked { wall }
-            };
-            let now = clock.stamp(cut.system_time);
+            let (clock, now) = self.witness_round(interests, wall, cut.system_time).await;
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
             for (id, witness, scope) in interests.witness_candidates(&activity, cut.system_time, clock.judged(), wall) {
                 let report = ReadReport::default();
@@ -143,14 +152,7 @@ impl FeedPort {
                         // An invalidation is stamped with the commit that caused it, not the judged head.
                         let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
                         match cause {
-                            Ok(cause) => advances.invalidated.push(proto::WitnessInvalidated {
-                                drains_rows: None,
-                                id, observed: Some(proto::Cut {
-                                    database_id: to_wire(self.opened.database_id()),
-                                    position: Some(cause.basis.position()),
-                                    time_micros: (cause.basis.position() > 0).then_some(cause.system_time.0),
-                                }),
-                            }),
+                            Ok(cause) => advances.invalidated.push(self.invalidation(id, cause)),
                             Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                         }
                     }
@@ -164,7 +166,17 @@ impl FeedPort {
         (advances, invalid)
     }
 
-
+    fn invalidation(&self, id: InterestId, cause: rtdb_value::coord::TimedCut) -> proto::WitnessInvalidated {
+        proto::WitnessInvalidated {
+            drains_rows: None,
+            id,
+            observed: Some(proto::Cut {
+                database_id: to_wire(self.opened.database_id()),
+                position: Some(cause.basis.position()),
+                time_micros: change_feed_w50_step::cause_time(cause.basis.position(), cause.system_time.0),
+            }),
+        }
+    }
 }
 
 /// The time a feed judges its live witnesses at, and how the node clock it sleeps on waits for the next recheck.

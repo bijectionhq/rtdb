@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collector_w50_step;
+
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use futures::future::BoxFuture;
@@ -155,7 +158,27 @@ impl Collector {
         // The mark closes before anything is judged. Read open, it could still rise for an erase under way at the End.
         let mark = self.settle_issuer(log, ended, &order).await?;
         let inquiry = UnreadInquiry { log, ended, holds: order.holds, over_restore: order.over_restore, mark, dropped: order.dropped };
-        let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
+        let (verdict, finding) = self.admitted_verdict(&reclamation, &inquiry).await?;
+        let destroys = Self::destroys(&verdict);
+        // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
+        // Each pass asks, because the record of one can be written after the retirement, and the decision can come later still.
+        if collector_step::check_unconfirmed_holds(destroys, inquiry.mark.is_some()) && !self.release_holds(&inquiry).await? {
+            return reclamation.disposal_progress(database).await;
+        }
+        self.apply_disposal(&reclamation, &inquiry, verdict, finding).await
+    }
+
+    fn destroys(verdict: &DisposalVerdict) -> bool {
+        collector_w50_step::destroys(
+            matches!(verdict, DisposalVerdict::Gone(_)), matches!(verdict, DisposalVerdict::Retire(_)), matches!(verdict, DisposalVerdict::Sweep),
+        )
+    }
+
+    async fn admitted_verdict(
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>,
+    ) -> Result<(DisposalVerdict, Option<Finding>)> {
+        let database = inquiry.ended.db();
+        let (mut verdict, mut finding) = disposal_evidence::ordered_verdict(reclamation, inquiry).await?;
         if let DisposalVerdict::RecordUnread(admission) = verdict {
             let Some(Finding::Incident(incident)) = finding.filter(|finding| {
                 collector_step::is_admitted_incident(found(Some(finding)), admission.database().as_u128(), database.as_u128())
@@ -166,48 +189,22 @@ impl Collector {
             super::erasure::ErasureIncident::DisposedUnread { incident: incident.clone() }.raise(self.storage.incidents());
             incident.record(self.storage.store().as_ref()).await?;
             // Destroying anything takes a second look at everything, with the incident read back from the store.
-            (verdict, finding) = disposal_evidence::ordered_verdict(&reclamation, &inquiry).await?;
+            (verdict, finding) = disposal_evidence::ordered_verdict(reclamation, inquiry).await?;
         }
-        let destroys = matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep);
-        // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
-        // Each pass asks, because the record of one can be written after the retirement, and the decision can come later still.
-        if collector_step::check_unconfirmed_holds(destroys, inquiry.mark.is_some()) && !self.release_holds(&inquiry).await? {
-            return reclamation.disposal_progress(database).await;
-        }
+        Ok((verdict, finding))
+    }
+
+    async fn apply_disposal(
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>, verdict: DisposalVerdict, finding: Option<Finding>,
+    ) -> Result<DisposalProgress> {
+        let (ended, log) = (inquiry.ended, inquiry.log);
+        let database = ended.db();
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         match verdict {
-            DisposalVerdict::Gone(_) => reclamation.collect_disposed(log).await,
-            DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {
-                Err(Anomaly::from_code(
-                    crate::errors::DISPOSAL_RETAINED,
-                    "The database's terminal retention hold has not expired",
-                ))
-            }
-            DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) | DisposalVerdict::RecordUnread(_) => {
-                Err(self.keeps_uncertified(database, wait_of(finding, matches!(verdict, DisposalVerdict::Await(_)))))
-            }
-            DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
-                // Without a closed mark nothing ever settles the instance. With one, the record of the
-                // database's legal holds failed, and then only the custodian's decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
-                // hold that was handed over just now.
-                let store = self.storage.store().as_ref();
-                match &inquiry.mark {
-                    Some(mark) => match mark.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
-                        Err(error) if error.fate().turn() != Turn::Stop => return Err(error),
-                        Ok(_) | Err(_) => { self.release_holds(&inquiry).await?; }
-                    },
-                    None => super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents()),
-                }
-                reclamation.disposal_progress(database).await
-            }
-            DisposalVerdict::Await(
-                AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. },
-            ) => reclamation.disposal_progress(database).await,
+            DisposalVerdict::RecordUnread(_) => Err(self.keeps_uncertified(database, wait_of(finding, false))),
+            DisposalVerdict::Await(reason) => self.await_disposal(reclamation, inquiry, finding, reason).await,
             DisposalVerdict::Retire(plan) => {
-                let log_end = match ended.kind() {
-                    EndKind::Unborn => DisposalEnd::Unborn,
-                    EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
-                    EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
-                };
+                let log_end = Self::disposal_end(ended);
                 reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;
                 if let Some(parent) = plan.parent_for_tombstone {
                     records.write_tombstone(plan.database, parent, log_end).await?;
@@ -216,8 +213,52 @@ impl Collector {
                     reclamation.disposal_progress(database).await
                 }
             }
-            DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
+            DisposalVerdict::Gone(_) | DisposalVerdict::Sweep => reclamation.collect_disposed(log).await,
         }
+    }
+
+    fn disposal_end(ended: LogEnded) -> DisposalEnd {
+        match ended.kind() {
+            EndKind::Unborn => DisposalEnd::Unborn,
+            EndKind::Dropped => DisposalEnd::Dropped { end: ended.end().0 },
+            EndKind::UnsealedFork => DisposalEnd::UnsealedFork { end: ended.end().0 },
+        }
+    }
+
+    async fn await_disposal(
+        &self, reclamation: &Reclamation<'_>, inquiry: &UnreadInquiry<'_>, finding: Option<Finding>, reason: AwaitReason,
+    ) -> Result<DisposalProgress> {
+        let database = inquiry.ended.db();
+        match reason {
+            AwaitReason::RetentionHeld { .. } => {
+                Err(Anomaly::from_code(
+                    crate::errors::DISPOSAL_RETAINED,
+                    "The database's terminal retention hold has not expired",
+                ))
+            }
+            AwaitReason::UncertifiedCoverage => Err(self.keeps_uncertified(database, wait_of(finding, true))),
+            AwaitReason::HoldInstanceStands => {
+                self.settle_hold_instances(inquiry).await?;
+                reclamation.disposal_progress(database).await
+            }
+            AwaitReason::LineageHoldsRemain | AwaitReason::SuccessorUnrooted { .. } => reclamation.disposal_progress(database).await,
+        }
+    }
+
+    async fn settle_hold_instances(&self, inquiry: &UnreadInquiry<'_>) -> Result<()> {
+        let database = inquiry.ended.db();
+        // Without a closed mark nothing ever settles the instance. With one, the record of the
+        // database's legal holds failed, and then only the custodian's decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
+        // hold that was handed over just now.
+        let store = self.storage.store().as_ref();
+        match &inquiry.mark {
+            Some(mark) => match mark.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
+                Err(error) if error.fate().turn() != Turn::Stop => return Err(error),
+                Ok(_) | Err(_) => { self.release_holds(&inquiry).await?; }
+            },
+            None => super::erasure::ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(self.storage.incidents()),
+        }
+        Ok(())
     }
 
     /// Tells an operator why a drop with an uncertified range stays, and refuses the pass.
@@ -284,26 +325,33 @@ impl Collector {
         if ended.kind() == EndKind::Unborn { return Ok(None); }
         let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.db(), UnreadWait::MaskingMark)) };
         let store = self.storage.store().as_ref();
-        let records = CollectionRecords::new(store);
+
         let mark = self.closed_mark(marks, log, ended, order).await?;
         if !birth_records::has_birth(store, ended.db()).await? {
-            let fork = if ended.kind() == EndKind::Dropped {
-                None
-            } else {
-                Some(lineage::lineage(store, ended.db()).await?.birth_admitted())
-            };
-            let disposal = if collector_step::needs_admission(fork) {
-                Some(records.disposal_admitted(ended.db()).await?)
-            } else {
-                None
-            };
-            if !collector_step::may_lack_birth(fork, disposal) {
-                return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
-            }
+            self.require_birth_admission(ended).await?;
         } else if let Some(mark) = &mark {
             super::owed_erase::settle_slot(&self.storage, ended.db(), mark, birth_records::lineage_of(store, ended.db()).await?).await?;
         }
         Ok(mark)
+    }
+
+    async fn require_birth_admission(&self, ended: LogEnded) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let fork = if ended.kind() == EndKind::Dropped {
+            None
+        } else {
+            Some(lineage::lineage(store, ended.db()).await?.birth_admitted())
+        };
+        let disposal = if collector_step::needs_admission(fork) {
+            Some(records.disposal_admitted(ended.db()).await?)
+        } else {
+            None
+        };
+        if !collector_step::may_lack_birth(fork, disposal) {
+            return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
+        }
+        Ok(())
     }
 
     /// The closed mark of the ended database, which an open one becomes here. `None` where it was lost.

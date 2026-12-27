@@ -1,10 +1,13 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod patch_w50_step;
+
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_catalog::proto::publication;
-use rtdb_file_rewrite::{HeldUnits, findings::{self, EvidenceRewrite}, page_values::{patch_basis, patch_block_slots, patch_metadata}};
+use rtdb_file_rewrite::{HeldUnits, findings::{self, EvidenceRewrite}, page_values::{PatchBasis, PatchedBlock, PatchedMetadata, patch_basis, patch_block_slots, patch_metadata}};
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_value::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
@@ -253,6 +256,8 @@ pub(super) struct WrittenPatch {
     pub(super) sections: usize,
 }
 
+type Leaves = BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>;
+
 pub(super) struct Patcher<'a> {
     storage: &'a ErasureStorage,
 }
@@ -272,8 +277,29 @@ impl<'a> Patcher<'a> {
         &self, site: &FileView<'_>, subjects: &ErasedSubjects, closed: &[[u8; 32]], source: super::plan::SourceCut, retracted: &Beside<'_>,
         routers: &BTreeSet<[u8; 32]>,
         sealing: &UnitStore, (issuer, position): (Uuid, u64),
-        leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
+        leaves: &mut Leaves,
     ) -> Result<WrittenPatch> {
+        let memory = &self.storage.options().memory;
+        let (length, parquet, metadata_bytes, basis, _metadata_input) = self.patch_input(site).await?;
+        let units = HeldUnits::of(RecordedUnits::filter_of(site.table, site.trie, memory)?);
+        let mut next_overlay = site.overlay.clone();
+        let (rebuilt, units, data, pages) = if parquet {
+            let (rebuilt, units, data) = self.patch_parquet(site, subjects, closed, sealing, issuer, length, metadata_bytes, basis, units).await?;
+            (rebuilt, units, Some(data), Vec::new())
+        } else {
+            let mut units = units;
+            let (rebuilt, pages) = self.patch_arrow(site, subjects, closed, source, sealing, issuer, position,
+                length, metadata_bytes, basis, &mut units, leaves, &mut next_overlay).await?;
+            (rebuilt, units, None, pages)
+        };
+        if let Some(missed) = units.missed(issuer, site.table, site.original, EvidenceRewrite::Erase) {
+            self.storage.incidents().record(missed.incident());
+        }
+        let (sections, replaced_sections) = self.patch_sections(site, subjects, source, retracted, routers, sealing).await?;
+        self.write_replacement(site, sealing, issuer, position, parquet, data, pages, rebuilt, next_overlay, sections, replaced_sections).await
+    }
+
+    async fn patch_input(&self, site: &FileView<'_>) -> Result<(u64, bool, Bytes, PatchBasis, Arc<MemoryReservation>)> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
         let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
@@ -290,132 +316,179 @@ impl<'a> Patcher<'a> {
             let _scratch = memory.reserve(allocation.scratch_bytes)?;
             store.read_object(site.metadata, published_read(site.trie.metadata_object().as_ref())).await?
         };
-        if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
+        if !patch_w50_step::exact_length(metadata_bytes.len() as u64, metadata_length) { return Err(corrupt("Metadata length differs from the patch view")); }
         let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)
             .map_err(|error| error.with_context("key", site.metadata.to_string().into()))?;
-        let mut units = HeldUnits::of(RecordedUnits::filter_of(site.table, site.trie, memory)?);
-        let closes = |unit: &KeyId| closed.contains(&unit.0);
-        let mut pages = Vec::new();
-        let mut data = None;
-        let mut next_overlay = site.overlay.clone();
-        let rebuilt = if parquet {
-            use rtdb_format::PARQUET_FILE;
-            use rtdb_file_rewrite::page_values::{RebuiltLeaves, slot_event_page};
-            use rtdb_fold_persisted::row_groups::RowGroupRewrite;
-            let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
-                .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
-            if !patch_step::replaces_at_once(site.overlay.len(), metadata_seal.ring() == site.seal.ring()) {
-                return Err(corrupt("Parquet replacement requires one atomic data and metadata keyring"));
-            }
-            // The old file and the new one stand on scratch disk, so the erase needs the memory of one row group. The new file
-            // goes to the store once it is whole, reads back and has nothing of an erased version. Nobody reads it until the
-            // swap names it.
-            let rewrite = RowGroupRewrite::of(store, site.view, site.trie.data_object().as_ref(), length, memory).await?;
-            let named = Arc::new(NamedIn::of(subjects, site.table, memory)?);
-            let (left, budget, seed) = (Arc::clone(&named), Arc::clone(memory), site.seed);
-            let (closing, original) = (closed.to_vec(), site.original.to_string());
-            let (incidents, room) = (self.storage.shared_incidents(), Arc::clone(memory));
-            let state = (units, RebuiltLeaves::new(memory)?);
-            let runtime = self.storage.options().monotonic.as_ref();
-            let ((held, changed), file) = rewrite.rewrite_beside(runtime, state, move |(units, changed), index, batch| {
-                units.hold_to_page(&named.table, batch, |unit| closing.contains(&unit.0), &budget);
-                let blooms = basis.blooming.contains(&index);
-                let outside = basis.passed_over(index, batch)?;
-                if patch_step::passes_bounds(outside) {
-                    // The database is the one whose erase rewrites the file, which a descendant can hold too.
-                    let found = findings::OutsideBounds {
-                        database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
-                    };
-                    incidents.record(found.incident());
-                }
-                let slot = |iid, at, version, ordinal| named.slot(iid, at, version, ordinal);
-                let redacted = slot_event_page(batch, slot, blooms, seed, &budget)?;
-                if let Some(redacted) = redacted {
-                    changed.insert(index, redacted.leaf)?;
-                    return Ok(Some(redacted.batch));
-                }
-                if patch_step::passes_bounds(outside) {
-                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooms, seed)?)?;
-                }
-                Ok(None)
-            }, move |batch| {
-                let slot = |iid, at, version, ordinal| left.slot(iid, at, version, ordinal);
-                Ok(slot_event_page(batch, slot, false, seed, &room)?.is_none())
-            }).await?;
-            units = held;
-            let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
-            let stored = sealing.put_unit_scratch(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, &file).await?;
-            data = Some(publication::PhysicalObject {
-                sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-                name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
-            });
-            rtdb_file_rewrite::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
-        } else {
-            let (directory, decoder) = basis.pages(length)?;
-            let blooming = &basis.blooming;
-            let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
-                .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
-            let mut blocks = BTreeMap::new();
-            let mut patched = Vec::new();
-            for block in 0..decoder.page_count() {
-                let range = decoder.page_range(block)?;
-                let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
-                if !site.reached.contains(&page) { continue; }
-                let leaf = match site.overlay.get(&page) {
-                    Some(patch) => (patch.patch.clone(), patch.page),
-                    None => (site.original.clone(), page),
+        Ok((length, parquet, metadata_bytes, basis, _metadata_input))
+    }
+
+    async fn patch_parquet(
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, closed: &[[u8; 32]], sealing: &UnitStore, issuer: Uuid,
+        length: u64, metadata_bytes: Bytes, basis: PatchBasis, mut units: HeldUnits,
+    ) -> Result<(PatchedMetadata, HeldUnits, publication::PhysicalObject)> {
+        let store = self.storage.store().as_ref();
+        let memory = &self.storage.options().memory;
+        use rtdb_format::PARQUET_FILE;
+        use rtdb_file_rewrite::page_values::{RebuiltLeaves, slot_event_page};
+        use rtdb_fold_persisted::row_groups::RowGroupRewrite;
+        Self::require_atomic_parquet(site)?;
+        // The old file and the new one stand on scratch disk, so the erase needs the memory of one row group. The new file
+        // goes to the store once it is whole, reads back and has nothing of an erased version. Nobody reads it until the
+        // swap names it.
+        let rewrite = RowGroupRewrite::of(store, site.view, site.trie.data_object().as_ref(), length, memory).await?;
+        let named = Arc::new(NamedIn::of(subjects, site.table, memory)?);
+        let (left, budget, seed) = (Arc::clone(&named), Arc::clone(memory), site.seed);
+        let (closing, original) = (closed.to_vec(), site.original.to_string());
+        let (incidents, room) = (self.storage.shared_incidents(), Arc::clone(memory));
+        let state = (units, RebuiltLeaves::new(memory)?);
+        let runtime = self.storage.options().monotonic.as_ref();
+        let ((held, changed), file) = rewrite.rewrite_beside(runtime, state, move |(units, changed), index, batch| {
+            units.hold_to_page(&named.table, batch, |unit| closing.contains(&unit.0), &budget);
+            let blooms = basis.blooming.contains(&index);
+            let outside = basis.passed_over(index, batch)?;
+            if patch_step::passes_bounds(outside) {
+                // The database is the one whose erase rewrites the file, which a descendant can hold too.
+                let found = findings::OutsideBounds {
+                    database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
                 };
-                if let Some((previous, values, digest, target)) = leaves.get(&leaf) {
-                    if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
-                    blocks.insert(block, (values.clone(), *digest));
-                    next_overlay.insert(page, target.clone());
-                    continue;
-                }
-                let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
-                // The patch gives the block a new digest, so only the published bytes may enter it.
-                directory.verify(block, &bytes)?;
-                // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
-                let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
-                    subjects.slot(site.table, iid, system_from, version, ordinal)
-                };
-                let Some(block) = patch_block_slots(
-                    &decoder, block, bytes, slot, |stored| units.hold_to_page(site.table, stored, closes, memory), blooming.contains(&block),
-                    site.seed, memory,
-                ).inspect_err(|error| {
-                    if error.code != rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN { return; }
-                    let outgrown = findings::OutgrownPatch {
-                        database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
-                    };
-                    self.storage.incidents().record(outgrown.incident());
-                })? else { continue };
-                let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
-                let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
-                blocks.insert(block.block, (block.leaf.clone(), block.digest));
-                patched.push((page, leaf, seal, over, block));
+                incidents.record(found.incident());
             }
-            pages.reserve(patched.len());
-            if let Some(schema) = patched.first().map(|(_, _, _, _, block)| Arc::clone(&block.schema)) {
-                let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
-                    .map(|(data_page, leaf, seal, over, block)| {
-                        let meta = (data_page, leaf, seal, over, block.leaf, block.digest);
-                        let prep = (block.bytes, block.metadata_length, block.body_length);
-                        (meta, prep)
-                    }).unzip();
-                let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
-                let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
-                sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
-                for ((data_page, leaf, seal, over, values, digest), patch_page) in leaves_of.into_iter().zip(patch_pages) {
-                    let target = PatchPage { patch: patch.clone(), page: patch_page };
-                    next_overlay.insert(data_page, target.clone());
-                    leaves.insert(leaf.clone(), (source, values, digest, target));
-                    pages.push(PatchedLeaf { object: leaf.0, seal, page: leaf.1, over, patch: patch.clone(), patch_page });
-                }
+            let slot = |iid, at, version, ordinal| named.slot(iid, at, version, ordinal);
+            let redacted = slot_event_page(batch, slot, blooms, seed, &budget)?;
+            if let Some(redacted) = redacted {
+                changed.insert(index, redacted.leaf)?;
+                return Ok(Some(redacted.batch));
             }
-            patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?
+            if patch_step::passes_bounds(outside) {
+                changed.insert(index, rtdb_format::columns_for_event_page(batch, blooms, seed)?)?;
+            }
+            Ok(None)
+        }, move |batch| {
+            let slot = |iid, at, version, ordinal| left.slot(iid, at, version, ordinal);
+            Ok(slot_event_page(batch, slot, false, seed, &room)?.is_none())
+        }).await?;
+        units = held;
+        let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
+        let stored = sealing.put_unit_scratch(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, &file).await?;
+        let data = publication::PhysicalObject {
+            sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            name: Some(name.history_name().into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: None,
         };
-        if let Some(missed) = units.missed(issuer, site.table, site.original, EvidenceRewrite::Erase) {
-            self.storage.incidents().record(missed.incident());
+        let rebuilt = rtdb_file_rewrite::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?;
+        Ok((rebuilt, units, data))
+    }
+
+    fn require_atomic_parquet(site: &FileView<'_>) -> Result<()> {
+        let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
+            .ok_or_else(|| corrupt("Missing Parquet metadata seal"))?;
+        if !patch_step::replaces_at_once(site.overlay.len(), metadata_seal.ring() == site.seal.ring()) {
+            return Err(corrupt("Parquet replacement requires one atomic data and metadata keyring"));
         }
+        Ok(())
+    }
+
+    async fn patch_arrow(
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, closed: &[[u8; 32]], source: super::plan::SourceCut,
+        sealing: &UnitStore, issuer: Uuid, position: u64, length: u64, metadata_bytes: Bytes, basis: PatchBasis,
+        units: &mut HeldUnits, leaves: &mut Leaves, next_overlay: &mut BTreeMap<u32, PatchPage>,
+    ) -> Result<(PatchedMetadata, Vec<PatchedLeaf>)> {
+        let memory = &self.storage.options().memory;
+        let (directory, decoder) = basis.pages(length)?;
+        let starts = Self::page_starts(site);
+        let mut blocks = BTreeMap::new();
+        let mut patched = Vec::new();
+        for block in 0..decoder.page_count() {
+            let range = decoder.page_range(block)?;
+            let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
+            if !site.reached.contains(&page) { continue; }
+            let overlay = site.overlay.get(&page).map(|patch| (&patch.patch, patch.page));
+            let (object, index) = patch_w50_step::resolve_leaf(site.original, page, overlay);
+            let leaf = (object.clone(), index);
+            if let Some((previous, values, digest, target)) = leaves.get(&leaf) {
+                if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
+                blocks.insert(block, (values.clone(), *digest));
+                next_overlay.insert(page, target.clone());
+                continue;
+            }
+            let Some(block) = self.patch_block(site, subjects, closed, issuer, units, &directory, &decoder,
+                block, range, &basis.blooming).await? else { continue };
+            let seal = self.leaf_seal(site, &leaf.0).await?;
+            let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
+            blocks.insert(block.block, (block.leaf.clone(), block.digest));
+            patched.push((page, leaf, seal, over, block));
+        }
+        let pages = self.write_pages(sealing, issuer, position, source, patched, leaves, next_overlay).await?;
+        let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
+        Ok((rebuilt, pages))
+    }
+
+    fn page_starts(site: &FileView<'_>) -> BTreeMap<u64, u32> {
+        (0..site.header.page_count())
+            .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect()
+    }
+
+    async fn leaf_seal(&self, site: &FileView<'_>, object: &ObjectKey) -> Result<UnitSeal> {
+        if object == site.original { return Ok(site.seal); }
+        Ok(self.storage.units().seal_of(object).await?)
+    }
+
+    async fn patch_block(
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, closed: &[[u8; 32]], issuer: Uuid, units: &mut HeldUnits,
+        directory: &rtdb_format::page_directory::PageDirectory, decoder: &rtdb_format::ipc::PageDecoder,
+        block: usize, range: std::ops::Range<u64>, blooming: &BTreeSet<usize>,
+    ) -> Result<Option<PatchedBlock>> {
+        let store = self.storage.store().as_ref();
+        let memory = &self.storage.options().memory;
+        let closes = |unit: &KeyId| closed.contains(&unit.0);
+        let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
+        // The patch gives the block a new digest, so only the published bytes may enter it.
+        directory.verify(block, &bytes)?;
+        // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
+        let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
+            subjects.slot(site.table, iid, system_from, version, ordinal)
+        };
+        patch_block_slots(
+            decoder, block, bytes, slot, |stored| units.hold_to_page(site.table, stored, closes, memory), blooming.contains(&block),
+            site.seed, memory,
+        ).inspect_err(|error| {
+            if error.code != rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN { return; }
+            let outgrown = findings::OutgrownPatch {
+                database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
+            };
+            self.storage.incidents().record(outgrown.incident());
+        })
+    }
+
+    async fn write_pages(
+        &self, sealing: &UnitStore, issuer: Uuid, position: u64, source: super::plan::SourceCut,
+        patched: Vec<(u32, (ObjectKey, u32), UnitSeal, BTreeSet<Successor>, PatchedBlock)>,
+        leaves: &mut Leaves, next_overlay: &mut BTreeMap<u32, PatchPage>,
+    ) -> Result<Vec<PatchedLeaf>> {
+        let mut pages = Vec::with_capacity(patched.len());
+        if let Some(schema) = patched.first().map(|(_, _, _, _, block)| Arc::clone(&block.schema)) {
+            let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
+                .map(|(data_page, leaf, seal, over, block)| {
+                    let meta = (data_page, leaf, seal, over, block.leaf, block.digest);
+                    let prep = (block.bytes, block.metadata_length, block.body_length);
+                    (meta, prep)
+                }).unzip();
+            let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
+            let patch = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Pages)?;
+            sealing.put_unit(&UnitName::new(patch.clone())?, &ARROW_FILE, Bytes::from(bytes)).await?;
+            for ((data_page, leaf, seal, over, values, digest), patch_page) in leaves_of.into_iter().zip(patch_pages) {
+                let target = PatchPage { patch: patch.clone(), page: patch_page };
+                next_overlay.insert(data_page, target.clone());
+                leaves.insert(leaf.clone(), (source, values, digest, target));
+                pages.push(PatchedLeaf { object: leaf.0, seal, page: leaf.1, over, patch: patch.clone(), patch_page });
+            }
+        }
+        Ok(pages)
+    }
+
+    async fn patch_sections(
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, retracted: &Beside<'_>,
+        routers: &BTreeSet<[u8; 32]>, sealing: &UnitStore,
+    ) -> Result<(Vec<publication::IndexSection>, Vec<(ObjectKey, UnitSeal)>)> {
         // Every index section beside the file is rewritten without the entries and retractions naming an erased version
         // (wave 46 I8: a retraction's key discloses the version's content), in this patch, so the replacement carries
         // the file's whole section set and the punctures take the sections it replaces with the data.
@@ -429,11 +502,7 @@ impl<'a> Patcher<'a> {
                 replaced_sections.push((key, seal));
                 continue;
             }
-            let sha256 = object.sha256.as_deref().and_then(|digest| digest.try_into().ok())
-                .ok_or_else(|| corrupt(format!("An index section of {} has no valid digest", site.table)))?;
-            let expected = rtdb_store::ExpectedObject { sha256, length: object.length };
-            let bytes = store.read_object(&key, ObjectRead::Sealed(&expected)).await?;
-            let section = rtdb_index::section::Section::decode(&bytes)?;
+            let section = self.read_section(site, object, &key).await?;
             let kept = section.retaining(|entry| {
                 let erased = subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from),
                     entry.version.version, entry.version.ordinal).is_some();
@@ -457,6 +526,25 @@ impl<'a> Patcher<'a> {
             });
             replaced_sections.push((key, seal));
         }
+        Ok((sections, replaced_sections))
+    }
+
+    async fn read_section(
+        &self, site: &FileView<'_>, object: &publication::PhysicalObject, key: &ObjectKey,
+    ) -> Result<rtdb_index::section::Section> {
+        let store = self.storage.store().as_ref();
+        let sha256 = object.sha256.as_deref().and_then(|digest| digest.try_into().ok())
+            .ok_or_else(|| corrupt(format!("An index section of {} has no valid digest", site.table)))?;
+        let expected = rtdb_store::ExpectedObject { sha256, length: object.length };
+        let bytes = store.read_object(key, ObjectRead::Sealed(&expected)).await?;
+        Ok(rtdb_index::section::Section::decode(&bytes)?)
+    }
+
+    async fn write_replacement(
+        &self, site: &FileView<'_>, sealing: &UnitStore, issuer: Uuid, position: u64, parquet: bool,
+        data: Option<publication::PhysicalObject>, pages: Vec<PatchedLeaf>, rebuilt: PatchedMetadata,
+        next_overlay: BTreeMap<u32, PatchPage>, sections: Vec<publication::IndexSection>, replaced_sections: Vec<(ObjectKey, UnitSeal)>,
+    ) -> Result<WrittenPatch> {
         let pager: &'static dyn Paging = if patch_step::has_fixed_pages(parquet, rebuilt.run_index.is_some()) { &FIXED } else { &ARROW_FILE };
         let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, pager, rebuilt.bytes).await?;

@@ -1,6 +1,10 @@
 //! A pre-warmed handoff of a writer within a pool: the target stages the database's prefix while the source serves, and
 //! activates it once the source is fenced. No process runs it: only the tests here drive its phases.
 
+#[path = "handoff_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod handoff_w50_step;
+
 #[path = "handoff_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod handoff_step;
@@ -176,97 +180,14 @@ impl PreWarmedSeat {
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let clock = Arc::clone(won.log.monotonic());
         let cutover_started = clock.now();
-        if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.log_ref != won.log.log_ref() {
-            let _ = self.handle.shutdown().await;
-            return Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::TAKEOVER,
-                format!(
-                    "Refused pre-warmed writer activation for {}: won head belongs to database {}",
-                    self.ready.db_id, won.log.database()
-                ),
-            ));
-        }
-        let installed = won.writer.installed_head();
-        let installed_mismatch = !won.log.holds_pool(installed)
-            || won.version != installed.version
-            || !won.segment().consistent()
-            || installed.value != Head::open(won.segment().genesis.clone());
-        if installed_mismatch
-            || won.version.0 <= self.ready.head_version.0
-            || won.version.0 <= self.predecessor_epoch
-        {
-            let _ = self.handle.shutdown().await;
-            return Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::TAKEOVER,
-                format!(
-                    "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor version {} / epoch {}",
-                    self.ready.db_id, won.version.0, self.ready.head_version.0, self.predecessor_epoch
-                ),
-            ));
-        }
-        // The successor can append its own boundary during open. Only its installed
-        // predecessor fence measures the interval attributable to the source.
-        let parked_cut = match &won.segment().genesis.predecessor {
-            Predecessor::Segment { id, end, .. } if *id == self.ready.segment && *end >= self.ready.through => *end,
-            _ => {
-                let _ = self.handle.shutdown().await;
-                return Err(Anomaly::from_code(
-                    rtdb_cell_registers::errors::TAKEOVER,
-                    "The installed predecessor does not fence the staged segment through its applied prefix",
-                ));
-            }
-        };
-        // Verify the observed head carries a strictly newer writer epoch on this segment BEFORE calling
-        // `open_writer_with_grant` so a same-epoch roll cannot open or mutate state on the target handle.
-        let observed = match won.log.observe_head().await {
-            Ok(observed) => observed,
+        let activated = self.activate_writer(won, grant).await;
+        let (parked_cut, successor_epoch) = match activated {
+            Ok(fence) => fence,
             Err(error) => {
                 let _ = self.handle.shutdown().await;
-                return Err(log_error(error));
+                return Err(error);
             }
         };
-        if !tenure::begins_after(
-            self.predecessor_epoch, observed.opened_by(won.writer.as_ref()),
-        ) {
-            let _ = self.handle.shutdown().await;
-            return Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::TAKEOVER,
-                format!(
-                    "Refused pre-warmed writer activation for {}: observed epoch {} does not strictly exceed predecessor epoch {} on the won segment",
-                    self.ready.db_id, observed.writer_epoch.0, self.predecessor_epoch
-                ),
-            ));
-        }
-        let successor_epoch = observed.writer_epoch;
-        let log = won.log.clone();
-        if let Err(error) = self.handle.open_writer_with_grant(won, grant).await {
-            let _ = self.handle.shutdown().await;
-            return Err(error);
-        }
-        let current = match log.observe_head().await {
-            Ok(current) => current,
-            Err(error) => {
-                let _ = self.handle.shutdown().await;
-                return Err(log_error(error));
-            }
-        };
-        if let Err(error) = rtdb_log::checked_head(&log, &current.head.value) {
-            let _ = self.handle.shutdown().await;
-            return Err(error);
-        }
-        let status = self.handle.status();
-        if status.role != Role::Writer(successor_epoch)
-            || tenure::Serving::read(
-                status.occupancy.epoch(), self.handle.matches_observed_head(&current, successor_epoch.0),
-            ).is_none()
-            || self.handle.watch_applied().position() < parked_cut
-        {
-            let _ = self.handle.shutdown().await;
-            return Err(Anomaly::from_code(
-                rtdb_cell_registers::errors::TAKEOVER,
-                format!("Pre-warmed activation did not retain epoch {} through the fenced cut", successor_epoch.0),
-            ));
-        }
         let report = CutoverReport {
             db_id: self.ready.db_id,
             prewarmed_through: self.ready.through,
@@ -278,6 +199,85 @@ impl PreWarmedSeat {
             phase2_cutover_duration: clock.now() - cutover_started,
         };
         Ok((self.handle, report))
+    }
+
+    fn installed_fence(&self, won: &Won) -> Result<Lsn> {
+        if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.log_ref != won.log.log_ref() {
+            return Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: won head belongs to database {}",
+                    self.ready.db_id, won.log.database()
+                ),
+            ));
+        }
+        self.check_successor(won)?;
+        // The successor can append its own boundary during open. Only its installed
+        // predecessor fence measures the interval attributable to the source.
+        let parked_cut = match &won.segment().genesis.predecessor {
+            Predecessor::Segment { id, end, .. } if *id == self.ready.segment && *end >= self.ready.through => *end,
+            _ => {
+                return Err(Anomaly::from_code(
+                    rtdb_cell_registers::errors::TAKEOVER,
+                    "The installed predecessor does not fence the staged segment through its applied prefix",
+                ));
+            }
+        };
+        Ok(parked_cut)
+    }
+
+    fn check_successor(&self, won: &Won) -> Result<()> {
+        let installed = won.writer.installed_head();
+        let installed_mismatch = !won.log.holds_pool(installed)
+            || won.version != installed.version
+            || !won.segment().consistent()
+            || installed.value != Head::open(won.segment().genesis.clone());
+        if !handoff_w50_step::successor(!installed_mismatch, won.version.0, self.ready.head_version.0, self.predecessor_epoch) {
+            return Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: successor epoch {} is not strictly above predecessor version {} / epoch {}",
+                    self.ready.db_id, won.version.0, self.ready.head_version.0, self.predecessor_epoch
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn activate_writer(&self, won: Won, grant: SeatGrant) -> Result<(Lsn, WriterEpoch)> {
+        let parked_cut = self.installed_fence(&won)?;
+        // Verify the observed head carries a strictly newer writer epoch on this segment BEFORE calling
+        // `open_writer_with_grant` so a same-epoch roll cannot open or mutate state on the target handle.
+        let observed = won.log.observe_head().await.map_err(log_error)?;
+        if !tenure::begins_after(
+            self.predecessor_epoch, observed.opened_by(won.writer.as_ref()),
+        ) {
+            return Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::TAKEOVER,
+                format!(
+                    "Refused pre-warmed writer activation for {}: observed epoch {} does not strictly exceed predecessor epoch {} on the won segment",
+                    self.ready.db_id, observed.writer_epoch.0, self.predecessor_epoch
+                ),
+            ));
+        }
+        let successor_epoch = observed.writer_epoch;
+        let log = won.log.clone();
+        self.handle.open_writer_with_grant(won, grant).await?;
+        let current = log.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&log, &current.head.value)?;
+        let status = self.handle.status();
+        if status.role != Role::Writer(successor_epoch)
+            || tenure::Serving::read(
+                status.occupancy.epoch(), self.handle.matches_observed_head(&current, successor_epoch.0),
+            ).is_none()
+            || self.handle.watch_applied().position() < parked_cut
+        {
+            return Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::TAKEOVER,
+                format!("Pre-warmed activation did not retain epoch {} through the fenced cut", successor_epoch.0),
+            ));
+        }
+        Ok((parked_cut, successor_epoch))
     }
 }
 

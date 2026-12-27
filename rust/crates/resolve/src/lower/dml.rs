@@ -1,5 +1,9 @@
 //! A bound `plan::Dml` lowered to the rows of one table its row effects stage, and a bound `plan::Ddl` taken as bound
 //! (pass E §3.6): `plan::Dml` and `plan::Ddl` are the one write vocabulary, so nothing restates them.
+#[path = "dml_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod dml_w50_step;
+
 #[path = "dml_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod dml_step;
@@ -188,16 +192,14 @@ fn put_columns(input: Arc<Relation>, read_at: bool, returning: Option<&Returning
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter()
         .find(|field| field.name == name && is_write_column(field, returning)).map(Field::expression);
-    let now = Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?;
-    let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
-    let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
+    let (from, to) = put_bounds(&find)?;
     let fields = input.schema().fields().iter().filter(|field| {
         is_write_column(field, returning)
             && !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to", "_valid_time", "_system_time"].contains(&field.name.as_str())
     }).cloned().collect();
     let mut expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
         .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<Vec<_>>>()?;
-    let read_at = match find("_iid").filter(|_| read_at) {
+    let read_at = match dml_w50_step::read_iid(read_at, find("_iid")) {
         Some(iid) => {
             let field = allocator.field("read_at", None, iid.data_type())?;
             let id = field.id;
@@ -208,6 +210,13 @@ fn put_columns(input: Arc<Relation>, read_at: bool, returning: Option<&Returning
     };
     expressions.extend(returned_expressions(returning));
     Ok((Arc::new(input.project(expressions)?), read_at))
+}
+
+fn put_bounds(find: impl Fn(&str) -> Option<Expr>) -> Result<(Expr, Expr)> {
+    let now = Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?;
+    let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
+    let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
+    Ok((from, to))
 }
 
 fn instant_cast(expr: Expr) -> Expr { Expr::cast_target(expr, rtdb_plan::CastTarget::fixed(instant_type())) }

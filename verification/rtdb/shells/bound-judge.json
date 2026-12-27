@@ -105,7 +105,7 @@
         "rust/crates/adapter-api/src/typed/submit_refusal.rs"
       ],
       "require": {
-        "a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)": "tx::Refusal::CapacityExceeded\\(ref\\s+capacity\\)\\s+=>\\s+Reason::CapacityExceeded\\(\\s+capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),"
+        "a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)": "(?s)tx::Refusal::CapacityExceeded\\(ref\\s+capacity\\)\\s+=>\\s+Reason::CapacityExceeded\\(capacity_sent\\(capacity\\)\\),.*?fn capacity_sent\\(capacity: &tx::Capacity\\) -> refusal::CapacityExceeded \\{\\s+capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),"
       }
     },
     {

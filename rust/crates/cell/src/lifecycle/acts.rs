@@ -10,6 +10,10 @@
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
+#[path = "acts_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod acts_w50_step;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -101,6 +105,20 @@ impl<S> SealPlan<S> {
 }
 
 impl SealOp {
+    fn effects(&self) -> acts_w50_step::Effects {
+        use acts_w50_step::Seal;
+        acts_w50_step::effects(match self {
+            Self::Drop { .. } | Self::DropUnderRestore { .. } => Seal::Drop,
+            Self::Adopt { .. } => Seal::Adopt,
+            Self::Park { .. } | Self::Suspend { .. } | Self::End { .. }
+            | Self::DeclareLost { .. } | Self::Restore { .. } => Seal::Release,
+            Self::RecordQuarantine { .. } | Self::BeginResume { .. } | Self::FinishResume { .. }
+            | Self::WithdrawResume { .. } | Self::CommitStanding { .. } | Self::Seat { .. }
+            | Self::PrepareMove { .. } | Self::RefuseMove { .. } => Seal::Keep,
+        })
+    }
+
+
     /// Whether the seal ends the database.
     fn ends(&self) -> bool {
         match self {
@@ -720,11 +738,9 @@ impl LifecycleActs {
         db: Db,
         tenancy: &Tenancy,
         plan: SealPlan<SealOp>,
-        mut post_seal_records: Vec<PostSealRecord>,
+        post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
-        let dropped = matches!(plan.seal, SealOp::Drop { .. } | SealOp::DropUnderRestore { .. });
-        let adopted = matches!(plan.seal, SealOp::Adopt { .. });
-        let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DropUnderRestore { .. } | SealOp::DeclareLost { .. } | SealOp::Restore { .. });
+        let effects = plan.seal.effects();
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -751,31 +767,39 @@ impl LifecycleActs {
 
             // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
             // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
-            if releases_tenancy {
+            if effects.release {
                 self.release_sealed_tenancy(tenancy).await;
             }
             self.settle_released_incident(db, tenancy).await;
 
-            // 3. Create-only post-seal record writes.
-            if dropped {
-                let evidence = self.heads.selected_drop(db, exact_position.head_version).await?;
-                post_seal_records.extend(drop_projections(db, evidence));
-            }
-            self.write_post_seal_records(db, post_seal_records).await?;
-
-            // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
-            if adopted {
-                self.due_reporter.record_adopted(db.0, exact_position, &plan.exact).await?;
-            } else {
-                self.due_reporter.report(db.0, exact_position, &plan.exact).await?;
-            }
-
-            // 5. Hygiene (read errors propagate; I05-07, I05-08).
-            self.heads.run_hygiene(db).await?;
+            self.finish_seal(db, exact_position, effects, post_seal_records, &plan.exact).await?;
             Ok(())
         }.await;
         finished?;
         Ok(outcome)
+    }
+
+    async fn finish_seal(
+        &self, db: Db, exact_position: ReportPosition, effects: acts_w50_step::Effects,
+        mut post_seal_records: Vec<PostSealRecord>, exact: &DueSet,
+    ) -> AfterApply<()> {
+        // 3. Create-only post-seal record writes.
+        if effects.project_drop {
+            let evidence = self.heads.selected_drop(db, exact_position.head_version).await?;
+            post_seal_records.extend(drop_projections(db, evidence));
+        }
+        self.write_post_seal_records(db, post_seal_records).await?;
+
+        // 4. Mandatory post-seal exact report (ALWAYS lands before the request's receipt).
+        if effects.adopted {
+            self.due_reporter.record_adopted(db.0, exact_position, exact).await?;
+        } else {
+            self.due_reporter.report(db.0, exact_position, exact).await?;
+        }
+
+        // 5. Hygiene (read errors propagate; I05-07, I05-08).
+        self.heads.run_hygiene(db).await?;
+        Ok(())
     }
 
     /// Records an equivocation of a writer that an act let go. A failure is told of here and changes nothing of the act's end.

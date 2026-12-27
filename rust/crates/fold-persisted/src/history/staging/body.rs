@@ -1,6 +1,9 @@
 #[path = "body_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod body_step;
+#[path = "body_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod body_w50_step;
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -51,26 +54,28 @@ impl StagingPartRef {
     /// Reassembles the authenticated body in an already admitted buffer of up to `body_bytes`.
     /// The visitor accounts each source page under the page memory budget.
     pub async fn open_body(&self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
-        if self.body_bytes > isize::MAX as u64 {
+        if !body_w50_step::addressable(self.body_bytes, isize::MAX as u64) {
             return Err(invalid("A part body exceeds the address space"));
         }
         let body = match &self.body {
             PartBody::Tree(root) => self.open_tree(root, pages, memory).await?,
-            PartBody::Protected { chunks, .. } => {
-                let mut body = Vec::new();
-                for page in chunks {
-                    let _page_memory = memory.reserve(page.length as usize)?;
-                    let bytes = pages.get_page(page).await?;
-                    if bytes.len() as u64 != page.length || cow_page::digest(&bytes) != page.digest {
-                        return Err(invalid("A protected staged page differs from its reference"));
-                    }
-                    body.extend_from_slice(&bytes);
-                }
-                body
-            }
+            PartBody::Protected { chunks, .. } => Self::open_protected(chunks, pages, memory).await?,
         };
-        if body.len() as u64 != self.body_bytes || !self.commits(&body) {
+        if !body_w50_step::length_matches(body.len() as u64, self.body_bytes) || !self.commits(&body) {
             return Err(invalid("A staged part body differs from its manifest"));
+        }
+        Ok(body)
+    }
+
+    async fn open_protected(chunks: &[RootRef], pages: &dyn PageReader, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+        let mut body = Vec::new();
+        for page in chunks {
+            let _page_memory = memory.reserve(page.length as usize)?;
+            let bytes = pages.get_page(page).await?;
+            if !body_w50_step::length_matches(bytes.len() as u64, page.length) || cow_page::digest(&bytes) != page.digest {
+                return Err(invalid("A protected staged page differs from its reference"));
+            }
+            body.extend_from_slice(&bytes);
         }
         Ok(body)
     }

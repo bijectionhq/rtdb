@@ -1,5 +1,8 @@
 //! Derivation of signed sections over stored event histories.
 
+#[path = "derive_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derive_w50_step;
 #[path = "derive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_step;
@@ -69,29 +72,10 @@ pub fn derive_file<'a, I: ProjectableImage>(
     histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
     image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
 ) -> Result<Section> {
-    let inconsistent = || Anomaly::from_code(crate::errors::CORRUPT_PAGE,
-        "An index repair could not match each file event exactly once in retained history");
-    let mut owned = BTreeMap::new();
-    for event in file {
-        if owned.insert(piece(event), Some(event)).is_some() { return Err(inconsistent()); }
-    }
+    let mut owned = file_pieces(file)?;
     let (mut derived, standing) = replay(
         std::slice::from_ref(target), histories.values().flatten(),
-        |event| {
-            let slot = owned.get_mut(&piece(event));
-            let held = slot.is_some();
-            let original = slot.and_then(Option::take);
-            // Recency and physical field order can differ between the file and the history read.
-            let same = match original {
-                Some(original) => original.retained_history_fingerprint()? == event.retained_history_fingerprint()?,
-                None => false,
-            };
-            match claims(held, original.is_some(), same) {
-                Claim::Owned => Ok(true),
-                Claim::Elsewhere => Ok(false),
-                Claim::Refused => Err(inconsistent()),
-            }
-        },
+        |event| claim_piece(&mut owned, event),
         image,
     )?;
     if owned.values().any(Option::is_some) { return Err(inconsistent()); }
@@ -100,6 +84,36 @@ pub fn derive_file<'a, I: ProjectableImage>(
         if let Some(error) = versions.filter_map(|version| target.unindexed(&version.image)).next() { return Err(error); }
     }
     Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
+}
+
+type FilePieces<'a> = BTreeMap<(RowVersion, Timestamp), Option<&'a StoredEvent>>;
+
+fn inconsistent() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_PAGE,
+        "An index repair could not match each file event exactly once in retained history")
+}
+
+fn file_pieces(file: &[StoredEvent]) -> Result<FilePieces<'_>> {
+    let mut owned = BTreeMap::new();
+    for event in file {
+        if owned.insert(piece(event), Some(event)).is_some() { return Err(inconsistent()); }
+    }
+    Ok(owned)
+}
+
+fn claim_piece(owned: &mut FilePieces<'_>, event: &StoredEvent) -> Result<bool> {
+    let slot = owned.get_mut(&piece(event));
+    let (held, original) = derive_w50_step::claim_input(slot.map(Option::take));
+    // Recency and physical field order can differ between the file and the history read.
+    let same = match original {
+        Some(original) => original.retained_history_fingerprint()? == event.retained_history_fingerprint()?,
+        None => false,
+    };
+    match claims(held, original.is_some(), same) {
+        Claim::Owned => Ok(true),
+        Claim::Elsewhere => Ok(false),
+        Claim::Refused => Err(inconsistent()),
+    }
 }
 
 /// Applies retained events in commit order, emitting only the events selected for the destination section.

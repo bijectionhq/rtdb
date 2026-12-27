@@ -1,6 +1,9 @@
 #[path = "fork_child_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_child_step;
+#[path = "fork_child_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_child_w50_step;
 use fork_child_step as step;
 
 use std::sync::Arc;
@@ -217,57 +220,37 @@ impl DbHead {
                 _, // (2) the child begins with its own reservation journal
             ),
         } = parent;
-        let IndexHead {
-            cut: head, // (2), used to select the inherited cut when none is given
-            witness, // (1): the parent's witnessed floor at the adopted root
-            lineage: Lineage {
-                id: lineage, // (1)
-                edge: _, // (2)
-                depth: fork_depth, // (1), one deeper
-                succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
-                ancestors: _, // (3)
-                caps: fork_caps, // (3)
-                restores: _, // (2): the parent's restores are positions of the parent's feed
-                evicted_restore: _, // (2)
-                fork_pins: _, // (2)
-                inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
-                inherited_restore: _, // (3): the parent's own newest one that the cut reaches comes first
-            },
-            definitions: Definitions {
-                tables: definitions, // (1)
-                changed: _, // (2)
-                typed: _, // (2): the child reads the definitions that it inherits
-            },
-            retention: Retention {
-                scoped: _, // (2)
-                pins: _, // (2)
-                window_micros: history_window_micros, // (1)
-                raised, // (1): the inherited version line keeps the parent's raised floor
-                refused: _, // (2): a fence guards the parent's own pins, which the child does not hold
-                closed: _, // (2): closed tombstones guard the parent's own pins, which the child does not hold
-            },
-            admitted, // (1)
-            text_epochs: _, // (2): a fork can cap or filter the corpus
-            row_addresses, // (2): positions are receipts of the parent's feed; the child signs after the cut it inherits
-            staging: _, // (2): pending publications belong to the parent
-            erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
-            grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
-            catalog: _, // (2): the child's catalog folds its own records
-            owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
-            global_generations, // (1): the definitions of named globals at the selected cut
-            custody_edep, // (1): the owner custody dependency history at the selected cut
-            revocations, // The parent carries its terminal Control facts at the authenticated head.
-            fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
+        let head = &index.cut;
+        let fork_depth = fork_child_w50_step::child_depth(index.lineage.depth).ok_or_else(fork_depth_overflow)?;
+        parent.require_fork_root(parent_id, child, at, root, &edge)?;
+        parent.require_fork_cut(parent_id, root, cut)?;
+        let cap = Self::fork_cap(root, cut, effective_cap, valid_time);
+        let cold_index = &index.cold_index;
+        if let Some(cap) = &cap && !cold_index.lies_under(Version(cap.at)) {
+            return Err(cold_index.past_marker(Version(cap.at)));
+        }
+        let selected = cut.unwrap_or(*head);
+        let census_cutoff = selected.basis.position();
+        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent);
+        let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
+        let fresh = Arc::unwrap_or_clone(fresh);
+        let index = parent.fork_index(fresh, child, selected, fork_depth, cap, valid_time)?;
+        let fence_floors = &parent.index.fence_floors;
+        let revocations = &parent.index.revocations;
+        let rest = HostRegisters(fresh_census, fresh_reservations);
+        let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
+        meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
+            .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
+            .and_then(|mut child| {
+                let opening = child.fork_line_start(Lsn(1))?;
+                child.index_mut().revocations = revocations.inherited(opening);
+                Ok(child)
+            })
+    }
 
-            live, // (1)
-            limits: _, // (2)
-            decided_through: _, // (2): the child has decided nothing after its birth cut
-            index_rows: _, // (3): the child shares the parent's index tables, and lacks the entries that those lack
-            table_versions, // (1): the child starts above every version the parent published, advanced in full
-            cold_index, // (1): zero-copy inheritance of compact cold-manifest pointers; ForkCap clips inherited runs
-            instant_series, // (1): zero-copy inheritance of RTDBTS04 block descriptors capped at the fork cut
-        } = &**index;
-        let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
+    fn require_fork_root(&self, parent_id: [u8; 16], child: [u8; 16], at: Lsn, root: BirthRoot, edge: &ForkEdge) -> Result<()> {
+        let parent = self;
+        let head = &parent.index.cut;
         let frontier = Basis::new(parent_id, root.version.0);
         if child == parent_id || parent.ancestors().iter().any(|ancestor| ancestor.database_id == child) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source history"));
@@ -278,6 +261,12 @@ impl DbHead {
         if head.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned fold must belong to the parent and be covered by its root"));
         }
+        Ok(())
+    }
+
+    fn require_fork_cut(&self, parent_id: [u8; 16], root: BirthRoot, cut: Option<Cut>) -> Result<()> {
+        let parent = self;
+        let frontier = Basis::new(parent_id, root.version.0);
         if let Some(cut) = cut
             && (cut.basis.order(frontier).is_none_or(std::cmp::Ordering::is_gt) || cut.system_time > root.time)
         {
@@ -287,9 +276,15 @@ impl DbHead {
             parent.check_retained_version(cut.basis.version())?;
             parent.check_not_undone(cut.basis.position())?;
         }
+        Ok(())
+    }
+
+    fn fork_cap(root: BirthRoot, cut: Option<Cut>, effective_cap: Option<Timestamp>, valid_time: Option<Timestamp>) -> Option<ForkCap> {
         // A cut at the root's own head with no valid-time cap caps nothing.
-        let cap = cut
-            .filter(|cut| (cut.system_time, cut.basis.version()) < (root.time, root.version) || valid_time.is_some())
+        cut
+            .filter(|cut| fork_child_w50_step::cap_required(
+                cut.system_time.0, cut.basis.version().0, root.time.0, root.version.0, valid_time.is_some(),
+            ))
             .map(|cut| ForkCap {
                 at: root.version.0,
                 position: cut.basis.position(),
@@ -303,10 +298,15 @@ impl DbHead {
                     system_time: effective_cap.unwrap_or(root.time),
                     valid_time: Some(vt),
                 })
-            });
-        if let Some(cap) = &cap && !cold_index.lies_under(Version(cap.at)) {
-            return Err(cold_index.past_marker(Version(cap.at)));
-        }
+            })
+    }
+
+    fn fork_definitions(&self, child: [u8; 16], cap: Option<ForkCap>) -> Definitions {
+        let Definitions {
+            tables: definitions, // (1)
+            changed: _, // (2)
+            typed: _, // (2): the child reads the definitions that it inherits
+        } = &self.index.definitions;
         // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().filter_map(|(table, history)| {
@@ -317,13 +317,12 @@ impl DbHead {
             }).collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let selected = cut.unwrap_or(*head);
-        let census_cutoff = selected.basis.position();
-        let mut fork_caps = fork_caps.clone();
-        if let Some(cap) = cap { fork_caps.add_birth(cap); }
-        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent);
-        let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
-        let fresh = Arc::unwrap_or_clone(fresh);
+        Definitions { tables: definitions, changed: None, ..Definitions::default() }
+    }
+
+    fn fork_erasure(&self, selected: Cut) -> super::Erasure {
+        let parent = self;
+        let erasure = &parent.index.erasure;
         let mut erasure_at_birth = super::Erasure::default();
         let through = (selected.system_time, selected.basis.position());
         erasure_at_birth.applied_lineage_erases = erasure.applied_lineage_erases.iter()
@@ -333,23 +332,85 @@ impl DbHead {
         // P1 K2): the child holds it as its own. At N = 1 nothing is absorbed or superseded, so these are the parent's own
         // entries through the cut, as before.
         erasure_at_birth.kept_counts = parent.kept_carries_as_of(through, |_, _| true).into_iter().collect();
+        erasure_at_birth
+    }
+
+    fn fork_lineage(&self, fresh: &IndexHead, selected: Cut, fork_depth: u32, cap: Option<ForkCap>) -> Lineage {
+        let index = &self.index;
+        let Lineage {
+            id: lineage, // (1)
+            edge: _, // (2)
+            depth: _, // (1), one deeper
+            succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
+            ancestors: _, // (3)
+            caps: fork_caps, // (3)
+            restores: _, // (2): the parent's restores are positions of the parent's feed
+            evicted_restore: _, // (2)
+            fork_pins: _, // (2)
+            inherited_undone: _, // (3): with the parent's own, they judge the receipt rows the child inherits
+            inherited_restore: _, // (3): the parent's own newest one that the cut reaches comes first
+        } = &index.lineage;
+        let mut fork_caps = fork_caps.clone();
+        if let Some(cap) = cap { fork_caps.add_birth(cap); }
+        Lineage {
+            id: *lineage, depth: fork_depth, caps: fork_caps,
+            inherited_undone: index.lineage.heritable_undone(),
+            inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh.lineage.clone()
+        }
+    }
+
+    fn fork_index(
+        &self, fresh: IndexHead, child: [u8; 16], selected: Cut, fork_depth: u32, cap: Option<ForkCap>,
+        valid_time: Option<Timestamp>,
+    ) -> Result<IndexHead> {
+        let index = &self.index;
+        let census_cutoff = selected.basis.position();
+        let IndexHead {
+            cut: _, witness, // The selected cut was checked against the parent head.
+            lineage: _, // The fork inherits the parent line through fork_lineage.
+            definitions: _, // Selected and rebased by fork_definitions.
+            retention: Retention {
+                scoped: _, // (2)
+                pins: _, // (2)
+                window_micros: history_window_micros, // (1)
+                raised, // (1): the inherited version line keeps the parent's raised floor
+                refused: _, // (2): a fence guards the parent's own pins, which the child does not hold
+                closed: _, // (2): closed tombstones guard the parent's own pins, which the child does not hold
+            },
+            admitted, // (1)
+            text_epochs: _, // (2): a fork can cap or filter the corpus
+            row_addresses, // (2): positions are receipts of the parent's feed; the child signs after the cut it inherits
+            staging: _, // (2): pending publications belong to the parent
+            erasure: _, // (2): the parent's erases before the fork are absent except for payload-free kept counts
+            grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
+            catalog: _, // (2): the child's catalog folds its own records
+            owner_counters: _, // (2): the parent delivers its own; the opener gives them to the successor of its loss
+            global_generations, // (1): the definitions of named globals at the selected cut
+            custody_edep, // (1): the owner custody dependency history at the selected cut
+            revocations: _, // The parent carries its terminal Control facts at the authenticated head.
+            fence_floors: _, // (1): the parent's fence floors at its head, with fresh admission at birth
+
+            live, // (1)
+            limits: _, // (2)
+            decided_through: _, // (2): the child has decided nothing after its birth cut
+            index_rows: _, // (3): the child shares the parent's index tables, and lacks the entries that those lack
+            table_versions, // (1): the child starts above every version the parent published, advanced in full
+            cold_index, // (1): zero-copy inheritance of compact cold-manifest pointers; ForkCap clips inherited runs
+            instant_series, // (1): zero-copy inheritance of RTDBTS04 block descriptors capped at the fork cut
+        } = &**index;
         let index = IndexHead {
             witness: *witness,
-            lineage: Lineage {
-                id: *lineage, depth: fork_depth, caps: fork_caps,
-                inherited_undone: index.lineage.heritable_undone(),
-                inherited_restore: index.lineage.heritable_restore(selected.basis.position()), ..fresh.lineage.clone()
-            },
-            definitions: Definitions { tables: definitions, changed: None, ..Definitions::default() },
+            lineage: self.fork_lineage(&fresh, selected, fork_depth, cap),
+            definitions: self.fork_definitions(child, cap),
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
-            erasure: erasure_at_birth,
+            erasure: self.fork_erasure(selected),
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
             custody_edep: custody_edep.through(selected.basis.version()),
             live: live.clone(),
             table_versions: super::TableVersionHistory::inherited(table_versions.head().advanced_all()),
-            index_rows: super::IndexRows::inherited(parent.index_rows_whole()),
+            index_rows: super::IndexRows::inherited(self.index_rows_whole()),
             cold_index: cold_index.clone(),
             row_addresses: row_addresses.born(Version(census_cutoff))?,
             instant_series: {
@@ -361,15 +422,7 @@ impl DbHead {
             },
             ..fresh
         };
-        let rest = HostRegisters(fresh_census, fresh_reservations);
-        let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
-        meta.advance(Cut { basis: Basis::new(child, root.version.0), system_time: root.time })
-            .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
-            .and_then(|mut child| {
-                let opening = child.fork_line_start(Lsn(1))?;
-                child.index_mut().revocations = revocations.inherited(opening);
-                Ok(child)
-            })
+        Ok(index)
     }
 }
 

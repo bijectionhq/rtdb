@@ -11,6 +11,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "The label contracts and loop invariant bound every index.")]
 mod peer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_w50_step;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -331,24 +333,32 @@ fn pool_of(address: &PoolAddress) -> PoolOf {
 /// What `request` asks for, as [`may_ask`] judges it.
 fn asks(request: &Request, peer: &Certified) -> Asks {
     match request {
-        Request::OpenServedClaims | Request::KeepServedClaim { .. } => Asks::KeepClaims,
-        Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer.key == *last_writer },
-        Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
+        Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer_w50_step::source_writer(&peer.key, last_writer) },
         Request::DisposeRegisters { .. }
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateDatabase { .. }
         | Request::CreatePlaced { .. }
         | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
         | Request::ReclaimReceiptBirths { .. } => Asks::Records,
-        Request::ArmDues(_) => Asks::Dues,
         Request::AppendRoutes { .. } => Asks::Routes,
         Request::RootsRotated { version } => Asks::Roots { version: *version },
         Request::Act(act) => Asks::Act { named: act.db().is_some(), forwarded: act.follows_pool_writer() },
-        Request::Read(_) => Asks::Read,
         Request::PartnerRecovery(_) => Asks::Recovery,
-        Request::PoolKek(_) => Asks::PoolKey,
-        // Any data pool's node may be the designated one. The holder admits only its cell's designated pool.
-        Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } => Asks::Image,
+        Request::OpenServedClaims | Request::KeepServedClaim { .. }
+        | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. }
+        | Request::ArmDues(_) | Request::Read(_) | Request::PoolKek(_)
+        | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } => pool_service(request),
     }
+}
+
+/// The pool services whose authorization depends only on the operation, without any payload fields.
+fn pool_service(request: &Request) -> Asks {
+    if let Request::OpenServedClaims | Request::KeepServedClaim { .. } = request { return Asks::KeepClaims; }
+    if let Request::ArmDues(_) = request { return Asks::Dues; }
+    if let Request::Read(_) = request { return Asks::Read; }
+    if let Request::PoolKek(_) = request { return Asks::PoolKey; }
+    // Any data pool's node may be the designated one. The holder admits only its cell's designated pool.
+    if let Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } = request { return Asks::Image; }
+    Asks::PoolWork
 }
 
 /// Whether the certificate of `peer` lets it open a service of the process of scope `own`.

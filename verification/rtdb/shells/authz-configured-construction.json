@@ -42,7 +42,7 @@
         "rust/crates/host/src/runtime.rs"
       ],
       "require": {
-        "a production serving node outside any cell is refused": "(?s)#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*None => Authenticator::open\\(.*?#\\[cfg\\(not\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\)\\]\\s*None => Err\\(Anomaly::from_code\\(crate::errors::CELL_TRUST,",
+        "a production serving node outside any cell is refused": "(?s)async fn open_authenticator\\([^{]*\\{[^{}]*match &config\\.cell_trust \\{\\s*Some\\(trust\\) => Authenticator::open_in_cell\\(.*?\\)\\.await,\\s*#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*None => Authenticator::open\\(.*?#\\[cfg\\(not\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\)\\]\\s*None => Err\\(Anomaly::from_code\\(crate::errors::CELL_TRUST,[\\s\\S]*?fn open_hosted_application_with<T>\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let opened = open_authenticator\\(&config, &memory, &effects, oidc\\)\\.await;\\s*let auth = close_cache_on_error\\(opened, disk_cache\\.as_ref\\(\\)\\)\\.await\\?;",
         "the cell-less hosted opener is test-only": "#\\[cfg\\(any\\(test, feature = \\\"test-support\\\"\\)\\)\\]\\s*pub async fn open_hosted_application\\("
       },
       "forbid": {}

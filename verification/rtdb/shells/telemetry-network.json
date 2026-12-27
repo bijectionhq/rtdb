@@ -10,7 +10,7 @@
     {
       "paths": ["rust/crates/host/src/runtime.rs"],
       "require": {
-        "server composition binds the configured trace endpoint before opening the exporter": "let telemetry = config\\.tracing\\.enabled\\.then\\(\\|\\| rtdb_outbound::binding::bind\\([\\s\\S]*?url: config\\.tracing\\.endpoint\\.clone\\(\\)[\\s\\S]*?if let Some\\(export\\) = telemetry[\\s\\S]*?export\\.and_then\\(\\|export\\| rtdb_telemetry::tracing::TraceExporter::open\\("
+        "server composition binds the configured trace endpoint before opening the exporter": "impl HostedTelemetry \\{\\s*fn open\\([^{]*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?let telemetry = config\\.tracing\\.enabled\\.then\\(\\|\\| rtdb_outbound::binding::bind\\([\\s\\S]*?url: config\\.tracing\\.endpoint\\.clone\\(\\)[\\s\\S]*?if let Some\\(export\\) = telemetry[\\s\\S]*?export\\.and_then\\(\\|export\\| rtdb_telemetry::tracing::TraceExporter::open\\([\\s\\S]*?fn open_hosted_application_with<T>\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let telemetry = HostedTelemetry::open\\(&config, &memory, &effects, &network, process, &reports\\)\\?;"
       }
     },
     {

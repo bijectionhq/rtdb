@@ -1,5 +1,8 @@
 //! Projects and judges witness evidence at the transaction cut.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_w50_step;
+
 use super::*;
 use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
@@ -503,30 +506,9 @@ fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_domain::scope::ScopeFilter, use_as: Use, answer: Option<&RecordedAnswer>,
 ) -> Result<Option<WitnessPart>> {
-    let head = view.cut;
     let at = witness.cut();
-    let since = at.basis.position();
-    let meta = view.meta();
-    let latest = head.frontier(view.head.applied_version()).0;
-    let incarnation = meta.incarnation_at(latest);
-    let selected = witness.selection().table.table_ref();
-    let context = witness.check_context(head.basis.database_id(), incarnation, scope);
-    if context.is_err()
-        || !basis_held::is_held(since, latest, meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from(|table| *table == selected).map(|named| named.0))
-        || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
-        || meta.check_not_undone(since).is_err()
-        || rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err()
-    {
-        return Ok(None);
-    }
-    let confirmed = match view.exact(at.basis) {
-        Ok(confirmed) => confirmed,
-        Err(error) if db_writer::needs_reads(&error) => return Err(error),
-        Err(_) => return Ok(None),
-    };
-    if confirmed != at {
-        return Ok(None);
-    }
+    let latest = view.cut.frontier(view.head.applied_version()).0;
+    if !context_held(view, witness, scope, latest) || !confirmed_cut(view, at)? { return Ok(None); }
     let predicate = witness.selection().predicate();
     // Only the authenticated, writer-bound series answer is reselected
     // over the whole manifest. A raw witness or live match
@@ -535,91 +517,232 @@ fn witness_part_at(
         return Ok(None);
     }
     let table = predicate.table.table_ref();
-    let registry = cells::definitions();
-    let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
-    let stale = |conflict: Version| Ok(Some(WitnessPart {
+    let read = WitnessRead { view, definitions, witness, scope, use_as, answer, at, latest, predicate, table };
+    read.judge()
+}
+
+fn context_held(
+    view: &View<'_>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    scope: &rtdb_domain::scope::ScopeFilter, latest: u64,
+) -> bool {
+    let head = view.cut;
+    let at = witness.cut();
+    let since = at.basis.position();
+    let meta = view.meta();
+    let incarnation = meta.incarnation_at(latest);
+    let selected = witness.selection().table.table_ref();
+    let context = witness.check_context(head.basis.database_id(), incarnation, scope);
+    !(context.is_err()
+        || !basis_held::is_held(since, latest, meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from(|table| *table == selected).map(|named| named.0))
+        || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
+        || meta.check_not_undone(since).is_err()
+        || rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())
+}
+
+fn confirmed_cut(view: &View<'_>, at: Cut) -> Result<bool> {
+    let confirmed = match view.exact(at.basis) {
+        Ok(confirmed) => confirmed,
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
+        Err(_) => return Ok(false),
+    };
+    Ok(confirmed == at)
+}
+
+type Changes = BTreeMap<u64, rtdb_index::section::IndexDelta>;
+type JudgedChanges = BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)>;
+type SectionKinds = BTreeMap<SectionKey, rtdb_index::projection::Kind>;
+type ChangedPoints<'a> = Vec<(Vec<u8>, &'a [StoredEvent])>;
+type SummaryRows = Vec<(rtdb_index::projection::VersionId, typed::Row)>;
+
+struct WitnessRead<'a, 'v> {
+    view: &'a View<'v>,
+    definitions: &'a BTreeMap<TableName, Defined>,
+    witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>,
+    scope: &'a rtdb_domain::scope::ScopeFilter,
+    use_as: Use,
+    answer: Option<&'a RecordedAnswer>,
+    at: Cut,
+    latest: u64,
+    predicate: Predicate,
+    table: TableRef,
+}
+
+struct SelectionBasis<'a> {
+    defined: &'a Defined,
+    generation: u64,
+    access: RowAccess<'a>,
+    label: Option<&'a str>,
+    sections: SectionKinds,
+    total: Option<rtdb_typed_engine::total_basis::TotalBasis<'a>>,
+}
+
+fn stale(conflict: Version) -> Result<Option<WitnessPart>> {
+    Ok(Some(WitnessPart {
         commits: BTreeMap::new(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: Some(conflict),
-    }));
-    let conflict = Version(latest);
-    // A guard keeps the judged head as its competitor. A feed names the earliest commit that ended the answer, so that a page
-    // through that commit delivers the news.
-    let guard = use_as == Use::Unchanged;
-    let named = |causes: &[Option<u64>]| Version(witness_step::named_at(guard, live_verdict::cause(causes, latest), latest));
-    let mut causes = definition_changes(view, definition_id, at)?;
-    causes.extend(meta.defined_after(&table, at.basis.version()).map(|version| Some(version.0)));
-    // A table that was defined again is read under the definition of the witness, for the commits before the new one.
-    let before;
-    let (defined, generation, visibility) = if causes.is_empty() {
-        let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
-        (defined, meta.table(&table).map_or(0, |current| current.generation), meta.visibility(&table))
-    } else {
-        if use_as == Use::Unchanged { return stale(conflict); }
-        before = definitions_at(view, at)?;
-        let read = before.get(&predicate.table).zip(meta.definition_at_version(&table, at.basis.version()));
-        let Some((defined, definition)) = read else { return stale(named(&causes)); };
-        (defined, definition.generation, definition.visibility.as_ref())
-    };
-    let sections: BTreeMap<_, _> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation)
-        .map(|(_, projection, key)| (key, projection.kind)).collect();
-    if witness.footprint().sections().filter(|key| key.table == table).any(|key| !sections.contains_key(key)) {
-        return stale(named(&causes));
+    }))
+}
+
+impl WitnessRead<'_, '_> {
+    fn named(&self, causes: &[Option<u64>]) -> Version {
+        let guard = self.use_as == Use::Unchanged;
+        Version(witness_step::named_at(guard, live_verdict::cause(causes, self.latest), self.latest))
     }
-    let access = scope.for_table(visibility.is_some());
-    let label = visibility.map(|visibility| visibility.column.as_str());
-    let row_scope = witness.footprint().row_scope();
-    // The registry can have granted no place at all. Such a read took no row, and no row of the table can end it.
-    let admitted_places = match witness.footprint().read_places(&table) {
-        ReadPlaces::Selected => Some(Cow::Borrowed(&predicate)),
-        ReadPlaces::Captured(places) => predicate.at(places).map(Cow::Owned),
-        ReadPlaces::Unknown => return Ok(None),
-    };
-    let snapshot = view.head.snapshot();
-    let erasures = snapshot.lineage_erasures();
-    if let Some(admitted_places) = &admitted_places {
-        causes.extend(inherited_erases(view, &table, admitted_places, at.basis.version()));
-        let unresolved = erasures.has_unresolved() && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &table).is_empty();
-        if witness_step::ends_now(unresolved, guard, !causes.is_empty()) {
-            return stale(named(&causes));
+
+    fn judge(&self) -> Result<Option<WitnessPart>> {
+        let (view, predicate, table, at) = (self.view, &self.predicate, &self.table, self.at);
+        let (definitions, meta, use_as, conflict) = (self.definitions, view.meta(), self.use_as, Version(self.latest));
+        let registry = cells::definitions();
+        let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
+        let mut causes = definition_changes(view, definition_id, at)?;
+        causes.extend(meta.defined_after(table, at.basis.version()).map(|version| Some(version.0)));
+        // A table that was defined again is read under the definition of the witness, for the commits before the new one.
+        let before;
+        let (defined, generation, visibility) = if causes.is_empty() {
+            let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
+            (defined, standing_generation(view, table), meta.visibility(table))
+        } else {
+            if use_as == Use::Unchanged { return stale(conflict); }
+            before = definitions_at(view, at)?;
+            let read = before.get(&predicate.table).zip(meta.definition_at_version(table, at.basis.version()));
+            let Some((defined, definition)) = read else { return stale(self.named(&causes)); };
+            (defined, definition.generation, definition.visibility.as_ref())
+        };
+        self.read_selection(defined, generation, visibility, causes)
+    }
+
+    fn read_selection(
+        &self, defined: &Defined, generation: u64, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>,
+        mut causes: Vec<Option<u64>>,
+    ) -> Result<Option<WitnessPart>> {
+        let (witness, scope, table, predicate) = (self.witness, self.scope, &self.table, &self.predicate);
+        let sections: BTreeMap<_, _> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation)
+            .map(|(_, projection, key)| (key, projection.kind)).collect();
+        if self.missing_section(&sections) {
+            return stale(self.named(&causes));
+        }
+        let access = scope.for_table(visibility.is_some());
+        let label = visibility.map(|visibility| visibility.column.as_str());
+        // The registry can have granted no place at all. Such a read took no row, and no row of the table can end it.
+        let admitted_places = match witness.footprint().read_places(table) {
+            ReadPlaces::Selected => Some(Cow::Borrowed(predicate)),
+            ReadPlaces::Captured(places) => predicate.at(places).map(Cow::Owned),
+            ReadPlaces::Unknown => return Ok(None),
+        };
+        let admitted_places = admitted_places.as_deref();
+        if self.mask_ends(admitted_places, &mut causes) { return stale(self.named(&causes)); }
+        let histories = self.changed_histories(admitted_places, visibility, &mut causes)?;
+        if guard_ends(self.use_as == Use::Unchanged, !causes.is_empty()) { return stale(Version(self.latest)); }
+        let total = rtdb_typed_engine::total_basis::TotalBasis::of_witness(witness, predicate, &defined.def, generation, access, label);
+        let basis = SelectionBasis { defined, generation, access, label, sections, total };
+        self.judge_rows(&basis, admitted_places, histories, causes)
+    }
+
+    fn missing_section(&self, sections: &SectionKinds) -> bool {
+        self.witness.footprint().sections().filter(|key| key.table == self.table).any(|key| !sections.contains_key(key))
+    }
+
+    fn mask_ends(&self, admitted_places: Option<&Predicate>, causes: &mut Vec<Option<u64>>) -> bool {
+        let (view, table, at, guard) = (self.view, &self.table, self.at, self.use_as == Use::Unchanged);
+        let snapshot = view.head.snapshot();
+        let erasures = snapshot.lineage_erasures();
+        if let Some(admitted_places) = admitted_places {
+            causes.extend(inherited_erases(view, table, admitted_places, at.basis.version()));
+            let unresolved = erasures.has_unresolved() && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, table).is_empty();
+            return witness_step::ends_now(unresolved, guard, !causes.is_empty());
+        }
+        false
+    }
+
+    fn changed_histories(
+        &self, admitted_places: Option<&Predicate>, visibility: Option<&rtdb_domain::scope::ScopeTagColumn>,
+        causes: &mut Vec<Option<u64>>,
+    ) -> Result<ChangedPoints<'_>> {
+        let (view, predicate, table, at, scope) = (self.view, &self.predicate, &self.table, self.at, self.scope);
+        let since = at.basis.position();
+        let keys = match admitted_places {
+            Some(admitted_places) => changed_rows(view, &predicate.table, admitted_places, Version(since))?,
+            None => BTreeSet::new(),
+        };
+        let histories = changed_points(view, &self.table, keys, at.basis.version())?;
+        causes.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
+        Ok(histories)
+    }
+
+    fn judge_rows(
+        &self, basis: &SelectionBasis<'_>, admitted_places: Option<&Predicate>, histories: ChangedPoints<'_>,
+        mut causes: Vec<Option<u64>>,
+    ) -> Result<Option<WitnessPart>> {
+        let (witness, use_as, latest, conflict) = (self.witness, self.use_as, self.latest, Version(self.latest));
+        let row_scope = witness.footprint().row_scope();
+        let place_selection = witness_w50_step::reads_images(witness.footprint().is_place_selection(), row_scope.is_some());
+        if let Some(first) = self.first_place_change(basis, &histories, place_selection) {
+            if use_as == Use::Unchanged { return stale(conflict); }
+            causes.push(Some(first));
+            return stale(Version(live_verdict::cause(&causes, latest)));
+        }
+        // The commits from the cause on are not judged: their rows can follow another definition.
+        let until = changed_at(!causes.is_empty(), self.named(&causes).0);
+        let mut commits = if place_selection {
+            BTreeMap::new()
+        } else {
+            self.signed_changes(basis, histories, until)?
+        };
+        let kept_commits = self.kept_changes(basis, &commits);
+        if self.merge_memberships(&mut commits, &mut causes)? { return stale(conflict); }
+        let commits = self.mark_members(commits);
+        let router = self.router_change(&basis.sections, admitted_places)?;
+        let (epoch, corpus_expiry) = self.epoch_change();
+        let (expiry, summary_slices, summary_kept) = self.expiry_evidence(basis, admitted_places, &commits, causes.is_empty())?;
+        let expiry = earlier(expiry, corpus_expiry);
+        let first_change = router.into_iter().chain(epoch).min();
+        let conflict = changed_at(!causes.is_empty(), self.named(&causes).0).map(Version);
+        Ok(Some(WitnessPart { commits, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }))
+    }
+
+    fn first_place_change(&self, basis: &SelectionBasis<'_>, histories: &ChangedPoints<'_>, place_selection: bool) -> Option<u64> {
+        let (view, table, predicate, at, latest, since) = (self.view, &self.table, &self.predicate, self.at, self.latest, self.at.basis.position());
+        let (generation, access, label) = (basis.generation, basis.access, basis.label);
+        let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
+            if access.admits_cell(label.and_then(|column| stored.get(column))));
+        if place_selection {
+            let images: Vec<_> = histories.iter()
+                .filter(|(key, _)| rtdb_value::place::split_key(key).is_some())
+                .flat_map(|(_, events)| row_images(&unmasked_generation(view, table, generation, events), at, witness_step::unplaced_at(latest, since), predicate.valid, reads))
+                .collect();
+            first_woken(&images, since)
+        } else {
+            None
         }
     }
-    let keys = match &admitted_places {
-        Some(admitted_places) => changed_rows(view, &predicate.table, admitted_places, Version(since))?,
-        None => BTreeSet::new(),
-    };
-    let histories = changed_points(view, &table, keys, at.basis.version())?;
-    causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
-    if guard_ends(guard, !causes.is_empty()) { return stale(conflict); }
-    let total = rtdb_typed_engine::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
-    let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
-    let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
-    let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
-        if access.admits_cell(label.and_then(|column| stored.get(column))));
-    let reached = if place_selection {
-        let images: Vec<_> = histories.iter()
-            .filter(|(key, _)| rtdb_value::place::split_key(key).is_some())
-            .flat_map(|(_, events)| row_images(&unmasked_generation(view, &table, generation, events), at, witness_step::unplaced_at(latest, since), predicate.valid, reads))
-            .collect();
-        first_woken(&images, since)
-    } else {
-        None
-    };
-    if let Some(first) = reached {
-        if use_as == Use::Unchanged { return stale(conflict); }
-        causes.push(Some(first));
-        return stale(Version(live_verdict::cause(&causes, latest)));
-    }
-    // The commits from the cause on are not judged: their rows can follow another definition.
-    let until = changed_at(!causes.is_empty(), named(&causes).0);
-    let mut commits = if place_selection {
-        BTreeMap::new()
-    } else {
-        let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| unmasked_generation(view, &table, generation, events))
+
+    fn signed_changes(&self, basis: &SelectionBasis<'_>, histories: ChangedPoints<'_>, until: Option<u64>) -> Result<Changes> {
+        let (view, table, witness, predicate, answer, at) = (self.view, &self.table, self.witness, &self.predicate, self.answer, self.at);
+        let (defined, generation, access, label) = (basis.defined, basis.generation, basis.access, basis.label);
+        let histories: Vec<_> = histories.into_iter().flat_map(|(_, events)| unmasked_generation(view, table, generation, events))
             .filter(|event| witness_step::is_judged(event_version(event), until)).collect();
+        let folded_group = self.folded_group(&basis.sections);
+        let deadlines = Self::deadlines(&histories, folded_group.is_some())?;
+        let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);
+        let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?;
+        if let Some(section) = folded_group {
+            self.add_transfers(basis, section, &deadlines, &mut commits);
+        }
+        Ok(commits)
+    }
+
+    fn folded_group(&self, sections: &SectionKinds) -> Option<&SectionKey> {
+        let (use_as, witness) = (self.use_as, self.witness);
         let folded_group = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten().filter(|section| {
             matches!(sections.get(*section), Some(rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::ExpiryFoldedTotal { .. })))
                 && !rtdb_index::projection::Projection::is_expiry_folded_count(&section.identity)
         });
-        let deadlines = if folded_group.is_some() {
+        folded_group
+    }
+
+    fn deadlines(
+        histories: &[Cow<'_, StoredEvent>], folded: bool,
+    ) -> Result<BTreeMap<rtdb_index::projection::VersionId, i64>> {
+        Ok(if folded {
             histories.iter().filter_map(|event| match &event.operation {
                 StoredOperation::Put(stored) => Some(cells::expiry(stored).map(|deadline| deadline.map(|deadline|
                     (rtdb_fold_persisted::index::derive::version_of(event), deadline)))),
@@ -627,148 +750,225 @@ fn witness_part_at(
             }).collect::<Result<Vec<_>>>()?.into_iter().flatten().collect()
         } else {
             BTreeMap::new()
+        })
+    }
+
+    fn add_transfers(
+        &self, basis: &SelectionBasis<'_>, section: &SectionKey,
+        deadlines: &BTreeMap<rtdb_index::projection::VersionId, i64>, commits: &mut Changes,
+    ) {
+        for entries in commits.values_mut().filter_map(|writes| writes.get_mut(section)) {
+            let transfers = entries.iter().filter_map(|entry| self.transfer(basis, section, deadlines, entry)).collect::<Vec<_>>();
+            entries.extend(transfers);
+        }
+    }
+
+    fn transfer(
+        &self, basis: &SelectionBasis<'_>, section: &SectionKey,
+        deadlines: &BTreeMap<rtdb_index::projection::VersionId, i64>, entry: &SignedEntry,
+    ) -> Option<SignedEntry> {
+        let (view, meta, generation, total) = (self.view, self.view.meta(), basis.generation, &basis.total);
+        let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
+        if entry.sign != rtdb_index::section::Sign::Minus { return None; }
+        let deadline = *deadlines.get(&entry.version)?;
+        let (place, _) = split_ordered_place(&entry.key)?;
+        if !carries_at(&place) { return None; }
+        let identity = rtdb_index::kept_total::KeptEvent {
+            database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
+            table: section.table.clone(), generation, projection: section.identity, place,
+            version: entry.version, deadline: Some(deadline),
         };
-        let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);
-        let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?;
-        if let Some(section) = folded_group {
-            for entries in commits.values_mut().filter_map(|writes| writes.get_mut(section)) {
-                let transfers = entries.iter().filter_map(|entry| {
-                    if entry.sign != rtdb_index::section::Sign::Minus { return None; }
-                    let deadline = *deadlines.get(&entry.version)?;
-                    let (place, _) = split_ordered_place(&entry.key)?;
-                    if !carries_at(&place) { return None; }
-                    let identity = rtdb_index::kept_total::KeptEvent {
-                        database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
-                        table: section.table.clone(), generation, projection: section.identity, place,
-                        version: entry.version, deadline: Some(deadline),
-                    };
-                    (meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))).then(|| {
-                        let mut carry = entry.clone();
-                        carry.sign = rtdb_index::section::Sign::Plus;
-                        carry
-                    })
-                }).collect::<Vec<_>>();
-                entries.extend(transfers);
+        (meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))).then(|| {
+            let mut carry = entry.clone();
+            carry.sign = rtdb_index::section::Sign::Plus;
+            carry
+        })
+    }
+
+    fn kept_changes(&self, basis: &SelectionBasis<'_>, commits: &Changes) -> BTreeMap<u64, Vec<KeptSummaryCount>> {
+        let (witness, predicate, use_as, meta, total) = (self.witness, &self.predicate, self.use_as, self.view.meta(), &basis.total);
+        let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
+        let mut kept_commits = BTreeMap::new();
+        if use_as == Use::Live {
+            for (&position, writes) in commits {
+                let kept = witness.footprint().kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
+                    if !carries_at(place) { return None; }
+                    meta.kept_count_at(section, place, (time, version))
+                });
+                if !kept.is_empty() { kept_commits.insert(position, kept); }
             }
         }
-        commits
-    };
-    let mut kept_commits = BTreeMap::new();
-    if use_as == Use::Live {
-        for (&position, writes) in &commits {
-            let kept = witness.footprint().kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
-                if !carries_at(place) { return None; }
-                meta.kept_count_at(section, place, (time, version))
+        kept_commits
+    }
+
+    fn merge_memberships(&self, commits: &mut Changes, causes: &mut Vec<Option<u64>>) -> Result<bool> {
+        let (view, definitions, witness, scope, use_as) = (self.view, self.definitions, self.witness, self.scope, self.use_as);
+        let mut registries = BTreeMap::<_, Vec<_>>::new();
+        for membership in witness.footprint().memberships() {
+            registries.entry(&membership.section.table).or_default().push(membership);
+        }
+        for (table, memberships) in registries {
+            let (changes, ended) = membership_commits(view, definitions, witness, table, &memberships, scope)?;
+            if use_as == Use::Unchanged && !ended.is_empty() { return Ok(true); }
+            causes.extend(ended);
+            for (position, writes) in changes {
+                commits.entry(position).or_default().extend(writes);
+            }
+        }
+        Ok(false)
+    }
+
+    fn mark_members(&self, commits: Changes) -> JudgedChanges {
+        let (predicate, witness) = (&self.predicate, self.witness);
+        let commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = commits.into_iter().map(|(position, writes)| {
+            // An entry says that the selection takes its row. A row at a named place is judged by its images above.
+            let asked = Asked { selected: true, timed: false, grows: predicate.grows() };
+            let new_member = writes.values().flatten().any(|entry| {
+                split_ordered_place(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
             });
-            if !kept.is_empty() { kept_commits.insert(position, kept); }
-        }
+            (position, (writes, new_member))
+        }).collect();
+        commits
     }
-    let mut registries = BTreeMap::<_, Vec<_>>::new();
-    for membership in witness.footprint().memberships() {
-        registries.entry(&membership.section.table).or_default().push(membership);
-    }
-    for (table, memberships) in registries {
-        let (changes, ended) = membership_commits(view, definitions, witness, table, &memberships, scope)?;
-        if use_as == Use::Unchanged && !ended.is_empty() { return stale(conflict); }
-        causes.extend(ended);
-        for (position, writes) in changes {
-            commits.entry(position).or_default().extend(writes);
-        }
-    }
-    let commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = commits.into_iter().map(|(position, writes)| {
-        // An entry says that the selection takes its row. A row at a named place is judged by its images above.
-        let asked = Asked { selected: true, timed: false, grows: predicate.grows() };
-        let new_member = writes.values().flatten().any(|entry| {
-            split_ordered_place(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
-        });
-        (position, (writes, new_member))
-    }).collect();
-    let learned: BTreeSet<_> = witness.footprint().router_sections()
-        .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
-        .collect();
-    let lifecycle = rtdb_index::generation::router_generations_table();
-    let router = if let Some(admitted_places) = &admitted_places && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
-        if erasures.has_unresolved() {
-            Some(Version(latest.max(since)))
+
+    fn router_change(&self, sections: &SectionKinds, admitted_places: Option<&Predicate>) -> Result<Option<Version>> {
+        let (view, witness, latest, since) = (self.view, self.witness, self.latest, self.at.basis.position());
+        let snapshot = view.head.snapshot();
+        let erasures = snapshot.lineage_erasures();
+        let learned: BTreeSet<_> = witness.footprint().router_sections()
+            .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
+            .collect();
+        let lifecycle = rtdb_index::generation::router_generations_table();
+        Ok(if let Some(admitted_places) = admitted_places && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
+            if erasures.has_unresolved() {
+                Some(Version(latest.max(since)))
+            } else {
+                self.router_rows(&lifecycle, &learned, admitted_places)?
+            }
         } else {
-            let (lo, hi) = rtdb_fold_persisted::router_rows::generation_bounds(&table)?;
-            let transition = if view.head.may_have_written_since(&lifecycle, Version(since)) {
-                let rows = view.reads.range(&lifecycle, &lo, &hi)?;
-                first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
-            } else {
-                None
-            };
-            // A model row holds the whole router, so it is read only where one was written since the witness.
-            let models = rtdb_index::generation::router_models_table();
-            let calibration = if view.head.may_have_written_since(&models, Version(since)) {
-                let rows = view.reads.range(&models, &lo, &hi)?;
-                first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
-            } else {
-                None
-            };
-            transition.into_iter().chain(calibration).min()
-        }
-    } else {
-        None
-    };
-    let mut corpus_expiry = None;
-    let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, selected| {
-        if !meta.admits_text_statistics(&section.table, erasures)
-            || (erasures.has_inherited_unit_masks()
-                && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &section.table).is_empty())
-        {
-            return Some(Version(latest.max(since)));
-        }
-        let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
-        corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
-        epochs.first_change(selected, Version(since), Version(latest.max(since)))
-    });
-    let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
-    let mut summary_slices = Vec::new();
-    let mut summary_kept = Vec::new();
-    let expiry = if let Some(section) = summary {
+            None
+        })
+    }
+
+    fn router_rows(&self, lifecycle: &TableRef, learned: &BTreeSet<&SectionKey>, admitted_places: &Predicate) -> Result<Option<Version>> {
+        let (view, table, since, at) = (self.view, &self.table, self.at.basis.position(), self.at);
+        let (lo, hi) = rtdb_fold_persisted::router_rows::generation_bounds(table)?;
+        let transition = if view.head.may_have_written_since(lifecycle, Version(since)) {
+            let rows = view.reads.range(lifecycle, &lo, &hi)?;
+            first_router_change(rows.iter().flat_map(|(_, events)| events), learned, admitted_places, at)?
+        } else {
+            None
+        };
+        // A model row holds the whole router, so it is read only where one was written since the witness.
+        let models = rtdb_index::generation::router_models_table();
+        let calibration = if view.head.may_have_written_since(&models, Version(since)) {
+            let rows = view.reads.range(&models, &lo, &hi)?;
+            first_calibration(rows.iter().flat_map(|(_, events)| events), learned, admitted_places, at)?
+        } else {
+            None
+        };
+        Ok(transition.into_iter().chain(calibration).min())
+    }
+
+    fn epoch_change(&self) -> (Option<Version>, Option<Timestamp>) {
+        let (meta, witness, use_as) = (self.view.meta(), self.witness, self.use_as);
+        let (latest, since, erasures) = (self.latest, self.at.basis.position(), self.view.head.snapshot().lineage_erasures());
+        let mut corpus_expiry = None;
+        let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, selected| {
+            if !meta.admits_text_statistics(&section.table, erasures)
+                || (erasures.has_inherited_unit_masks()
+                    && !rtdb_fold_persisted::erasure::unit_mask_columns(erasures, &section.table).is_empty())
+            {
+                return Some(Version(latest.max(since)));
+            }
+            let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
+            corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
+            epochs.first_change(selected, Version(since), Version(latest.max(since)))
+        });
+        (epoch, corpus_expiry)
+    }
+
+    fn expiry_evidence(
+        &self, basis: &SelectionBasis<'_>, admitted_places: Option<&Predicate>, commits: &JudgedChanges, unchanged: bool,
+    ) -> Result<(Option<Timestamp>, Vec<SignedEntry>, Vec<KeptSummaryCount>)> {
+        let (witness, use_as, defined) = (self.witness, self.use_as, basis.defined);
+        let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
+        let mut summary_slices = Vec::new();
+        let mut summary_kept = Vec::new();
+        let expiry = if let Some(section) = summary {
+            self.summary_expiry(basis, admitted_places, section, &mut summary_slices, &mut summary_kept)?
+        } else if let Some(time) = witness.footprint().total_time() {
+            time.recheck_at
+        } else if let Some(admitted_places) = admitted_places && defined.def.expires && unchanged {
+            self.first_expiry(basis, admitted_places, commits)?
+        } else {
+            None
+        };
+        Ok((expiry, summary_slices, summary_kept))
+    }
+
+    fn summary_expiry(
+        &self, basis: &SelectionBasis<'_>, admitted_places: Option<&Predicate>, section: &SectionKey,
+        summary_slices: &mut Vec<SignedEntry>, summary_kept: &mut Vec<KeptSummaryCount>,
+    ) -> Result<Option<Timestamp>> {
+        let (witness, at, defined, generation) = (self.witness, self.at, basis.defined, basis.generation);
         let mut grouped_admission = None;
-        if let Some(admitted_places) = &admitted_places && let Some(target) = rtdb_typed_model::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
+        if let Some(admitted_places) = admitted_places && let Some(target) = rtdb_typed_model::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = witness.footprint().summary_frame(section, at).live_at;
-            let moving = time.is_some_and(|time| time.frame.moving_valid_time);
-            if moving && rtdb_typed_model::index_projection::groups_kept_erasures(&target.projection) {
+            let moving = self.moving_summary();
+            if witness_w50_step::recheck_group(moving, rtdb_typed_model::index_projection::groups_kept_erasures(&target.projection)) {
                 grouped_admission = time.and_then(|time| time.recheck_at);
             }
-            let rows = match clock_rows(moving, defined.def.expires) {
-                ClockRows::Stood => {
-                    let mut rows = Vec::new();
-                    let places: BTreeSet<_> = witness.footprint().summary_places().collect();
-                    // The rows as the witness saw them, and not as they stand now.
-                    let stood = places.iter().map(|place| rows_since(view, &table, &rtdb_typed_engine::seek::place_rows(place), at.basis.version()));
-                    for (id, events) in all_read(stood)?.into_iter().flatten() {
-                        let history = unmasked_generation(view, &table, generation, events);
-                        rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
-                            .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
-                    }
-                    rows
-                }
-                ClockRows::Ending => expiring_rows(view, defined, admitted_places, Some(at), live_at)?,
-                ClockRows::Nothing => Vec::new(),
-            };
+            let rows = self.summary_rows(basis, admitted_places, moving, live_at)?;
             for (version, row) in rows {
-                if access.admits(label.and_then(|column| row.scope_label(column))) {
-                    rtdb_typed_model::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
+                if basis.access.admits(basis.label.and_then(|column| row.scope_label(column))) {
+                    rtdb_typed_model::index_projection::summary_slice(&target, row, version, at, summary_slices);
                 }
             }
-            if moving {
+            if moving { self.collect_kept(basis, section, summary_kept); }
+        }
+        Ok(grouped_admission)
+    }
+
+    fn moving_summary(&self) -> bool {
+        self.witness.footprint().total_time().is_some_and(|time| time.frame.moving_valid_time)
+    }
+
+    fn summary_rows(&self, basis: &SelectionBasis<'_>, admitted_places: &Predicate, moving: bool, live_at: Timestamp) -> Result<SummaryRows> {
+        let (view, witness, at, table, defined, generation) = (self.view, self.witness, self.at, &self.table, basis.defined, basis.generation);
+        Ok(match clock_rows(moving, defined.def.expires) {
+            ClockRows::Stood => {
+                let mut rows = Vec::new();
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
-                for place in places.iter().filter(|place| carries_at(place)) {
-                    for (time, count) in meta.kept_count_timeline(section, place, (at.system_time, at.basis.position())) {
-                        summary_kept.push(KeptSummaryCount::new(place, time, count));
-                    }
+                // The rows as the witness saw them, and not as they stand now.
+                let stood = places.iter().map(|place| rows_since(view, table, &rtdb_typed_engine::seek::place_rows(place), at.basis.version()));
+                for (id, events) in all_read(stood)?.into_iter().flatten() {
+                    let history = unmasked_generation(view, table, generation, events);
+                    rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
+                        .into_iter().map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
                 }
+                rows
+            }
+            ClockRows::Ending => expiring_rows(view, defined, admitted_places, Some(at), live_at)?,
+            ClockRows::Nothing => Vec::new(),
+        })
+    }
+
+    fn collect_kept(&self, basis: &SelectionBasis<'_>, section: &SectionKey, summary_kept: &mut Vec<KeptSummaryCount>) {
+        let (witness, meta, at, total) = (self.witness, self.view.meta(), self.at, &basis.total);
+        let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
+        let places: BTreeSet<_> = witness.footprint().summary_places().collect();
+        for place in places.iter().filter(|place| carries_at(place)) {
+            for (time, count) in meta.kept_count_timeline(section, place, (at.system_time, at.basis.position())) {
+                summary_kept.push(KeptSummaryCount::new(place, time, count));
             }
         }
-        grouped_admission
-    } else if let Some(time) = witness.footprint().total_time() {
-        time.recheck_at
-    } else if let Some(admitted_places) = &admitted_places && defined.def.expires && causes.is_empty() {
+    }
+
+    fn first_expiry(&self, basis: &SelectionBasis<'_>, admitted_places: &Predicate, commits: &JudgedChanges) -> Result<Option<Timestamp>> {
+        let (view, witness, at, use_as, predicate, latest) = (self.view, self.witness, self.at, self.use_as, &self.predicate, self.latest);
+        let (defined, generation, access, label) = (basis.defined, basis.generation, basis.access, basis.label);
         // The rows of the head: one put since the read can end before every row that the read saw.
         let mut rows = expiring_rows(view, defined, admitted_places, None, at.system_time)?;
         rows.retain(|(_, row)| predicate.valid.admits(&row.valid)
@@ -778,16 +978,10 @@ fn witness_part_at(
         // the bounds.
         let mut matcher = witness.footprint().matcher(use_as);
         for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true); }
-        rows.into_iter().find_map(|(_, row)| {
+        Ok(rows.into_iter().find_map(|(_, row)| {
             rtdb_typed_engine::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
-        })
-    } else {
-        None
-    };
-    let expiry = earlier(expiry, corpus_expiry);
-    let first_change = router.into_iter().chain(epoch).min();
-    let conflict = changed_at(!causes.is_empty(), named(&causes).0).map(Version);
-    Ok(Some(WitnessPart { commits, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }))
+        }))
+    }
 }
 
 /// The positions at which the definition of a typed table, at `definition` in the registry, changed after `since`.

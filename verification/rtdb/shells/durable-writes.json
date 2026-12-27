@@ -195,7 +195,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a warm replay applies what it read": "let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{[\\s\\S]*?db_log\\.decode_charged\\(lsn, &bytes\\)[\\s\\S]*?state\\.apply_log\\(db_log, lsn, opening\\.entry, opening\\.charge\\)\\.await",
+        "a warm replay applies what it read": "let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = record\\.map_err\\(WarmStop::Scan\\)\\?;[\\s\\S]*?Self::apply_warm\\(self, db_log, lsn, &bytes\\)\\.await\\?;[\\s\\S]*?async fn apply_warm\\(state: &mut Self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> std::result::Result<\\(\\), WarmStop> \\{[\\s\\S]*?let opening = db_log\\.decode_charged\\(lsn, bytes\\)\\.map_err\\(refuse\\)\\?;[\\s\\S]*?if let Err\\(error\\) = state\\.apply_log\\(db_log, lsn, opening\\.entry, opening\\.charge\\)\\.await \\{",
         "a cold replay decodes only the retained log": "let \\(floor, mut decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*db_log\\.decode_charged\\(lsn, bytes\\)\\.map_err\\(\\|error\\| refused_at\\(error, lsn\\)\\)\\s*\\}\\)\\.await",
         "one place moves the applied head, to what the state was shown": "fn reach\\(&mut self, shown: standing::Shown\\) \\{\\s*self\\.head = Lsn\\(shown\\.head\\(\\)\\);"
       }

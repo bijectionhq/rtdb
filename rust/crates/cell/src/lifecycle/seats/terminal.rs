@@ -3,6 +3,9 @@
 //! They come first, so an act that stops between the two leaves a parent that is still parked, and children that stand on roots
 //! of their own. The next call of the same order finds them, checks them again and seals the end.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_w50_step;
+
 #[path = "terminal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_step;
@@ -155,15 +158,14 @@ impl Seats {
         if folded.owed_owner_counters != 0 {
             return Err(counters_pending(db));
         }
-        let version = if let Some(ColdRoot::Root(root)) = cold {
-            // A published root can follow the last data batch. Direct forks
-            // record the root's authenticated frontier in their lineage.
-            root.root_publish.frontier
-        } else {
-            folded.inherited_birth_version
-                .filter(|_| folded.forked && recorded_at.0 == 0)
-                .unwrap_or_else(|| folded.cut.basis.version())
+        let root = match cold {
+            Some(ColdRoot::Root(root)) => Some(root.root_publish.frontier.0),
+            _ => None,
         };
+        let version = Version(terminal_w50_step::fork_version(
+            root, folded.inherited_birth_version.map(|version| version.0),
+            folded.forked, recorded_at.0, folded.cut.basis.version().0,
+        ));
         let recorded = if scoped {
             recorded_cut.time_micros
         } else {
@@ -172,6 +174,13 @@ impl Seats {
         if !expected_time_holds(evidence.cut_time_micros, recorded) {
             return Err(moved(recorded));
         }
+        self.verify_published_successor(db, version, evidence, pools).await
+    }
+
+    async fn verify_published_successor(
+        &self, db: Db, version: Version, evidence: &TerminalSealEvidenceRecord,
+        pools: &dyn rtdb_cell_registers::pool_logs::PoolLogs,
+    ) -> Result<()> {
         let successor = Db(evidence.successor);
         let buffers = self.databases.opener().buffers();
         let birth = rtdb_unit_store::lineage::child_birth(
@@ -188,7 +197,9 @@ impl Seats {
             ChildBirth::Unrecorded => return Err(decide::successor_unrecorded(successor)),
         }
         let point = self.published_branch(db, successor, pools).await?.ok_or_else(wrong)?;
-        if point.cut.basis.version != evidence.cut_version || point.time_micros() != evidence.cut_time_micros {
+        if !terminal_w50_step::published_at(
+            point.cut.basis.version.0, point.time_micros(), evidence.cut_version.0, evidence.cut_time_micros,
+        ) {
             return Err(wrong());
         }
         Ok(())

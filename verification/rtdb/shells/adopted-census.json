@@ -66,7 +66,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "one prepared census is bound to the exact predecessor and entry before application": "PreparedCensus \\{ predecessor: self\\.head, version, sections: sections\\.clone\\(\\), fold: census \\}[\\s\\S]*?prepared\\.predecessor != self\\.head \\|\\| prepared\\.sections != entry\\.sections[\\s\\S]*?let frame_version = resolve_version",
+        "one prepared census is bound to the exact predecessor and entry before application": "PreparedCensus \\{ predecessor: self\\.head, version, sections: sections\\.clone\\(\\), fold: census \\}[\\s\\S]*?self\\.require_prepared\\(&entry\\)\\?;\\s*let masks = Self::entry_masks\\(&entry, &batch\\);\\s*let frame_version = resolve_version\\(self, lsn, &entry\\)\\?;[\\s\\S]*?fn require_prepared\\(&self, entry: &Entry<Record>\\) -> Result<\\(\\)> \\{\\s*if self\\.prepared_census\\.as_ref\\(\\)\\.is_some_and\\(\\|prepared\\| prepared\\.predecessor != self\\.head \\|\\| prepared\\.sections != entry\\.sections\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH, \"The prepared census belongs to another transition\"\\)\\);",
         "the Restore marker must cover the predecessor moment": "if Timestamp\\(marker_commit_micros\\) < head\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::MOMENT_REGRESSED,"
       }
     }

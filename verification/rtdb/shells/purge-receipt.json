@@ -147,7 +147,7 @@
       "rust/crates/erasure/src/passes/erasure.rs"
     ],
     "require": {
-      "coverage under an earlier attachment rule cannot certify the current mask": "let audited_mask = prior\\.audited_under\\(\\&family_mask_digest\\);\\s*let covered = plan::PassCoverage::of\\(&prior, audited_mask\\);[\\s\\S]*?let passed = outcome\\.audit\\.as_ref\\(\\)\\.is_some_and\\(EraseAudit::passed\\);\\s*let attested = audited_mask \\|\\| passed;\\s*let answers = if passed \\{ prior\\.answered_by\\(pass\\) \\} else \\{ BTreeSet::new\\(\\) \\};[\\s\\S]*?closed\\.settled\\(at_micros, attested\\.then_some\\(family_mask_digest\\), answers\\)"
+      "coverage under an earlier attachment rule cannot certify the current mask": "(?s)let\\s+audited_mask\\s+=\\s+prior\\.audited_under\\(&family_mask_digest\\);\\s+let\\s+covered\\s+=\\s+plan::PassCoverage::of\\(&prior,\\s+audited_mask\\);(?>.*?let\\s+passed\\s+=\\s+outcome\\.audit\\.as_ref\\(\\)\\.is_some_and\\(EraseAudit::passed\\);\\s+let\\s+attested\\s+=\\s+erasure_step::attests_mask\\(rewrite\\.audited_mask,\\s+passed\\);\\s+let\\s+answers\\s+=\\s+Self::settled_answers\\(prior,\\s+pass,\\s+passed\\);\\s+crate::progress::EraseProgressRecords::new\\(marking\\.as_ref\\(\\),\\s+domain\\)\\s+\\.write\\(issuer,\\s+position,\\s+&closed\\.settled\\(at_micros,\\s+attested\\.then_some\\(rewrite\\.family_mask_digest\\),\\s+answers\\)\\)\\.await\\?;)(?>.*?fn\\s+settled_answers\\(prior:\\s+&crate::progress::EraseEvidence,\\s+pass:\\s+\\[u8;\\s+16\\],\\s+passed:\\s+bool\\)\\s+->\\s+BTreeSet<\\[u8;\\s+16\\]>\\s+\\{\\s+if\\s+passed\\s+\\{\\s+prior\\.answered_by\\(pass\\)\\s+\\}\\s+else\\s+\\{\\s+BTreeSet::new\\(\\)\\s+\\})"
     }
   },
   {

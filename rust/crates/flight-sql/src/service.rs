@@ -1,14 +1,20 @@
+#[path = "service_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_w50_step;
+
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
-use rtdb_auth::Authenticator;
+use rtdb_auth::{Authenticator, Principal, Right};
+use rtdb_grpc::origin::RequestOrigin;
+use rtdb_session::node_runtime::Database;
+use service_w50_step::{Bearer, Conflict};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::symmetric::same_secret;
 use rtdb_session::{host::SessionHost, node_runtime::Node};
-use rtdb_auth::{Right};
 use bijection_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -128,6 +134,8 @@ pub(crate) struct Call {
     _reservation: Arc<MemoryReservation>,
     routed_delivery: bool,
 }
+
+type CallPlace = (ActorShare, Arc<Admission>, Arc<MemoryReservation>);
 
 struct Admission { service: Service, entry: Option<GateEntry>, permit: Option<OwnedSemaphorePermit> }
 impl Admission {
@@ -322,161 +330,203 @@ impl Service {
         self.admit_call(request, body_bytes, RouteAdmission::ORDINARY).await
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
-        if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
-        crate::config::refuse_unknown_headers(request.metadata()).map_err(status)?;
-        let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(Status::invalid_argument)?;
-        let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
-        if transport.is_some_and(|transport| transport.relayed) {
-            return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
-        }
-        let sessions = &self.0.sessions;
-        let memory = self.memory();
+        let lane = self.call_lane(request)?;
         let pending = request.extensions().get::<rtdb_grpc::admission::PendingCall>()
             .ok_or_else(|| Status::internal("Flight request arrived without admission"))?;
         let call_bytes = wire::add(pending.header_bytes, wire::mul(body_bytes, 32)?)?;
-        let place = |principal: &rtdb_auth::Principal| {
-            let share = self.0.limits.share(principal)?;
-            let permit = self.0.limits.place()?;
-            let admission = Arc::new(Admission::new(self.clone(), permit)?);
-            Ok::<_, Status>((share, admission, memory.reserve(call_bytes).map_err(status)?))
-        };
         let requested_database = request.metadata().get(rtdb_wire::grpc::DATABASE_HEADER).map(|value| value.to_str().map_err(arrow)).transpose()?;
-        let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
-        let cookie = auth::cookie(request);
-        let bearer = credentials.bearer().filter(|id| id.starts_with("session-"));
-        if credentials.bearer().is_some() && bearer.is_none() && (cookie.is_some() || forwarded_peer.is_some()) {
-            return Err(login::unauthenticated("Ambiguous session credentials"));
-        }
-        if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !same_secret(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
-        let (session, minted, lease, place) = if let Some(id) = bearer.or(cookie) {
-            if forwarded_peer.is_some() {
-                return Err(login::unauthenticated("Forwarded peer proof is for a new session"));
-            }
-            let id = id.to_owned();
-            let session = match sessions.lookup(&id, true) {
-                Lookup::Found(session) => session,
-                Lookup::Expired(after) => {
-                    let message = format!("session expired after {} idle", lease_duration(after));
-                    return Err(session_error(bearer.is_some(), message));
-                }
-                Lookup::Unknown => return Err(session_error(bearer.is_some(), "unknown session")),
-            };
-            let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            if let Some(key) = session.certificate
-                && transport.and_then(|origin| origin.proof.key()) != Some(key)
-            {
-                return Err(login::unauthenticated("Session requires its original client certificate"));
-            }
-            if service_step::existing_session_closed_refused(session.closed(), route.session_close) {
-                return Err(session_error(bearer.is_some(), "session closed"));
-            }
-
-            // The rules can name addresses, so whoever takes the session up is judged from where it stands. The forwarder of a proved
-            // address proves it once, so the address of a later call through it is not known.
-            let peer = if session.is_forwarded() { None } else {
-                transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string())
-            };
-            self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;
-            if let Some(raw) = credentials.raw() {
-                if session.caller.mac.is_none_or(|mac| !same_secret(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
-            }
-            let place = place(&session.caller.principal)?;
-            let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
-            if let Err(error) = verified {
-                if service_step::session_retire_on_revalidate_error(error.category().leaves_unjudged()) { self.retire_session(&session); }
-                return Err(login::auth_error(error));
-            }
-            (session, false, Some(lease), place)
+        let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
+        let id = session_id(&credentials, auth::cookie(request), forwarded_peer.is_some())?;
+        let (lease, minted, place) = if let Some(id) = id {
+            let (lease, place) = self.resume_session(request, id, &credentials, route, call_bytes).await?;
+            (lease, false, place)
         } else {
-            let catalog = self.0.node.catalog();
-            let placed_name = || requested_database.filter(|name| !name.is_empty())
-                .ok_or_else(|| Status::invalid_argument(format!("A placed Flight SQL session requires {}", rtdb_wire::grpc::DATABASE_HEADER)));
-            let (peer, verified_attachment) = if let Some(proof) = forwarded_peer {
-                let verifier = self.0.forwarded_peer.as_ref()
-                    .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
-                let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
-                let invalid_peer = || login::unauthenticated("Invalid forwarded peer proof");
-                let attachment = catalog.database(placed_name()?).map_err(|_| invalid_peer())?;
-                let peer = verifier.verify(proof, &attachment).map_err(|_| invalid_peer())?;
-                (Some(peer.to_string()), Some(attachment))
-            } else {
-                (transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
-            };
-            let logging_in = async {
-                match &credentials {
-                    login::Credentials::Bearer(token) => {
-                        transport.map(|origin| origin.listener).unwrap_or_default().require_secret_transport().map_err(login::auth_error)?;
-                        let verifier = self.0.bearers.as_ref().ok_or_else(|| login::unauthenticated("No database issuer configured"))?;
-                        let principal = verifier.admit(token.as_bytes(), self.0.node.clock().now()).await.map_err(login::auth_error)?;
-                        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
-                    }
-                    login::Credentials::None if transport.is_some_and(|origin| origin.proof.is_keyed()) => {
-                        let origin = transport.ok_or_else(|| login::unauthenticated("Missing client certificate"))?;
-                        let principal = self.0.auth.authenticator.admit_certificate(origin.proof).map_err(login::auth_error)?;
-                        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
-                    }
-                    _ => self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()).await,
-                }
-            };
-            let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
-            let caller = self.0.cancellation.run_until_cancelled(self.0.limits.logins().run(remote, logging_in))
-                .await.ok_or_else(cancelled)??;
-            let place = place(&caller.principal)?;
-            let (catalog_missing, stateless_port) = if self.is_stateless_analytical() && verified_attachment.is_none() {
-                (self.0.node.catalog().database(placed_name()?).is_err(), self.0.node.stateless_analytical())
-            } else {
-                (false, None)
-            };
-            let stateless_placement = if service_step::stateless_placement_eligible(
-                self.is_stateless_analytical(),
-                verified_attachment.is_some(),
-                catalog_missing,
-                stateless_port.is_some(),
-            ) && let Some(port) = stateless_port
-            {
-                let name = placed_name()?;
-                let grant = port
-                    .admit_database(name, &caller.principal, &self.0.cancellation)
-                    .await
-                    .map_err(status)?;
-                Some(SessionPlacement::stateless(name.into(), grant.database_id))
-            } else {
-                None
-            };
-            let placement = if let Some(stateless) = stateless_placement {
-                stateless
-            } else {
-                let placement = {
-                    let name = placed_name()?;
-                    let attachment = ServiceAdmission::new(self.0.node.clone())
-                        .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
-                        .map_err(status)?;
-                    if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
-                        return Err(login::unauthenticated("Invalid forwarded peer proof"));
-                    }
-                    SessionPlacement::catalog(attachment.name().into(), &attachment)
-                };
-                placement
-            };
-            let capacity = service_step::session_memory_capacity(placement.name().len())
-                .ok_or_else(|| Status::resource_exhausted("Flight session memory capacity overflow"))?;
-            let session_id = format!("session-{}", self.0.auth.unguessable()?);
-            let certificate = if matches!(credentials, login::Credentials::None) {
-                transport.and_then(|origin| origin.proof.key())
-            } else { None };
-            let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller), certificate,
-                placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
-                memory.reserve(capacity).map_err(status)?));
-            sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
-                self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
-            let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            (session, true, Some(lease), place)
+            let (lease, place) = self.new_session(request, &credentials, requested_database, forwarded_peer, call_bytes).await?;
+            (lease, true, place)
         };
+        let session = Arc::clone(&lease.session);
         let (share, admission, reservation) = place;
         pending.identified();
         // From here the caller's own memory pays for the message.
         if let Some(arrived) = request.extensions().get::<rtdb_grpc::request_body::DecodeMemory>() { arrived.release(); }
+        let (database, attachment) = self.call_database(&session, requested_database, route).await?;
+        let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
+        let delivery_route = request.metadata().get(rtdb_grpc::origin::DELEGATION_HEADER);
+        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
+        let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
+            lane, trace_parent: request_trace(request), admission, _share: share, _lease: Some(lease), _active_call: active_call, _reservation: reservation,
+            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
+        };
+        self.publish(); Ok(call)
+    }
+
+    fn call_lane<T>(&self, request: &Request<T>) -> Result<rtdb_budget::traffic_lane::TrafficLane, Status> {
+        if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
+        crate::config::refuse_unknown_headers(request.metadata()).map_err(status)?;
+        let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(Status::invalid_argument)?;
+        let transport = request.extensions().get::<RequestOrigin>();
+        if transport.is_some_and(|transport| transport.relayed) {
+            return Err(Status::permission_denied("The peer relay serves only gRPC writer calls"));
+        }
+        Ok(lane)
+    }
+
+    fn place_call(&self, principal: &Principal, call_bytes: usize) -> Result<CallPlace, Status> {
+        let share = self.0.limits.share(principal)?;
+        let permit = self.0.limits.place()?;
+        let admission = Arc::new(Admission::new(self.clone(), permit)?);
+        Ok((share, admission, self.memory().reserve(call_bytes).map_err(status)?))
+    }
+
+    async fn resume_session<T>(
+        &self, request: &Request<T>, id: &str, credentials: &login::Credentials<'_>, route: RouteAdmission, call_bytes: usize,
+    ) -> Result<(AcquiredSession, CallPlace), Status> {
+        let bearer = credentials.bearer().is_some();
+        let id = id.to_owned();
+        let session = match self.0.sessions.lookup(&id, true) {
+            Lookup::Found(session) => session,
+            Lookup::Expired(after) => {
+                let message = format!("session expired after {} idle", lease_duration(after));
+                return Err(session_error(bearer, message));
+            }
+            Lookup::Unknown => return Err(session_error(bearer, "unknown session")),
+        };
+        let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
+        self.check_session(request, &session, credentials, route, bearer)?;
+        let place = self.place_call(&session.caller.principal, call_bytes)?;
+        let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
+        if let Err(error) = verified {
+            if service_step::session_retire_on_revalidate_error(error.category().leaves_unjudged()) { self.retire_session(&session); }
+            return Err(login::auth_error(error));
+        }
+        Ok((lease, place))
+    }
+
+    fn check_session<T>(
+        &self, request: &Request<T>, session: &FlightClientSession, credentials: &login::Credentials<'_>, route: RouteAdmission, bearer: bool,
+    ) -> Result<(), Status> {
+        let transport = request.extensions().get::<RequestOrigin>();
+        if let Some(key) = session.certificate
+            && transport.and_then(|origin| origin.proof.key()) != Some(key)
+        {
+            return Err(login::unauthenticated("Session requires its original client certificate"));
+        }
+        if service_step::existing_session_closed_refused(session.closed(), route.session_close) {
+            return Err(session_error(bearer, "session closed"));
+        }
+        // The rules can name addresses, so whoever takes the session up is judged from where it stands. The forwarder of a proved
+        // address proves it once, so the address of a later call through it is not known.
+        let peer = if session.is_forwarded() { None } else {
+            transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string())
+        };
+        self.0.auth.authenticator.admits_from(&session.caller.principal, peer.as_deref()).map_err(login::auth_error)?;
+        if let Some(raw) = credentials.raw() {
+            if session.caller.mac.is_none_or(|mac| !same_secret(&mac, &self.0.auth.keyring.credential_mac(raw))) {
+                return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with"));
+            }
+        }
+        Ok(())
+    }
+
+    async fn new_session<T>(
+        &self, request: &Request<T>, credentials: &login::Credentials<'_>, requested_database: Option<&str>,
+        forwarded_peer: Option<&tonic::metadata::AsciiMetadataValue>, call_bytes: usize,
+    ) -> Result<(AcquiredSession, CallPlace), Status> {
+        let transport = request.extensions().get::<RequestOrigin>();
+        let remote = transport.and_then(|transport| transport.remote).or_else(|| request.remote_addr());
+        let (peer, verified_attachment) = self.login_peer(remote, requested_database, forwarded_peer)?;
+        let logging_in = self.login_caller(transport, credentials, peer.as_deref());
+        let caller = self.0.cancellation.run_until_cancelled(self.0.limits.logins().run(remote, logging_in))
+            .await.ok_or_else(cancelled)??;
+        let place = self.place_call(&caller.principal, call_bytes)?;
+        let placement = self.session_placement(&caller, requested_database, verified_attachment).await?;
+        let capacity = service_step::session_memory_capacity(placement.name().len())
+            .ok_or_else(|| Status::resource_exhausted("Flight session memory capacity overflow"))?;
+        let session_id = format!("session-{}", self.0.auth.unguessable()?);
+        let certificate = if matches!(credentials, login::Credentials::None) {
+            transport.and_then(|origin| origin.proof.key())
+        } else { None };
+        let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller), certificate,
+            placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
+            self.memory().reserve(capacity).map_err(status)?));
+        self.0.sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
+            self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
+        Ok((AcquiredSession { service: self.clone(), session }, place))
+    }
+
+    fn login_peer(
+        &self, remote: Option<std::net::SocketAddr>, requested_database: Option<&str>,
+        forwarded_peer: Option<&tonic::metadata::AsciiMetadataValue>,
+    ) -> Result<(Option<String>, Option<Arc<Database>>), Status> {
+        let catalog = self.0.node.catalog();
+        let Some(proof) = forwarded_peer else {
+            return Ok((remote.map(|address| address.ip().to_string()), None));
+        };
+        let verifier = self.0.forwarded_peer.as_ref()
+            .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
+        let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
+        let invalid_peer = || login::unauthenticated("Invalid forwarded peer proof");
+        let attachment = catalog.database(placed_name(requested_database)?).map_err(|_| invalid_peer())?;
+        let peer = verifier.verify(proof, &attachment).map_err(|_| invalid_peer())?;
+        Ok((Some(peer.to_string()), Some(attachment)))
+    }
+
+    async fn login_caller(
+        &self, transport: Option<&RequestOrigin>, credentials: &login::Credentials<'_>, peer: Option<&str>,
+    ) -> Result<Arc<Caller<Principal>>, Status> {
+        let listener = transport.map(|origin| origin.listener).unwrap_or_default();
+        match credentials {
+            login::Credentials::Bearer(token) => {
+                listener.require_secret_transport().map_err(login::auth_error)?;
+                let verifier = self.0.bearers.as_ref().ok_or_else(|| login::unauthenticated("No database issuer configured"))?;
+                let principal = verifier.admit(token.as_bytes(), self.0.node.clock().now()).await.map_err(login::auth_error)?;
+                Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
+            }
+            login::Credentials::None if transport.is_some_and(|origin| origin.proof.is_keyed()) => {
+                let origin = transport.ok_or_else(|| login::unauthenticated("Missing client certificate"))?;
+                let principal = self.0.auth.authenticator.admit_certificate(origin.proof).map_err(login::auth_error)?;
+                Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(self.0.auth.unguessable()?), principal, mac: None }))
+            }
+            _ => self.0.auth.authenticate(listener, credentials, peer).await,
+        }
+    }
+
+    async fn session_placement(
+        &self, caller: &Caller<Principal>, requested_database: Option<&str>, verified_attachment: Option<Arc<Database>>,
+    ) -> Result<SessionPlacement<Database>, Status> {
+        let (catalog_missing, stateless_port) = if self.is_stateless_analytical() && verified_attachment.is_none() {
+            (self.0.node.catalog().database(placed_name(requested_database)?).is_err(), self.0.node.stateless_analytical())
+        } else {
+            (false, None)
+        };
+        if service_step::stateless_placement_eligible(
+            self.is_stateless_analytical(),
+            verified_attachment.is_some(),
+            catalog_missing,
+            stateless_port.is_some(),
+        ) && let Some(port) = stateless_port
+        {
+            let name = placed_name(requested_database)?;
+            let grant = port
+                .admit_database(name, &caller.principal, &self.0.cancellation)
+                .await
+                .map_err(status)?;
+            return Ok(SessionPlacement::stateless(name.into(), grant.database_id));
+        }
+        let name = placed_name(requested_database)?;
+        let attachment = ServiceAdmission::new(self.0.node.clone())
+            .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
+            .map_err(status)?;
+        if verified_attachment.is_some_and(|verified| !Arc::ptr_eq(&verified, &attachment)) {
+            return Err(login::unauthenticated("Invalid forwarded peer proof"));
+        }
+        Ok(SessionPlacement::catalog(attachment.name().into(), &attachment))
+    }
+
+    async fn call_database(
+        &self, session: &FlightClientSession, requested_database: Option<&str>, route: RouteAdmission,
+    ) -> Result<(String, Option<Arc<Database>>), Status> {
         let (database, attachment) = if route.session_close {
             session.resolve_close_route(requested_database, &self.0.node)?
         } else {
@@ -494,17 +544,9 @@ impl Service {
                 return Err(crate::state::placement_changed());
             }
         }
-        let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
-        let delivery_route = request.metadata().get(rtdb_grpc::origin::DELEGATION_HEADER);
-        let isolated_watch = delivery_route.is_some_and(|header| header == rtdb_grpc::origin::ISOLATED_WATCH_FORWARD);
-        let trace_parent = request.metadata().get("traceparent")
-            .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
-        let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
-            lane, trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
-            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
-        };
-        self.publish(); Ok(call)
+        Ok((database, attachment))
     }
+
     fn metadata_flight_info(&self, command: Command) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
         let schema = self.metadata_schema(&command)?;
         let ticket: Bytes = command.into_any().encode_to_vec().into();
@@ -530,6 +572,31 @@ impl Service {
     }
 }
 pub(crate) fn found<V>(value: Lookup<V>, what: &str) -> Result<Arc<V>, Status> { match value { Lookup::Found(value) => Ok(value), Lookup::Expired(after) => Err(Status::not_found(format!("{what} expired after {} idle", lease_duration(after)))), Lookup::Unknown => Err(Status::not_found(format!("unknown {what}"))) } }
+fn request_trace<T>(request: &Request<T>) -> Option<rtdb_observe::SpanContext> {
+    request.metadata().get("traceparent")
+        .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent)
+}
+
+fn session_id<'a>(credentials: &'a login::Credentials<'_>, cookie: Option<&'a str>, forwarded: bool) -> Result<Option<&'a str>, Status> {
+    let (kind, bearer) = match credentials.bearer() {
+        Some(id) if id.starts_with("session-") => (Bearer::Session, Some(id)),
+        Some(_) => (Bearer::Login, None),
+        None => (Bearer::Absent, None),
+    };
+    let mismatch = cookie.zip(bearer).is_some_and(|(cookie, bearer)| !same_secret(cookie.as_bytes(), bearer.as_bytes()));
+    match service_w50_step::conflict(kind, cookie.is_some(), mismatch, forwarded) {
+        Some(Conflict::Ambiguous) => Err(login::unauthenticated("Ambiguous session credentials")),
+        Some(Conflict::Mismatch) => Err(login::unauthenticated("the session cookie and bearer token name different sessions")),
+        Some(Conflict::Forwarded) => Err(login::unauthenticated("Forwarded peer proof is for a new session")),
+        None => Ok(bearer.or(cookie)),
+    }
+}
+
+fn placed_name(requested_database: Option<&str>) -> Result<&str, Status> {
+    requested_database.filter(|name| !name.is_empty())
+        .ok_or_else(|| Status::invalid_argument(format!("A placed Flight SQL session requires {}", rtdb_wire::grpc::DATABASE_HEADER)))
+}
+
 fn session_error(bearer: bool, message: impl Into<String>) -> Status {
     match service_step::session_error_kind(bearer) {
         SessionErrorKind::Unauthenticated => Status::unauthenticated(message),

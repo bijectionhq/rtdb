@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/query-scan/src/point_settling.rs"],
+      "paths": [
+        "rust/crates/query-scan/src/point_settling.rs"
+      ],
       "require": {
         "a point read asks the snapshot whether the cut shows a version, and not its time alone": "row_stop::counts\\(self\\.snapshot\\.admits_event_position\\(&header\\), stand\\(header\\), self\\.stop\\(header\\.iid\\)\\.map\\(stand\\)\\)",
         "a point read stops at the newest version held that ends it, and keeps what counts beside it": "row\\.held\\.sort_unstable_by_key\\(\\|header\\| resolution_order\\(\\*header\\)\\);[^;]*?let found = row\\.held\\.iter\\(\\)\\.find\\(\\|header\\| !matches!\\(resolver\\.resolve\\(\\*\\*header\\), Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\)\\)\\)\\.copied\\(\\);\\s*let Some\\(found\\) = found else \\{ continue; \\};\\s*if !row_stop::counts\\(true, stand\\(found\\), row\\.stop\\.map\\(stand\\)\\) \\{ continue; \\}\\s*row\\.stop = Some\\(found\\);\\s*row\\.held\\.retain\\(\\|header\\| row_stop::counts\\(true, stand\\(\\*header\\), Some\\(stand\\(found\\)\\)\\)\\);",
@@ -9,7 +11,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx-contract/src/receipt.rs"],
+      "paths": [
+        "rust/crates/tx-contract/src/receipt.rs"
+      ],
       "require": {
         "receipt coordinates keep the original basis and assigned time together": "pub fn timed_cut\\(&self\\) -> Cut \\{\\s*Cut \\{ basis: self\\.basis, system_time: self\\.system_time \\}\\s*\\}"
       }
@@ -18,7 +22,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
-      "note": "SHARD-v2 §6 V11 looks up time on the version line.",
+      "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
       "require": {
         "shared time lookup accepts only a logical version": "async fn recorded_batch\\(\\s*head: &crate::HeadState, storage: &Arc<BufferPool>, version: Version,\\s*\\) -> Result<Option<\\(Version, Timestamp\\)>>",
         "shared time selectors return logical versions": "pub async fn batch_written_at\\(head: &crate::HeadState, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version> \\{\\s*let first = super::first_surviving_version_at_or_after\\(head, storage, time\\)\\.await\\?;\\s*Ok\\(Version\\(asked::written_at\\(first\\.map\\(\\|at\\| at\\.0\\), head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.0\\)\\)\\)"
@@ -248,13 +252,17 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/time.rs"],
+      "paths": [
+        "rust/crates/value/src/time.rs"
+      ],
       "require": {
         "positioned buckets start strictly above unpositioned commits": "(?s)pub fn precedence\\(self\\).*?self\\.version\\(\\)\\.precedence\\(\\).*?let position = EventPosition::coordinates\\(self\\.position\\);\\s*event_order::precedence\\(self\\.system_from, position, self\\.commit_position\\)"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/visible.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/visible.rs"
+      ],
       "require": {
         "default histories keep the full prefix and only settled narrow windows use a live closure": "fn default\\(\\) -> Self \\{ Self::within\\(rtdb_typed_model::changes::HistoryWindow::always\\(\\)\\) \\}[\\s\\S]*?fn live_closure\\(&self, headers: &\\[EventHeader\\]\\)[^\\n]*\\{\\s*let \\(from, to\\) = self\\.window\\.bounds\\(\\);\\s*if !scan::narrow\\(from, to\\) \\{ return None; \\}\\s*let edits = headers\\.iter\\(\\)\\.map\\(\\|header\\| \\(valid_time\\(header\\.valid_time\\), header\\.op == EventOp::Erase\\)\\);\\s*if !rtdb_typed_model::changes::HistoryWindow::settles\\(self\\.window\\.clone\\(\\), edits\\) \\{ return None; \\}\\s*Some\\(rtdb_typed_model::changes::window_closure\\(&by_valid\\(headers\\), from, to\\)\\)",
         "a movable start belongs to the put at the left edge and uses its own clipped newer bound": "let index = by_valid\\(headers\\);\\s*let edge = rtdb_typed_model::changes::window_edges\\(&index, from, to\\)\\.find\\(\\|edge\\| edge\\.side == rtdb_typed_model::changes::EdgeSide::Before\\)\\?;\\s*let shown = headers\\[edge\\.position\\];\\s*if !start::start_probe\\(shown\\.op == EventOp::Put, edge\\.from, edge\\.to\\) \\{ return None; \\}\\s*let ended = edge\\.bound\\(&index\\)\\.map\\(\\|position\\| edge\\.reach\\(index\\.span\\(position\\)\\)\\);\\s*start::undecided\\(edge\\.from, edge\\.to, ended\\)\\.map\\(\\|start\\| \\(start, shown\\)\\)",
@@ -265,7 +273,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/reader.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
+      ],
       "require": {
         "retained event reads order by full event precedence": "fn newest_first\\(events: &mut \\[StoredEvent\\]\\) \\{\\s*events\\.sort_by_key\\(\\|event\\| std::cmp::Reverse\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);"
       }
@@ -275,18 +285,22 @@
         "rust/crates/fold-persisted/src/index/derive.rs"
       ],
       "require": {
-        "index file derivation selects positioned source events from the file": "(?s)fn piece\\(event: &StoredEvent\\).*?\\(event\\.header\\(\\)\\.version\\(\\), event\\.valid_time\\.lower\\(\\)\\).*?for event in file \\{\\s*if owned\\.insert\\(piece\\(event\\), Some\\(event\\)\\)\\.is_some\\(\\) \\{ return Err\\(inconsistent\\(\\)\\); \\}.*?let slot = owned\\.get_mut\\(&piece\\(event\\)\\);\\s*let held = slot\\.is_some\\(\\);\\s*let original = slot\\.and_then\\(Option::take\\);.*?let same = match original \\{\\s*Some\\(original\\) => original\\.retained_history_fingerprint\\(\\)\\? == event\\.retained_history_fingerprint\\(\\)\\?,\\s*None => false,\\s*\\};\\s*match claims\\(held, original\\.is_some\\(\\), same\\) \\{\\s*Claim::Owned => Ok\\(true\\),\\s*Claim::Elsewhere => Ok\\(false\\),\\s*Claim::Refused => Err\\(inconsistent\\(\\)\\),\\s*\\}.*?if owned\\.values\\(\\)\\.any\\(Option::is_some\\) \\{ return Err\\(inconsistent\\(\\)\\); \\}",
+        "index file derivation selects positioned source events from the file": "(?s)fn piece\\(event: &StoredEvent\\).*?\\(event\\.header\\(\\)\\.version\\(\\), event\\.valid_time\\.lower\\(\\)\\).*?let\\s+mut\\s+owned\\s+=\\s+file_pieces\\(file\\)\\?;\\s+let\\s+\\(mut\\s+derived,\\s+standing\\)\\s+=\\s+replay\\(\\s+std::slice::from_ref\\(target\\),\\s+histories\\.values\\(\\)\\.flatten\\(\\),\\s+\\|event\\|\\s+claim_piece\\(\\&mut\\s+owned,\\s+event\\),\\s+image,\\s+\\)\\?;\\s+if\\s+owned\\.values\\(\\)\\.any\\(Option::is_some\\)\\s+\\{\\s+return\\s+Err\\(inconsistent\\(\\)\\);\\s+\\}[\\s\\S]*?fn\\s+file_pieces\\(file:\\s+\\&\\[StoredEvent\\]\\)\\s+\\->\\s+Result<FilePieces<'_>>\\s+\\{\\s+let\\s+mut\\s+owned\\s+=\\s+BTreeMap::new\\(\\);\\s+for\\s+event\\s+in\\s+file\\s+\\{\\s+if\\s+owned\\.insert\\(piece\\(event\\),\\s+Some\\(event\\)\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(inconsistent\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(owned\\)\\s+\\}[\\s\\S]*?fn\\s+claim_piece\\(owned:\\s+\\&mut\\s+FilePieces<'_>,\\s+event:\\s+\\&StoredEvent\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+slot\\s+=\\s+owned\\.get_mut\\(\\&piece\\(event\\)\\);\\s+let\\s+\\(held,\\s+original\\)\\s+=\\s+derive_w50_step::claim_input\\(slot\\.map\\(Option::take\\)\\);.*?let same = match original \\{\\s*Some\\(original\\) => original\\.retained_history_fingerprint\\(\\)\\? == event\\.retained_history_fingerprint\\(\\)\\?,\\s*None => false,\\s*\\};\\s*match claims\\(held, original\\.is_some\\(\\), same\\) \\{\\s*Claim::Owned => Ok\\(true\\),\\s*Claim::Elsewhere => Ok\\(false\\),\\s*Claim::Refused => Err\\(inconsistent\\(\\)\\),\\s*\\}",
         "index derivation applies events in full precedence order": "(?s)fn replay_events<.*?let replay_order = \\|event: &E\\| \\{\\s*let header = event\\.header\\(\\);\\s*\\(header\\.precedence\\(\\), header\\.valid_time\\.lower\\(\\)\\).*?events\\.sort_by_key\\(\\|event\\| replay_order\\(\\*event\\)\\);\\s*for tied in events\\.chunk_by\\(\\|a, b\\| replay_order\\(\\*a\\) == replay_order\\(\\*b\\)\\) .*?if tied\\.iter\\(\\)\\.any\\(\\|event\\| !iids\\.insert\\(event\\.header\\(\\)\\.iid\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CORRUPT_PAGE,.*?fn derive_events<.*?let events = replay_events\\(events\\)\\?;.*?for event in events"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/index/sql.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/index/sql.rs"
+      ],
       "require": {
         "text rebuild consumes one checked row history": "(?s)fn current_text_entries\\(.*?let events = replay_events\\(events\\)\\?;\\s*if events\\.first\\(\\)\\.is_some_and\\(\\|first\\| events\\.iter\\(\\)\\.any\\(\\|event\\| event\\.iid != first\\.iid\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CORRUPT_PAGE,.*?for event in events \\{\\s*super::derive::derive_event"
       }
     },
     {
-      "paths": ["rust/crates/format/src/batch.rs"],
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
       "require": {
         "page and scalar headers decode the same optional position": "(?s)fn prepare_page_events\\(.*?let position = Self::decode_position\\(event_positions, row\\)\\?;.*?fn event_position\\(.*?Self::decode_position\\(Some\\(positions\\), row\\).*?fn decode_position\\(.*?column\\.filter\\(\\|positions\\| positions\\.is_valid\\(row\\)\\).*?positions\\.value\\(row\\)\\.try_into\\(\\)\\.map\\(EventPosition::from_bytes\\).*?fn header\\(.*?let position = self\\.event_position\\(row\\)\\?;"
       }
@@ -330,7 +344,7 @@
       ],
       "require": {
         "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)RowPrefix::Capped \\{ position, time \\} => \\{\\s*let snapshot = snapshot\\.with_position_cap\\(position\\);\\s*match time \\{\\s*Some\\(time\\) => snapshot\\.with_system_time_cap\\(Some\\(time\\)\\)\\?,\\s*None => snapshot,\\s*\\}.*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
-        "published text epochs cannot cover an exact erase later than the selected version": "let later = \\|issuer, position\\| head\\.meta\\.erase_on_history\\(issuer, position\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\);\\s*let Ok\\(named\\) = erasures\\.named_rows\\(&key\\.table, \\|left\\| later\\(left\\.issuer, left\\.position\\)\\) else \\{ return Ok\\(None\\) \\};\\s*if named\\.is_some_and\\(\\|rows\\| rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| later\\(boundary\\.issuer, boundary\\.version\\.0\\)\\)\\) \\{\\s*return Ok\\(None\\);",
+        "published text epochs cannot cover an exact erase later than the selected version": "let Some\\(epochs\\) = admitted_text_epochs\\(head, erasures, key, place, system_time, at\\) else \\{\\s*return Ok\\(None\\);\\s*\\};[\\s\\S]*?if !head\\.meta\\.admits_text_statistics\\(&key\\.table, erasures\\) \\{\\s*return None;\\s*\\}\\s*if masks_text_statistics\\(erasures, key, system_time, at\\) \\|\\| named_erase_after_cut\\(head, erasures, key, at\\) \\{\\s*return None;\\s*\\}[\\s\\S]*?fn named_erase_after_cut\\([^{]*\\{\\s*(?://[^\\n]*\\n\\s*)*let later = \\|issuer, position\\| \\{\\s*let version = head\\.meta\\.erase_on_history\\(issuer, position\\);\\s*read_w50_step::outside_cut\\(version\\.map\\(\\|v\\| v\\.0\\), at\\.0\\)\\s*\\};\\s*let Ok\\(named\\) = erasures\\.named_rows\\(&key\\.table, \\|left\\| later\\(left\\.issuer, left\\.position\\)\\) else \\{ return true \\};\\s*named\\.is_some_and\\(\\|rows\\| rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| later\\(boundary\\.issuer, boundary\\.version\\.0\\)\\)\\)\\s*\\}",
         "the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time": "if cut\\.basis\\.version\\(\\) >= head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\) \\{\\s*Self::Whole\\s*\\} else \\{\\s*Self::Capped \\{ position: cut\\.basis\\.version\\(\\), time: cut\\.recorded_time \\}\\s*\\}",
         "the whole row fold applies neither a version cap nor a time cap": "match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,\\s*RowPrefix::Capped"
       }
@@ -414,7 +428,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_demand.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_demand.rs"
+      ],
       "require": {
         "each scoped probe uses its own retained clock and projection": "if !search::same_scope\\(u128::from_be_bytes\\(projected\\.database_id\\(\\)\\), u128::from_be_bytes\\(current\\.basis\\.database_id\\(\\)\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FOREIGN_BASIS,[^;]*;\\s*\\}\\s*let at = \\|position: u64\\| async move \\{\\s*let basis = Basis::new\\(current\\.basis\\.database_id\\(\\), position\\);\\s*let retained = surviving_data_time\\(head, storage, basis\\.version\\(\\)\\)\\.await\\?;\\s*let system_time = search::clock\\(position, current\\.basis\\.position\\(\\), retained, rtdb_value::timestamp::Timestamp::MIN\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,[^;]*;\\s*let cut = Cut \\{ basis, system_time \\};\\s*Ok::<_, Anomaly>\\(\\(cut, projected_basis\\(head, storage, memory, cut, scope\\)\\.await\\?\\)\\)",
         "the last projected position resolves its own restore cap and never fills a gap": "if search::ahead\\(projected\\.position\\(\\), at\\(current\\.basis\\.position\\(\\)\\)\\.await\\?\\.1\\) \\{ return Err\\(basis_ahead\\(\\)\\); \\}\\s*let \\(mut low, mut high\\) = \\(0, current\\.basis\\.position\\(\\)\\);\\s*while let Some\\(middle\\) = search::probe\\(low, high\\) \\{\\s*\\(low, high\\) = search::narrow\\(low, high, middle, at\\(middle\\)\\.await\\?\\.1, projected\\.position\\(\\)\\);\\s*\\}\\s*let \\(cut, number\\) = at\\(low\\)\\.await\\?;\\s*match search::resolve\\(number, projected\\.position\\(\\), head\\.undone_cap\\(low\\)\\) \\{\\s*search::Resolution::Gap => Ok\\(ScopedCut::Undone\\(cut\\)\\),\\s*search::Resolution::Cap\\(cap\\) => Ok\\(ScopedCut::At\\(at\\(cap\\)\\.await\\?\\.0\\)\\),\\s*search::Resolution::Here => Ok\\(ScopedCut::At\\(cut\\)\\),"

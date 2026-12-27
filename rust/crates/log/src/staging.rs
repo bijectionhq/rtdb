@@ -46,10 +46,15 @@ use super::register::Transition;
 use super::*;
 use crate::refusal::HeadRefusal;
 use staging_w49_step::MarkAction;
+use staging_w50_step::{Resume, Write};
 
 #[path = "staging_w49_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod staging_w49_step;
+
+#[path = "staging_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod staging_w50_step;
 
 /// The name of the manifest beside the head of a database.
 pub const MANIFEST: &str = "restore-staging";
@@ -449,14 +454,7 @@ impl ScopedHeadRegisters {
         let db = &log_ref(db);
         let object = match self.live_head(&head_key(db)).await.map_err(read_error)?.ok_or(Cause::NotFound)? {
             Live::Settled(object) => object,
-            Live::Marked(stage) => {
-                if !restore::resumes(&stage.marked().ok_or(Cause::Corrupted)?, &retry, predecessor_epoch) {
-                    return Err(Cause::Busy);
-                }
-                let (base, working) = stage.pending().ok_or(Cause::Corrupted)?.heads(db, self.replication)?;
-                HeadAnnex::decode(&base.annex).ok_or(Cause::Corrupted)?;
-                return Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, stage })));
-            }
+            Live::Marked(stage) => return self.resume_start(stage, db, retry, predecessor_epoch),
         };
         let bytes = object.bytes();
         let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Cause::Corrupted)?;
@@ -476,6 +474,20 @@ impl ScopedHeadRegisters {
         if Self::marked(&annex).map_err(read_error)? { return Err(Ruling::Quarantined.into()); }
         if !restore::claim_room(bytes, base.version.0, base.head.recorded().0) { return Err(Cause::Exhausted); }
         Ok(RestoreStart::Unmarked(UnmarkedBase { registers: self, object, base, retry }))
+    }
+
+    fn resume_start(
+        &self, stage: Box<Stage>, db: &LogRef, retry: [u8; 32], predecessor_epoch: u64,
+    ) -> ReadResult<RestoreStart<'_>> {
+        let matches_retry = stage.marked().map(|mark| restore::resumes(&mark, &retry, predecessor_epoch));
+        match staging_w50_step::resume(matches_retry) {
+            Resume::Corrupt => return Err(Cause::Corrupted),
+            Resume::Busy => return Err(Cause::Busy),
+            Resume::Pending => {}
+        }
+        let (base, working) = stage.pending().ok_or(Cause::Corrupted)?.heads(db, self.replication)?;
+        HeadAnnex::decode(&base.annex).ok_or(Cause::Corrupted)?;
+        Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, stage })))
     }
 
     /// [`Self::start_restore`] and its mark, for a test without dues.
@@ -553,46 +565,62 @@ impl ScopedHeadRegisters {
         let pending = stage.pending().ok_or_else(corrupt)?;
         let (base, predecessor_epoch) = pending.base(db).ok_or_else(corrupt)?;
         let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
-        for head in [&base, &working] { written_under(head, Some(self.replication)).map_err(crate::log_error)?; }
-        if working.log_ref != *db || !restore::selected_image(
-            pending.retry, retry, working.version.0, expected.version.0,
-            working.log_ref.owner == expected.owner, working.head == expected.value, working.annex == expected.annex,
-        ) {
-            return Err(busy());
-        }
-        let (Head::Sealed { cut: before, .. }, Head::Sealed { cut: after, .. }) = (&base.head, &working.head) else { return Err(busy()); };
+        let (before, after) = self.publication_cuts(db, pending.retry, retry, &base, &working, expected)?;
         let masks = (masked_through(&base.annex).map_err(crate::log_error)?, masked_through(&working.annex).map_err(crate::log_error)?);
         if cut != evidence { return Err(corrupt()); }
-        let batch = if let Some(marker) = rewind {
-            if !scoped_head_w32_step::rewind_cut(
-                marker.sealed.genesis.log_ref == *db,
-                cut == RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest()),
-            ) {
-                return Err(corrupt());
-            }
-            let seal = marker.sealed.seal.as_ref().ok_or_else(corrupt)?;
-            Some((marker.marker_position().0, marker.sealed.genesis.base.0, seal))
-        } else {
-            None
-        };
+        let batch = Self::rewind_batch(db, cut, rewind)?;
         let epoch = restore::serving_epoch(
             parked(base.version, before, masks.0), parked(working.version, after, masks.1), predecessor_epoch, writer,
             last_seal.0, batch,
         ).ok_or_else(corrupt)?;
         let prior = split_birth(pending.working).ok_or_else(corrupt)?.0;
-        let chain;
-        let birth = if let Some(marker) = rewind {
-            let existing = decode_restores(db, prior.restores, self.facts, self.replication)?;
-            chain = encode_restores(existing, db, marker, self.facts, self.replication)?;
-            BirthEvidence { restores: chain.as_deref().unwrap_or(prior.restores), ..prior }
-        } else {
-            prior
-        };
+        let chain = self.restore_chain(db, prior.restores, rewind)?;
+        let birth = BirthEvidence { restores: chain.as_deref().unwrap_or(prior.restores), ..prior };
         let published = encode_with_birth(epoch, cut, raw, birth, last_seal).map_err(refused)?;
         self.write_head(&stage.live, published).await.map_err(refused)?;
         // The next public seal may already have prepared over this version, so keep it.
         self.retire_seal_preparations(db, last_seal).await;
         Ok(())
+    }
+
+    fn rewind_batch<'a>(
+        db: &LogRef, cut: RecordedCut, rewind: Option<&'a LastRestoreEvidence>,
+    ) -> rtdb_value::error::Result<Option<(u64, u64, &'a BatchSeal)>> {
+        let corrupt = || crate::log_error(Cause::Corrupted);
+        let Some(marker) = rewind else { return Ok(None) };
+        if !scoped_head_w32_step::rewind_cut(
+            marker.sealed.genesis.log_ref == *db,
+            cut == RecordedCut::parked(marker.cap_time_micros(), marker.frame.opening.header.digest()),
+        ) {
+            return Err(corrupt());
+        }
+        let seal = marker.sealed.seal.as_ref().ok_or_else(corrupt)?;
+        Ok(Some((marker.marker_position().0, marker.sealed.genesis.base.0, seal)))
+    }
+
+    fn publication_cuts<'a>(
+        &self, db: &LogRef, held: [u8; 32], retry: [u8; 32], base: &'a HeadRecord, working: &'a HeadRecord,
+        expected: &Versioned<Head>,
+    ) -> rtdb_value::error::Result<(&'a SealedCut, &'a SealedCut)> {
+        written_under(base, Some(self.replication)).map_err(crate::log_error)?;
+        written_under(working, Some(self.replication)).map_err(crate::log_error)?;
+        let selected = restore::selected_image(
+            held, retry, working.version.0, expected.version.0,
+            working.log_ref.owner == expected.owner, working.head == expected.value, working.annex == expected.annex,
+        );
+        let cuts = match (&base.head, &working.head) {
+            (Head::Sealed { cut: before, .. }, Head::Sealed { cut: after, .. }) => Some((before, after)),
+            _ => None,
+        };
+        staging_w50_step::publication(working.log_ref == *db, selected, cuts).ok_or_else(|| crate::log_error(Cause::Busy))
+    }
+
+    fn restore_chain(
+        &self, db: &LogRef, prior: &[u8], rewind: Option<&LastRestoreEvidence>,
+    ) -> rtdb_value::error::Result<Option<Vec<u8>>> {
+        let Some(marker) = rewind else { return Ok(None) };
+        let existing = decode_restores(db, prior, self.facts, self.replication)?;
+        encode_restores(existing, db, marker, self.facts, self.replication)
     }
 
     /// Judges the step that `envelope` takes under `turn`, before Logkeeper fences the segment that it leaves.
@@ -633,12 +661,7 @@ impl ScopedHeadRegisters {
         if stage.tag() != *expected { return Err(RegisterError::Lost.into()); }
         let pending = stage.pending().ok_or_else(malformed)?;
         let (working, epoch, cut, _, last_seal) = decode(pending.working).ok_or_else(malformed)?;
-        if working.log_ref != next.log_ref { return Err(malformed().into()); }
-        // The annex of a working head changes only with a seal.
-        if working.prepare_nonce(next.nonce).is_none() { return Err(RegisterError::Busy.into()); }
-        if !annex_step::successor(working.version.0, next.version.0, matches!(&working.head, Head::Ended { .. })) {
-            return Err(RegisterError::Lost.into());
-        }
+        Self::admit_staged_write(&working, next)?;
         let source = self.cut_source(&next.log_ref);
         if matches!(source, CutSource::Own { .. }) { return Err(malformed().into()); }
         let taken = step(&stage, &working, epoch, parks(next)?)?;
@@ -648,11 +671,24 @@ impl ScopedHeadRegisters {
         let (evidence, ..) = split_birth(pending.working).ok_or_else(malformed)?;
         let before = (working, epoch, cut, last_seal);
         let transition = Transition {
-            current: &before, evidence, next, record, epoch: taken.writer, rolls: false, recovers: false, moves: false,
+            current: &before, evidence, next, record, epoch: taken.writer, rolls: false, moves: false,
             ticket: Some(&turn.input),
         };
         let (staged, _) = self.sealed(source, transition).await?;
         self.write_manifest(&stage, &PendingRestore { working: &staged, ..pending }).await
+    }
+
+    /// The annex of a working head changes only with a seal.
+    fn admit_staged_write(working: &HeadRecord, next: &HeadRecord) -> Result<(), Unwritten> {
+        match staging_w50_step::staged_write(
+            working.log_ref == next.log_ref, working.prepare_nonce(next.nonce).is_some(),
+            annex_step::successor(working.version.0, next.version.0, matches!(&working.head, Head::Ended { .. })),
+        ) {
+            Write::Malformed => Err(malformed().into()),
+            Write::Busy => Err(RegisterError::Busy.into()),
+            Write::Lost => Err(RegisterError::Lost.into()),
+            Write::Install => Ok(()),
+        }
     }
 
     /// What a read under `turn` sees of the marked head `object`.

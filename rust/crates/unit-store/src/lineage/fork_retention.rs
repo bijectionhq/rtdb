@@ -20,6 +20,8 @@ use super::{CHILD_PAGE_SIZE, MAX_CLOSURE_MEMBERS, malformed, reach_limit};
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_retention_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_retention_w50_step;
 
 const FORMAT: u8 = 3;
 const READS_PER_TURN: usize = 128;
@@ -116,50 +118,72 @@ async fn update(store: &UnitStore, parent: Uuid, edit: Edit) -> Result<()> {
             Some((bytes, tag)) => (Page::open(parent, &bytes)?, Some(tag)),
             None => (Page { floor: 0, ordinal: 0, previous: [0; 32], children: Vec::new() }, None),
         };
+        if !tail.apply_edit(store, parent, edit, &mut remaining).await? { return Ok(()); }
+        if tail.install_head(store, parent, &entry, tag).await? { return Ok(()); }
+    }
+}
+
+impl Page {
+    async fn install_head(&self, store: &UnitStore, parent: Uuid, entry: &Passthrough, tag: Option<Tag>) -> Result<bool> {
+        let bytes = self.encode(parent);
+        Ok(match tag {
+            Some(tag) => matches!(store.replace(entry.key(), &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+            None => matches!(store.create(entry.key(), bytes).await?, CreateOutcome::Created(_)),
+        })
+    }
+
+    async fn apply_edit(&mut self, store: &UnitStore, parent: Uuid, edit: Edit, remaining: &mut usize) -> Result<bool> {
         match edit {
             Edit::Fence(floor) => {
-                let Some(floor) = fork_retention_w41_step::raised(tail.floor, floor) else { return Ok(()); };
-                tail.floor = floor;
+                let Some(floor) = fork_retention_w41_step::raised(self.floor, floor) else { return Ok(false); };
+                self.floor = floor;
             }
             Edit::Birth { child, .. } | Edit::Retain(child) => {
                 if let Edit::Birth { version, .. } = edit {
-                    tail.require_cut(version)?;
+                    self.require_cut(version)?;
                     // No new branch can appear above the fence with an unfenced child.
-                    if let Some(floor) = fork_retention_w41_step::handed_on(tail.floor) {
+                    if let Some(floor) = fork_retention_w41_step::handed_on(self.floor) {
                         Box::pin(fence(store, child, floor)).await?;
                     }
                 }
-                if tail.children.contains(&child) { return Ok(()); }
-                if tail.ordinal != 0 {
-                    charge(&mut remaining).await;
-                    let mut page = tail.predecessor(store, parent).await?;
-                    loop {
-                        if page.children.contains(&child) { return Ok(()); }
-                        if page.ordinal == 0 { break; }
-                        charge(&mut remaining).await;
-                        page = page.predecessor(store, parent).await?;
-                    }
-                }
-                if tail.children.len() == CHILD_PAGE_SIZE {
-                    // The floor belongs only to the mutable head. Racing rollovers must
-                    // write the same predecessor even if a fence advanced between them.
-                    let floor = std::mem::take(&mut tail.floor);
-                    let bytes = tail.encode(parent);
-                    block(parent, tail.ordinal)?.write(store, bytes.clone()).await?;
-                    tail = Page {
-                        floor, ordinal: rtdb_value::counter::next_u64(tail.ordinal, reach_limit)?,
-                        previous: sha256(&bytes), children: Vec::new(),
-                    };
-                }
-                tail.children.push(child);
+                if self.contains_child(store, parent, child, remaining).await? { return Ok(false); }
+                self.append_child(store, parent, child).await?;
             }
         }
-        let bytes = tail.encode(parent);
-        let won = match tag {
-            Some(tag) => matches!(store.replace(entry.key(), &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-            None => matches!(store.create(entry.key(), bytes).await?, CreateOutcome::Created(_)),
-        };
-        if won { return Ok(()); }
+        Ok(true)
+    }
+
+    async fn contains_child(&self, store: &UnitStore, parent: Uuid, child: Uuid, remaining: &mut usize) -> Result<bool> {
+        use fork_retention_w50_step::Visit;
+        let mut previous;
+        let mut page = self;
+        loop {
+            match fork_retention_w50_step::visit(page.children.contains(&child), page.ordinal) {
+                Visit::Found => return Ok(true),
+                Visit::Absent => return Ok(false),
+                Visit::Previous => {
+                    charge(remaining).await;
+                    previous = page.predecessor(store, parent).await?;
+                    page = &previous;
+                }
+            }
+        }
+    }
+
+    async fn append_child(&mut self, store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
+        if self.children.len() == CHILD_PAGE_SIZE {
+            // The floor belongs only to the mutable head. Racing rollovers must
+            // write the same predecessor even if a fence advanced between them.
+            let floor = std::mem::take(&mut self.floor);
+            let bytes = self.encode(parent);
+            block(parent, self.ordinal)?.write(store, bytes.clone()).await?;
+            *self = Self {
+                floor, ordinal: rtdb_value::counter::next_u64(self.ordinal, reach_limit)?,
+                previous: sha256(&bytes), children: Vec::new(),
+            };
+        }
+        self.children.push(child);
+        Ok(())
     }
 }
 

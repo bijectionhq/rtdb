@@ -2,6 +2,10 @@
 //! that follow a Restore whose reply was lost settle a pending restore first. A read that needs the folded head (restore
 //! points) or a head this node may seal (a restore's time) runs under the turn.
 
+#[path = "reads_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_w50_step;
+
 use std::convert::Infallible;
 use std::sync::Arc;
 
@@ -61,9 +65,6 @@ impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
     pub async fn read(&self, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
         Ok(match read {
-            LifecycleRead::Head { db } => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
-            LifecycleRead::Basis { db } => LifecycleReadAnswer::Head(self.heads.basis_view(db).await?),
-            LifecycleRead::RestorePoints { db } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
             LifecycleRead::ForkBirth { child, log_cut } => self.replay_fork(child, log_cut.as_ref()).await?,
             LifecycleRead::ForkTime { minimum } => {
                 let witness = self.heads.fork_time(minimum).await?;
@@ -78,16 +79,36 @@ impl LifecycleActs {
                 let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?;
                 LifecycleReadAnswer::RestoreTime { writer_epoch, cut }
             }
-            LifecycleRead::ForkPoint { db } => LifecycleReadAnswer::ForkPoint(self.fork_point(db).await?),
-            LifecycleRead::ReplayTerminal { db } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
             LifecycleRead::ReplayRestore { db, retry_digest } => {
                 LifecycleReadAnswer::Restore(self.replay_restore(db, retry_digest).await?.map(Box::new))
             }
-            LifecycleRead::Suspension { db } => {
+            LifecycleRead::Head { db } | LifecycleRead::Basis { db } | LifecycleRead::Suspension { db }
+            | LifecycleRead::RestorePoints { db } | LifecycleRead::ForkPoint { db }
+            | LifecycleRead::ReplayTerminal { db } | LifecycleRead::LostErases { db } => self.read_database(db, &read).await?,
+        })
+    }
+
+    async fn read_database(&self, db: Db, read: &LifecycleRead) -> Result<LifecycleReadAnswer> {
+        Ok(match read {
+            LifecycleRead::RestorePoints { .. } => LifecycleReadAnswer::RestorePoints(self.restore_points(db).await?),
+            LifecycleRead::ForkPoint { .. } => LifecycleReadAnswer::ForkPoint(self.fork_point(db).await?),
+            LifecycleRead::ReplayTerminal { .. } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
+            LifecycleRead::LostErases { .. } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
+            head => self.read_head(db, reads_w50_step::head(
+                matches!(head, LifecycleRead::Basis { .. }), matches!(head, LifecycleRead::Suspension { .. }),
+            )).await?,
+        })
+    }
+
+    async fn read_head(&self, db: Db, head: reads_w50_step::Head) -> Result<LifecycleReadAnswer> {
+        use reads_w50_step::Head;
+        Ok(match head {
+            Head::Current => LifecycleReadAnswer::Head(self.heads.head_view(db).await?),
+            Head::Basis => LifecycleReadAnswer::Head(self.heads.basis_view(db).await?),
+            Head::SettleSuspension => {
                 self.settle_hidden_restore(db).await?;
                 LifecycleReadAnswer::Suspension(self.sealed_view(db).await?)
             }
-            LifecycleRead::LostErases { db } => LifecycleReadAnswer::LostErases(self.heads.lost_erases(db).await?),
         })
     }
 

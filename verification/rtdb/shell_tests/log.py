@@ -564,8 +564,8 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements("terminal-disposal", law, record, (
             "", record.replace(".await?;", ";"), record.replace(".iter()", ".iter().take(1)"),
         ))
-        self.check_rejected_replacements("terminal-disposal", law, "            match landed.commit(self.storage.units(), *ring, generation, &swap.edits, &swap.dependencies)", (
-            "            match landed.commit(self.storage.units(), *ring, generation.saturating_add(1), &swap.edits, &swap.dependencies)",
+        self.check_rejected_replacements("terminal-disposal", law, "match landed.commit(self.storage.units(), ring, generation, &swap.edits, &swap.dependencies)", (
+            "match landed.commit(self.storage.units(), ring, generation.saturating_add(1), &swap.edits, &swap.dependencies)",
         ))
 
     def test_an_erase_attempt_revives_no_end_and_counts_on_no_claim_that_is_not_written(self):
@@ -917,13 +917,13 @@ class LogShellTests(ShellCase):
              "if checkpoint::resumable(state.head.0, at.0, through.0, anchor) {",
              ("if checkpoint::resumable(state.head.0, at.0, through.0, None) {", "if true {")),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {\n"
-             "                        if verify.is_some() {",
-             ("Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {\n"
-              "                        if false {",)),
+             "Err(WarmStop::Scan(ScanError::Read(SegmentLogError::Extension { at, kind }))) => {\n"
+             "                    return Err(if verify.is_some() {",
+             ("Err(WarmStop::Scan(ScanError::Read(SegmentLogError::Extension { at, kind }))) => {\n"
+              "                    return Err(if false {",)),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "return Err(ReplayError::extension(state, at, end, kind, None));",
-             ("return Ok(state);",)),
+             "Err(WarmStop::Extension(lsn, kind)) => Err(ReplayError::extension(state, lsn, end, kind, None)),",
+             ("Err(WarmStop::Extension(_, _)) => Ok(state),",)),
             ("a private cold rewind verifies and archives the exact source and its singleton marker",
              "log.restored_end(&segment, parked.through, placed.at, keeper_chain).await",
              ("log.restored_end(&segment, claimed, placed.at, keeper_chain).await",)),
@@ -1210,14 +1210,14 @@ class LogShellTests(ShellCase):
              "meta.as_ref().map(|meta| meta.readable_window().as_micros()), newest.root_publish.reader_lease_floor.0,",
              "None, newest.root_publish.t_through.0,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             "&& present_recovery_basis(head, newest)?", "&& true"),
+             "if !present_recovery_basis(head, newest)?", "if false"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "pin_floor.map(|pin| pin.0), scoped_hold_floor.map(|held| held.0),", "None, None,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             "root_serves_pruned_floor(newest, &catalog, required, raised.time)",
-             "root_serves_pruned_floor(newest, &catalog, 0, raised.time)"),
+             "root_serves_pruned_floor(newest, catalog, required, raised.time)",
+             "root_serves_pruned_floor(newest, catalog, 0, raised.time)"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
-             ".signed_floor(Version(required), newest.through, facts).await?.is_some()", ".signed_floor(Version(required), newest.through, facts).await?.is_none()"),
+             ".signed_floor(Version(required), newest.through, facts).await?.is_none()", ".signed_floor(Version(required), newest.through, facts).await?.is_some()"),
             ("root retirement receives the confirmed head", "self.witnessed_lower(db).await, head,",
              "self.witnessed_lower(db).await, &unconfirmed_head,"),
             ("archive retirement uses only the confirmed annex",
@@ -1314,9 +1314,9 @@ class LogShellTests(ShellCase):
             ("an End without a root is written only right after the segment that it gives up was proven unreadable again",
              "self.ask_last(key, head, next).await?;", ""),
             ("only a new proof that nobody reads the segment lets an End without a root through",
-             "Ok(Err(_)) | Err(_) => Cause::Unreachable,", "Ok(Err(_)) | Err(_) => return Ok(()),"),
+             "Answer::Unreachable => Cause::Unreachable,", "Answer::Unreachable => return Ok(()),"),
             ("only a new proof that nobody reads the segment lets an End without a root through",
-             "Ok(Err(undecided)) if undecided.waits == UndecidedOn::Copy =>", "Ok(Err(undecided)) if false =>"),
+             "undecided.waits == UndecidedOn::Copy", "false"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 
@@ -1324,8 +1324,8 @@ class LogShellTests(ShellCase):
         law = ("an End over a hidden restore replaces the exact marked object it was judged on, from the parked base, "
                "and nothing else passes under that turn")
         for original, replacement in (
-            ("Some(mark) if !hidden || !restore::ends(object.bytes(), mark) =>", "Some(_) if !hidden =>"),
-            ("None if hidden => return Err(RegisterError::Busy.into()),", ""),
+            ("map(|mark| restore::ends(object.bytes(), mark))", "map(|_| true)"),
+            ("Replacement::Busy => return Err(RegisterError::Busy.into()),", ""),
             ("self.release(object, moves || wakes, ending, said.recovers)", "self.release(object, true, ending, said.recovers)"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
@@ -1333,7 +1333,7 @@ class LogShellTests(ShellCase):
         for original, replacement in (
             ("if recovers || !matches!(envelope.next(), Next::End(Ending::Closed { .. }))", "if recovers"),
             ("said.ends_over = Some(turn.mark().clone());", ""),
-            ("if turn.is_some() && !observed.is_hidden() { return Err(Cause::Busy.into()); }", ""),
+            ("turn.is_some(), observed.is_hidden(),", "turn.is_some(), true,"),
         ):
             self.check_rejected_replacements("scoped-head-cas", law, original, (replacement,))
 
@@ -1413,7 +1413,7 @@ class LogShellTests(ShellCase):
             ("what is given up is stored before a key or a copy of it goes",
              "row = self.edit_log_retirement(database, |row| row.end_at(end.0, &segments)).await?;", "row.end_at(end.0, &segments)?;"),
             ("an edit of what is given up replaces only the row it was made on",
-             "if self.write_tagged_bytes(&key, stored.as_ref().map(|(_, tag)| tag), next.encode()?).await?", "if self.write_tagged_bytes(&key, None, next.encode()?).await?"),
+             "let written = self.write_tagged_bytes(key, stored.as_ref().map(|(_, tag)| tag), next.encode()?).await?", "let written = self.write_tagged_bytes(key, None, next.encode()?).await?"),
             ("an ended log goes only for its own database and at the one end stored for it",
              "Some(_) => Err(malformed_retirement()),", "Some(_) => Ok(()),"),
             ("an ended log goes only for its own database and at the one end stored for it",
@@ -1568,12 +1568,12 @@ class LogShellTests(ShellCase):
         )
 
     def test_terminal_disposal_cannot_defer_an_erasure_deadline(self):
-        judge = "swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;"
+        judge = "swap.judge_punctures(marking.as_ref(), domain, issuer, position, entry.erase_by, &mut outcome).await?;"
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
-        rewrite = "swap.rebuild(&erased, &wait, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await {"
+        rewrite = "swap.rebuild(erased, wait, family, writer_epoch, members, covered, entry.erase_by, content, &intent).await {"
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
@@ -1608,11 +1608,11 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_unlink_a_childs_reachable_pages(self):
         self.check_rejected_replacements(
             "reclaim-wiring", "the disposal sweep deletes only on the kernel Delete",
-            "let decision = match family.decide(db_id, key, None, &no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
+            "let decision = match family.decide(db_id, key, None, no_claims, true, ReachReaders::Any).await {", ("let decision = match Ok::<_, rtdb_value::error::Anomaly>(RemovalDecision::Keep(KeepReason::LiveClaim)) {",),
         )
         self.check_rejected_replacements(
             "reclaim-wiring", "retirement settlement refreshes the roots and deletes only on the kernel Delete, with every reader but a finally retired owner",
-            "match family.decide(db, &key, at, &no_claims, false, readers).await? {",
+            "match family.decide(db, key, at, no_claims, false, readers).await? {",
             ("match RemovalDecision::Keep(KeepReason::LiveClaim) {",),
         )
 

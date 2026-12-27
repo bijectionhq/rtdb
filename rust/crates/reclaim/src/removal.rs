@@ -1,5 +1,9 @@
 //! Pure removal decisions and root-object ranking (Pass D §2, §3.3, §3.5, N8, N16).
 
+#[path = "removal_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod removal_w50_step;
+
 #[path = "removal_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod removal_step;
@@ -64,19 +68,17 @@ pub fn decide_object_removal(
     readers: ReachReaders,
 ) -> Result<RemovalDecision, MissingEvidence> {
     let coverage_known = coverage == Coverage::Known;
-    let unsettled = match retirement_at {
-        Some(at) => roots.holds_before(database, at),
-        None => false,
-    };
+    let unsettled = removal_step::retirement_pending(retirement_at.map(|at| roots.holds_before(database, at)));
+    let walk = removal_w50_step::needs_reach(coverage_known, unsettled);
     // Reach is asked only once coverage is known and the retirement settled, so a kept object needs no evidence.
-    let reached = if coverage_known && !unsettled { reach(reach_evidence, database, key, readers)? } else { None };
+    let reached = if walk { reach(reach_evidence, database, key, readers)? } else { None };
     let unrooted_tail = claims.unrooted_tail.contains(key);
     // A claim is released only once a root holds its object. Roots read first could miss both.
     let live_claim = !roots.since().follows(claims.answered()) || claims.by_object.get(key)
         .is_some_and(|object_claims| object_claims.iter().any(|claim| !claim_collectable(claim, roots, claims, ended)));
     let since = roots.since().earliest(claims.since());
     // Where reach was not asked, the object is kept and no place is needed.
-    let since = if coverage_known && !unsettled {
+    let since = if walk {
         since.earliest(reach_evidence.since().ok_or(MissingEvidence::MemberRoots(database))?)
     } else {
         since
@@ -221,9 +223,7 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
 
     let is_published = |i: usize| {
-        ordered[i].coord().is_some_and(|(at, digest)| {
-            input.roots.published.contains(&(at, digest))
-        })
+        removal_w50_step::published(ordered[i].coord().map(|coord| input.roots.published.contains(&coord)))
     };
 
     let floor = kernel_step::RestoreFloor {

@@ -5,7 +5,7 @@
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "each atomic add checks closure and type before emitting a put": "Mutation::AtomicAdd\\(d\\) => \\{[\\s\\S]*?unclosed\\(view, &closing, &row.units, mutation\\)\\?;\\s*let Some\\(Value::Int64\\(value\\)\\)[\\s\\S]*?return Err\\(Refusal::CounterType \\{ mutation \\}\\);\\s*\\};\\s*\\*value = required_sum\\([\\s\\S]*?emitted.push\\(Write::Put \\{ table: d.table.clone\\(\\), row \\}\\);\\s*adds.push\\(AddResult \\{ mutation_ordinal: ordinal, effective_delta: d.delta \\}\\);"
+        "each atomic add checks closure and type before emitting a put": "Mutation::AtomicAdd\\(d\\) => \\{\\s*let mut row = self\\.counter_row\\(d\\)\\?;\\s*let \\(min, max\\) = judge_w50_step::delta_limits\\(d\\.min, d\\.max\\);\\s*unclosed\\(judged\\.view, self\\.closing, &row\\.units, mutation\\)\\?;\\s*let Some\\(Value::Int64\\(value\\)\\) = row\\.columns\\.get_mut\\(&d\\.column\\) else \\{\\s*return Err\\(Refusal::CounterType \\{ mutation \\}\\);\\s*\\};\\s*\\*value = required_sum\\(\\*value, d\\.delta, min, max, mutation\\)\\?;\\s*emitted\\.push\\(Write::Put \\{ table: d\\.table\\.clone\\(\\), row \\}\\);\\s*adds\\.push\\(AddResult \\{ mutation_ordinal: ordinal, effective_delta: d\\.delta \\}\\);"
       }
     },
     {

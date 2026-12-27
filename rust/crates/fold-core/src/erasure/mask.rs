@@ -32,6 +32,8 @@ use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBo
 mod mask_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask_w38_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mask_w50_step;
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -120,7 +122,7 @@ pub struct ResolutionParts {
 
 impl RowBoundaries {
     fn insert(&mut self, boundary: LedgerBoundary) {
-        if let Err(at) = self.0.binary_search(&boundary) {
+        if let Some(at) = mask_w50_step::insertion(self.0.binary_search(&boundary), self.0.len()) {
             let mut boundaries = self.0.to_vec();
             boundaries.insert(at, boundary);
             self.0 = boundaries.into();
@@ -973,15 +975,7 @@ impl LineageErasures {
         join(&mut self.inflight_until, inflight_until, sooner);
         self.issuers.extend(issuers);
         join(&mut self.custody_edeps, custody_edeps, further);
-        for (table, rows) in boundaries {
-            let boundaries = self.boundaries.entry(table.clone()).or_default();
-            for (&iid, named) in rows {
-                match boundaries.entry(iid) {
-                    Entry::Vacant(row) => { row.insert(named.clone()); }
-                    Entry::Occupied(mut row) => for boundary in named { row.get_mut().insert(boundary.clone()); },
-                }
-            }
-        }
+        self.merge_boundaries(boundaries);
         for (table, iids) in tables { self.tables.entry(table.clone()).or_default().merge(iids); }
         for (table, iids) in local { self.local.entry(table.clone()).or_default().merge(iids); }
         self.entries.extend(entries);
@@ -993,6 +987,18 @@ impl LineageErasures {
             match self.left_out.entry((*issuer, table.clone())) {
                 Entry::Vacant(entry) => { entry.insert(left.clone()); }
                 Entry::Occupied(mut entry) => entry.get_mut().join_entries(left),
+            }
+        }
+    }
+
+    fn merge_boundaries(&mut self, boundaries: &BTreeMap<TableRef, BTreeMap<Iid, RowBoundaries>>) {
+        for (table, rows) in boundaries {
+            let boundaries = self.boundaries.entry(table.clone()).or_default();
+            for (&iid, named) in rows {
+                match boundaries.entry(iid) {
+                    Entry::Vacant(row) => { row.insert(named.clone()); }
+                    Entry::Occupied(mut row) => for boundary in named { row.get_mut().insert(boundary.clone()); },
+                }
             }
         }
     }

@@ -11,6 +11,9 @@
 //! index's generation and whose section is missing or damaged has it derived again ([`SectionDerivation`]) from the
 //! file's rows and the versions they retract, and the answer is the same; there is no decline.
 
+#[path = "index_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_w50_step;
 pub mod derive;
 mod paged;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1121,19 +1124,7 @@ async fn file_sections(
         FileSection::Predates => return Ok(runs),
         FileSection::Advertised(objects) => {
             let mut stored = Admission::read(repair.memory)?;
-            let mut intact = true;
-            for object in objects {
-                let run = read_section_cached(
-                    storage, object, key, trie.fork_cap, repair.memory, Some(ranges),
-                ).await?;
-                let Some(run) = run else {
-                    intact = false;
-                    break;
-                };
-                stored.charge(run.section.read_bytes())?;
-                runs.push(run);
-            }
-            if intact {
+            if open_advertised(storage, objects, trie, key, repair, ranges, (&mut runs, &mut stored)).await? {
                 drop(stored);
                 for run in &runs { memory.charge(run.section.read_bytes())?; }
                 return Ok(runs);
@@ -1151,6 +1142,22 @@ async fn file_sections(
         runs.push(OpenedRun { section: selected, resident: None });
     }
     Ok(runs)
+}
+
+/// Keep the tentative charge separate until the entire advertised sequence has opened.
+async fn open_advertised<'a>(
+    storage: &BufferPool, objects: impl Iterator<Item = &'a PublishedObject>, trie: &CatalogTrie,
+    key: &SectionKey, repair: Repair<'_>, ranges: &KeyRanges,
+    (runs, stored): (&mut Vec<OpenedRun>, &mut Admission),
+) -> Result<bool> {
+    for object in objects {
+        let run = read_section_cached(
+            storage, object, key, trie.fork_cap, repair.memory, Some(ranges),
+        ).await?;
+        if let Some(run) = &run { stored.charge(run.section.read_bytes())?; }
+        if !index_w50_step::stage_run(runs, run) { return Ok(false); }
+    }
+    Ok(true)
 }
 
 fn repairable(error: &StorageError) -> bool {

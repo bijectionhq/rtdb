@@ -323,15 +323,15 @@ class TransactionShellTests(ShellCase):
             ("each listed root is judged by the register, its name and its content before it answers a search",
              "Standing::of(held.holds(root), held.supplies(root))", "Standing::of(held.supplies(root), held.supplies(root))"),
             ("each listed root is judged by the register, its name and its content before it answers a search",
-             "if !search.opens(standing) {", "if false {"),
+             "search.opens(standing)", "true"),
             ("each listed root is judged by the register, its name and its content before it answers a search",
-             "match read_listed(store, &key, named.is_some()).await {", "match read_listed(store, &key, true).await {"),
+             "match read_listed(store, key, named.is_some()).await {", "match read_listed(store, key, true).await {"),
             ("each listed root is judged by the register, its name and its content before it answers a search",
              "ReplayBase(select_listed(store, db, keys, None, register.as_ref()).await?)", "ReplayBase(select_listed(store, db, keys, None, None).await?)"),
             ("each listed root is judged by the register, its name and its content before it answers a search",
              "&& !matches!(image.decode()?, ColdRoot::Empty { .. }) {", "&& false {"),
             ("each listed root is judged by the register, its name and its content before it answers a search",
-             "names_birth(db, &key), published)", "names_birth(db, &key), false)"),
+             "names_birth(db, key), published)", "names_birth(db, key), false)"),
             ("loss selection uses the installed object's catalog even after the publication lookup",
              "r.publication((through, digest))", "r.publication((0, digest))"),
             ("loss selection uses the installed object's catalog even after the publication lookup",
@@ -636,9 +636,9 @@ class TransactionShellTests(ShellCase):
     def test_an_author_judges_a_text_index_definition(self):
         self.check_rejected_replacements(
             "text-statistics-epoch", "only an author judges a definition of a text index, over the rows that are there",
-            "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
-            ("if authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, &meta)?;",
-             "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), &write, histories, base, before)?;"),
+            "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), write, histories, base, meta)?;",
+            ("if authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), write, histories, base, meta)?;",
+             "if matches!(text_writes, RecordTextWrites::Author) && authors_local_writes {\n        crate::index_settlement::require_definitions_countable(metadata.defines(), write, histories, base, before)?;"),
         )
 
     def test_numeric_sql_erase_needs_no_before_image_with_complete_checkpoints(self):
@@ -733,8 +733,8 @@ class TransactionShellTests(ShellCase):
             ("K11 persists the shared operation using the held attachment selection",
              "erasure_units_of(&job.table, event, &self.memory)\n", "event_units(event, &self.memory)\n"),
             ("R53 patches each retained file using that file's held attachment selection",
-             "&site, file_subjects, erased.closed_units, source, &retracted, &routers",
-             "&site, &subjects, erased.closed_units, source, &retracted, &routers"),
+             "&site, file_subjects, erased.closed_units, source, retracted, routers",
+             "&site, erased.subjects, erased.closed_units, source, retracted, routers"),
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
@@ -903,7 +903,7 @@ class TransactionShellTests(ShellCase):
             ("view.head.erases_named_from(|table| *table == selected).map(|named| named.0))", ("None)",)),
             ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
             ("match view.exact(at.basis) {", ("match Ok(at) {",)),
-            ("if confirmed != at {", ("if false {",)),
+            ("Ok(confirmed == at)", ("Ok(true)",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -1080,7 +1080,7 @@ class TransactionShellTests(ShellCase):
             (selected, "entry.time >= valid_until || !keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
             (selected, "kept_at(section, &place, at, entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
-            (ordered, "total.as_ref().is_some_and(|total| total.carries_at(place))", ("true",)),
+            (ordered, "total.as_ref().is_some_and(|total| total.carries_at(place));\n        let mut kept_commits", ("true;\n        let mut kept_commits",)),
             (ordered, "if !carries_at(place) { return None; }", ("",)),
             (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
             (ordered, "kept_commits.insert(position, kept);", ("drop(kept);",)),
@@ -1134,7 +1134,9 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a hosted invalidation is stamped with the cut of its causing commit, not the judged head",
-            "position: Some(cause.basis.position()),", ("position: Some(head.cut().basis.position()),",),
+            "position: Some(cause.basis.position()),\n                time_micros: change_feed_w50_step::cause_time(cause.basis.position(), cause.system_time.0),",
+            ("position: Some(head.cut().basis.position()),\n                time_micros: change_feed_w50_step::cause_time(cause.basis.position(), cause.system_time.0),",
+             "position: Some(cause.basis.position()),\n                time_micros: change_feed_w50_step::cause_time(0, cause.system_time.0),"),
         )
         self.check_rejected_replacements(
             shell, "a witness minted above the pinned cut is invalid there",
@@ -1229,7 +1231,7 @@ class TransactionShellTests(ShellCase):
             (ends, "clock_at_valid_boundary(start, valid_at, slice.to)", ("None",)),
             (moving, "if let Some(at) = stay.until {", ("if let Some(at) = None {",)),
             (seed, "filter(|event| !event_after(event, at))", ("filter(|_| true)", "filter(|event| event.system_from <= at.system_time)")),
-            (seed, "if access.admits(label.and_then(|column| row.scope_label(column))) {", ("{",)),
+            (seed, "if basis.access.admits(basis.label.and_then(|column| row.scope_label(column))) {", ("{",)),
             (seed, "places.iter().filter(|place| carries_at(place))",
              ("places.iter()",)),
             (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
@@ -1253,7 +1255,7 @@ class TransactionShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
-            "let index = crate::index_settlement::settle_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication, expiries)?;",
+            "let index = crate::index_settlement::settle_write(write, cut.basis.position(), histories, base, meta, text_erase, publication, expiries)?;",
             ("let index = IndexDelta::new();",),
         )
         self.check_rejected_replacements(
@@ -1284,8 +1286,8 @@ class TransactionShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "text-statistics-epoch", epoch,
-            "if !meta.admits_text_statistics(&section.table, erasures)\n            || (erasures.has_inherited_unit_masks()",
-            ("if (erasures.has_inherited_unit_masks()", "if meta.admits_text_statistics(&section.table, erasures)\n            || (erasures.has_inherited_unit_masks()"),
+            "if !meta.admits_text_statistics(&section.table, erasures)\n                || (erasures.has_inherited_unit_masks()",
+            ("if (erasures.has_inherited_unit_masks()", "if meta.admits_text_statistics(&section.table, erasures)\n                || (erasures.has_inherited_unit_masks()"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", epoch, "let change = recheck.or(first_change);",
@@ -1414,8 +1416,8 @@ class TransactionShellTests(ShellCase):
             ("each commit drops the resting places last, in its writer and in every replay",
              "meta.retire_resting_text();", ("",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
-             "Some((next, _)) => next.previous().ok_or_else(invalid)?,",
-             ("Some(_) => last,",)),
+             "sources_w50_step::through(from.0, next, last.0).ok_or_else(invalid)?",
+             ("last.0",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
              "delta.subtract(live.edits());", ("",)),
             ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
@@ -2033,7 +2035,7 @@ class TransactionShellTests(ShellCase):
             ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
              "    let owed = ErasedRows::with_units(owed, at, t_e, units);\n", ""),
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
-             "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase(erase_by()?)?;\n                }\n", ""),
+             "if *table == crate::erased_units::marker_table() { meta = meta.record_erase(erase_by()?)?; }", ""),
             ("the owed ledger entry carries the units the erase closed (R5b)",
              "places: owed.places(), units: owed.units(),", "places: owed.places(), units: &[],"),
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
@@ -2313,7 +2315,8 @@ class TransactionShellTests(ShellCase):
             ("an earlier basis checks its position before loading missing tables",
              "prefetch_step::is_resident(missing.len())", "true"),
             ("repeated row questions share only the same identity",
-             "last == iid)) { rows.push((*iid, *since));", "last != iid)) { rows.push((*iid, *since));"),
+             "let fresh = prefetch_step::asked(rows.last().map(|(last, _)| last == iid));",
+             "let fresh = prefetch_step::asked(rows.last().map(|(last, _)| last != iid));"),
             (horizon, " | ReadKey::Carriers(_)", ""),
             (horizon, "prefetch_step::history_from(history, set.cut.system_time.0)", "prefetch_step::history_from(false, set.cut.system_time.0)"),
             (count, "prefetch_step::earlier(held.0, asked.0)", "held.0"),
@@ -2351,8 +2354,8 @@ class TransactionShellTests(ShellCase):
         for original, replacements in (
             ("resident = head.make_resident(&needed).await?;",
              ("resident = head.clone();",)),
-            ('if !head.unresident([table]).is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
-             ('if false {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
+            ('if !head.unresident([table]).is_empty() {\n            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
+             ('if false {\n            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
             ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
              ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
         ):
@@ -2778,7 +2781,7 @@ class TransactionShellTests(ShellCase):
             ("a receipt row is staged at its anchor's iid of its id",
              "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
             ("every effect that is staged stages its own row or none",
-             "rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(&buffer, effect))\n            .ok_or_else(crate::errors::invalid_record)?;",
+             "rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(buffer, effect))\n                .ok_or_else(crate::errors::invalid_record)?;",
              "rows = RowStep::at(buffer.staged_events());"),
             ("a record stages one receipt row",
              "rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;",
@@ -3041,9 +3044,9 @@ class TransactionShellTests(ShellCase):
              "previous.filter(|part| part.commits(body.bytes()))",
              "previous.filter(|part| part.digest == StagingPartRef::commit_body(&salt, body.bytes()))"),
             ("a part load authenticates the body size and digest",
-             "body.len() as u64 != self.body_bytes || ", ""),
+             "!body_w50_step::length_matches(body.len() as u64, self.body_bytes) || ", ""),
             ("a part load authenticates the body size and digest",
-             "if self.body_bytes > isize::MAX as u64 {", "if false {"),
+             "if !body_w50_step::addressable(self.body_bytes, isize::MAX as u64) {", "if false {"),
             ("the complete part tree must have the declared page sequence",
              "if !sequence.tree_row(&row.key, row.value.len()) {", "if false {"),
             ("the complete part tree must have the declared page sequence",
@@ -3608,16 +3611,16 @@ class TransactionShellTests(ShellCase):
              "key_terms(&mut delta.corpus, snapshot, key, &place);",
              ("key_terms(&mut delta.corpus, snapshot, key, b\"\");",)),
             ("SQL due partitions fold the exact version-local replacement as a signed delta",
-             "let changes = previous.replace_written_sources(&counted, written.remove(&place).unwrap_or_default())?;",
+             "let changes = previous.replace_written_sources(counted, written.remove(&place).unwrap_or_default())?;",
              ("", "let changes = written.remove(&place).unwrap_or_default();")),
             ("SQL due partitions fold the exact version-local replacement as a signed delta",
              "let counted: BTreeSet<_> = iids.union(&due_iids).copied().collect();",
              ("let counted = iids.clone();", "let counted = due_iids.clone();")),
             ("SQL replay consumes its numeric transitions without re-deriving a covered place",
-             "if carried.as_ref().is_some_and(|(_, places)| places.contains_key(&place)) { continue; }",
+             "if carried.is_some_and(|places| places.contains_key(&place)) { continue; }",
              ("", "if carried.is_some() { continue; }")),
             ("SQL replay consumes its numeric transitions without re-deriving a covered place",
-             "if *name != target.key { continue; }", ("",)),
+             "return Ok(*name == target.key);", ("return Ok(true);",)),
             ("a named SQL erase clears the epochs under the erased put's canonical locality",
              "let place = sql::put_place(table, class, cells)?;",
              ("let place = Vec::new();",)),
@@ -3777,7 +3780,7 @@ class TransactionShellTests(ShellCase):
             (judged, "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, assign,\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {",
              "SubmitJudge::judge_at_with_fences(&predecessor, visibility, admitted, now, fingerprint, |_| Ok(now),\n            Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),\n            || fence_gate.judge(view.meta(), &adapter.fences.claims)) {"),
             (answered,
-             "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
+             "Ok(Receipt { reservation_guard, ..receipt })",
              "return Err(invalid_record());"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -3842,8 +3845,8 @@ class TransactionShellTests(ShellCase):
              "reads = prefetch(head, buffers, &more, reads, admission).await?",
              ("reads = prefetch(head, buffers, &more, cut, admission).await?",)),
             ("a receipt read is at its anchor's iid of its anchored id and stored under its anchor",
-             "slot::store(&mut set.receipts, *anchor, *namespace, key,",
-             ("slot::store(&mut set.receipts, Place::Home, *namespace, key,",)),
+             "slot::store(&mut set.receipts, anchor, namespace, key,",
+             ("slot::store(&mut set.receipts, Place::Home, namespace, key,",)),
             ("a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)",
              "meta.receipt_undone(position)", ("false",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
@@ -3962,8 +3965,11 @@ class TransactionShellTests(ShellCase):
              'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(disclosure.full),',
              ('Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(disclosure.full),', 'Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {\n                table: Some(table(&disclosure.table)),\n                index: Some(disclosure.index.clone()),\n                scope: disclosure.scope.iter().map(typed::value).collect(),\n                full: Some(true),')),
             ('a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)',
-             'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),',
-             ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(true),', 'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(\n            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: Vec::new(),\n                full: Some(disclosure.full),')),
+             'tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(capacity_sent(capacity)),',
+             ('tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(Empty {}),',)),
+            ('a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)',
+             'capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n        table: Some(typed_wire::table_to_wire(&disclosure.table)),\n        index: disclosure.index.clone(),\n        scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n        full: Some(disclosure.full),',
+             ('capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n        table: Some(typed_wire::table_to_wire(&disclosure.table)),\n        index: disclosure.index.clone(),\n        scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n        full: Some(true),', 'capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n        table: Some(typed_wire::table_to_wire(&disclosure.table)),\n        index: disclosure.index.clone(),\n        scope: Vec::new(),\n        full: Some(disclosure.full),')),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -4846,16 +4852,16 @@ class TransactionShellTests(ShellCase):
     def test_a_witness_reads_changed_rows_since_its_cut(self):
         for law, original, replacement in (
             ("a witness reads each changed row since its own cut",
-             "changed_points(view, &table, keys, at.basis.version())?", "points(view, &table, keys)?"),
+             "changed_points(view, &self.table, keys, at.basis.version())?", "points(view, &self.table, keys)?"),
             ("a witness reads each changed row since its own cut",
-             "changed_points(view, &table, keys, at.basis.version())?", "changed_points(view, &table, keys, Version(latest))?"),
+             "changed_points(view, &self.table, keys, at.basis.version())?", "changed_points(view, &self.table, keys, Version(latest))?"),
             ("a membership reads each changed registry row since the cut of its witness",
              "changed_points(view, table, keys, at.basis.version())?", "points(view, table, keys)?"),
             ("a guard that no row matches judges the rows an index names as they stand",
              "walks::each(&mut rows, standing(view, table, keys)?.into_iter(),", "walks::each(&mut rows, points(view, table, keys)?.into_iter(),"),
             ("a moving total replays its rows as they stood at the cut of the witness",
-             "rows_since(view, &table, &index::place_rows(place), at.basis.version())",
-             "rows_since(view, &table, &index::place_rows(place), view.cut.basis.version())"),
+             "rows_since(view, table, &rtdb_typed_engine::seek::place_rows(place), at.basis.version())",
+             "rows_since(view, table, &rtdb_typed_engine::seek::place_rows(place), view.cut.basis.version())"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -5306,8 +5312,8 @@ class TransactionShellTests(ShellCase):
              "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
              "iid: event.iid.0, system_from: event.system_from.0, ordinal: 0,"),
             ("a logged folded count exactly matches its submit frame",
-             "if folded != applied_folds\n                || ",
-             "if "),
+             "if folded != applied_folds { return Err(invalid_record()); }",
+             ""),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
              ".filter(|_| true)"),
@@ -5362,7 +5368,7 @@ class TransactionShellTests(ShellCase):
         shell = "bound-judge"
         for law, original, replacement in (
             ("unique prefix counts require signed coverage from every owner at their decision basis",
-             "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
+             "if !coverage?.complete() {\n        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
             ("unique conditions run on the selected arm after materializing its overlay",
              "check_unique(changed, condition, mutation)", "Ok::<(), Refusal>(())"),
             ("unique conditions clear the whole tuple domain before reading its signed count",
@@ -5495,8 +5501,8 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "a fork starts with the birth root's generation floors",
-            ".map(|child| child.with_generation_floors(&generation_floors.0))",
-            (".map(|child| child)",),
+            ".and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))",
+            (".and_then(|child| Ok(child))",),
         )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
@@ -5570,8 +5576,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a fork starts with the birth root's generation floors",
-            ".with_generation_floors(&generation_floors.0)",
-            (".with_generation_floors(&Default::default())",),
+            ".with_inherited_fence_floors([&fence_floors.0])",
+            (".with_inherited_fence_floors([])",),
         )
 
     def test_expiry_counts_only_compact_history_outside_retention(self):
@@ -5976,21 +5982,21 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
              ("if !carries(SectionFamily::TxBatch) {\n"
-              '                        return Err(invalid("A transaction owner section requires its batch"));'),
+              '                    return Err(invalid("A transaction owner section requires its batch"));'),
              (("if !carries(SectionFamily::TxBatch) && false {\n"
-               '                        return Err(invalid("A transaction owner section requires its batch"));'), ("if !carries(SectionFamily::TxBatch) {\n"
+               '                    return Err(invalid("A transaction owner section requires its batch"));'), ("if !carries(SectionFamily::TxBatch) {\n"
                "                        "),)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
              "                | SectionFamily::EventAdmission\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::SetGlobals\n",
+             "            | SectionFamily::SetGlobals\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::OwnerCounterEdit\n",
+             "            | SectionFamily::OwnerCounterEdit\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::FenceEdits\n",
+             " | SectionFamily::FenceEdits",
              ("",)),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)
@@ -6014,14 +6020,14 @@ class TransactionShellTests(ShellCase):
              "Value::Binary(self.cut.basis.to_bytes().to_vec())",
              ("Value::Binary(Basis::new(self.cut.basis.database_id(), 0).to_bytes().to_vec())",)),
             ("each atomic add checks closure and type before emitting a put",
-             ("unclosed(view, &closing, &row.units, mutation)?;\n"
+             ("unclosed(judged.view, self.closing, &row.units, mutation)?;\n"
               "                let Some(Value::Int64(value))"),
              ("let Some(Value::Int64(value))",)),
             ("each atomic add checks closure and type before emitting a put",
              ("return Err(Refusal::CounterType { mutation });\n"
               "                };\n"
               "                *value"),
-             (("continue;\n"
+             (("return Ok(());\n"
                "                };\n"
                "                *value"),)),
             ("each atomic add checks closure and type before emitting a put",

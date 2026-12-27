@@ -18,6 +18,8 @@
 #[path = "agent_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod agent_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod agent_w50_step;
 use agent_step as step;
 
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
@@ -213,12 +215,8 @@ impl MembershipAgent {
         *self.utilization.lock() = utilization;
     }
 
-    fn build_record(&self, now_millis: i64) -> MemberRecord {
-        let mut role = self.role.lock().clone();
-        // Until it entered its pool the process takes no work, so no peer may rank it for any.
-        if self.opened.is_some() && !self.entered.load(Ordering::Acquire) { mark_draining(&mut role, true); }
+    fn sample_load(&self, now_millis: i64) -> (Option<WriterAppendCapacity>, MemberPlacementLoad) {
         let writer_append_capacity = self.append_capacity.as_ref()
-            .filter(|_| matches!(&role, MemberRole::Node { draining: false, .. }))
             .and_then(|capacity| capacity.estimate())
             .map(|estimate| WriterAppendCapacity {
                 appends_per_second: estimate.appends_per_second,
@@ -228,7 +226,7 @@ impl MembershipAgent {
                     valid_until_millis: now_millis.saturating_add(grouping.valid_for.as_millis() as i64),
                 }),
             });
-        let placement_load = matches!(&role, MemberRole::Node { draining: false, .. }).then(|| MemberPlacementLoad {
+        let placement_load = MemberPlacementLoad {
             sampled_at_millis: now_millis,
             appends: self.append_capacity.as_ref().map(|capacity| {
                 let counts = capacity.demand();
@@ -238,7 +236,25 @@ impl MembershipAgent {
                 }
             }),
             reads: self.read_placement.as_ref().map(|read| read()),
-        });
+        };
+        (writer_append_capacity, placement_load)
+    }
+
+    fn build_record(&self, now_millis: i64) -> MemberRecord {
+        let mut role = self.role.lock().clone();
+        // Until it entered its pool the process takes no work, so no peer may rank it for any.
+        if self.opened.is_some() && !self.entered.load(Ordering::Acquire) { mark_draining(&mut role, true); }
+        let node_draining = match &role {
+            MemberRole::Node { draining, .. } => Some(*draining),
+            MemberRole::Control { .. } | MemberRole::Worker { .. }
+            | MemberRole::Follower { .. } | MemberRole::AnalyticalReader { .. } => None,
+        };
+        let (writer_append_capacity, placement_load) = if agent_w50_step::reports_load(node_draining) {
+            let (capacity, load) = self.sample_load(now_millis);
+            (capacity, Some(load))
+        } else {
+            (None, None)
+        };
         MemberRecord {
             node: self.node.clone(),
             instance: self.instance,

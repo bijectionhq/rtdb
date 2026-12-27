@@ -12,6 +12,10 @@ use rtdb_value::id::RowIids;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{interval, time_value};
+#[path = "mutation_encoding_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mutation_encoding_w50_step;
+
 #[path = "mutation_encoding_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mutation_encoding_step;
@@ -34,6 +38,16 @@ pub(super) fn stage_put(
     stage_put_with_iids(buffer, table, &page, memory)
 }
 
+fn keyed_cells(documents: &dyn Array, row: usize) -> Result<StructFields<Value>> {
+    let (document, offset) = mutation_document(documents, row).ok_or_else(no_document)?;
+    let mut cells = StructFields::new();
+    for (field, array) in document.fields().iter().zip(document.columns()) {
+        let value = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, array.as_ref(), offset)?;
+        cells.insert(field.name().clone(), value);
+    }
+    Ok(cells)
+}
+
 /// Materialize the derived ID before indexing or exposing the private write.
 fn stage_keyed_put(
     buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, rows: &RowIids, batch: &RecordBatch, read_at: Option<usize>,
@@ -44,14 +58,9 @@ fn stage_keyed_put(
     let documents = batch.column_by_name("doc").ok_or_else(no_document)?;
     let system_from = buffer.tx_key().system_time;
     for row in 0..batch.num_rows() {
-        let (document, offset) = mutation_document(documents.as_ref(), row).ok_or_else(no_document)?;
-        let mut cells = StructFields::new();
-        for (field, array) in document.fields().iter().zip(document.columns()) {
-            let value = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, array.as_ref(), offset)?;
-            cells.insert(field.name().clone(), value);
-        }
+        let mut cells = keyed_cells(documents.as_ref(), row)?;
         let id = rtdb_format::ordered_index_key::primary_key(buffer.primary_key(table), &cells)?;
-        if previous.is_none() && cells.contains_key("_id") {
+        if mutation_encoding_w50_step::refuse_id(previous.is_some(), cells.contains_key("_id")) {
             return Err(Anomaly::invalid_entity_id("INSERT cannot supply a derived primary key"));
         }
         let locality = rows.locality_column().map(|name| super::transaction_writes::locality_value(

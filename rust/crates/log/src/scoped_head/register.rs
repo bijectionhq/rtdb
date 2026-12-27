@@ -15,6 +15,11 @@ use logkeeper::SegmentInventory;
 use super::*;
 use crate::refusal::HeadRefusal;
 
+#[path = "register_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod register_w50_step;
+use register_w50_step::Replacement;
+
 /// Why a head was not written. The register's own answers stay as they are, because an ambiguous one is settled by a read.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Unwritten {
@@ -220,23 +225,30 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
+    /// Only an End judged on the exact marked object may take a hidden restore with it.
+    fn check_replacement(
+        object: &HeadObject, head: &HeadRecord, next: &HeadRecord, said: &judge::Said, ending: bool,
+    ) -> Result<(), Unwritten> {
+        let hidden = restore::marked(object.bytes());
+        let named = said.ends_over.as_ref().filter(|_| ending).map(|mark| restore::ends(object.bytes(), mark));
+        match register_w50_step::replacement(hidden, named) {
+            Replacement::Lost => return Err(RegisterError::Lost.into()),
+            Replacement::Busy => return Err(RegisterError::Busy.into()),
+            Replacement::Proceed => {}
+        }
+        if !annex_step::successor(head.version.0, next.version.0, matches!(&head.head, Head::Ended { .. })) {
+            return Err(RegisterError::Lost.into());
+        }
+        Ok(())
+    }
+
     async fn put_seal(
         &self, key: &str, object: &HeadObject, current: &Before, next: &HeadRecord, record: &Bytes,
     ) -> Result<Tag, Unwritten> {
         let (head, held, ..) = current;
         let said = self.judged(key, head.version);
         let ending = matches!(&next.head, Head::Ended { .. });
-        // An End over the parked base takes the restore with it, so the object is written as for any other End. Any other
-        // seal has to wait for the restore. Without the mark there is no restore to take, and the ordinary End decides.
-        let hidden = restore::marked(object.bytes());
-        match said.ends_over.as_ref().filter(|_| ending) {
-            Some(mark) if !hidden || !restore::ends(object.bytes(), mark) => return Err(RegisterError::Lost.into()),
-            None if hidden => return Err(RegisterError::Busy.into()),
-            _ => {}
-        }
-        if !annex_step::successor(head.version.0, next.version.0, matches!(&head.head, Head::Ended { .. })) {
-            return Err(RegisterError::Lost.into());
-        }
+        Self::check_replacement(object, head, next, &said, ending)?;
         let source = self.cut_source(&next.log_ref);
         let own = matches!(source, CutSource::Own { .. });
         if let CutSource::Own { gone } = source { Self::admit_own(gone, next, Some(current), said.recovers)?; }
@@ -251,6 +263,15 @@ impl ScopedHeadRegisters {
         let transition = Transition {
             current, evidence, next, record, epoch, rolls: rolls.is_some(), moves, ticket: None,
         };
+        self.commit_seal(key, object, source, transition, ending, said).await
+    }
+
+    async fn commit_seal(
+        &self, key: &str, object: &HeadObject, source: CutSource<'_>, transition: Transition<'_>, ending: bool, said: judge::Said,
+    ) -> Result<Tag, Unwritten> {
+        let (head, ..) = transition.current;
+        let next = transition.next;
+        let moves = transition.moves;
         let sealed = match self.sealed(source, transition).await {
             Ok((stored, wakes)) => self.release(object, moves || wakes, ending, said.recovers).map(|replaced| (stored, replaced)),
             Err(refused) => Err(refused),
@@ -316,7 +337,7 @@ impl ScopedHeadRegisters {
         if let Some(held) = held {
             let (Head::Open { genesis, .. }, Head::Ended { cause: EndCause::Closed { last: Some(last), .. }, .. }) = (&head.head, &next.head)
                 else { return Err(RegisterError::Lost.into()) };
-            if genesis != last.as_ref() || !next.head.matches_held_terminal(&head.log_ref, held) {
+            if !register_w50_step::held_end(genesis == last.as_ref(), next.head.matches_held_terminal(&head.log_ref, held)) {
                 return Err(RegisterError::Lost.into());
             }
         }
@@ -366,19 +387,33 @@ impl ScopedHeadRegisters {
                 (cut, evidence)
             } else {
                 // A private birth and its parked cut have one comparison. Verify the exact genesis again against this head.
-                if ticket.is_none() || (!evidence.birth.is_empty() && evidence.birth != attached.as_slice()) {
-                    return Err(malformed().into());
-                }
-                let proof = decode_birth(&current.log_ref, &attached, self.replication)?.ok_or_else(malformed)?;
-                seal_preparations::check_park_birth(
-                    &current.head, masked_through(&current.annex)?, parked, masked_through(&next.annex)?, cut, &proof,
-                )?;
+                let prior = (!evidence.birth.is_empty()).then_some(evidence.birth == attached.as_slice());
+                if !register_w50_step::attached_birth(ticket.is_some(), prior) { return Err(malformed().into()); }
+                self.check_attachment(current, next, parked, cut, &attached)?;
                 supplied = attached;
                 (cut, BirthEvidence { birth: &supplied, ..evidence })
             }
         } else {
             (self.cut(source, next, Some(before)).await.map_err(cut_refusal)?, evidence)
         };
+        let wakes = self.seal_control(current, next, ticket, own, moves).await?;
+        let birth = if rolls { birth } else { birth.after_seal(&next.head, epoch) };
+        Ok((encode_with_birth(epoch, cut, record, birth, next.version)?, wakes))
+    }
+
+    fn check_attachment(
+        &self, current: &HeadRecord, next: &HeadRecord, parked: &SealedCut, cut: RecordedCut, attached: &[u8],
+    ) -> Result<(), Unwritten> {
+        let proof = decode_birth(&current.log_ref, attached, self.replication)?.ok_or_else(malformed)?;
+        seal_preparations::check_park_birth(
+            &current.head, masked_through(&current.annex)?, parked, masked_through(&next.annex)?, cut, &proof,
+        )?;
+        Ok(())
+    }
+
+    async fn seal_control(
+        &self, current: &HeadRecord, next: &HeadRecord, ticket: Option<&[u8]>, own: bool, moves: bool,
+    ) -> Result<bool, Unwritten> {
         let carried = Self::carried_annex(Some(&current.annex), &next.annex)?;
         let wakes = match carried.selected_control(ControlKind::Resume) {
             None => false,
@@ -393,8 +428,7 @@ impl ScopedHeadRegisters {
         ) {
             return Err(malformed().into());
         }
-        let birth = if rolls { birth } else { birth.after_seal(&next.head, epoch) };
-        Ok((encode_with_birth(epoch, cut, record, birth, next.version)?, wakes))
+        Ok(wakes)
     }
 
     /// `next` is the wake that the Resume on `current` prepared, and no other seal.

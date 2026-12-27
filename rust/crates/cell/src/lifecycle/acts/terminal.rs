@@ -29,6 +29,8 @@ use super::verbs::{over, quarantined_during};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_w31_step;
@@ -84,6 +86,10 @@ struct DropDue {
     damaged: Option<String>,
     dropped: DueSet,
 }
+
+type DropReply = drop_run::Told<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>;
+type LossReply = loss_run::Told<LossChecked, LossBorn, LifecycleOutcome, Anomaly>;
+type UnboundReply = unbound_run::Told<NamedRecord, AwaitingCaller, super::HeadView, Anomaly>;
 
 /// The head that a Drop reads, and [`DropDue::damaged`].
 type DropBase = (u64, u64, Standing, Option<String>);
@@ -250,98 +256,117 @@ impl LifecycleActs {
     async fn drop_act(
         &self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>,
         act: drop_run::Act<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, Anomaly>,
-    ) -> Result<drop_run::Told<DropBase, Box<DropDue>, Box<SealPlan<SealOp>>, LifecycleOutcome, Anomaly>> {
-        use drop_run::{Act, Found, Told};
-        use terminal_w31_step::DropFound;
-        let DropOrder { name, record, scope, lost } = order;
-        Ok(match act {
+    ) -> Result<DropReply> {
+        use drop_run::{Act, Told};
+        match act {
             Act::Settle => {
                 self.settle_or_withdraw(db, tenancy, None).await?;
-                Told::Settled
+                Ok(Told::Settled)
             }
-            // The Drop ends the parked head under the restore only once it is proven that nobody can finish it. A read that
-            // fails proves nothing.
-            Act::Prove { unfinished } => {
-                let damaged = FailedRead::of(&unfinished).is_final().then(|| unfinished.code.name.to_owned());
-                let abandoned = record.counters.abandoned;
-                let base = self.heads.base_under_lost_restore(db, lost.as_ref(), abandoned, damaged.as_deref()).await;
-                match base {
-                    Ok(Some((version, lsn, standing))) => Told::Proved((version, lsn, standing, damaged)),
-                    Ok(None) => return Err(unfinished),
-                    Err(refused) if terminal_w31_step::refuses_evidence(
-                        refused.code == rtdb_cell_registers::errors::LOSS_EVIDENCE,
-                        refused.code == rtdb_cell_registers::errors::LOSS_REFUTED,
-                    ) => return Err(refused),
-                    Err(unproven) => {
-                        let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
-                        // It names the statement that ends the database where nobody can repair what was not read.
-                        if let Some(why) = unproven.message {
-                            refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
-                        }
-                        return Err(refused);
-                    }
-                }
-            }
+            Act::Prove { unfinished } => self.prove_drop_base(db, order, unfinished).await,
             Act::Read => {
                 let (version, lsn, standing) = self.heads.read_standing(db).await?;
-                Told::Read((version, lsn, standing, None))
+                Ok(Told::Read((version, lsn, standing, None)))
             }
-            Act::Derive { base: (version, lsn, current, damaged), .. } => {
-                let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let found = match terminal_w31_step::drop_found(
-                    matches!(&current, Standing::Ended(TerminalDecision::Dropped { .. })),
-                    current.is_ended(),
-                    *scope == DropScope::observed(version, &current),
-                ) {
-                    DropFound::Dropped => Found::Dropped,
-                    DropFound::Over => Found::Over,
-                    DropFound::Open { observed } => Found::Open { observed },
-                };
-                Told::Derived { found, due: Box::new(DropDue { version, lsn, current, damaged, dropped }) }
-            }
-            // The position that was read is the end that the Drop decided.
-            Act::Finish(due) => {
-                let DropDue { version, current, dropped, .. } = *due;
-                let Standing::Ended(TerminalDecision::Dropped { end_position }) = current else {
-                    return Err(terminal_unsettled(db));
-                };
-                let evidence = self.heads.selected_drop(db, version).await?;
-                if !terminal_step::quarantined_drop_scope_matches(
-                    matches!(scope, DropScope::Quarantined { .. }),
-                    matches!(&evidence, DropEvidence::Named { scope: selected, .. } if selected == scope),
-                ) {
-                    return Err(Anomaly::ended());
-                }
-                let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
-                self.finish_standing_seal_locked(tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
-                Told::Finished(outcome)
-            }
-            Act::Check { under_restore, due } => {
-                let DropDue { version, lsn, current, damaged, dropped } = *due;
-                let (record, scope, lost) = (record.clone(), *scope, lost.clone());
-                self.require_listed(db, &record.basis).await?;
-                self.retain_completed_resume(db, &current).await?;
-                current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
-                    .map_err(|refusal| refusal.into_anomaly())?;
-                let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
-                let evidence = DropEvidence::Named { name: (*name).clone(), record, scope };
-                Told::Checked(Box::new(SealPlan::for_drop(
-                    &standing,
-                    dropped,
-                    if under_restore {
-                        SealOp::DropUnderRestore { expected_version: version, evidence, lost, damaged }
-                    } else {
-                        SealOp::Drop { expected_version: version, standing: current, evidence }
-                    },
-                    next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
-                )))
-            }
-            Act::Seal(plan) => match self.execute_seal_plan_locked(db, tenancy, *plan, Vec::new()).await? {
-                SealOutcome::Sealed { version, lsn, .. } =>
-                    Told::Sealed(Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn)?),
-                SealOutcome::Equivocated(_) => return Err(quarantined_during("drop")),
+            Act::Derive { base, .. } => self.derive_drop(db, order, base).await,
+            Act::Finish(due) => self.finish_selected_drop(db, tenancy, order, *due).await,
+            Act::Check { under_restore, due } => self.check_drop(db, order, under_restore, *due).await,
+            Act::Seal(plan) => self.seal_drop(db, tenancy, order.name, *plan).await,
+        }
+    }
+
+    // A failed read does not prove that nobody can finish the restore.
+    async fn prove_drop_base(&self, db: Db, order: &DropOrder<'_>, unfinished: Anomaly) -> Result<DropReply> {
+        use drop_run::Told;
+        let DropOrder { record, lost, .. } = order;
+        let damaged = FailedRead::of(&unfinished).is_final().then(|| unfinished.code.name.to_owned());
+        let abandoned = record.counters.abandoned;
+        let base = self.heads.base_under_lost_restore(db, lost.as_ref(), abandoned, damaged.as_deref()).await;
+        match base {
+            Ok(Some((version, lsn, standing))) => Ok(Told::Proved((version, lsn, standing, damaged))),
+            Ok(None) => Err(unfinished),
+            Err(refused) if terminal_w31_step::refuses_evidence(
+                refused.code == rtdb_cell_registers::errors::LOSS_EVIDENCE,
+                refused.code == rtdb_cell_registers::errors::LOSS_REFUTED,
+            ) => Err(refused),
+            Err(unproven) => Err(Self::unproven_drop(unfinished, unproven)),
+        }
+    }
+
+    fn unproven_drop(unfinished: Anomaly, unproven: Anomaly) -> Anomaly {
+        let mut refused = unfinished.with_context("unproven", unproven.code.name.into());
+        if let Some(why) = unproven.message {
+            refused.message = Some(format!("{}. {why}", refused.message.unwrap_or_default()));
+        }
+        refused
+    }
+
+    async fn derive_drop(&self, db: Db, order: &DropOrder<'_>, base: DropBase) -> Result<DropReply> {
+        use drop_run::{Found, Told};
+        use terminal_w31_step::DropFound;
+        let (version, lsn, current, damaged) = base;
+        let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let found = match terminal_w31_step::drop_found(
+            matches!(&current, Standing::Ended(TerminalDecision::Dropped { .. })),
+            current.is_ended(),
+            order.scope == DropScope::observed(version, &current),
+        ) {
+            DropFound::Dropped => Found::Dropped,
+            DropFound::Over => Found::Over,
+            DropFound::Open { observed } => Found::Open { observed },
+        };
+        Ok(Told::Derived { found, due: Box::new(DropDue { version, lsn, current, damaged, dropped }) })
+    }
+
+    async fn finish_selected_drop(&self, db: Db, tenancy: &Tenancy, order: &DropOrder<'_>, due: DropDue) -> Result<DropReply> {
+        use drop_run::Told;
+        let DropOrder { name, scope, .. } = order;
+        let DropDue { version, current, dropped, .. } = due;
+        let Standing::Ended(TerminalDecision::Dropped { end_position }) = current else {
+            return Err(terminal_unsettled(db));
+        };
+        let evidence = self.heads.selected_drop(db, version).await?;
+        if !terminal_step::quarantined_drop_scope_matches(
+            matches!(scope, DropScope::Quarantined { .. }),
+            matches!(&evidence, DropEvidence::Named { scope: selected, .. } if selected == scope),
+        ) {
+            return Err(Anomaly::ended());
+        }
+        let outcome = Self::drop_outcome(db, name, &evidence, end_position)?;
+        self.finish_standing_seal_locked(tenancy, version, end_position, &dropped, super::drop_projections(db, evidence)).await?;
+        Ok(Told::Finished(outcome))
+    }
+
+    async fn check_drop(&self, db: Db, order: &DropOrder<'_>, under_restore: bool, due: DropDue) -> Result<DropReply> {
+        use drop_run::Told;
+        let DropOrder { name, record, scope, lost } = order;
+        let DropDue { version, lsn, current, damaged, dropped } = due;
+        let (record, scope, lost) = (record.clone(), *scope, lost.clone());
+        self.require_listed(db, &record.basis).await?;
+        self.retain_completed_resume(db, &current).await?;
+        current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
+            .map_err(|refusal| refusal.into_anomaly())?;
+        let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
+        let evidence = DropEvidence::Named { name: (*name).clone(), record, scope };
+        Ok(Told::Checked(Box::new(SealPlan::for_drop(
+            &standing,
+            dropped,
+            if under_restore {
+                SealOp::DropUnderRestore { expected_version: version, evidence, lost, damaged }
+            } else {
+                SealOp::Drop { expected_version: version, standing: current, evidence }
             },
-        })
+            next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
+        ))))
+    }
+
+    async fn seal_drop(&self, db: Db, tenancy: &Tenancy, name: &DatabaseName, plan: SealPlan<SealOp>) -> Result<DropReply> {
+        use drop_run::Told;
+        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
+            SealOutcome::Sealed { version, lsn, .. } =>
+                Ok(Told::Sealed(Self::drop_outcome(db, name, &self.heads.selected_drop(db, version).await?, lsn)?)),
+            SealOutcome::Equivocated(_) => Err(quarantined_during("drop")),
+        }
     }
 
     /// Refuses the drop of `db` unless it is the database that the owner of the holds listed, or continues it. A database
@@ -574,10 +599,10 @@ impl LifecycleActs {
     /// Carries out one act of the loss of `db` that `declaration` states. An error says nothing of whether a write landed.
     async fn loss_act(
         &self, db: Db, declaration: &Declaration<'_>, act: loss_run::Act<LossChecked, LossBorn>,
-    ) -> Result<loss_run::Told<LossChecked, LossBorn, LifecycleOutcome, Anomaly>> {
+    ) -> Result<LossReply> {
         use loss_run::{Act, Told};
-        let Declaration { name, successor_name, successor, window, evidence, stated, custody_edep, end_position, current } = declaration;
-        let (successor, window, custody_edep, end_position) = (*successor, *window, *custody_edep, *end_position);
+        let Declaration { successor, evidence, end_position, current, .. } = declaration;
+        let (successor, end_position) = (*successor, *end_position);
         Ok(match act {
             Act::Finish { version, end, .. } => {
                 let order = self.finish_sealed_loss(db, version, end).await?;
@@ -593,56 +618,67 @@ impl LifecycleActs {
                 self.heads.admit_loss(db, over, successor, evidence).await?;
                 Told::Checked(LossChecked { after, source })
             }
-            Act::Birth { over, checked: LossChecked { after, source }, .. } => {
-                let origin = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value;
-                let (terms, seed) = self.records.birth_terms(&self.cell, db).await?;
-                let named = NamedRecord {
-                    succeeds: Some(db),
-                    succeeds_at: Some(over),
-                    ordering: origin.ordering, custody: origin.custody,
-                    birth_access: Some(self.inherited_tenant_access(db).await?),
-                    audience_seed: Some(seed),
-                    ..NamedRecord::new(successor_name.as_str(), terms.statement)
-                };
-                // A successor whose loss is refused is given up. Its birth declares nothing lost.
-                let born = crate::lifecycle::aside(self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again)).await?;
-                Told::Born(LossBorn { after, born })
-            }
-            // A declared loss introduces no predecessor dues. Its previous report remains
-            // in force until End, so planning the seal needs no read from the lost segment.
-            Act::Seal { over, born: LossBorn { after, born }, .. } => {
-                let plan = SealPlan::unbracketed(
-                    SealOp::DeclareLost {
-                        expected_version: over, end_position,
-                        order: Box::new(LossOrder {
-                            name: (*name).clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
-                            evidence: evidence.clone(), stated: stated.clone(), born: born.clone(),
-                        }),
-                    },
-                    after,
-                    next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
-                );
-                match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
-                    SealOutcome::Sealed { lsn, .. } => {
-                        // The End landed, so no failure from here on may say that it did not.
-                        self.publish_standing(successor, None).await.map_err(|why| Anomaly::from_code(
-                            rtdb_cell_registers::errors::ACT_OUTCOME,
-                            format!("{db} was declared lost, and its successor is not published yet ({}); retry", why.code.name),
-                        ))?;
-                        Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born))
-                    }
-                    SealOutcome::Equivocated(_) => return Err(quarantined_during("declared loss")),
-                }
-            }
+            Act::Birth { over, checked, .. } => return self.birth_loss_successor(db, declaration, over, checked).await,
+            Act::Seal { over, born, .. } => return self.seal_loss(db, declaration, over, born).await,
             Act::Read => {
                 let (version, _, standing) = self.heads.read_standing(db).await?;
                 Told::Stands(found_lost(db, version, &standing))
             }
             Act::GiveUp => {
-                let _ = crate::lifecycle::aside(self.end_unbound(successor)).await;
+                drop(crate::lifecycle::aside(self.end_unbound(successor)).await);
                 Told::GivenUp
             }
         })
+    }
+
+    async fn birth_loss_successor(&self, db: Db, declaration: &Declaration<'_>, over: u64, checked: LossChecked) -> Result<LossReply> {
+        use loss_run::Told;
+        let Declaration { successor_name, successor, window, evidence, custody_edep, .. } = declaration;
+        let (successor, window, custody_edep) = (*successor, *window, *custody_edep);
+        let LossChecked { after, source } = checked;
+        let origin = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value;
+        let (terms, seed) = self.records.birth_terms(&self.cell, db).await?;
+        let named = NamedRecord {
+            succeeds: Some(db),
+            succeeds_at: Some(over),
+            ordering: origin.ordering, custody: origin.custody,
+            birth_access: Some(self.inherited_tenant_access(db).await?),
+            audience_seed: Some(seed),
+            ..NamedRecord::new(successor_name.as_str(), terms.statement)
+        };
+        // A successor whose loss is refused is given up. Its birth declares nothing lost.
+        let born = crate::lifecycle::aside(self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again)).await?;
+        Ok(Told::Born(LossBorn { after, born }))
+    }
+
+    // A declared loss introduces no predecessor dues and needs no read from the lost segment.
+    async fn seal_loss(&self, db: Db, declaration: &Declaration<'_>, over: u64, born: LossBorn) -> Result<LossReply> {
+        use loss_run::Told;
+        let Declaration { name, successor_name, successor, window, evidence, stated, custody_edep, end_position, .. } = declaration;
+        let (successor, window, custody_edep, end_position) = (*successor, *window, *custody_edep, *end_position);
+        let LossBorn { after, born } = born;
+        let plan = SealPlan::unbracketed(
+            SealOp::DeclareLost {
+                expected_version: over, end_position,
+                order: Box::new(LossOrder {
+                    name: (*name).clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
+                    evidence: evidence.clone(), stated: stated.clone(), born: born.clone(),
+                }),
+            },
+            after,
+            next_u64(over, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?,
+        );
+        match self.execute_seal_plan(db, plan, succession_records(name, db, successor, &born)).await? {
+            SealOutcome::Sealed { lsn, .. } => {
+                // The End landed, so no failure from here on may say that it did not.
+                self.publish_standing(successor, None).await.map_err(|why| Anomaly::from_code(
+                    rtdb_cell_registers::errors::ACT_OUTCOME,
+                    format!("{db} was declared lost, and its successor is not published yet ({}); retry", why.code.name),
+                ))?;
+                Ok(Told::Sealed(loss_outcome(&self.pool, db, successor, lsn, born)))
+            }
+            SealOutcome::Equivocated(_) => Err(quarantined_during("declared loss")),
+        }
     }
 
     /// The standing a declared loss is judged over. Only a head that a pending restore hides costs the call the database's
@@ -988,59 +1024,81 @@ impl LifecycleActs {
 
     async fn unbound_act(
         &self, db: Db, tenancy: &Tenancy, act: unbound_run::Act<NamedRecord, AwaitingCaller, super::HeadView>,
-    ) -> Result<unbound_run::Told<NamedRecord, AwaitingCaller, super::HeadView, Anomaly>> {
-        use unbound_run::{Act, Found, Told};
-        Ok(match act {
-            Act::Record => Told::Recorded(self.unbound_owner(db).await?),
-            // The attempt can have stopped between the name and the publication, or before it gave the name back.
-            Act::Publish(named) => {
+    ) -> Result<UnboundReply> {
+        use terminal_w50_step::Action;
+        use unbound_run::Told;
+        Ok(match terminal_w50_step::action(act) {
+            Action::Observe(read) => return self.observe_unbound(db, read).await,
+            Action::Publish(named) => {
                 self.publish_standing(db, named.name.as_deref()).await?;
                 Told::Published
             }
-            Act::Arm => {
+            Action::Arm => {
                 self.heads.arm_unborn_disposal(db).await?;
                 Told::Armed
             }
-            Act::Loss(named) => {
-                let loss = self.loss_onto(db, named.as_ref()).await?;
-                Told::Loss(named, loss)
-            }
-            Act::Caller(named) => Told::Caller(self.awaiting_caller(db, &named).await?),
-            Act::Head => Told::Head(match self.heads.head_view(db).await {
-                Ok(None) => Found::Unborn,
-                Ok(Some(view)) if matches!(view.standing, Standing::Ended(_)) => Found::Ended(view),
-                Ok(Some(view)) if view.standing.is_unbound() => Found::Unpublished(view),
-                Ok(Some(_)) => Found::Published,
-                Err(error) if error.is_gone() => Found::Gone(error),
-                Err(error) => return Err(error),
-            }),
-            Act::Time => Told::Time(if self.births_open().await? {
-                Some(self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros())
-            } else {
-                None
-            }),
-            // The expiry of a fork is itself a record, and its caller waits for a final answer.
-            Act::Began => Told::Began(
-                self.heads.birth_began(db).await?,
-            ),
-            Act::Fence => match self.fence_unborn(db, &NamedRecord::of_fence()).await? {
-                super::AbandonedUnborn::Retired => Told::Fenced,
-                super::AbandonedUnborn::Occupied => Told::Occupied,
-            },
-            Act::Finish(view) => {
-                if let Standing::Ended(decision) = &view.standing {
-                    self.finish_unbound_drop_locked(db, &view, decision).await?;
-                }
-                Told::Finished
-            }
-            Act::Name(caller, view) => {
-                if self.finish_birth_locked(db, &caller.name, &view).await? { Told::Named } else { Told::Unnamed(view) }
-            }
-            Act::End(view) => {
+            Action::Fence => return self.fence_unbound_id(db).await,
+            Action::Finish(view) => return self.finish_unbound_head(db, view).await,
+            Action::Name(caller, view) => return self.name_unbound_head(db, caller, view).await,
+            Action::End(view) => {
                 self.drop_unbound_locked(db, tenancy, view).await?;
                 Told::Ended
             }
         })
+    }
+
+    async fn observe_unbound(&self, db: Db, read: terminal_w50_step::Observation<NamedRecord>) -> Result<UnboundReply> {
+        use terminal_w50_step::Observation;
+        use unbound_run::Told;
+        Ok(match read {
+            Observation::Record => Told::Recorded(self.unbound_owner(db).await?),
+            Observation::Loss(named) => {
+                let loss = self.loss_onto(db, named.as_ref()).await?;
+                Told::Loss(named, loss)
+            }
+            Observation::Caller(named) => Told::Caller(self.awaiting_caller(db, &named).await?),
+            Observation::Head => Told::Head(self.unbound_head(db).await?),
+            Observation::Time => Told::Time(if self.births_open().await? {
+                Some(self.heads.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros())
+            } else {
+                None
+            }),
+            Observation::Began => Told::Began(self.heads.birth_began(db).await?),
+        })
+    }
+
+    async fn unbound_head(&self, db: Db) -> Result<unbound_run::Found<super::HeadView, Anomaly>> {
+        use unbound_run::Found;
+        use terminal_w50_step::HeadState;
+        match self.heads.head_view(db).await {
+            Ok(None) => Ok(Found::Unborn),
+            Ok(Some(view)) => Ok(match terminal_w50_step::head_state(view.standing.is_ended(), view.standing.is_unbound()) {
+                HeadState::Ended => Found::Ended(view),
+                HeadState::Unpublished => Found::Unpublished(view),
+                HeadState::Published => Found::Published,
+            }),
+            Err(error) if error.is_gone() => Ok(Found::Gone(error)),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn fence_unbound_id(&self, db: Db) -> Result<UnboundReply> {
+        Ok(match self.fence_unborn(db, &NamedRecord::of_fence()).await? {
+            super::AbandonedUnborn::Retired => unbound_run::Told::Fenced,
+            super::AbandonedUnborn::Occupied => unbound_run::Told::Occupied,
+        })
+    }
+
+    async fn finish_unbound_head(&self, db: Db, view: super::HeadView) -> Result<UnboundReply> {
+        if let Standing::Ended(decision) = &view.standing {
+            self.finish_unbound_drop_locked(db, &view, decision).await?;
+        }
+        Ok(unbound_run::Told::Finished)
+    }
+
+    async fn name_unbound_head(&self, db: Db, caller: AwaitingCaller, view: super::HeadView) -> Result<UnboundReply> {
+        use unbound_run::Told;
+        Ok(if self.finish_birth_locked(db, &caller.name, &view).await? { Told::Named } else { Told::Unnamed(view) })
     }
 
     /// Who has the id of `db`, by its birth record, the name of that record and the disposition of a reserved fork.

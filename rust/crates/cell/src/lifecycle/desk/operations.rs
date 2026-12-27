@@ -3,6 +3,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operations_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations_w29_step;
 
 use rtdb_value::error::public;
@@ -207,18 +209,9 @@ impl LifecycleDesk {
                     MoveReservation::Selected(selected) => {
                         let authority = MoveAuthority::Route(selected);
                         // The recovery of the moves takes a selected one to its end, whatever fails here.
-                        let carried: AfterApply<LifecycleOutcome> = async {
-                            match self.carry_move(pool, name_ref.clone(), database, to, &authority, judge, budget).await {
-                                Ok(outcome) => Ok(outcome),
-                                Err(error) => {
-                                    let key = self.records.receipt_key(pool, receipt)?;
-                                    let recorded = self.records.receipts().read(&key).await?
-                                        .filter(|record| record.value.request_fingerprint == fingerprint)
-                                        .and_then(|record| record.value.outcome);
-                                    Ok(recorded.ok_or(error)?)
-                                }
-                            }
-                        }.await;
+                        let carried = self.carry_reserved_move(
+                            pool, name_ref, database, to, &authority, judge, budget, receipt, fingerprint,
+                        ).await;
                         Ok(carried?)
                     }
                     MoveReservation::Lost => Ok(LifecycleOutcome::Refused {
@@ -228,6 +221,33 @@ impl LifecycleDesk {
                 }
             },
         ).await.map_err(Anomaly::from);
+        self.finish_judged_move(settlement, judge, pool, name, to, database, generation, receipt, order, now_millis, fingerprint, budget).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn carry_reserved_move(
+        &self, pool: &Pool, name_ref: &Option<DatabaseName>, database: Db, to: &Pool, authority: &MoveAuthority,
+        judge: Judge, budget: &DispatchBudget, receipt: &ReceiptKey, fingerprint: [u8; 32],
+    ) -> AfterApply<LifecycleOutcome> {
+        match self.carry_move(pool, name_ref.clone(), database, to, authority, judge, budget).await {
+            Ok(outcome) => Ok(outcome),
+            Err(error) => {
+                let key = self.records.receipt_key(pool, receipt)?;
+                let recorded = self.records.receipts().read(&key).await?.and_then(|record| {
+                    operations_w50_step::recorded_move(record.value.request_fingerprint == fingerprint, record.value.outcome)
+                });
+                Ok(recorded.ok_or(error)?)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn finish_judged_move(
+        &self, settlement: Result<LifecycleOutcome>, judge: Judge, pool: &Pool, name: Option<DatabaseName>, to: &Pool,
+        database: Db, generation: RouteGeneration, receipt: &ReceiptKey, order: &Relocation,
+        now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
+    ) -> Result<LifecycleOutcome> {
+        let name_ref = &name;
         let outcome = match settlement {
             Ok(outcome) => outcome,
             Err(error) if error.code == rtdb_cell_registers::errors::RECEIPT_EXPIRED => {
@@ -416,14 +436,7 @@ impl LifecycleDesk {
                 Some(admission) => RouteTold::Published(admission),
                 None => RouteTold::Over,
             },
-            RouteAct::Mark(admission) => {
-                let authority = MoveAuthority::Route(admission);
-                let act = LifecycleAct::MarkMoved { name: name.cloned(), db, to_pool: to.clone(), authority };
-                match self.dispatcher.dispatch(source, act, budget).await? {
-                    LifecycleOutcome::MoveMarked { database, to_pool } if operations_w29_step::confirms_move(database == db, to_pool == *to) => RouteTold::Marked,
-                    _ => RouteTold::Odd,
-                }
-            }
+            RouteAct::Mark(admission) => return self.mark_published_move(source, name, db, to, admission, budget).await,
             RouteAct::Ask => {
                 if self.records.holds_move_reservation(&self.cell, db, order).await? { RouteTold::Held } else { RouteTold::Over }
             }
@@ -435,6 +448,17 @@ impl LifecycleDesk {
                 self.records.abort_admitted_move(&self.cell, db, source, order).await?;
                 RouteTold::Aborted
             }
+        })
+    }
+
+    async fn mark_published_move(
+        &self, source: &Pool, name: Option<&DatabaseName>, db: Db, to: &Pool, admission: RouteMoveAdmission, budget: &DispatchBudget,
+    ) -> Result<RouteTold<RouteMoveAdmission, Anomaly>> {
+        let authority = MoveAuthority::Route(admission);
+        let act = LifecycleAct::MarkMoved { name: name.cloned(), db, to_pool: to.clone(), authority };
+        Ok(match self.dispatcher.dispatch(source, act, budget).await? {
+            LifecycleOutcome::MoveMarked { database, to_pool } if operations_w29_step::confirms_move(database == db, to_pool == *to) => RouteTold::Marked,
+            _ => RouteTold::Odd,
         })
     }
 

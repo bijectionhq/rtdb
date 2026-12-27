@@ -37,6 +37,9 @@ use rtdb_cell_registers::records::{
 use rtdb_writer::WriterAdmission;
 use rtdb_cell_registers::standing::Standing;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_heads_w50_step;
+
 #[path = "node_heads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_heads_step;
@@ -188,130 +191,7 @@ impl HeadAuthority for NodeHeads {
             SealOp::CommitStanding { expected_version, next_standing } => {
                 Ok(self.heads.commit_standing(db, expected_version, &next_standing).await?)
             }
-            seat @ SealOp::Seat { .. } => Ok(self.apply_seal_again(db, seat, &mut KeptLook::default()).await?),
-            SealOp::Park { expected_version, standing } => {
-                let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
-                Ok(parked.sealed())
-            }
-            SealOp::Suspend { expected_version, identity } => {
-                let parked = self.seats.park_suspended(db, expected_version, identity).await?;
-                Ok(parked.sealed())
-            }
-            SealOp::Drop { expected_version, standing, mut evidence } => {
-                let ledgers = LedgerReads::of(self.seats.opener());
-                let (expected_version, standing) = if standing.is_quarantined() {
-                    (expected_version, standing)
-                } else {
-                    // Asked before the mark, since after it no caller can resume the database and deliver them. An order whose
-                    // suspension carries the mark already goes on.
-                    if waits_for_counters(&evidence) && !standing.is_relied_on()
-                        && self.owed_counters(db, expected_version, ledgers).await.map_err(|error| counters_unread(db, error))?.is_some_and(|owed| owed != 0)
-                    {
-                        return Err(counters_pending(db).into());
-                    }
-                    self.heads.rely_for_drop(db, expected_version, &evidence, ledgers).await?
-                };
-                // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
-                // End is checked and the masking mark is closed.
-                if !standing.is_quarantined() {
-                    // The due that this Drop reported can be an old one that ended before the mark. The mark needs one.
-                    self.seats.arm_disposal(db).await?;
-                    self.seats.require_hold_drained(db).await?;
-                }
-                let place = self.seats.locate(db).await?.map(|(_, place)| place);
-                let version = if standing.is_quarantined() {
-                    // Park would replay the disputed history and replace the selected revision.
-                    expected_version
-                } else {
-                    let parked = if matches!(place, Some(Place::Here)) {
-                        self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await
-                            .map(|parked| parked.head.version.0)
-                    } else {
-                        self.parked_version(db, expected_version).await
-                    };
-                    match parked {
-                        Ok(version) => {
-                            // Without a suspension a writer can have added one until the park. A suspended database was asked
-                            // before its mark, and is not refused after it. Then the count is only reported.
-                            let refuses = waits_for_counters(&evidence)
-                                && matches!(standing.writer_admission(), WriterAdmission::Serving { .. });
-                            if let super::acts::DropEvidence::Named { record, .. } = &mut evidence {
-                                record.counters.lost = match self.owed_counters(db, version, ledgers).await {
-                                    Ok(Some(owed)) if refuses && owed != 0 => return Err(counters_pending(db).into()),
-                                    Ok(owed) => owed,
-                                    Err(error) if refuses => return Err(counters_unread(db, error).into()),
-                                    Err(error) => {
-                                        tracing::warn!(database = %db, code = %error.code.name, "A database is dropped without a count of the owner counters that it owed");
-                                        None
-                                    }
-                                };
-                            }
-                            version
-                        }
-                        Err(error) => {
-                            // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
-                            // ledger that lost an entry or lists a damaged one. That has the code of whatever damaged it, so the
-                            // ledger is asked. A ledger that cannot be asked keeps the writer.
-                            let held = self.seats.held(db).is_some();
-                            let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code)
-                                || self.heads.never_parks(db, expected_version, ledgers, &evidence).await.unwrap_or(false);
-                            let ends_from_hot = self.heads.ends_from_hot(db, expected_version, &evidence, ledgers).await.unwrap_or(false);
-                            let writer = match place { Some(Place::Writer(writer)) => Some(writer), _ => None };
-                            let permit = match (after_failed_park(held, lasting, ends_from_hot, writer.is_some()), writer) {
-                                // Another node's writer can park until its own advertisement proves it gone: the Drop goes to
-                                // that node.
-                                (AfterFailedPark::ProveWriterGone, Some(writer)) => {
-                                    self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
-                                        .ok_or_else(|| written_elsewhere(db))?
-                                }
-                                (AfterFailedPark::EndFromHot, _) => Permit::Own,
-                                (AfterFailedPark::Refuse | AfterFailedPark::ProveWriterGone, _) => return Err(error.into()),
-                            };
-                            // No roll, wake or takeover can give this head a segment to park from.
-                            self.seats.release(db).await;
-                            // The next order is issued over an epoch that committed nothing. A crash after this seal loses only
-                            // the answer: a retry finds the epoch empty, seals nothing and is told the same epoch.
-                            if self.heads.needs_empty_epoch(db, expected_version, &evidence, ledgers).await? {
-                                let epoch = self.seats.seal_unopened(db, expected_version, permit, &standing).await?;
-                                return Err(self.heads.order_precedes_commits(db, epoch).into());
-                            }
-                            expected_version
-                        }
-                    }
-                };
-                let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-                let successor = next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?;
-                self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
-                Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
-            }
-            SealOp::DropUnderRestore { expected_version, evidence, lost, damaged } => {
-                self.seats.require_hold_drained(db).await?;
-                Ok(self.heads.drop_under_restore(
-                    db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref(), damaged.as_deref(),
-                ).await?)
-            }
-            SealOp::End { expected_version, decision } => {
-                self.seats.require_hold_drained(db).await?;
-                self.seats.require_parked_home_history(db, expected_version).await?;
-                Ok(self.heads.end_parked(db, expected_version, &decision).await?)
-            }
-            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, custody_edep, source } => {
-                require_source(source, db)?;
-                let version = self.parked_for_restore(db, expected_version).await?;
-                let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
-                Ok(self.seats.restore(db, version, target, admitted, retry_digest, custody_edep).await?)
-            }
-            SealOp::PrepareMove { to_pool, authority } => {
-                Ok(self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await?)
-            }
-            SealOp::RefuseMove { to_pool, authority } => Ok(self.heads.refuse_move(db, &to_pool, &authority).await?),
-            SealOp::Adopt { expected_version, from_pool, authority } => {
-                Ok(self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?)
-            }
-            SealOp::DeclareLost { expected_version, order, .. } => {
-                Ok(self.seats.declare_lost(db, expected_version, order).await
-                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))?)
-            }
+            other => self.apply_writer_seal(db, other).await,
         }
     }
 
@@ -552,5 +432,177 @@ impl HeadAuthority for NodeHeads {
 
     async fn fence_for_move(&self, db: Db, target: crate::lifecycle::acts::MoveFenceTarget) -> Result<Option<Handed>> {
         self.seats.fence_for_move(db, target).await
+    }
+}
+
+impl NodeHeads {
+    async fn apply_writer_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed> {
+        match op {
+            seat @ SealOp::Seat { .. } => Ok(self.apply_seal_again(db, seat, &mut KeptLook::default()).await?),
+            SealOp::Park { expected_version, standing } => {
+                let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
+                Ok(parked.sealed())
+            }
+            SealOp::Suspend { expected_version, identity } => {
+                let parked = self.seats.park_suspended(db, expected_version, identity).await?;
+                Ok(parked.sealed())
+            }
+            SealOp::PrepareMove { to_pool, authority } => {
+                Ok(self.seats.prepare_pool_move(db, &to_pool, authority, Arc::clone(&self.pools)).await?)
+            }
+            SealOp::RefuseMove { to_pool, authority } => Ok(self.heads.refuse_move(db, &to_pool, &authority).await?),
+            SealOp::Adopt { expected_version, from_pool, authority } => {
+                Ok(self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?)
+            }
+            other => self.apply_disposition(db, other).await,
+        }
+    }
+
+    async fn apply_disposition(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed> {
+        match op {
+            SealOp::Drop { expected_version, standing, evidence } => {
+                self.seal_drop(db, expected_version, standing, evidence).await
+            }
+            SealOp::DropUnderRestore { expected_version, evidence, lost, damaged } => {
+                self.seats.require_hold_drained(db).await?;
+                Ok(self.heads.drop_under_restore(
+                    db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref(), damaged.as_deref(),
+                ).await?)
+            }
+            SealOp::End { expected_version, decision } => {
+                self.seats.require_hold_drained(db).await?;
+                self.seats.require_parked_home_history(db, expected_version).await?;
+                Ok(self.heads.end_parked(db, expected_version, &decision).await?)
+            }
+            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, custody_edep, source } => {
+                require_source(source, db)?;
+                let version = self.parked_for_restore(db, expected_version).await?;
+                let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
+                Ok(self.seats.restore(db, version, target, admitted, retry_digest, custody_edep).await?)
+            }
+            SealOp::DeclareLost { expected_version, order, .. } => {
+                Ok(self.seats.declare_lost(db, expected_version, order).await
+                    .inspect_err(|refused| self.seats.report_refused_loss(db, refused))?)
+            }
+            SealOp::RecordQuarantine { .. } | SealOp::BeginResume { .. } | SealOp::FinishResume { .. }
+            | SealOp::WithdrawResume { .. } | SealOp::CommitStanding { .. } | SealOp::Seat { .. }
+            | SealOp::Park { .. } | SealOp::Suspend { .. } | SealOp::PrepareMove { .. }
+            | SealOp::RefuseMove { .. } | SealOp::Adopt { .. } => unreachable!("already dispatched"),
+        }
+    }
+
+    async fn seal_drop(
+        &self, db: Db, expected_version: u64, standing: Standing, mut evidence: super::acts::DropEvidence,
+    ) -> std::result::Result<SealOutcome, Unsealed> {
+        let ledgers = LedgerReads::of(self.seats.opener());
+        let (expected_version, standing) = if standing.is_quarantined() {
+            (expected_version, standing)
+        } else {
+            // Asked before the mark, since after it no caller can resume the database and deliver them. An order whose
+            // suspension carries the mark already goes on.
+            if node_heads_w50_step::before_mark(waits_for_counters(&evidence), standing.is_relied_on())
+                && self.owed_counters(db, expected_version, ledgers).await.map_err(|error| counters_unread(db, error))?.is_some_and(|owed| owed != 0)
+            {
+                return Err(counters_pending(db).into());
+            }
+            self.heads.rely_for_drop(db, expected_version, &evidence, ledgers).await?
+        };
+        // A quarantined database has no writer that could drain its instances. Its disposal removes them, once the
+        // End is checked and the masking mark is closed.
+        if !standing.is_quarantined() {
+            // The due that this Drop reported can be an old one that ended before the mark. The mark needs one.
+            self.seats.arm_disposal(db).await?;
+            self.seats.require_hold_drained(db).await?;
+        }
+        let place = self.seats.locate(db).await?.map(|(_, place)| place);
+        let version = if standing.is_quarantined() {
+            // Park would replay the disputed history and replace the selected revision.
+            expected_version
+        } else {
+            self.park_for_drop(db, expected_version, standing, place, &mut evidence, ledgers).await?
+        };
+        let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
+        let successor = next_u64(version, || rtdb_log::log_error(logkeeper_proto::Cause::Exhausted))?;
+        self.seats.report_due(db, ReportPosition::cover(successor), &due).await?;
+        Ok(self.heads.drop_selected(db, version, evidence, ledgers).await?)
+    }
+
+    async fn park_for_drop(
+        &self, db: Db, expected_version: u64, standing: Standing, place: Option<Place>,
+        evidence: &mut super::acts::DropEvidence, ledgers: LedgerReads<'_>,
+    ) -> Result<u64> {
+        let parked = if matches!(place, Some(Place::Here)) {
+            self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await
+                .map(|parked| parked.head.version.0)
+        } else {
+            self.parked_version(db, expected_version).await
+        };
+        match parked {
+            Ok(version) => {
+                // A suspended database was asked before its mark. After the park its count is only reported.
+                let refuses = node_heads_w50_step::after_park(
+                    waits_for_counters(evidence), matches!(standing.writer_admission(), WriterAdmission::Serving { .. }),
+                );
+                if let super::acts::DropEvidence::Named { record, .. } = evidence {
+                    record.counters.lost = self.drop_counters(db, version, ledgers, refuses).await?;
+                }
+                Ok(version)
+            }
+            Err(error) => {
+                let permit = self.hot_drop_permit(db, expected_version, place, evidence, ledgers, error).await?;
+                // No roll, wake or takeover can give this head a segment to park from.
+                self.seats.release(db).await;
+                // The next order is issued over an epoch that committed nothing. A crash after this seal loses only
+                // the answer: a retry finds the epoch empty, seals nothing and is told the same epoch.
+                if self.heads.needs_empty_epoch(db, expected_version, evidence, ledgers).await? {
+                    let epoch = self.seats.seal_unopened(db, expected_version, permit, &standing).await?;
+                    return Err(self.heads.order_precedes_commits(db, epoch));
+                }
+                Ok(expected_version)
+            }
+        }
+    }
+
+    async fn drop_counters(&self, db: Db, version: u64, ledgers: LedgerReads<'_>, refuses: bool) -> Result<Option<u64>> {
+        match self.owed_counters(db, version, ledgers).await {
+            Ok(Some(owed)) if refuses && owed != 0 => Err(counters_pending(db)),
+            Ok(owed) => Ok(owed),
+            Err(error) if refuses => Err(counters_unread(db, error)),
+            Err(error) => {
+                tracing::warn!(database = %db, code = %error.code.name, "A database is dropped without a count of the owner counters that it owed");
+                Ok(None)
+            }
+        }
+    }
+
+    async fn hot_drop_permit(
+        &self, db: Db, expected_version: u64, place: Option<Place>, evidence: &super::acts::DropEvidence,
+        ledgers: LedgerReads<'_>, error: Anomaly,
+    ) -> Result<Permit> {
+        // A writer still held can park on a retry, unless it needs a roll and none fits, or its park reads a
+        // ledger that lost an entry or lists a damaged one. That has the code of whatever damaged it, so the
+        // ledger is asked. A ledger that cannot be asked keeps the writer.
+        let held = self.seats.held(db).is_some();
+        let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code)
+            || self.heads.never_parks(db, expected_version, ledgers, evidence).await.unwrap_or(false);
+        let ends_from_hot = self.heads.ends_from_hot(db, expected_version, evidence, ledgers).await.unwrap_or(false);
+        self.require_drop_permit(db, expected_version, place, (held, lasting, ends_from_hot), error).await
+    }
+
+    async fn require_drop_permit(
+        &self, db: Db, expected_version: u64, place: Option<Place>, (held, lasting, ends_from_hot): (bool, bool, bool),
+        error: Anomaly,
+    ) -> Result<Permit> {
+        let writer = match place { Some(Place::Writer(writer)) => Some(writer), _ => None };
+        Ok(match (after_failed_park(held, lasting, ends_from_hot, writer.is_some()), writer) {
+            // Another node's writer can park until its own advertisement proves it gone: the Drop goes to
+            // that node.
+            (AfterFailedPark::ProveWriterGone, Some(writer)) => {
+                self.seats.writer_gone(db, expected_version, writer, self.wall.as_ref()).await?
+                    .ok_or_else(|| written_elsewhere(db))?
+            }
+            (AfterFailedPark::EndFromHot, _) => Permit::Own,
+            (AfterFailedPark::Refuse | AfterFailedPark::ProveWriterGone, _) => return Err(error),
+        })
     }
 }

@@ -101,7 +101,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && !crate::erasure::unit_mask_columns\\(erasures, &key\\.table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "published epochs cannot substitute for sections when they lack the unit or historical mask": "let Some\\(epochs\\) = admitted_text_epochs\\(head, erasures, key, place, system_time, at\\) else \\{\\s*return Ok\\(None\\);\\s*\\};[\\s\\S]*?fn admitted_text_epochs\\b[^{]*\\{\\s*if !head\\.meta\\.admits_text_statistics\\(&key\\.table, erasures\\) \\{\\s*return None;\\s*\\}\\s*if masks_text_statistics\\(erasures, key, system_time, at\\) \\|\\| named_erase_after_cut\\(head, erasures, key, at\\) \\{\\s*return None;\\s*\\}[\\s\\S]*?fn masks_text_statistics\\([^{]*\\{\\s*(?://[^\\n]*\\n\\s*)*if erasures\\.has_inherited_unit_masks\\(\\) && !crate::erasure::unit_mask_columns\\(erasures, &key\\.table\\)\\.is_empty\\(\\) \\{\\s*return true;\\s*\\}\\s*erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {
@@ -247,7 +247,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(\\s*&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+\\|stored\\|\\s+units\\.hold_to_page\\(site\\.table,\\s+stored,\\s+closes,\\s+memory\\),\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory,?\\s*\\)\\.inspect_err\\(\\|error\\|\\s+\\{[\\s\\S]*?\\}\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
+        "the erase pass patches each block through the erase's own subject slots": "let \\(rebuilt, pages\\) = self\\.patch_arrow\\(site, subjects, closed, source, sealing, issuer, position,\\s*length, metadata_bytes, basis, &mut units, leaves, &mut next_overlay\\)\\.await\\?;[\\s\\S]*?let Some\\(block\\) = self\\.patch_block\\(site, subjects, closed, issuer, units, &directory, &decoder,\\s*block, range, &basis\\.blooming\\)\\.await\\? else \\{ continue \\};[\\s\\S]*?let slot = \\|iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64\\| \\{\\s*subjects\\.slot\\(site\\.table, iid, system_from, version, ordinal\\)\\s*\\};\\s*patch_block_slots\\(\\s*decoder, block, bytes, slot, \\|stored\\| units\\.hold_to_page\\(site\\.table, stored, closes, memory\\), blooming\\.contains\\(&block\\),\\s*site\\.seed, memory,\\s*\\)\\.inspect_err\\(\\|error\\| \\{[\\s\\S]*?self\\.storage\\.incidents\\(\\)\\.record\\(outgrown\\.incident\\(\\)\\);\\s*\\}\\)\\s*\\}"
       }
     },
     {
@@ -520,7 +520,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the successor walk names the erase of each patch it follows": "(?s)async fn follow_with\\(.*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);.*?self\\.follow_data\\(file, read, &mut followed, patch_overlay, &mut patched_by\\)\\.await\\?;\\s*Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\).*?async fn follow_data\\(.*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}"
+        "the successor walk names the erase of each patch it follows": "(?s)async\\s+fn\\s+follow_with\\(&self,\\s+file:\\s+&Arc<publication::File>,\\s+read:\\s+ChainRead\\)\\s+->\\s+Result<Option<FollowedFile>>\\s+\\{\\s+let\\s+mut\\s+followed:\\s+Option<publication::File>\\s+=\\s+None;\\s+let\\s+mut\\s+patched_by\\s+=\\s+PatchedBy::new\\(\\);\\s+let\\s+\\(metadata,\\s+patch_overlay\\)\\s+=\\s+self\\.follow_metadata\\(file,\\s+read,\\s+&mut\\s+followed,\\s+&mut\\s+patched_by\\)\\.await\\?;\\s+Self::retain_view\\(&mut\\s+followed,\\s+metadata\\)\\?;\\s+self\\.follow_data\\(file,\\s+read,\\s+&mut\\s+followed,\\s+&mut\\s+patched_by,\\s+patch_overlay\\)\\.await\\?;\\s+Ok\\(followed\\.map\\(\\|file\\|\\s+FollowedFile\\s+\\{\\s+file:\\s+Arc::new\\(file\\),\\s+patched_by\\s+\\}\\)\\)(?>.*?async\\s+fn\\s+follow_metadata\\()(?>.*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);)(?>.*?async\\s+fn\\s+follow_data\\()(?>.*?for\\s+page\\s+in\\s+overlay\\.values\\(\\)\\s+\\{\\s+patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\);\\s+\\})"
       }
     },
     {

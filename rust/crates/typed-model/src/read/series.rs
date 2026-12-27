@@ -27,6 +27,8 @@ mod verdict;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_w50_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use pages::{Named, Pick, Reading, Then};
@@ -256,9 +258,45 @@ pub async fn select_with<S: Seek, A: Admission>(
     Ok(selected)
 }
 
+type Overlays<'a> = BTreeMap<Address, Reduction<&'a Sample>>;
+type Cursor = (Address, i64);
+type ValueRef = ([u8; 32], u64);
+
+struct SeriesRead<'a, V, C> {
+    values: &'a V,
+    time: Timestamp,
+    access: RowAccess<'a>,
+    visibility: Option<&'a str>,
+    closed: C,
+    purpose: Purpose,
+    erasure: AnswerErasure,
+    boundaries: BTreeMap<Address, Vec<i64>>,
+    scratch: u64,
+}
+
+struct FoldWalk<'a> {
+    plan: &'a crate::series_query::Reduction,
+    fold: Option<crate::series_query::Accumulator<'a>>,
+    stream: range::Stream,
+}
+
+struct PageWalk {
+    reading: Reading,
+    turn: pages::Turn,
+    descending: bool,
+    cursor: Option<Cursor>,
+    digest: Option<Sha256>,
+    rows: Vec<AdapterRow>,
+}
+
+enum Visit<'a, 'b> {
+    Fold(&'a mut FoldWalk<'b>),
+    Page(&'a mut PageWalk, &'a mut Option<range::Stream>),
+}
+
 async fn scan<S: Seek, A: Admission>(
     values: &impl Values,
-    query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
+    query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
     closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
 ) -> Result<Selection> {
@@ -266,238 +304,391 @@ async fn scan<S: Seek, A: Admission>(
     // The capture and every replay share this instant, so a sample expired there is in neither. One that expires later
     // still changes the replay at the commit that passes its deadline.
     let time = query.predicate.expiry_instant(time);
-    let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
-        None => None,
-        Some(key) => {
-            let (_, (place, id, at)) = crate::query::series_admission::position(key).ok_or_else(cursor_error)?;
-            if !selects(query, place, id) { return Err(cursor_error()); }
-            Some(((place.to_vec(), id.to_vec()), at))
-        },
+    let cursor = series_cursor(query, after.as_ref(), purpose)?;
+    let mut read = SeriesRead {
+        values, time, access, visibility, closed, purpose, erasure: AnswerErasure::default(),
+        boundaries: BTreeMap::new(), scratch: 0,
     };
-    let mut overlays = BTreeMap::<_, Reduction<&Sample>>::new();
-    let mut erasure = AnswerErasure::default();
-    for edit in &query.staged.instant_series {
-        if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
-            return Err(invalid_predicate("Series edits must belong to the selected table and places"));
-        }
-        if let crate::instant::Op::Put(sample) = &edit.op {
-            if sample.is_erased(&closed) { return Err(invalid_predicate("A staged series unit is closed")); }
-            erasure.add_unit_refs(&sample.units, budget)?;
-        }
-        if selects(query, &edit.place, &edit.series_id) {
-            use crate::workspace::entry_bytes;
-            // The query owns staged samples. Only the address, mask and survivor reference are copied.
-            let held = entry_bytes::<Address, Reduction<&Sample>>() + edit.place.len() + edit.series_id.len()
-                + entry_bytes::<i64, i64>() + entry_bytes::<i64, &Sample>();
-            budget.charge(held as u64)?;
-            overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push_borrowed(&edit.op);
-        }
-    }
+    let overlays = read.overlays(query, budget)?;
     if let Some(plan) = reduction {
+        return read.reduce(query, plan, ids, lower_bound, &overlays, budget).await;
+    }
+    let keys = SeriesKeys { query, ids, prefix: prefix.as_ref() };
+    let page = PageWalk::begin(query, purpose, cursor, *limit, direction);
+    read.scan_page(keys, lower_bound, &overlays, page, budget).await
+}
+
+fn series_cursor(query: &Query, after: Option<&Keyset>, purpose: Purpose) -> Result<Option<Cursor>> {
+    let Some(key) = after.filter(|_| purpose != Purpose::Replay) else { return Ok(None) };
+    let (_, (place, id, at)) = crate::query::series_admission::position(key).ok_or_else(cursor_error)?;
+    if !selects(query, place, id) { return Err(cursor_error()); }
+    Ok(Some(((place.to_vec(), id.to_vec()), at)))
+}
+
+impl<V: Values, C: Fn(&KeyId) -> bool> SeriesRead<'_, V, C> {
+    fn overlays<'q>(&mut self, query: &'q Query, budget: &mut impl Admission) -> Result<Overlays<'q>> {
+        let mut overlays = BTreeMap::<_, Reduction<&Sample>>::new();
+        for edit in &query.staged.instant_series {
+            if edit.table != query.predicate.table || !query.predicate.admits_place(&edit.place) {
+                return Err(invalid_predicate("Series edits must belong to the selected table and places"));
+            }
+            if let crate::instant::Op::Put(sample) = &edit.op {
+                if sample.is_erased(&self.closed) { return Err(invalid_predicate("A staged series unit is closed")); }
+                self.erasure.add_unit_refs(&sample.units, budget)?;
+            }
+            if selects(query, &edit.place, &edit.series_id) {
+                use crate::workspace::entry_bytes;
+                // The query owns staged samples. Only the address, mask and survivor reference are copied.
+                let held = entry_bytes::<Address, Reduction<&Sample>>() + edit.place.len() + edit.series_id.len()
+                    + entry_bytes::<i64, i64>() + entry_bytes::<i64, &Sample>();
+                budget.charge(held as u64)?;
+                overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push_borrowed(&edit.op);
+            }
+        }
+        Ok(overlays)
+    }
+
+    fn boundary(&mut self, key: &Address, at: i64, budget: &mut impl Admission) -> Result<()> {
+        if !self.boundaries.contains_key(key) { budget.charge((160 + key.0.len() + key.1.len()) as u64)?; }
+        self.boundaries.entry(key.clone()).or_default().push(at);
+        Ok(())
+    }
+
+    async fn reduce<S: Seek>(
+        mut self, query: &Query, plan: &crate::series_query::Reduction, ids: &std::collections::BTreeSet<Vec<u8>>,
+        mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>, overlays: &Overlays<'_>, budget: &mut impl Admission,
+    ) -> Result<Selection> {
         let support = plan.check(query)?;
         let place = query.predicate.places.first().ok_or_else(cursor_error)?;
         let id = ids.first().ok_or_else(cursor_error)?;
         let key = (place.clone(), id.clone());
-        let mut source = lower_bound(&key).filter(|(address, _)| *address == key).map(|(_, source)| source);
+        let mut source = exact_source(lower_bound(&key), &key);
         let empty = Reduction::default();
         let overlay = overlays.get(&key).unwrap_or(&empty);
-        let mut stream = range::Stream::default();
-        let mut boundaries = BTreeMap::new();
-        let mut scratch = 0;
         let mut grid = None;
-        let mut fold = if purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
-        let (from, to) = support;
-        // Only the nearest visible frame before the support can cross its left edge.
-        let prior_lo = plan.prior_lo(from);
-        let prior = series_w40_step::prior_end(plan.input == crate::series_query::Input::Frames, prior_lo, from)
-            .map(|hi| (prior_lo, hi, true));
-        let indexed = if purpose == Purpose::Replay && let Some(index) = source.as_ref().and_then(Seek::index) {
-            let predecessor = prior.and_then(|(lo, hi, _)|
-                index.predecessor(overlay, lo, hi, time, access, visibility, place, &closed));
-            if let Some(at) = predecessor {
-                budget.charge((160 + place.len() + id.len()) as u64)?;
-                boundaries.insert(key.clone(), vec![at]);
-            }
-            stream = index.cover(overlay, predecessor.unwrap_or(from), to - 1, time, access, visibility,
-                place, &closed, &mut erasure, budget)?;
-            true
-        } else { false };
-        for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten().filter(|_| !indexed) {
-            while lo <= hi {
-                let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
-                let at = sample.at_micros;
-                if visible(sample, time, access, visibility, place, &closed) {
-                    let reference = values.reference(version, sample)?;
-                    if let Some(accumulator) = &mut fold {
-                        accumulator.visit(reference.map_or(sample.value.len() as u64, |(_, len)| len))?;
-                    }
-                    erasure.add_unit_refs(&sample.units, budget)?;
-                    if purpose != Purpose::Page {
-                        push_evidence(&mut stream, reference, version, sample);
-                        if reverse {
-                            budget.charge((160 + place.len() + id.len()) as u64)?;
-                            boundaries.insert(key.clone(), vec![at]);
-                        }
-                    }
-                    if let Some(accumulator) = &mut fold {
-                        if let Some((id, len)) = reference {
-                            let mut input = Pending::new(budget);
-                            let prefix = values.load_prefix(id, len, &mut input, |first| plan.input.prefix_len(first, len)).await?;
-                            accumulator.push(at, &prefix, &mut *input.parent)?;
-                        } else {
-                            accumulator.push(at, &sample.value, budget)?;
-                        }
-                    }
-                    if reverse { break; }
-                }
-                let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
-                (lo, hi) = rest;
+        let fold = if self.purpose == Purpose::Replay { None } else { Some(plan.begin(&mut grid, support, budget)?) };
+        let (prior, main) = fold_probes(plan, support);
+        let mut walk = FoldWalk { plan, fold, stream: range::Stream::default() };
+        if let Some(index) = source.as_ref().filter(|_| self.purpose == Purpose::Replay).and_then(Seek::index) {
+            walk.stream = self.fold_cover(index, overlay, &key, prior, main, budget)?;
+        } else {
+            for probe in [prior, Some(main)].into_iter().flatten() {
+                self.probe(&mut source, overlay, &key, probe, Visit::Fold(&mut walk), budget).await?;
             }
         }
-        let groups = fold.map(|fold| fold.finish(budget)).transpose()?;
-        budget.release(scratch);
-        let digest = (purpose != Purpose::Page).then(|| {
+        self.finish_fold(walk, key, budget)
+    }
+
+    fn finish_fold(self, walk: FoldWalk<'_>, key: Address, budget: &mut impl Admission) -> Result<Selection> {
+        let groups = walk.fold.map(|fold| fold.finish(budget)).transpose()?;
+        budget.release(self.scratch);
+        let digest = (self.purpose != Purpose::Page).then(|| {
             let mut hash = Sha256::new_with_prefix(b"rtdb.instant.reduction/v1\0");
-            stream.commit(&mut hash, &key);
+            walk.stream.commit(&mut hash, &key);
             hash.finalize().into()
         });
-        return Ok(Selection { rows: Vec::new(), groups, digest, erasure, boundaries, more: false });
+        Ok(Selection { rows: Vec::new(), groups, digest, erasure: self.erasure, boundaries: self.boundaries, more: false })
     }
-    let mut rows = Vec::new();
-    let mut boundaries = BTreeMap::<Address, Vec<i64>>::new();
-    let point = matches!(query.predicate.valid, ValidSelect::At(_) | ValidSelect::Present(_));
-    let domain = if point { b"rtdb.instant.selection/v1\0" } else { b"rtdb.instant.selection/v2\0" };
-    let mut digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(domain));
-    let reading = Reading { recorded: purpose != Purpose::Page, replay: purpose == Purpose::Replay, point, room: effective_limit(*limit) };
-    let mut turn = pages::begun(cursor.is_some());
-    let mut scratch = 0;
-    let first_id = prefix.as_ref().or_else(|| ids.first()).ok_or_else(cursor_error)?;
-    let places = query.predicate.closed_places();
-    let mut lower = (places.and_then(|p| p.first()).cloned().unwrap_or_default(), first_id.clone());
-    if purpose == Purpose::Page && let Some((key, _)) = &cursor { lower = key.clone(); }
-    'keys: loop {
-        let native = lower_bound(&lower);
-        let staged = overlays.range(lower.clone()..).next().map(|(key, _)| key);
-        let (key, mut source) = match (pages::picked(native.as_ref().map(|(key, _)| named(key)), staged.map(named)), native, staged) {
-            (Pick::Stored, Some((key, source)), _) => (key, Some(source)),
-            (Pick::Staged, _, Some(key)) => (key.clone(), None),
-            _ => break,
-        };
-        let (place, id) = &key;
-        if !selects(query, place, id) {
-            if query.predicate.admits_place(place)
-                && let Some(next) = prefix.as_ref().filter(|prefix| pages::waits(id, prefix)).or_else(|| ids.range(id.clone()..).next())
-            {
-                lower = (place.clone(), next.clone());
-            } else {
-                let mut next = after_row(place);
-                if let Some(places) = places {
-                    let Some(place) = places.range(next..).next() else { break };
-                    next = place.clone();
-                }
-                lower = (next, first_id.clone());
-            }
-            continue;
-        }
-        lower = (place.clone(), after_row(id));
-        let empty = Reduction::default();
-        let overlay = overlays.get(&key).unwrap_or(&empty);
-        let (first, second) = window::probes(query.predicate.valid);
-        let descending = !point && matches!(direction, crate::query::SeriesDirection::Descending);
 
-        for (mut lo, mut hi, reverse) in [first, second].into_iter().flatten() {
-            let reverse = reverse || descending;
-            let mut stream = None;
-            if !point && let Some(hash) = &mut digest {
-                if let Some(index) = source.as_ref().and_then(Seek::index) {
-                    let cover = index.cover(overlay, lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?;
-                    cover.commit(hash, &key);
-                    if purpose == Purpose::Replay || turn.more { continue; }
-                } else {
-                    stream = Some(range::Stream::ordered(descending));
-                }
-            }
-            // Even after lookahead, subsequent addresses still contribute evidence.
-            if !point && stream.is_none() && let Some((address, at)) = &cursor {
-                let stood = pages::beside(named(&key), named(address));
-                if descending {
-                    let Some(from) = pages::from_cursor(stood, !*at, !hi) else { continue };
-                    hi = !from;
-                } else {
-                    let Some(from) = pages::from_cursor(stood, *at, lo) else { continue };
-                    lo = from;
-                }
-            }
-            while lo <= hi {
-                let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
-                let at = sample.at_micros;
-                if visible(sample, time, access, visibility, place, &closed) {
-                    let stood = match &cursor {
-                        Some((address, instant)) if !turn.found => pages::beside(named(&key), named(address)).then(if descending { instant.cmp(&at) } else { at.cmp(instant) }),
-                        _ => Ordering::Equal,
-                    };
-                    let (next, deliver, then) = pages::met(reading, turn, stood, stream.is_some());
-                    turn = next;
-                    match then {
-                        Then::Refused => return Err(cursor_error()),
-                        Then::PageEnds => break 'keys,
-                        Then::NextProbe if !point => break,
-                        Then::NextProbe | Then::NextStart => {}
-                    }
-                    if point && purpose != Purpose::Page {
-                        if !boundaries.contains_key(&key) { budget.charge((160 + place.len() + id.len()) as u64)?; }
-                        boundaries.entry(key.clone()).or_default().push(at);
-                    }
-                    if let Some(stream) = &mut stream {
-                        push_evidence(stream, values.reference(version, sample)?, version, sample);
-                        erasure.add_unit_refs(&sample.units, budget)?;
-                    }
-                    if deliver || (point && digest.is_some()) {
-                        let bytes = (512 + place.len() + id.len() + sample.label.len() + sample.value.len()
-                            + sample.units.iter().map(|unit| unit.len() + 64).sum::<usize>()) as u64;
-                        budget.charge(bytes)?;
-                        let reference = values.reference(version, sample)?;
-                        let mut row = sample.clone().into_row(place.clone(), id.clone());
-                        erasure.add_units(&row, budget)?;
-                        if point && let Some(hash) = &mut digest {
-                            budget.charge(bytes)?;
-                            let id = reference.map_or_else(|| <[u8; 32]>::from(Sha256::digest(&sample.value)), |(id, _)| id);
-                            let original = row.columns.insert("value".into(), Value::Binary(id.to_vec()));
-                            bincode::serialize_into(&mut *hash, &(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?;
-                            if let Some(original) = original { row.columns.insert("value".into(), original); }
-                            budget.release(bytes);
-                        }
-                        if deliver {
-                            if let Some((id, len)) = reference {
-                                let extra = values.load_scratch(len);
-                                budget.charge(len.saturating_mul(2).saturating_add(extra))?;
-                                let payload = values.load(id, len).await?;
-                                budget.release(extra);
-                                row.columns.insert("value".into(), Value::Binary(payload.to_vec()));
-                                drop(payload);
-                                budget.release(len);
-                            }
-                            let origin = series_w40_step::committed_at(version.0)
-                                .map_or(AdapterOrigin::Staged, |position| AdapterOrigin::Committed { database: None, position });
-                            rows.push((row, origin));
-                        } else {
-                            drop(row);
-                            budget.release(bytes);
-                        }
-                    }
-                    if point { break; }
-                }
-                let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
-                (lo, hi) = rest;
-            }
-            if let (Some(stream), Some(hash)) = (stream, &mut digest) {
-                stream.commit(hash, &key);
-            }
+    fn fold_cover(
+        &mut self, index: &range::Index, overlay: &Reduction<&Sample>, key: &Address, prior: Option<window::Probe>,
+        (from, last, _): window::Probe, budget: &mut impl Admission,
+    ) -> Result<range::Stream> {
+        let predecessor = prior.and_then(|(lo, hi, _)|
+            index.predecessor(overlay, lo, hi, self.time, self.access, self.visibility, &key.0, &self.closed));
+        if let Some(at) = predecessor { self.boundary(key, at, budget)?; }
+        index.cover(overlay, predecessor.unwrap_or(from), last, self.time, self.access, self.visibility,
+            &key.0, &self.closed, &mut self.erasure, budget)
+    }
+
+    async fn fold_sample(
+        &mut self, walk: &mut FoldWalk<'_>, key: &Address, version: Version, sample: &Sample,
+        reverse: bool, budget: &mut impl Admission,
+    ) -> Result<Then> {
+        let reference = self.values.reference(version, sample)?;
+        if let Some(accumulator) = &mut walk.fold {
+            accumulator.visit(reference.map_or(sample.value.len() as u64, |(_, len)| len))?;
+        }
+        self.erasure.add_unit_refs(&sample.units, budget)?;
+        if self.purpose != Purpose::Page {
+            push_evidence(&mut walk.stream, reference, version, sample);
+            if reverse { self.boundary(key, sample.at_micros, budget)?; }
+        }
+        walk.push(self.values, sample, reference, budget).await?;
+        Ok(if reverse { Then::NextProbe } else { Then::NextStart })
+    }
+
+    async fn visit_sample(
+        &mut self, visit: &mut Visit<'_, '_>, key: &Address, version: Version, sample: &Sample,
+        reverse: bool, budget: &mut impl Admission,
+    ) -> Result<Then> {
+        match visit {
+            Visit::Fold(walk) => self.fold_sample(walk, key, version, sample, reverse, budget).await,
+            Visit::Page(page, stream) => self.page_sample(page, stream, key, version, sample, budget).await,
         }
     }
-    budget.release(scratch);
-    if !turn.found { return Err(cursor_error()); }
-    Ok(Selection { rows, groups: None, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more: turn.more })
+
+    async fn probe<S: Seek>(
+        &mut self, source: &mut Option<S>, overlay: &Reduction<&Sample>, key: &Address,
+        (mut lo, mut hi, reverse): window::Probe, mut visit: Visit<'_, '_>, budget: &mut impl Admission,
+    ) -> Result<bool> {
+        while lo <= hi {
+            let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut self.scratch, budget)? else { break };
+            let at = sample.at_micros;
+            if visible(sample, self.time, self.access, self.visibility, &key.0, &self.closed) {
+                let then = self.visit_sample(&mut visit, key, version, sample, reverse, budget).await?;
+                match then {
+                    Then::Refused => return Err(cursor_error()),
+                    Then::PageEnds => return Ok(true),
+                    Then::NextProbe => break,
+                    Then::NextStart => {}
+                }
+            }
+            let Some(rest) = step::rest(lo, hi, at, reverse) else { break };
+            (lo, hi) = rest;
+        }
+        Ok(false)
+    }
+
+    async fn scan_page<S: Seek>(
+        mut self, keys: SeriesKeys<'_>, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
+        overlays: &Overlays<'_>, mut page: PageWalk, budget: &mut impl Admission,
+    ) -> Result<Selection> {
+        let first = keys.first_id()?;
+        let mut lower = keys.start(first, &page.cursor, self.purpose);
+        while let Some((key, mut source)) = keys.pick(lower_bound(&lower), overlays, &lower) {
+            if !selects(keys.query, &key.0, &key.1) {
+                let Some(next) = keys.skip(&key, first) else { break };
+                lower = next;
+                continue;
+            }
+            lower = (key.0.clone(), after_row(&key.1));
+            let empty = Reduction::default();
+            let overlay = overlays.get(&key).unwrap_or(&empty);
+            if self.address(&mut page, &key, &mut source, overlay, keys.query.predicate.valid, budget).await? { break; }
+        }
+        budget.release(self.scratch);
+        if !page.turn.found { return Err(cursor_error()); }
+        Ok(Selection {
+            rows: page.rows, groups: None, digest: page.digest.map(|hash| hash.finalize().into()),
+            erasure: self.erasure, boundaries: self.boundaries, more: page.turn.more,
+        })
+    }
+
+    // A cover can finish the evidence even when the page still needs samples for delivery.
+    fn range_evidence<S: Seek>(
+        &mut self, page: &mut PageWalk, key: &Address, source: Option<&S>, overlay: &Reduction<&Sample>,
+        lo: i64, hi: i64, budget: &mut impl Admission,
+    ) -> Result<std::ops::ControlFlow<(), Option<range::Stream>>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        if !page.reading.point && let Some(hash) = &mut page.digest {
+            let Some(index) = source.and_then(Seek::index) else {
+                return Ok(Continue(Some(range::Stream::ordered(page.descending))));
+            };
+            let cover = index.cover(overlay, lo, hi, self.time, self.access, self.visibility, &key.0,
+                &self.closed, &mut self.erasure, budget)?;
+            cover.commit(hash, key);
+            if series_w50_step::covered(page.reading.replay, page.turn.more) { return Ok(Break(())); }
+        }
+        Ok(Continue(None))
+    }
+
+    async fn address<S: Seek>(
+        &mut self, page: &mut PageWalk, key: &Address, source: &mut Option<S>, overlay: &Reduction<&Sample>,
+        valid: ValidSelect, budget: &mut impl Admission,
+    ) -> Result<bool> {
+        let (first, second) = window::probes(valid);
+        for (lo, hi, reverse) in [first, second].into_iter().flatten() {
+            let std::ops::ControlFlow::Continue(mut stream) =
+                self.range_evidence(page, key, source.as_ref(), overlay, lo, hi, budget)? else { continue };
+            let Some(probe) = page.resume(key, (lo, hi, reverse), stream.is_some()) else { continue };
+            if self.probe(source, overlay, key, probe, Visit::Page(page, &mut stream), budget).await? { return Ok(true); }
+            if let (Some(stream), Some(hash)) = (stream, &mut page.digest) { stream.commit(hash, key); }
+        }
+        Ok(false)
+    }
+
+    async fn page_sample(
+        &mut self, page: &mut PageWalk, stream: &mut Option<range::Stream>, key: &Address,
+        version: Version, sample: &Sample, budget: &mut impl Admission,
+    ) -> Result<Then> {
+        let at = sample.at_micros;
+        let stood = page.stood(key, at);
+        let (next, deliver, then) = pages::met(page.reading, page.turn, stood, stream.is_some());
+        page.turn = next;
+        match then {
+            Then::Refused | Then::PageEnds => return Ok(then),
+            Then::NextProbe if !page.reading.point => return Ok(then),
+            Then::NextProbe | Then::NextStart => {}
+        }
+        if page.reading.point && page.reading.recorded { self.boundary(key, at, budget)?; }
+        if let Some(stream) = stream {
+            push_evidence(stream, self.values.reference(version, sample)?, version, sample);
+            self.erasure.add_unit_refs(&sample.units, budget)?;
+        }
+        if series_w50_step::materialize(deliver, page.reading.point, page.reading.recorded) {
+            self.row(page, key, version, sample, deliver, budget).await?;
+        }
+        Ok(then)
+    }
+
+    async fn row(
+        &mut self, page: &mut PageWalk, (place, id): &Address, version: Version, sample: &Sample,
+        deliver: bool, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let bytes = (512 + place.len() + id.len() + sample.label.len() + sample.value.len()
+            + sample.units.iter().map(|unit| unit.len() + 64).sum::<usize>()) as u64;
+        budget.charge(bytes)?;
+        let reference = self.values.reference(version, sample)?;
+        let mut row = sample.clone().into_row(place.clone(), id.clone());
+        self.erasure.add_units(&row, budget)?;
+        if page.reading.point && let Some(hash) = &mut page.digest {
+            hash_point(hash, version, sample, reference, &mut row, bytes, budget)?;
+        }
+        if deliver {
+            if let Some((id, len)) = reference {
+                load_value(self.values, &mut row, id, len, budget).await?;
+            }
+            let origin = series_w40_step::committed_at(version.0)
+                .map_or(AdapterOrigin::Staged, |position| AdapterOrigin::Committed { database: None, position });
+            page.rows.push((row, origin));
+        } else {
+            drop(row);
+            budget.release(bytes);
+        }
+        Ok(())
+    }
+}
+
+fn exact_source<S>(next: Option<(Address, S)>, key: &Address) -> Option<S> {
+    next.filter(|(address, _)| address == key).map(|(_, source)| source)
+}
+
+fn fold_probes(plan: &crate::series_query::Reduction, (from, to): (i64, i64)) -> (Option<window::Probe>, window::Probe) {
+    // Only the nearest visible frame before the support can cross its left edge.
+    let prior_lo = plan.prior_lo(from);
+    let prior = series_w40_step::prior_end(plan.input == crate::series_query::Input::Frames, prior_lo, from)
+        .map(|hi| (prior_lo, hi, true));
+    (prior, series_w50_step::support_probe(from, to))
+}
+
+fn hash_point(
+    hash: &mut Sha256, version: Version, sample: &Sample, reference: Option<ValueRef>, row: &mut crate::model::Row,
+    bytes: u64, budget: &mut impl Admission,
+) -> Result<()> {
+    budget.charge(bytes)?;
+    let id = reference.map_or_else(|| <[u8; 32]>::from(Sha256::digest(&sample.value)), |(id, _)| id);
+    let original = row.columns.insert("value".into(), Value::Binary(id.to_vec()));
+    bincode::serialize_into(hash, &(version.0, &*row)).map_err(|_| invalid_predicate("Invalid series row"))?;
+    if let Some(original) = original { row.columns.insert("value".into(), original); }
+    budget.release(bytes);
+    Ok(())
+}
+
+async fn load_value(
+    values: &impl Values, row: &mut crate::model::Row, id: [u8; 32], len: u64, budget: &mut impl Admission,
+) -> Result<()> {
+    let extra = values.load_scratch(len);
+    budget.charge(len.saturating_mul(2).saturating_add(extra))?;
+    let payload = values.load(id, len).await?;
+    budget.release(extra);
+    row.columns.insert("value".into(), Value::Binary(payload.to_vec()));
+    drop(payload);
+    budget.release(len);
+    Ok(())
+}
+
+impl FoldWalk<'_> {
+    async fn push(
+        &mut self, values: &impl Values, sample: &Sample, reference: Option<ValueRef>, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let at = sample.at_micros;
+        if let Some(accumulator) = &mut self.fold {
+            if let Some((id, len)) = reference {
+                let mut input = Pending::new(budget);
+                let prefix = values.load_prefix(id, len, &mut input, |first| self.plan.input.prefix_len(first, len)).await?;
+                accumulator.push(at, &prefix, &mut *input.parent)?;
+            } else {
+                accumulator.push(at, &sample.value, budget)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl PageWalk {
+    fn begin(
+        query: &Query, purpose: Purpose, cursor: Option<Cursor>, limit: u32, direction: &crate::query::SeriesDirection,
+    ) -> Self {
+        let point = matches!(query.predicate.valid, ValidSelect::At(_) | ValidSelect::Present(_));
+        let domain = if point { b"rtdb.instant.selection/v1\0" } else { b"rtdb.instant.selection/v2\0" };
+        let digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(domain));
+        let reading = Reading { recorded: purpose != Purpose::Page, replay: purpose == Purpose::Replay, point, room: effective_limit(limit) };
+        let turn = pages::begun(cursor.is_some());
+        let descending = !point && matches!(direction, crate::query::SeriesDirection::Descending);
+        Self { reading, turn, descending, cursor, digest, rows: Vec::new() }
+    }
+
+    fn stood(&self, key: &Address, at: i64) -> Ordering {
+        match &self.cursor {
+            Some((address, instant)) if !self.turn.found =>
+                pages::beside(named(key), named(address)).then(if self.descending { instant.cmp(&at) } else { at.cmp(instant) }),
+            _ => Ordering::Equal,
+        }
+    }
+
+    // A streaming witness must include even the starts before the cursor.
+    fn resume(&self, key: &Address, (mut lo, mut hi, reverse): window::Probe, streaming: bool) -> Option<window::Probe> {
+        if series_w50_step::seek_cursor(self.reading.point, streaming) && let Some((address, at)) = &self.cursor {
+            let stood = pages::beside(named(key), named(address));
+            if self.descending {
+                hi = !pages::from_cursor(stood, !*at, !hi)?;
+            } else {
+                lo = pages::from_cursor(stood, *at, lo)?;
+            }
+        }
+        Some((lo, hi, reverse || self.descending))
+    }
+}
+
+struct SeriesKeys<'a> {
+    query: &'a Query,
+    ids: &'a std::collections::BTreeSet<Vec<u8>>,
+    prefix: Option<&'a Vec<u8>>,
+}
+
+impl SeriesKeys<'_> {
+    fn first_id(&self) -> Result<&Vec<u8>> {
+        self.prefix.or_else(|| self.ids.first()).ok_or_else(cursor_error)
+    }
+
+    fn start(&self, first: &[u8], cursor: &Option<Cursor>, purpose: Purpose) -> Address {
+        if purpose == Purpose::Page && let Some((key, _)) = cursor { return key.clone(); }
+        let places = self.query.predicate.closed_places();
+        (places.and_then(|p| p.first()).cloned().unwrap_or_default(), first.to_vec())
+    }
+
+    fn pick<S>(&self, native: Option<(Address, S)>, overlays: &Overlays<'_>, lower: &Address) -> Option<(Address, Option<S>)> {
+        let staged = overlays.range(lower.clone()..).next().map(|(key, _)| key);
+        match (pages::picked(native.as_ref().map(|(key, _)| named(key)), staged.map(named)), native, staged) {
+            (Pick::Stored, Some((key, source)), _) => Some((key, Some(source))),
+            (Pick::Staged, _, Some(key)) => Some((key.clone(), None)),
+            _ => None,
+        }
+    }
+
+    fn skip(&self, (place, id): &Address, first: &[u8]) -> Option<Address> {
+        if self.query.predicate.admits_place(place)
+            && let Some(next) = self.prefix.filter(|prefix| pages::waits(id, prefix)).or_else(|| self.ids.range(id.clone()..).next())
+        {
+            return Some((place.clone(), next.clone()));
+        }
+        let mut next = after_row(place);
+        if let Some(places) = self.query.predicate.closed_places() {
+            next = places.range(next..).next()?.clone();
+        }
+        Some((next, first.to_vec()))
+    }
 }
 
 /// The reduction and the window of a read that folds frames.

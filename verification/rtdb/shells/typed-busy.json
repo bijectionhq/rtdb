@@ -56,7 +56,7 @@
       "paths": ["rust/crates/wire/src/error_codec.rs"],
       "require": {
         "the error writes the actual effect including doubt from a prior attempt": "effect: table::effect_number\\(native\\.effect\\(\\)\\),",
-        "missing and unknown effects reach the prior-use decision unchanged": "if table::marks_prior_use_unknown\\(anomaly\\.effect\\(\\), wire\\.diagnostics\\.as_ref\\(\\)\\.map\\(\\|diagnostics\\| diagnostics\\.effect\\)\\) \\{\\s*anomaly = anomaly\\.with_prior_use_unknown\\(\\);\\s*\\}",
+        "missing and unknown effects reach the prior-use decision unchanged": "if\\s+matches!\\(wire\\.kind\\(\\),\\s+ErrorKind::UnknownOutcome\\s+\\|\\s+ErrorKind::Unspecified\\)\\s+\\|\\|\\s+table::marks_prior_use_unknown\\(anomaly\\.effect\\(\\), wire\\.diagnostics\\.as_ref\\(\\)\\.map\\(\\|diagnostics\\| diagnostics\\.effect\\)\\) \\{\\s*anomaly = anomaly\\.with_prior_use_unknown\\(\\);\\s*\\}",
         "native gRPC errors carry the producer's Busy code": "busy_code: native\\.busy_code\\(\\)\\.map\\(str::to_owned\\),",
         "relayed gRPC errors retain the producer's Busy code": "if let Some\\(code\\) = &wire\\.busy_code \\{\\s*anomaly = anomaly\\.with_busy_code\\(code\\.clone\\(\\)\\);"
       }

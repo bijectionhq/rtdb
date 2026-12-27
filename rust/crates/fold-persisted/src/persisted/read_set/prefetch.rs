@@ -1,5 +1,10 @@
 use super::*;
 
+#[path = "prefetch_w50_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefetch_w50_step;
+
+
 /// Fetches `keys` at a fresh cut or into an earlier round at its own
 /// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
@@ -21,6 +26,13 @@ pub async fn prefetch(
     prefetch_from(head, storage, keys, set, valid_from, admission).await
 }
 
+fn count_horizon(keys: &BTreeSet<ReadKey>, valid_from: Timestamp) -> Timestamp {
+    keys.iter().filter_map(|key| match key {
+        ReadKey::Count { range, .. } => range.valid_at(),
+        _ => None,
+    }).fold(valid_from, |held, asked| Timestamp(prefetch_step::earlier(held.0, asked.0)))
+}
+
 /// A repair owns its previous rounds, so only a completed round can
 /// return the combined reads. Read the live index, L0, current files and
 /// every run whose recency passes the earliest of the cut's system time,
@@ -28,7 +40,7 @@ pub async fn prefetch(
 pub async fn prefetch_from(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, valid_from: Timestamp, admission: &mut Admission,
 ) -> Result<ReadSet> {
-    let mut set: ReadSet = basis.into();
+    let set: ReadSet = basis.into();
     let at = set.cut;
     if let Some(position) = prefetch_step::checks_undone(at == head.cut(), at.basis.position()) {
         head.check_not_undone(position)?;
@@ -42,148 +54,250 @@ pub async fn prefetch_from(
         &resident
     };
     let memory = Arc::clone(admission.reservation_mut().budget());
-    let valid_from = keys.iter().filter_map(|key| match key {
-        ReadKey::Count { range, .. } => range.valid_at(),
-        _ => None,
-    }).fold(valid_from, |held, asked| Timestamp(prefetch_step::earlier(held.0, asked.0)));
+    let valid_from = count_horizon(keys, valid_from);
     // This reader hides no row of an earlier table of a name, so it takes no `showing_from`. An erase by unit finds its rows
     // through `Keys` and `Carriers`: the postings and the versions from before a drop stay stored, and an earlier instant
     // still shows them. If either read began at the table's generation, the erase would leave them and still commit.
     let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
     let has_keys = !keys.is_empty();
-    let mut charge = Charge { admission, bytes: 0 };
+    let charge = Charge { admission, bytes: 0 };
+    let mut round = Prefetch { head, reader, valid_from, set, charge };
     let mut keys = keys.iter().peekable();
     while let Some(key) = keys.next() {
-        match key {
-            ReadKey::Point { table, iid } => {
-                let mut iids = vec![*iid];
-                while let Some(ReadKey::Point { table: next, iid }) = keys.peek().copied() {
-                    if next != table { break; }
-                    iids.push(*iid);
-                    keys.next();
-                }
-                let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
-                for (iid, events) in iids.into_iter().zip(histories) {
-                    set.points.insert((table.clone(), iid), events);
-                }
-            }
-            ReadKey::Believed { table, iid, from } => {
-                // The keys of one row lie together, and the first of them reaches furthest back.
-                let mut rows = vec![(*iid, *from)];
-                while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
-                    if next != table { break; }
-                    if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *from)); }
-                    keys.next();
-                }
-                let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
-                for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
-                    for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
-                    set.hold_standing((table.clone(), iid), Standing { from, events });
-                }
-            }
-            ReadKey::Since { table, iid, since } => {
-                // The keys of one row lie together, and what the first of them reads holds what the later ones ask for.
-                let mut rows = vec![(*iid, *since)];
-                let mut later = Vec::new();
-                while let Some(ReadKey::Since { table: next, iid, since }) = keys.peek().copied() {
-                    if next != table { break; }
-                    if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *since)); } else { later.push((rows.len() - 1, *since)); }
-                    keys.next();
-                }
-                let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
-                for (row, since) in later {
-                    let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
-                    let events = visible::changed_since(events, since);
-                    for event in events { charge.event(event)?; }
-                    set.since.insert((table.clone(), *iid, since), events.to_vec());
-                }
-                for ((iid, since), events) in rows.into_iter().zip(histories) {
-                    set.since.insert((table.clone(), iid, since), events);
-                }
-            }
-            ReadKey::Carriers(read) => {
-                set.carriers.insert(read.clone(), reader.carriers(read, &mut charge).await?);
-            }
-            ReadKey::Shown(read) => {
-                set.shown.insert(read.clone(), reader.shown(read, &mut charge).await?);
-            }
-            ReadKey::Keys { table, lo, hi } => {
-                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
-                while let Some(ReadKey::Keys { table: next, lo, hi }) = keys.peek().copied() {
-                    if next != table { break; }
-                    bounds.push((lo.as_slice(), hi.as_slice()));
-                    keys.next();
-                }
-                let found = reader.keys(table, &bounds, &mut charge).await?;
-                for ((lo, hi), found) in bounds.into_iter().zip(found) {
-                    set.keys.insert((table.clone(), lo.to_vec(), hi.to_vec()), found);
-                }
-            }
-            ReadKey::Range { table, lo, hi } => {
-                // Range keys are ordered by table, so one identity scan can
-                // nominate each range at this cut.
-                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
-                while let Some(ReadKey::Range { table: next, lo, hi }) = keys.peek().copied() {
-                    if next != table { break; }
-                    bounds.push((lo.as_slice(), hi.as_slice()));
-                    keys.next();
-                }
-                let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
-                for ((lo, hi), entries) in bounds.into_iter().zip(results) {
-                    set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
-                }
-            }
-            ReadKey::Seek { table, lo, hi } => {
-                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
-                while let Some(ReadKey::Seek { table: next, lo, hi }) = keys.peek().copied() {
-                    if next != table { break; }
-                    bounds.push((lo.as_slice(), hi.as_slice()));
-                    keys.next();
-                }
-                let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
-                let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
-                let versions = SeekVersions::decided_on(table, at.system_time);
-                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
-                for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
-                    let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
-                    set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
-                }
-            }
-            ReadKey::Count { table, range } => {
-                // A count gives no history that a caller could judge, so it is of the table that the cut defines alone.
-                let shown = Reader::new(head, storage, at, Arc::clone(&reader.memory))?
-                    .from_valid(valid_from).showing_from(head.shown_from(table, at));
-                let mut counted = Counted::default();
-                set.counts.insert((table.clone(), range.clone()), shown.count(table, range, &mut counted).await?);
-                set.counted.insert((table.clone(), range.clone()), counted);
-            }
-            ReadKey::Receipt { anchor, namespace, key } => {
-                charge.hold(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>(key))?;
-                let table = receipts_table();
-                let iid = reader.snapshot.iids(&table).at(*anchor, &anchored_receipt_id(*anchor, *namespace, key));
-                let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
-                slot::store(&mut set.receipts, *anchor, *namespace, key, ReceiptRead { iid, events, at: at.system_time });
-            }
-            ReadKey::BatchTime { pos } => {
-                let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
-                set.batch_times.insert(*pos, time);
-            }
-            ReadKey::Coverage { table, identity, generation } => {
-                // Read from the signed sections alone, files and live segments, at the cut: no row is read.
-                let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>();
-                let bytes = prefetch_step::coverage_bytes(entry, table.schema.len(), table.table.len());
-                charge.hold(bytes)?;
-                if !head.unresident([table]).is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
-                }
-                let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
-                set.coverages.insert((table.clone(), *identity, *generation), coverage);
-            }
-        }
+        round.fetch(key, &mut keys).await?;
     }
+    let Prefetch { mut set, charge, .. } = round;
     set.account.absorb(Account::fetched(has_keys, valid_from, at.system_time, charge.bytes));
     Ok(set)
+}
+
+type Pending<'a> = std::iter::Peekable<std::collections::btree_set::Iter<'a, ReadKey>>;
+
+/// One round owns the partial answers and their admission until all keys have succeeded.
+struct Prefetch<'a, 'b, B> {
+    head: &'a B,
+    reader: Reader<'a>,
+    valid_from: Timestamp,
+    set: ReadSet,
+    charge: Charge<'b>,
+}
+
+impl<B: ReadBasis> Prefetch<'_, '_, B> {
+    async fn fetch<'k>(&mut self, key: &'k ReadKey, keys: &mut Pending<'k>) -> Result<()> {
+        match key {
+            ReadKey::Point { table, iid } | ReadKey::Believed { table, iid, .. } | ReadKey::Since { table, iid, .. } =>
+                self.fetch_row(key, keys, table, *iid).await,
+            ReadKey::Keys { table, lo, hi } | ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } =>
+                self.fetch_bounds(key, keys, table, lo, hi).await,
+            ReadKey::Carriers(read) => self.fetch_carriers(read).await,
+            ReadKey::Shown(read) => self.fetch_shown(read).await,
+            ReadKey::Count { table, range } => self.fetch_count(table, range).await,
+            ReadKey::Receipt { anchor, namespace, key } => self.fetch_receipt(*anchor, *namespace, key).await,
+            ReadKey::BatchTime { pos } => self.fetch_batch_time(*pos).await,
+            ReadKey::Coverage { table, identity, generation } => self.fetch_coverage(table, *identity, *generation),
+        }
+    }
+
+    async fn fetch_row(&mut self, key: &ReadKey, keys: &mut Pending<'_>, table: &TableRef, iid: Iid) -> Result<()> {
+        if let ReadKey::Believed { from, .. } = key {
+            self.fetch_believed(keys, table, iid, *from).await
+        } else if let ReadKey::Since { since, .. } = key {
+            self.fetch_since(keys, table, iid, *since).await
+        } else {
+            self.fetch_points(keys, table, iid).await
+        }
+    }
+
+    async fn fetch_bounds<'k>(
+        &mut self, key: &ReadKey, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
+    ) -> Result<()> {
+        if let ReadKey::Range { .. } = key {
+            self.fetch_ranges(keys, table, lo, hi).await
+        } else if let ReadKey::Seek { .. } = key {
+            self.fetch_seeks(keys, table, lo, hi).await
+        } else {
+            self.fetch_keys(keys, table, lo, hi).await
+        }
+    }
+
+    async fn fetch_points(&mut self, keys: &mut Pending<'_>, table: &TableRef, iid: Iid) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let mut iids = vec![iid];
+        while let Some(ReadKey::Point { table: next, iid }) = keys.peek().copied() {
+            if next != table { break; }
+            iids.push(*iid);
+            keys.next();
+        }
+        let histories = reader.point_histories(table, &iids, &mut set.aside, &mut |event| charge.event(event)).await?;
+        for (iid, events) in iids.into_iter().zip(histories) {
+            set.points.insert((table.clone(), iid), events);
+        }
+        Ok(())
+    }
+
+    async fn fetch_believed(&mut self, keys: &mut Pending<'_>, table: &TableRef, iid: Iid, from: Timestamp) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        // The keys of one row lie together, and the first of them reaches furthest back.
+        let mut rows = vec![(iid, from)];
+        while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
+            if next != table { break; }
+            if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *from)); }
+            keys.next();
+        }
+        let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
+        for ((iid, from), (events, aside)) in rows.into_iter().zip(histories) {
+            for (header, columns) in aside { set.aside.note(table, iid, &header, columns); }
+            set.hold_standing((table.clone(), iid), Standing { from, events });
+        }
+        Ok(())
+    }
+
+    async fn fetch_since(&mut self, keys: &mut Pending<'_>, table: &TableRef, iid: Iid, since: u64) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        // The keys of one row lie together, and what the first of them reads holds what the later ones ask for.
+        let mut rows = vec![(iid, since)];
+        let later = collect_since(keys, table, &mut rows);
+        let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
+        for (row, since) in later {
+            let ((iid, _), events) = (numbered(&rows, row, miss)?, numbered(&histories, row, miss)?);
+            let events = visible::changed_since(events, since);
+            for event in events { charge.event(event)?; }
+            set.since.insert((table.clone(), *iid, since), events.to_vec());
+        }
+        for ((iid, since), events) in rows.into_iter().zip(histories) {
+            set.since.insert((table.clone(), iid, since), events);
+        }
+        Ok(())
+    }
+
+    async fn fetch_carriers(&mut self, read: &CarrierRead) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        set.carriers.insert(read.clone(), reader.carriers(read, charge).await?);
+        Ok(())
+    }
+
+    async fn fetch_shown(&mut self, read: &ShownRead) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        set.shown.insert(read.clone(), reader.shown(read, charge).await?);
+        Ok(())
+    }
+
+    async fn fetch_keys<'k>(
+        &mut self, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
+    ) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let mut bounds = vec![(lo, hi)];
+        while let Some(ReadKey::Keys { table: next, lo, hi }) = keys.peek().copied() {
+            if next != table { break; }
+            bounds.push((lo.as_slice(), hi.as_slice()));
+            keys.next();
+        }
+        let found = reader.keys(table, &bounds, charge).await?;
+        for ((lo, hi), found) in bounds.into_iter().zip(found) {
+            set.keys.insert((table.clone(), lo.to_vec(), hi.to_vec()), found);
+        }
+        Ok(())
+    }
+
+    async fn fetch_ranges<'k>(
+        &mut self, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
+    ) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        // Range keys are ordered by table, so one identity scan can
+        // nominate each range at this cut.
+        let mut bounds = vec![(lo, hi)];
+        while let Some(ReadKey::Range { table: next, lo, hi }) = keys.peek().copied() {
+            if next != table { break; }
+            bounds.push((lo.as_slice(), hi.as_slice()));
+            keys.next();
+        }
+        let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
+        for ((lo, hi), entries) in bounds.into_iter().zip(results) {
+            set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+        }
+        Ok(())
+    }
+
+    async fn fetch_seeks<'k>(
+        &mut self, keys: &mut Pending<'k>, table: &TableRef, lo: &'k [u8], hi: &'k [u8],
+    ) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let mut bounds = vec![(lo, hi)];
+        while let Some(ReadKey::Seek { table: next, lo, hi }) = keys.peek().copied() {
+            if next != table { break; }
+            bounds.push((lo.as_slice(), hi.as_slice()));
+            keys.next();
+        }
+        let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
+        let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
+        let versions = SeekVersions::decided_on(table, reader.cut.system_time);
+        let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, versions, None, &mut |event| charge.event(event)).await?;
+        for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
+            let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
+            set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+        }
+        Ok(())
+    }
+
+    async fn fetch_count(&mut self, table: &TableRef, range: &CountRange) -> Result<()> {
+        let (reader, set) = (&self.reader, &mut self.set);
+        let (head, storage, at, valid_from) = (self.head, reader.storage, reader.cut, self.valid_from);
+        // A count gives no history that a caller could judge, so it is of the table that the cut defines alone.
+        let shown = Reader::new(head, storage, at, Arc::clone(&reader.memory))?
+            .from_valid(valid_from).showing_from(head.shown_from(table, at));
+        let mut counted = Counted::default();
+        set.counts.insert((table.clone(), range.clone()), shown.count(table, range, &mut counted).await?);
+        set.counted.insert((table.clone(), range.clone()), counted);
+        Ok(())
+    }
+
+    async fn fetch_receipt(&mut self, anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let at = reader.cut;
+        charge.hold(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>(key))?;
+        let table = receipts_table();
+        let iid = reader.snapshot.iids(&table).at(anchor, &anchored_receipt_id(anchor, namespace, key));
+        let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
+        slot::store(&mut set.receipts, anchor, namespace, key, ReceiptRead { iid, events, at: at.system_time });
+        Ok(())
+    }
+
+    async fn fetch_batch_time(&mut self, pos: u64) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let time = reader.batch_time(self.head, pos, &mut |event| charge.event(event)).await?;
+        set.batch_times.insert(pos, time);
+        Ok(())
+    }
+
+    fn fetch_coverage(&mut self, table: &TableRef, identity: [u8; 32], generation: u64) -> Result<()> {
+        let (reader, set, charge) = (&self.reader, &mut self.set, &mut self.charge);
+        let (head, at) = (self.head, reader.cut);
+        // Read from the signed sections alone, files and live segments, at the cut: no row is read.
+        let section = SectionKey { table: table.clone(), identity, generation };
+        let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>();
+        let bytes = prefetch_step::coverage_bytes(entry, table.schema.len(), table.table.len());
+        charge.hold(bytes)?;
+        if !head.unresident([table]).is_empty() {
+            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
+        }
+        let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
+        set.coverages.insert((table.clone(), identity, generation), coverage);
+        Ok(())
+    }
+}
+
+fn collect_since(keys: &mut Pending<'_>, table: &TableRef, rows: &mut Vec<(Iid, u64)>) -> Vec<(usize, u64)> {
+    let mut later = Vec::new();
+    while let Some(ReadKey::Since { table: next, iid, since }) = keys.peek().copied() {
+        if next != table { break; }
+        let fresh = prefetch_step::asked(rows.last().map(|(last, _)| last == iid));
+        match prefetch_w50_step::reuse_row(fresh, rows.len()) {
+            Some(row) => later.push((row, *since)),
+            None => rows.push((*iid, *since)),
+        }
+        keys.next();
+    }
+    later
 }
 
 /// Read the batch's own position together with its time without changing the existing time-only read sets.
