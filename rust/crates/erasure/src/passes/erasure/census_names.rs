@@ -127,7 +127,7 @@ impl LiveRows<'_> {
     }
 
     /// Whether a live row that the census counts in `bucket` is known to be at `place`, one of the `places` of that group.
-    fn shows_at(&self, table: &TableRef, place: &[u8], bucket: usize, places: &[Vec<u8>]) -> bool {
+    fn shows_at(&self, table: &TableRef, place: &[u8], bucket: usize, places: &BTreeSet<Vec<u8>>) -> bool {
         let prefix = |place: &[u8]| self.keys.place("", &EntityId::Binary(place.to_vec()));
         let own = prefix(place);
         let alone = census_step::is_one_place(places.len());

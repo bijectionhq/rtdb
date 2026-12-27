@@ -158,7 +158,10 @@ impl LocalAuthority {
         let expiry = now.checked_add(self.lifetime).ok_or_else(|| crate::subject::invalid("Invalid operator lifetime"))?;
         let key = NodeKey::generate()?;
         let certificate = self.sign(&key.csr()?, &IssuableSubject::operator(subject), expiry)?;
-        crate::OperatorIdentity::new(key, certificate, self.trust(), now)
+        let identity = crate::OperatorIdentity::new(key, certificate, self.trust(), now)?;
+        #[cfg(feature = "sim")]
+        let identity = identity.with_simulation_clock(Arc::clone(&self.wall));
+        Ok(identity)
     }
 
     fn sign(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {

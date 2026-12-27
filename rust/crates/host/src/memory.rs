@@ -430,6 +430,26 @@ impl MemoryMedia {
         self.authority.ca().root()
     }
 
+    /// Client TLS configuration trusting [`Self::client_root`] over HTTP/2, validating certificates on this media's
+    /// wall clock in simulation.
+    pub fn client_tls_config(&self) -> Result<Arc<rustls::ClientConfig>> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(self.client_root().clone())
+            .map_err(|error| Anomaly::from_code(rtdb_identity::errors::TLS, error.to_string()))?;
+        let mut config = rustls::ClientConfig::builder_with_provider(Arc::clone(self.authority.ca().trust().provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|error| Anomaly::from_code(rtdb_identity::errors::TLS, error.to_string()))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        #[cfg(feature = "sim")]
+        {
+            config.time_provider = rtdb_identity::simulation_time_provider(Arc::clone(self.effects.wall()));
+        }
+        config.alpn_protocols = vec![b"h2".to_vec()];
+        Ok(Arc::new(config))
+    }
+
     /// Issues and spawns renewal for a fresh identity in `pool`: a member's, a read follower's or an analytical reader's.
     async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
         let scope = PoolAddress::new(MEMORY_CELL, pool)?;

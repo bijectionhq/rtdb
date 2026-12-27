@@ -65,7 +65,14 @@ struct Inner {
 }
 
 #[cfg(feature = "sim")]
-struct SimulationTime(Arc<dyn bijection_effects::WallClock>);
+pub(crate) struct SimulationTime(pub(crate) Arc<dyn bijection_effects::WallClock>);
+
+#[cfg(feature = "sim")]
+pub fn simulation_time_provider(
+    wall: Arc<dyn bijection_effects::WallClock>,
+) -> Arc<dyn rustls::time_provider::TimeProvider> {
+    Arc::new(SimulationTime(wall))
+}
 
 #[cfg(feature = "sim")]
 impl fmt::Debug for SimulationTime {

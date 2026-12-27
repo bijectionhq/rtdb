@@ -89,10 +89,27 @@ impl OperatorIdentity {
 
     pub fn key_digest(&self) -> KeyDigest { self.key }
 
+    /// Validate Control's certificate at the same virtual instant as local issuance and renewal.
+    #[cfg(feature = "sim")]
+    pub fn with_simulation_clock(mut self, wall: Arc<dyn WallClock>) -> Self {
+        let mut config = (*self.config).clone();
+        config.time_provider = Arc::new(crate::node::SimulationTime(wall));
+        self.config = Arc::new(config);
+        self
+    }
+
     pub async fn connect(&self, network: &dyn Network, wall: Arc<dyn WallClock>, addr: &str, within: Duration) -> Result<NetStream> {
         let stream = dial_name(network, addr, within).await?;
         let name = ServerName::try_from("rtdb-control").map_err(|_| invalid("Invalid server name"))?;
-        let stream = stream.secure_client(name, self.config.clone(), within).await?;
+        #[cfg(feature = "sim")]
+        let config = {
+            let mut config = (*self.config).clone();
+            config.time_provider = Arc::new(crate::node::SimulationTime(Arc::clone(&wall)));
+            Arc::new(config)
+        };
+        #[cfg(not(feature = "sim"))]
+        let config = self.config.clone();
+        let stream = stream.secure_client(name, config, within).await?;
         let (stream, ()) = stream.admit_peer_lifetime(wall, |stream, now| {
             let chain = stream.peer_chain().ok_or_else(|| invalid("Missing Control certificate"))?;
             let peer = self.trust.verify(chain, now, Usage::Server)?;
@@ -184,5 +201,38 @@ mod tests {
             let accept = async { admission.accept(listener.accept().await.unwrap(), within).await };
             assert!(tokio::join!(dial, accept).1.is_err());
         }
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn operator_connect_validates_control_certificate_against_simulation_clock() {
+        let driver = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(7),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        )
+        .unwrap();
+        let effects = driver.effects();
+        driver.block_on(async {
+            let wall = effects.wall().clone();
+            let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let now = wall.now().to_system_time().unwrap();
+            let scope = PoolAddress::control("cell").unwrap();
+            let process = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(2)).unwrap(), scope);
+            let control = NodeIdentity::obtain(&authority.caller(process), authority.trust(), now)
+                .await
+                .unwrap()
+                .with_simulation_clock(wall.clone());
+            let subject = OperatorSubject::new("cell", "sim-op").unwrap();
+            let operator = authority.operator(subject.clone()).unwrap();
+            let admission = OperatorAdmission::new(control, wall.clone()).unwrap();
+            let network = MemoryNetwork::new(effects.monotonic().clone());
+            let mut listener = network.bind(rtdb_net::NetAddress::memory("sim-operators")).await.unwrap();
+            let within = Duration::from_secs(5);
+            let accept = async { admission.accept(listener.accept().await.unwrap(), within).await };
+            let (client, server) = tokio::join!(operator.connect(&network, wall.clone(), "mem://sim-operators", within), accept);
+            assert!(client.is_ok(), "simulated operator TLS handshake failed: {:?}", client.err());
+            let (_, actor) = server.unwrap();
+            assert_eq!(actor.subject(), &subject);
+        });
     }
 }

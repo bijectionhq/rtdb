@@ -57,6 +57,8 @@ pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;
 pub use key::NodeKey;
 pub use node::{MemberCertificate, NodeIdentity, PeerPolicy};
+#[cfg(feature = "sim")]
+pub use node::simulation_time_provider;
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
 pub use subject::{CONTROL_POOL, INGRESS_POOL, KEEPERS_POOL, CertificatePlacement, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
