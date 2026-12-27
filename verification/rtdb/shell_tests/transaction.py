@@ -2176,7 +2176,7 @@ class TransactionShellTests(ShellCase):
         shell = "timed-global"
         for law, original, replacement in (
             ("SHARD-v2 §6 and R127 judge an append deadline at its granted instant",
-             "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
+             "let decision_time = Timestamp(judge_step::judgment_time(validation, now.0, cut.system_time.0));", "let decision_time = now;"),
             ("a write decided at or past its deadline is refused rtdb/window-expired",
              "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(time) == crate::time_window::WindowFit::Inside"),
             ("a caller error is refused with no effects and no metadata and still appended",

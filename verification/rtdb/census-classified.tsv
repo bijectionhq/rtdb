@@ -35553,7 +35553,9 @@ rust/crates/tx/src/transact/db_writer.rs	versions	shell	thin orchestration shell
 rust/crates/tx/src/transact/db_writer.rs	visible	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	visible_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/db_writer.rs	written	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/decide.rs	admit_plain_window	shell	Check deadline_fits and key admission before consulting the transaction window for the retry delay.
 rust/crates/tx/src/transact/decide.rs	after	shell	names the phase of a count guard
+rust/crates/tx/src/transact/decide.rs	append_plain	shell	Check the erase stamp and bind the canonical request, admission sample and effects to the occupied position.
 rust/crates/tx/src/transact/decide.rs	check_requirements	shell	asks the given judgment of each requirement and names the first that fails
 rust/crates/tx/src/transact/decide.rs	claim_unchanged	shell	Clear the footprint and open the cut, select the two claim clocks, and check visibility before history_stands for each relevant history.
 rust/crates/tx/src/transact/decide.rs	clear_claim	shell	Supply the decision scope with governance and write support for each footprint region before any history lookup.
@@ -35561,15 +35563,21 @@ rust/crates/tx/src/transact/decide.rs	count_at_most	shell	clears open support be
 rust/crates/tx/src/transact/decide.rs	database_unchanged	shell	Check the catalog cut with covered and is_changed before scanning the tables in metadata and the snapshot.
 rust/crates/tx/src/transact/decide.rs	decide_ops	shell	checks the request, then takes its first arm or the other one, as decide_w31_step::takes_then says
 rust/crates/tx/src/transact/decide.rs	decide_otherwise	shell	runs the other arm and checks its constraints
+rust/crates/tx/src/transact/decide.rs	decide_plain	shell	Compare retained retries before admitting a fresh window and carry the vacant slot and canonical identity through the decision.
+rust/crates/tx/src/transact/decide.rs	decide_request	shell	Authenticate submitted units and read the anchored receipt slot before dispatching typed retries, fresh typed judgments or plain writes.
 rust/crates/tx/src/transact/decide.rs	decide_then	shell	runs the first arm and asks each guard over its writes; decide_w31_step::takes_then decides
 rust/crates/tx/src/transact/decide.rs	evaluate	shell	clears the read of each guard; claim_unchanged, version_stands and the count decide
 rust/crates/tx/src/transact/decide.rs	expected	shell	names the version that a guard expects
+rust/crates/tx/src/transact/decide.rs	finish_plain	shell	Use answer_only to choose the receipt cut, derive the erase deadline and pass granted appends to append_plain.
 rust/crates/tx/src/transact/decide.rs	history_intersects	shell	Read index keys and pass endpoint comparisons to the half-open in_claim_range predicate.
 rust/crates/tx/src/transact/decide.rs	history_stands	shell	decodes every stored expiry before passing positions and intervals to claim_step::unchanged
 rust/crates/tx/src/transact/decide.rs	judge_before	shell	asks each guard of the state before the writes; claim_step::failed_claim judges a session claim that cannot be read
+rust/crates/tx/src/transact/decide.rs	judge_plain	shell	Pass judgment_time and authority to decide_ops, check its SQL indexes and gather the model erasures for writes.
 rust/crates/tx/src/transact/decide.rs	names	shell	looks up the exact table and entity in the authorized write set
 rust/crates/tx/src/transact/decide.rs	names_iid	shell	projects only successfully keyed authorized writes into the claimed table and IID lookup
 rust/crates/tx/src/transact/decide.rs	of	shell	write_gate::authorized decides; collects the rows that the caller may write
+rust/crates/tx/src/transact/decide.rs	plain_cut	shell	Enforce feature availability, use can_append for the proposed position and obtain the predecessor-bound time grant.
+rust/crates/tx/src/transact/decide.rs	record_judgment	shell	Propagate undecided errors first and record caller errors through the plain refusal codec.
 rust/crates/tx/src/transact/decide.rs	region_unchanged	shell	Read a point at its claimed cut and generation or resolve the index definition and byte range for the table scan.
 rust/crates/tx/src/transact/decide.rs	require_features	shell	names the features that a request uses; decide_w29_step::lacks_feature decides
 rust/crates/tx/src/transact/decide.rs	require_version	shell	passes the declared label of a present image to decision visibility

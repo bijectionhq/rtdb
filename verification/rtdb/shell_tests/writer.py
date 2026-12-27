@@ -1364,7 +1364,7 @@ class WriterShellTests(ShellCase):
         judged = "an append deadline uses its granted time and a validation uses its observed head time"
         expired = "a write at or past its deadline is refused rtdb/window-expired as a caller error"
         for law, original, replacement in (
-            (judged, "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now.max(cut.system_time);"),
+            (judged, "let decision_time = Timestamp(judge_step::judgment_time(validation, now.0, cut.system_time.0));", "let decision_time = now.max(cut.system_time);"),
             (judged, "time: decision_time", "time: now"),
             (expired, "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
             (expired, 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,', 'Anomaly::from_code(crate::errors::WINDOW_PENDING,'),
@@ -2513,7 +2513,7 @@ class WriterShellTests(ShellCase):
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::time_window::check_not_before(not_before, now)\n    {", "crate::time_window::check_not_before(not_before, Timestamp::MAX)\n    {"),
             ("SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time",
-             "let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };", "let decision_time = now;"),
+             "let decision_time = Timestamp(judge_step::judgment_time(validation, now.0, cut.system_time.0));", "let decision_time = now;"),
             ("a deadline is judged at the decision's time, expired at or past it",
              "}).fit(time) == crate::time_window::WindowFit::Late", "}).fit(sample) == crate::time_window::WindowFit::Late"),
         ):

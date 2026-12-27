@@ -25,6 +25,9 @@
     "proof::installed_keepers_w31_step::head_protects": "rust/crates/log/src/scoped_head/installed_keepers/installed_keepers_w31_step.rs",
     "proof::portable_w31_step::is_active": "rust/crates/session/src/portable/portable_w31_step.rs",
     "proof::portable_w31_step::body_start": "rust/crates/session/src/portable/portable_w31_step.rs",
+    "proof::decide_w31_step::deadline_fits": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+    "proof::decide_w31_step::can_append": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+    "proof::decide_w31_step::judgment_time": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::decide_w31_step::is_undecided": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
     "proof::replay_w31_step::raises_floor": "rust/crates/tx/src/replay/replay_w31_step.rs",
@@ -34,6 +37,57 @@
     "proof::laws::a_chain_ends_in_one_place": "verification/verus/w31_c08_steps/laws.rs"
   },
   "controls": {
+    "tx_deadline_fits": {
+      "defect": "Refuse a window ending exactly at the key horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "(Some(end), Some(limit)) => end <= limit,",
+          "replace": "(Some(end), Some(limit)) => end < limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "function": "deadline_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_can_append": {
+      "defect": "Admit the already applied head as a new decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "    position > head\n",
+          "replace": "    position >= head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "function": "can_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_judgment_time": {
+      "defect": "Let a sampled clock replace a writer's granted instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "if validation && sample > cut { sample } else { cut }",
+          "replace": "if sample > cut { sample } else { cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "function": "judgment_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w31_c08_birth_marker_stands": {
       "defect": "Refuses the marker of the very generation that the gate names.",
       "mutate": [

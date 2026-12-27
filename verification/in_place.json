@@ -105138,6 +105138,9 @@
         "rtdb_tx::transact::decide::author::author_step::within_limit": "rust/crates/tx/src/transact/decide/author_step.rs",
         "rtdb_tx::transact::decide::decide_w29_step::lacks_feature": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
         "rtdb_tx::transact::decide::decide_w29_step::version_stands": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
+        "rtdb_tx::transact::decide::decide_w31_step::deadline_fits": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+        "rtdb_tx::transact::decide::decide_w31_step::can_append": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+        "rtdb_tx::transact::decide::decide_w31_step::judgment_time": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
         "rtdb_tx::transact::decide::decide_w31_step::is_undecided": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
         "rtdb_tx::transact::decide::decide_w31_step::takes_then": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
         "rtdb_tx::transact::decide::decide_w41_step::claim_clock": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",
@@ -105503,6 +105506,24 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_deadline_fits": {
+          "function": "rtdb_tx::transact::decide::decide_w31_step::deadline_fits",
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "(Some(end), Some(limit)) => end <= limit,",
+          "replace": "(Some(end), Some(limit)) => end < limit,"
+        },
+        "tx_can_append": {
+          "function": "rtdb_tx::transact::decide::decide_w31_step::can_append",
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "    position > head\n",
+          "replace": "    position >= head\n"
+        },
+        "tx_judgment_time": {
+          "function": "rtdb_tx::transact::decide::decide_w31_step::judgment_time",
+          "file": "rust/crates/tx/src/transact/decide/decide_w31_step.rs",
+          "find": "if validation && sample > cut { sample } else { cut }",
+          "replace": "if sample > cut { sample } else { cut }"
+        },
         "tx_claim_clock": {
           "function": "rtdb_tx::transact::decide::decide_w41_step::claim_clock",
           "file": "rust/crates/tx/src/transact/decide/decide_w41_step.rs",

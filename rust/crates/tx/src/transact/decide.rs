@@ -54,7 +54,7 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 }
 
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
-    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, authority, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, .. } = input;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }
@@ -78,6 +78,13 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
             committed_fence_head, legal_erasure_bound,
         });
     }
+    decide_plain(view, input, stored, receipt_namespace)
+}
+
+fn decide_plain<'v>(
+    view: &View<'v>, input: Input<'_>, stored: Slot<'v>, receipt_namespace: Option<[u8; 32]>,
+) -> Result<Decision<'v>> {
+    let Input { request, now, .. } = input;
     let vacant = match stored {
         Slot::Taken(retained) => {
             // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
@@ -91,8 +98,26 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     };
     let canonical_request = request.canonical_request()?;
     let fingerprint = request.retry_fingerprint(&canonical_request);
+    if let Some(retry_after) = admit_plain_window(view, request, now)? {
+        return Ok(Decision::NotYet { retry_after });
+    }
+    let validation = request.validates_only();
+    let (cut, assigned) = plain_cut(view.cut, input, validation)?;
+    let (outcome, decided) = judge_plain(view, input, validation, cut)?;
+    let attempt = PlainAttempt { canonical_request, fingerprint, receipt_namespace, vacant };
+    finish_plain(view, input, cut, assigned, attempt, outcome, decided)
+}
+
+struct PlainAttempt<'v> {
+    canonical_request: CanonicalRequest,
+    fingerprint: [u8; 32],
+    receipt_namespace: Option<[u8; 32]>,
+    vacant: Vacant<'v>,
+}
+
+fn admit_plain_window(view: &View<'_>, request: &GuardedWrite, now: Timestamp) -> Result<Option<std::time::Duration>> {
     let Window { not_before, before: window_before } = request.window;
-    if window_before.zip(request.retry_horizon()).is_some_and(|(before, horizon)| before > horizon) {
+    if !judge_step::deadline_fits(window_before.map(|t| t.0), request.retry_horizon().map(|t| t.0)) {
         return Err(Anomaly::from_code(
             crate::errors::INVALID_WINDOW,
             "The transaction deadline exceeds its retry key's horizon",
@@ -102,11 +127,13 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     if !crate::time_window::is_empty(not_before, window_before)
         && let Some(retry_after) = crate::time_window::check_not_before(not_before, now)
     {
-        return Ok(Decision::NotYet { retry_after });
+        return Ok(Some(retry_after));
     }
+    Ok(None)
+}
 
-    let head = view.cut;
-    let validation = request.validates_only();
+fn plain_cut(head: Cut, input: Input<'_>, validation: bool) -> Result<(Cut, Option<AssignedTime>)> {
+    let Input { request, features, now, time, position, .. } = input;
     if validation {
         if !features.contains(&LINEARIZABLE) { return Err(feature_required(LINEARIZABLE)); }
     } else if request.window.before.is_some() && !features.contains(&TIMED_TRANSACT) {
@@ -115,19 +142,37 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     let (cut, assigned) = if validation {
         (head, None)
     } else {
-        if position <= head.basis.position() {
+        if !judge_step::can_append(position, head.basis.position()) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
         }
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
         let assigned = GrantedTime::at_head(head, now, time)?;
         (Cut { basis: Basis::new(head.basis.database_id(), position), system_time: assigned.time() }, Some(assigned))
     };
-    let decision_time = if validation { now.max(cut.system_time) } else { cut.system_time };
+    Ok((cut, assigned))
+}
+
+fn judge_plain(view: &View<'_>, input: Input<'_>, validation: bool, cut: Cut) -> Result<(Outcome, Decided)> {
+    let Input { request, claims, features, authority, visibility, now, .. } = input;
+    let decision_time = Timestamp(judge_step::judgment_time(validation, now.0, cut.system_time.0));
     let scope = authority.and_then(|authority| authority.labels);
     let unrestricted = DecisionScope::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
-    let (outcome, decided) = match result {
+    let (outcome, decided) = record_judgment(result)?;
+    sql_indexes::check(view, &decided, cut.system_time)?;
+    let mut decided = decided;
+    let effects = &mut decided.effects;
+    if !validation {
+        // A model names no row that trained it, so the erase of a row takes the models of its place in the same record.
+        let rows = router::erased_row_places(view, effects)?;
+        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_value::coord::Version(input.position))?);
+    }
+    Ok((outcome, decided))
+}
+
+fn record_judgment(result: Result<(Outcome, Decided)>) -> Result<(Outcome, Decided)> {
+    Ok(match result {
         Ok(decision) => decision,
         Err(error) if judge_step::is_undecided(
             db_writer::needs_reads(&error), error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)),
@@ -135,14 +180,17 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         ) => return Err(error),
         Err(error) if error.is_caller_error() => (super::outcome::record_plain_refusal(&error)?, Decided::default()),
         Err(error) => return Err(error),
-    };
-    sql_indexes::check(view, &decided, cut.system_time)?;
-    let Decided { metadata, mut effects, author } = decided;
-    if !validation {
-        // A model names no row that trained it, so the erase of a row takes the models of its place in the same record.
-        let rows = router::erased_row_places(view, &effects)?;
-        effects.extend(router::erase_models(view, &router::ErasedSamples::Rows(&rows), rtdb_value::coord::Version(position))?);
-    }
+    })
+}
+
+fn finish_plain<'v>(
+    view: &View<'v>, input: Input<'_>, cut: Cut, assigned: Option<AssignedTime>,
+    attempt: PlainAttempt<'v>, outcome: Outcome, decided: Decided,
+) -> Result<Decision<'v>> {
+    let Input { request, legal_erasure_bound, .. } = input;
+    let head = view.cut;
+    let validation = assigned.is_none();
+    let effects = &decided.effects;
     // A session owns one key for the logical intent. Its internal
     // unchanged guard tests this resolution only, so another resolution
     // of an unread transaction may still use the key.
@@ -157,6 +205,15 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
     let Some(time) = assigned.filter(|_| !answer_only) else {
         return Ok(Decision::Answer(receipt));
     };
+    append_plain(view, input, cut, time, attempt, receipt, decided)
+}
+
+fn append_plain<'v>(
+    view: &View<'v>, input: Input<'_>, cut: Cut, time: AssignedTime, attempt: PlainAttempt<'v>, receipt: Receipt, decided: Decided,
+) -> Result<Decision<'v>> {
+    let Input { request, witnessed_upper, now, census_moment, .. } = input;
+    let PlainAttempt { canonical_request, fingerprint, receipt_namespace, vacant } = attempt;
+    let Decided { metadata, effects, author } = decided;
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
     if receipt.erasure.is_some() {
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
