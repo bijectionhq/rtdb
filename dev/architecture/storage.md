@@ -1092,6 +1092,15 @@ Opening checks the complete suffix against the selected image. A missing or dive
 The owner retries pending work once per lineage through `Families::recover_pending` and commits its projected effects before admitting clients.
 Failures during publication fence the writer until the directory reopens.
 
+A held family turn returns a `FamilyCommit` with its logical sequence and exact physical append.
+`FamilyError::Append` distinguishes a refused write from an unresolved one and records whether the turn requires replacement.
+`FamilyError::Maintenance` identifies the selected generation and retains the held append when a checkpoint, removal receipt or delivery fails during that turn.
+A failed checkpoint after a full receipt also retains that receipt.
+Never resubmit a held turn to finish maintenance.
+Pass the expectation from `FamilyError::uncertain()` to `LocalFamily::open_and_settle` or the hosted directory's `open_and_settle`.
+It reports the keeper's exact evidence after journal replay, before repair can retire it, even if a subsequent repair fails.
+A retired receipt cannot establish exclusion. Physical settlement alone cannot release a lost application answer.
+
 An explicit `checkpoint()` compacts the committed generation without publishing a new decision.
 RTDB also compacts on a new erase, final settlement, retirement or before a suffix would exceed 64 turns or 64 MiB.
 The keeper accepts a full replacement turn before retiring the preceding image and suffix.

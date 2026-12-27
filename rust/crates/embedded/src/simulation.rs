@@ -1,78 +1,140 @@
-//! One database without a file system: Logkeeper's simulated disk, and the images beside it.
-use std::{io, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+//! One database on a simulated disk. The site and its images share the keeper's power and fault schedule.
+use std::{io, sync::Arc};
 
 use logkeeper_local::LocalMemory;
 
-use crate::site::{AlreadyOpen, Files, Session, Shelf, Site};
+use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, STAGED, Session, Site};
+
+// The host mount is flat. An empty file stands for the images directory, even if it loses every image.
+const IMAGE_PREFIX: &str = "images-";
 
 /// What stays of an embedded database when its process ends. Clones share it. Keep one, drop the database, crash the disk
 /// ([`LocalMemory::disk`]) and open the database again.
 #[derive(Clone)]
-pub struct Simulation(Arc<Parts>);
-
-struct Parts {
-    memory: LocalMemory,
-    images: Shelf,
-    created: AtomicBool,
-    open: AtomicBool,
-}
-
-struct Held(Arc<Parts>);
-
-impl Drop for Held {
-    fn drop(&mut self) { self.0.open.store(false, Ordering::Release); }
-}
+pub struct Simulation(LocalMemory);
 
 impl Simulation {
-    /// No database yet. Its keeper is going to write to the disk of `memory`.
-    pub fn over(memory: LocalMemory) -> Self {
-        let (created, open) = (AtomicBool::new(false), AtomicBool::new(false));
-        Self(Arc::new(Parts { memory, images: Shelf::default(), created, open }))
-    }
+    /// Every handle over the same memory shares the site, including its session lock.
+    pub fn over(memory: LocalMemory) -> Self { Self(memory) }
 
-    pub fn memory(&self) -> &LocalMemory { &self.0.memory }
+    pub fn memory(&self) -> &LocalMemory { &self.0 }
 
     /// Whether the keeper's disk or an image has `bytes` in it, also in space that a crash could bring back.
-    pub fn holds(&self, bytes: &[u8]) -> bool {
-        self.0.memory.disk().scan_all_files_for(bytes).is_some() || self.0.images.holds(bytes)
+    pub fn holds(&self, bytes: &[u8]) -> bool { self.0.disk().scan_all_files_for(bytes).is_some() }
+
+    pub(crate) fn present(&self) -> io::Result<bool> {
+        let names = self.0.disk().host_files()?;
+        let staged = format!("{CREATING}{STAGED}");
+        Ok(!names.iter().any(|name| name == CREATING) && names.iter().any(|name| name != &staged))
     }
 
-    pub(crate) fn present(&self) -> bool { self.0.created.load(Ordering::Acquire) }
-
-    pub(crate) fn created(&self) { self.0.created.store(true, Ordering::Release); }
+    pub(crate) fn created(&self) -> io::Result<()> { self.0.disk().remove_host_file(CREATING) }
 
     pub(crate) fn create(&self) -> io::Result<Site> {
-        let session = self.session()?;
-        if self.present() { return Err(io::ErrorKind::AlreadyExists.into()); }
+        let disk = self.0.disk();
+        let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
+        if self.present()? { return Err(io::ErrorKind::AlreadyExists.into()); }
+        let interrupted = disk.host_files()?.iter().any(|name| name == CREATING);
+        disk.put_host_file(CREATING, &[])?;
+        if interrupted {
+            self.0.discard_unpublished_log(&session)?;
+            for name in self.names()? { self.remove(&name)?; }
+        }
+        disk.put_host_file(IMAGES, &[])?;
         Ok(self.site(session))
     }
 
     pub(crate) fn open(&self) -> io::Result<Site> {
-        let session = self.session()?;
-        if !self.present() { return Err(io::ErrorKind::NotFound.into()); }
+        let disk = self.0.disk();
+        let session = disk.try_lock_host().ok_or(AlreadyOpen)?;
+        if !self.present()? || !disk.host_files()?.iter().any(|name| name == IMAGES) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        disk.sync_host_directory()?;
         Ok(self.site(session))
     }
 
-    fn session(&self) -> io::Result<Session> {
-        if self.0.open.swap(true, Ordering::AcqRel) { return Err(AlreadyOpen.into()); }
-        Ok(Arc::new(Held(self.0.clone())))
-    }
-
     fn site(&self, session: Session) -> Site {
-        Site::simulated(session, self.0.memory.clone(), self.0.clone(), self.clone())
+        Site::simulated(session, self.0.clone(), Arc::new(self.clone()), self.clone())
     }
 }
 
-impl Parts {
-    /// The images are on the machine of the disk. So nothing changes them while it has no power.
-    fn powered(&self) -> io::Result<&Shelf> {
-        if self.memory.disk().lost_power() { Err(io::Error::other("the machine has no power")) } else { Ok(&self.images) }
+impl Files for Simulation {
+    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0.disk().put_host_file(&format!("{IMAGE_PREFIX}{name}"), bytes)
     }
+
+    fn get(&self, name: &str) -> io::Result<Vec<u8>> {
+        self.0.disk().read_host_file(&format!("{IMAGE_PREFIX}{name}"))
+    }
+
+    fn names(&self) -> io::Result<Vec<String>> {
+        Ok(self.0.disk().host_files()?.into_iter().filter_map(|name| {
+            name.strip_prefix(IMAGE_PREFIX).map(str::to_owned)
+        }).collect())
+    }
+
+    fn remove(&self, name: &str) -> io::Result<()> { self.0.disk().remove_host_file(&format!("{IMAGE_PREFIX}{name}")) }
 }
 
-impl Files for Parts {
-    fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> { self.powered()?.put(name, bytes) }
-    fn get(&self, name: &str) -> io::Result<Vec<u8>> { self.powered()?.get(name) }
-    fn names(&self) -> io::Result<Vec<String>> { self.powered()?.names() }
-    fn remove(&self, name: &str) -> io::Result<()> { self.powered()?.remove(name) }
+#[cfg(test)]
+mod tests {
+    use logkeeper_keeper::SimDiskFaults;
+
+    use super::*;
+
+    fn cut_power() -> SimDiskFaults {
+        SimDiskFaults { enabled: true, power_loss_ppm: 1_000_000, ..SimDiskFaults::calm() }
+    }
+
+    #[test]
+    fn a_cut_before_the_creation_barrier_leaves_an_unpublished_site() -> io::Result<()> {
+        let simulation = Simulation::over(LocalMemory::new(1, SimDiskFaults::calm()));
+        let other = Simulation::over(simulation.memory().clone());
+        let disk = simulation.memory().disk();
+        let site = simulation.create()?;
+        assert_eq!(other.create().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        site.files.put("root", b"unfinished")?;
+        disk.set_faults(cut_power());
+        assert!(site.created().is_err());
+        assert!(disk.lost_power());
+        assert!(other.present().is_err());
+        drop(site);
+        disk.crash();
+        disk.set_faults(SimDiskFaults::calm());
+
+        assert_eq!(other.open().err().unwrap().kind(), io::ErrorKind::NotFound);
+        let site = other.create()?;
+        assert!(site.files.names()?.is_empty());
+        site.files.put("root", b"finished")?;
+        site.created()?;
+        assert_eq!(simulation.open().err().unwrap().kind(), io::ErrorKind::ResourceBusy);
+        drop(site);
+        disk.crash();
+        assert_eq!(simulation.open()?.files.get("root")?, b"finished");
+        Ok(())
+    }
+
+    #[test]
+    fn reopening_settles_an_uncertain_creation_and_an_image_write_can_lose_power() -> io::Result<()> {
+        let simulation = Simulation::over(LocalMemory::new(2, SimDiskFaults::calm()));
+        let disk = simulation.memory().disk();
+        let site = simulation.create()?;
+        site.files.put("root", b"before")?;
+        disk.set_faults(SimDiskFaults { enabled: true, fail_before_sync_ppm: 1_000_000, ..SimDiskFaults::calm() });
+        assert!(site.created().is_err());
+        drop(site);
+        disk.set_faults(SimDiskFaults::calm());
+
+        let site = simulation.open()?;
+        disk.set_faults(cut_power());
+        assert!(site.files.put("root", b"after").is_err());
+        assert!(disk.lost_power());
+        drop(site);
+        disk.crash();
+        disk.set_faults(SimDiskFaults::calm());
+        assert_eq!(simulation.open()?.files.get("root")?, b"before");
+        assert!(!simulation.holds(b"after"));
+        Ok(())
+    }
 }

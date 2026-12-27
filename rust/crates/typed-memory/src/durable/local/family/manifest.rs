@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn capacity_is_measured_after_removals_and_only_preflight_can_refuse() -> io::Result<()> {
-        use super::super::{FamilyDirectory, admission_error};
+        use super::super::{FamilyError, admission_error};
         let mut image = Image::default();
         image.edit(DIRECTORY, Some(Arc::from([1])));
         let room = image.checkpoint().len();
@@ -346,9 +346,9 @@ mod tests {
         let at = key(HOST, [7; 16], 2);
         image.edit(at, Some(Arc::from([2])));
         let too_large = image.admit(room).unwrap_err();
-        assert!(!FamilyDirectory::capacity_refused(&too_large));
-        assert!(FamilyDirectory::capacity_refused(&admission_error(too_large)));
-        assert!(!FamilyDirectory::capacity_refused(&admission_error(io::ErrorKind::InvalidData.into())));
+        assert!(matches!(FamilyError::from(io::Error::from(io::ErrorKind::FileTooLarge)), FamilyError::Local(_)));
+        assert!(matches!(admission_error(too_large), FamilyError::Capacity));
+        assert!(matches!(admission_error(io::ErrorKind::InvalidData.into()), FamilyError::Local(_)));
         image.edit(at, None);
         image.admit(room)
     }

@@ -128,7 +128,7 @@ pub(crate) fn create(
         }
         Ok::<_, LogRefusal>(())
     })?.map_err(io::Error::other)?;
-    let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, site.session.clone())?;
+    let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, &site)?;
     if opened.log.tip != tip { return Err(invalid("the new log is not empty")); }
     site.created()?;
     Ok(opened)
@@ -140,7 +140,7 @@ pub(crate) fn open(
     let images = Images::new(site.files.clone(), key, id, effects.entropy.clone());
     let roots = Arc::new(Roots::default());
     let client = connect(&site, id, key, installation, effects.clone(), roots.clone())?;
-    EmbeddedLog::start(client, images, roots, id, effects.entropy, site.session)
+    EmbeddedLog::start(client, images, roots, id, effects.entropy, &site)
 }
 
 fn connect(
@@ -256,7 +256,7 @@ fn tip_of(client: &Client, span: &Span) -> io::Result<Tip> {
 
 impl EmbeddedLog {
     fn start(
-        client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, session: Session,
+        client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, site: &Site,
     ) -> io::Result<Opened> {
         let db = db_ref(&client.log, id);
         let (wanted, monotonic) = (db.clone(), client.monotonic());
@@ -283,13 +283,14 @@ impl EmbeddedLog {
         let tip = spans.last().map_or(Ok(root_tip), |span| tip_of(&client, span))?;
         let mut log = Self {
             tenure: None, unsettled: None, client: client.clone(), db, entropy, images, roots, root, root_tip, image, spans, tip,
-            waiting: Vec::new(), waiting_bytes: 0, appended: 0, session,
+            waiting: Vec::new(), waiting_bytes: 0, appended: 0, session: site.session.clone(),
         };
         log.tenure = Some(log.begin(writer, base)?);
         // An erasure, or a checkpoint that never became the root, was interrupted.
-        if log.images.has_others(&log.root)? {
+        let retirement = log.images.retirement(&log.root, &site.image_turn)?;
+        if retirement.pending() {
             if let Some(checkpoint) = found.root { log.retire(checkpoint)?; }
-            log.images.remove_others(&log.root)?;
+            retirement.finish()?;
         }
         Ok(Opened { log, client })
     }
@@ -347,19 +348,23 @@ impl EmbeddedLog {
         let at = tenure.next;
         let origin = tenure.writer.segment().clone();
         let mut records = Vec::with_capacity(waiting.len());
-        let mut tip = self.tip;
+        let mut last = None;
         for (offset, Waiting { kind, tip: next, body }) in waiting.iter().enumerate() {
             let place = after(at, offset)?;
             let (record, opening) =
                 record::compose(origin.id, place, *next, LocalPlace::Decision(*kind), body, self.entropy.as_ref())?;
-            if *kind == DecisionKind::Submit { tenure.shown = Shown { at: place, tip: *next, opening }; }
+            if *kind == DecisionKind::Submit { tenure.shown = Shown { at: place, tip: *next, opening: opening.clone() }; }
             records.push(record);
-            tip = *next;
+            last = Some(opening);
         }
-        let Some(expectation) = AppendExpectation::for_records(origin.id, at, &records, None) else { return Ok(not_sent) };
+        let Some(last) = last else { return Ok(not_sent) };
+        let claim = Claim::for_append(origin, at, self.tip, &records, &last)
+            .ok_or_else(|| invalid("invalid append claim"))?;
+        let tip = claim.tip();
+        if waiting.last().map(|record| record.tip) != Some(tip) { return Err(invalid("wrong append tip")); }
         let next = after(at, records.len())?;
         let bytes: usize = records.iter().map(|record| record.bytes.len()).sum();
-        let expected = expectation.clone();
+        let expected = claim.expectation().clone();
         let Tenure { writer, shown, .. } = tenure;
         let sent = self.client.run(move |log| async move {
             let sent = send(&log, writer.as_ref(), &expected, at, records).await;
@@ -375,7 +380,7 @@ impl EmbeddedLog {
             Ok((_, Sent::Refused(refusal))) => Ok(Settled::Refused(refusal)),
             // A call that ended without an answer may have sent the append.
             Ok((_, Sent::Unknown)) | Err(_) => {
-                let claim = Box::new(Claim { origin, expectation, tip });
+                let claim = Box::new(claim);
                 self.unsettled = Some(claim.clone());
                 Ok(Settled::Unknown(claim))
             }
@@ -451,12 +456,18 @@ impl DecisionLog for EmbeddedLog {
     fn unsettled(&self) -> Option<&Claim> { self.unsettled.as_deref() }
 
     fn settle(&self, claim: &Claim) -> io::Result<Settled> {
-        let (origin, expectation) = (claim.origin.clone(), claim.expectation.clone());
+        if claim.origin().db() != &self.db { return Err(io::ErrorKind::InvalidInput.into()); }
+        let (origin, expectation) = (claim.origin().clone(), claim.expectation().clone());
         let settled = self.client.run(move |log| async move {
             expectation.settle(&log, &log, &origin, log.verifier().as_ref()).await
         })?;
         Ok(match settled.map_err(io::Error::other)? {
-            AppendSettlement::Admitted(_) => Settled::Held(claim.tip),
+            AppendSettlement::Admitted(batch) => {
+                let origin = claim.origin();
+                let opening = read_one(&self.client, origin, origin.genesis.base)?.opens()?;
+                let tip = claim.admitted_tip(&batch, opening).ok_or_else(|| invalid("claim differs from admitted decisions"))?;
+                Settled::Held(tip)
+            }
             AppendSettlement::Excluded { .. } => Settled::Refused(Refusal::Excluded),
             AppendSettlement::Undecided => Settled::Unknown(Box::new(claim.clone())),
             AppendSettlement::Lost(lost) => Settled::Lost(lost),
@@ -473,9 +484,14 @@ impl DecisionLog for EmbeddedLog {
 
     fn checkpoint(&mut self, image: &[u8]) -> io::Result<()> {
         if !self.waiting.is_empty() { return Err(invalid("a checkpoint between a decision and its barrier")); }
+        // A successor may already own the head if the session lock was lost.
+        // Recheck under the same exclusion used by creation and takeover.
+        let turn = self.images.lock()?;
+        let _current = self.answer_guard()?;
         let tenure = self.tenure.take().ok_or_else(Self::stopped)?;
         let through = before(tenure.next)?;
         let root = self.images.write(&self.root, self.tip, image)?;
+        let retirement = self.images.retirement(&root, &turn)?;
         // The records do not mask one another, so no masking position is claimed.
         let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes), Lsn(0)).map_err(io::Error::other)?;
         let tenure = self.roll(tenure, Some(checkpoint.clone()))?;
@@ -487,7 +503,7 @@ impl DecisionLog for EmbeddedLog {
         self.spans.clear();
         self.appended = 0;
         self.retire(checkpoint)?;
-        self.images.remove_others(&self.root)?;
+        retirement.finish()?;
         self.tenure = Some(tenure);
         Ok(())
     }
@@ -512,5 +528,72 @@ impl Drop for EmbeddedLog {
     fn drop(&mut self) {
         self.tenure = None;
         self.client.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{own_installation, site};
+    use rtdb_value::coord::Version;
+
+    const ID: [u8; 16] = [8; 16];
+    const KEY: [u8; 32] = [5; 32];
+
+    fn new_log(path: &std::path::Path) -> io::Result<EmbeddedLog> {
+        Ok(create(site::create(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host(),
+            Tip::birth(Version(0)), b"birth")?.log)
+    }
+
+    fn reopen(path: &std::path::Path) -> io::Result<EmbeddedLog> {
+        Ok(open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log)
+    }
+
+    #[test]
+    fn stale_checkpoint_cannot_stage_or_retire_successor_images() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let mut first = new_log(&path)?;
+        first.checkpoint(b"first")?;
+        std::fs::remove_file(path.join("session.lock"))?;
+        let mut second = reopen(&path)?;
+        second.checkpoint(b"second")?;
+        assert!(first.checkpoint(b"stale").is_err());
+        let turn = second.images.lock()?;
+        assert!(!second.images.retirement(&second.root, &turn)?.pending());
+        drop((turn, first, second));
+        assert_eq!(reopen(&path)?.root().1, b"second");
+        Ok(())
+    }
+
+    #[test]
+    fn settlement_checks_the_admitted_packet_and_the_segment_opening() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let mut log = new_log(&path)?;
+        let Tenure { writer, next: at, .. } = log.tenure.take().unwrap();
+        let origin = writer.segment().clone();
+        let prior = log.tip();
+        let first = prior.after(DecisionKind::Submit, Version(1)).unwrap();
+        let last = first.after(DecisionKind::Answers, Version(1)).unwrap();
+        let (a, wrong) = record::compose(origin.id, at, first, LocalPlace::Decision(DecisionKind::Submit),
+            b"submit", log.entropy.as_ref())?;
+        let (b, opening) = record::compose(origin.id, after(at, 1)?, last, LocalPlace::Decision(DecisionKind::Answers),
+            b"answers", log.entropy.as_ref())?;
+        let records = vec![a, b];
+        assert!(Claim::for_append(origin.clone(), at, prior, &records, &wrong).is_none());
+        let other = Tip { sequence: 10, ..prior };
+        let miscounted = Claim::for_append(origin.clone(), at, other, &records, &opening).unwrap();
+        let claim = Claim::for_append(origin, at, prior, &records, &opening).unwrap();
+        let expected = claim.expectation().clone();
+        let sent = log.client.run(move |client| async move {
+            send(&client, writer.as_ref(), &expected, at, records).await
+        })?;
+        assert!(matches!(sent, Sent::Held));
+        drop(log);
+        let reopened = reopen(&path)?;
+        assert!(matches!(reopened.settle(&claim)?, Settled::Held(tip) if tip == last));
+        assert_eq!(reopened.settle(&miscounted).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        Ok(())
     }
 }

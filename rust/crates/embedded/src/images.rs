@@ -14,7 +14,7 @@ use rtdb_value::coord::Version;
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-use crate::site::Files;
+use crate::site::{Files, STAGED, Session};
 
 const ROOT: &str = ".root";
 const IMAGE: &str = ".image";
@@ -112,19 +112,46 @@ impl Images {
         Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
     }
 
-    /// Whether anything but `root` is left, from an erasure or a checkpoint that did not end.
-    pub(crate) fn has_others(&self, root: &Root) -> io::Result<bool> { Ok(!self.others(root)?.is_empty()) }
+    pub(crate) fn lock(&self) -> io::Result<Session> { self.files.lock_images() }
 
-    /// Removes every other image: first the roots, which have the keys.
-    pub(crate) fn remove_others(&self, root: &Root) -> io::Result<()> {
-        let (roots, rest): (Vec<_>, Vec<_>) = self.others(root)?.into_iter().partition(|name| !name.contains(IMAGE));
-        for name in roots.iter().chain(&rest) { self.files.remove(name)?; }
-        Ok(())
-    }
-
-    fn others(&self, root: &Root) -> io::Result<Vec<String>> {
+    /// Freeze the predecessor files while takeover is excluded. Never scan
+    /// again after publishing the successor or retiring its log segments.
+    pub(crate) fn retirement(&self, root: &Root, turn: &Session) -> io::Result<Retirement> {
         let kept = [format!("{}{ROOT}", root.name), format!("{}{IMAGE}", root.name)];
-        Ok(self.files.names()?.into_iter().filter(|name| !kept.contains(name)).collect())
+        let mut roots = Vec::new();
+        let mut images = Vec::new();
+        for name in self.files.names()? {
+            if kept.contains(&name) { continue; }
+            let file = name.strip_suffix(STAGED).unwrap_or(&name);
+            let (id, entries) = if let Some(id) = file.strip_suffix(ROOT) {
+                (id, &mut roots)
+            } else if let Some(id) = file.strip_suffix(IMAGE) {
+                (id, &mut images)
+            } else {
+                return Err(invalid("foreign file in checkpoint directory"));
+            };
+            if id != BIRTH && (id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit())) {
+                return Err(invalid("foreign checkpoint name"));
+            }
+            entries.push(name);
+        }
+        roots.extend(images);
+        Ok(Retirement { files: self.files.clone(), names: roots, _turn: turn.clone() })
+    }
+}
+
+pub(crate) struct Retirement {
+    files: Arc<dyn Files>,
+    names: Vec<String>,
+    _turn: Session,
+}
+
+impl Retirement {
+    pub(crate) fn pending(&self) -> bool { !self.names.is_empty() }
+
+    pub(crate) fn finish(self) -> io::Result<()> {
+        for name in self.names { self.files.remove(&name)?; }
+        Ok(())
     }
 }
 
@@ -200,11 +227,32 @@ mod tests {
         assert_eq!(next.incarnation, birth.incarnation);
         let plain = keyhome::open(&ours.key, &ours.bound(b"rtdb/embedded/root/v2\0"), &next.bytes).unwrap();
         assert_eq!(Manifest::read(&plain).unwrap().incarnation, birth.incarnation);
-        assert!(ours.has_others(&next).unwrap());
-        ours.remove_others(&next).unwrap();
-        assert!(!ours.has_others(&next).unwrap());
+        let turn = ours.lock().unwrap();
+        let retirement = ours.retirement(&next, &turn).unwrap();
+        assert!(retirement.pending());
+        retirement.finish().unwrap();
+        assert!(!ours.retirement(&next, &turn).unwrap().pending());
         assert_eq!(shelf.names().unwrap().len(), 2);
         assert_eq!(ours.read(None).err().unwrap().kind(), io::ErrorKind::NotFound);
         assert!(!shelf.holds(b"the image") && !shelf.holds(b"the next image"));
+    }
+
+    #[test]
+    fn retirement_never_discovers_a_later_image_or_deletes_foreign_files() {
+        let shelf = Arc::new(Shelf::default());
+        let images = Images::new(shelf.clone(), &[1; 32], [2; 16], NodePorts::host().entropy);
+        let tip = Tip::birth(Version(0));
+        let turn = images.lock().unwrap();
+        let birth = images.write_birth(tip, b"birth").unwrap();
+        let selected = images.write(&birth, tip, b"selected").unwrap();
+        let retirement = images.retirement(&selected, &turn).unwrap();
+        let later = images.write(&selected, tip, b"later").unwrap();
+        shelf.put("foreign.root", b"unrelated").unwrap();
+        retirement.finish().unwrap();
+        for suffix in [ROOT, IMAGE] {
+            assert!(shelf.get(&format!("{}{suffix}", later.name)).is_ok());
+        }
+        assert!(images.retirement(&later, &turn).is_err());
+        assert_eq!(shelf.get("foreign.root").unwrap(), b"unrelated");
     }
 }

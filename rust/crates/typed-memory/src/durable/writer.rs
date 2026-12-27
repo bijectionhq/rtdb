@@ -23,6 +23,19 @@ use writer_step::{Judged, Owed, ReplyPath};
 
 type Collection = RaisedFloor<TimedCut>;
 
+/// Only admission can promise that this effect was refused for capacity.
+/// A storage failure can carry the same OS error kind after publication.
+#[derive(Debug)]
+pub(super) struct Capacity;
+
+impl std::fmt::Display for Capacity {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("the decision or its checkpoint exceeds the admitted limit")
+    }
+}
+
+impl std::error::Error for Capacity {}
+
 /// One single-writer request. The caller has already folded its physical
 /// witness, if any. A logical fixture can also advance time after a commit.
 pub struct LocalSubmission<'a> {
@@ -706,9 +719,9 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             // Keep the earlier witnessed clock durable even when its
             // proposed companion effect cannot fit a future checkpoint.
             self.flush()?;
-        } else if result.is_err() {
-            self.stop();
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, Capacity));
         }
+        if result.is_err() { self.stop(); }
         result
     }
 

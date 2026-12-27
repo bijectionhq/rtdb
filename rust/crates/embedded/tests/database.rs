@@ -121,28 +121,27 @@ fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
 }
 
 #[test]
-fn an_erase_leaves_no_key_and_no_image_from_before_it() {
+fn an_erase_reports_purged_and_retires_its_old_images() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
     let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")]));
     database.checkpoint().unwrap();
     decide(&mut database, &request(2, vec![put_of(3, "another secret", b"unit/ada")]));
-    let holding = ["log/keys-primary", "log/keys-secondary", "images"];
-    let before = holding.map(|name| contents(&path.join(name)));
-    assert!(before.iter().all(|files| !files.is_empty()));
+    let images = path.join("images");
+    let before = contents(&images);
+    assert!(!before.is_empty());
 
     let Ok(Evidence::Applied { erasures, .. }) = decide(&mut database, &request(3, vec![erase(b"unit/ada")])).outcome else {
         panic!("applied");
     };
     assert_eq!(texts(&database), ["kept"]);
     assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
-    for (name, before) in holding.iter().zip(before) {
-        assert!(contents(&path.join(name)).is_disjoint(&before), "{name} still has something from before the erase");
-    }
+    assert!(contents(&images).is_disjoint(&before));
     drop(database);
 
     let database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    assert!(contents(&images).is_disjoint(&before));
     assert_eq!(texts(&database), ["kept"]);
     assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
 }

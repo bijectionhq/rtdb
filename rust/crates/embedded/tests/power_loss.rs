@@ -30,27 +30,34 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
 
         simulation.memory().disk().set_faults(failing());
         let lost = request(2, vec![put(2, "b")]);
-        let claim = match database.submit(&lost, PRINCIPAL, &everyone) {
-            Err(SubmitError::Unknown(claim)) => Some(claim),
-            Err(SubmitError::Storage(_)) => None,
-            other => panic!("seed {seed}: decided without power: {other:?}"),
-        };
+        let failure = database.submit(&lost, PRINCIPAL, &everyone).unwrap_err();
         assert!(simulation.memory().disk().lost_power(), "seed {seed}");
         drop(database);
         simulation.memory().disk().crash();
         simulation.memory().disk().set_faults(SimDiskFaults::calm());
 
         let mut database = reopen(&simulation);
-        let held = match claim.map(|claim| (database.settle(&claim).unwrap(), claim.tip)) {
-            Some((Settled::Held(tip), sent)) => {
-                assert_eq!(tip, sent, "seed {seed}");
+        let changed = database.cut().unwrap() != before;
+        let held = match failure {
+            SubmitError::Unknown(claim) => match database.settle(&claim).unwrap() {
+                Settled::Held(tip) => {
+                    assert_eq!(tip, claim.tip(), "seed {seed}");
+                    true
+                }
+                Settled::Refused(_) => false,
+                other => panic!("seed {seed}: unexpected settlement: {other:?}"),
+            },
+            SubmitError::Withheld { held: Some(tip), .. } => {
+                assert_eq!(tip, database.tip().unwrap(), "seed {seed}");
                 true
             }
-            Some((Settled::Refused(_), _)) | None => false,
-            Some((other, _)) => panic!("seed {seed}: an opening left the outcome open: {other:?}"),
+            SubmitError::Refused(_) => false,
+            // An I/O error or a withheld reply alone cannot settle a retry.
+            SubmitError::Storage(_) | SubmitError::Withheld { held: None, .. } => changed,
+            other => panic!("seed {seed}: unexpected submission error: {other:?}"),
         };
         assert_eq!(texts(&database), if held { vec!["a", "b"] } else { vec!["a"] }, "seed {seed}");
-        assert_eq!(database.cut().unwrap() != before, held, "seed {seed}");
+        assert_eq!(changed, held, "seed {seed}");
         assert!(database.submit(&lost, PRINCIPAL, &everyone).unwrap().applied(), "seed {seed}");
         assert_eq!(texts(&database), ["a", "b"], "seed {seed}");
         let after = database.cut().unwrap();

@@ -25,21 +25,33 @@ Every barrier has one of four outcomes.
 | Unknown | The writer stops, and the claim names what a later opening has to settle |
 | Lost | The log certifies that it lost the append |
 
-The claim holds the originating segment, the append expectation and the tip.
-A new opening seals the originating segment first, so its `settle` always has an answer.
+RTDB constructs a [claim](../../rust/crates/history/src/decision_log.rs) from the batch before sending it.
+The last record's commitment binds the decision header, including the version and stationary ordinal.
+The proposed tip counts the decisions since the prior tip.
+After a new opening seals the originating segment, Logkeeper settles the physical append.
+For an admitted append RTDB checks the last commitment against that packet and derives the sequence from the segment opening and final position.
+Missing or inconsistent evidence fails settlement.
 A checkpoint retires the claim along with the segment, and from then on only the retry identity of the submission answers.
 
+The [submission result](../../rust/crates/embedded/src/database.rs) distinguishes a physical refusal, an uncertain claim, certified loss and a withheld live reply.
+`Withheld` preserves the new held tip if this call advanced the log, along with any subsequent maintenance failure.
+A retry may have used an earlier receipt without writing anything. An absent new tip or a storage error cannot establish that the request was excluded.
+Use the original retry identity to recover a logical answer.
+
 `EmbeddedDatabase::open_local` opens a directory and `open_memory` a simulated disk, through the same code.
-Three things keep two owners apart, and each does one job.
+The database and log coordinate these parts.
 
 | Part | Job |
 | --- | --- |
 | `session.lock` | Tells a second opening at once that the database is open |
+| `images.lock` | Serializes creation, takeover and checkpoint image changes through retirement |
 | Head register | Decides who may write, and every live answer asks it first |
 | Keeper lock | Keeps two processes from the keeper's files |
 
 A lost session lock costs an answer and never a decision.
 An existing directory without its log or its images never opens as an empty database.
+The simulator stores creation markers, images and roots on the keeper's simulated disk in a separate namespace.
+RTDB chooses their names and publication order. The disk supplies the fault and crash behavior.
 
 ## Composition and admission
 
@@ -166,11 +178,11 @@ Capture a complete retained image at one held frame boundary.
 Retain writes after that boundary until the successor genesis refers to the exact image and covered version.
 A standalone checkpoint has five steps, and a later one never starts before the earlier one is durable.
 
-1. Write the image under a fresh key, and then the root that holds this key.
+1. Acquire the image lock, check the selected writer, write the image under a fresh key and then the root that holds this key. Capture the old file names.
 2. Reseal the log onto a segment whose genesis names the root. The head register selects it.
 3. Retire the keys of every segment that the image covers.
 4. Drop these segments at the keeper.
-5. Wait for the signed `Dropped`, and then remove the earlier images and roots.
+5. Wait for the signed `Dropped`, then remove only the captured roots and images, in that order, before releasing the image lock.
 
 The key goes before the bytes, so a crash between the two leaves bytes that nothing opens.
 The next opening finds what an interrupted checkpoint left and completes the steps before it answers.

@@ -6,9 +6,9 @@ use std::fs;
 
 use logkeeper_durable::segment;
 use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
-use super::DecisionOutcome;
 use rtdb_history::{
-    certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    certificate::SealedFrame,
+    decision_log::{Claim, CreateLog, Decision, DecisionLog, LostClaim, OpenLog, Refusal as LogRefusal, Settled, Tip},
     frame_header::DecisionKind, history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -20,7 +20,10 @@ use rtdb_value::{
     labels::{DecisionVisibility, ReaderScope}, lapse::WitnessedLower, timestamp::Timestamp,
 };
 
-use super::{Recovery, DurableSession, ExpiryPage, LocalSubmission, Opening, Projection, Restored, SweepFailure, Swept, checkpoint::snapshot_bytes, invalid, wal::Medium};
+use super::{
+    DecisionOutcome, DurableSession, ExpiryPage, LocalSubmission, Opening, Projection, Recovery, Restored,
+    SweepFailure, Swept, checkpoint::snapshot_bytes, invalid, wal::Medium, writer::Capacity,
+};
 use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
 #[path = "local_step.rs"]
@@ -91,6 +94,64 @@ impl KeeperMedium {
     }
 }
 
+/// The physical outcome of a submission that could not deliver a live reply.
+/// A retry must retain its identity even when this particular attempt wrote nothing.
+#[derive(Debug)]
+pub enum SubmissionFailure {
+    /// The proposal failed admission before reaching the log.
+    TooLarge,
+    Refused(LogRefusal),
+    Unknown(Box<Claim>),
+    Lost(Box<LostClaim>),
+    /// Delivery failed after the turn. Only a fresh barrier contributes a tip.
+    /// A retry of an earlier decision may therefore have no new tip.
+    Withheld { held: Option<Tip>, delivery: io::Error },
+    Storage(io::Error),
+}
+
+impl std::fmt::Display for SubmissionFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => std::fmt::Display::fmt(&Capacity, out),
+            Self::Refused(reason) => std::fmt::Display::fmt(reason, out),
+            Self::Unknown(_) => out.write_str("reopen to settle the uncertain append"),
+            Self::Lost(_) => out.write_str("the log certified loss"),
+            Self::Withheld { held: Some(tip), delivery } => write!(out, "decision {} held, delivery failed: {delivery}", tip.sequence),
+            Self::Withheld { held: None, delivery } => write!(out, "reply withheld without a new decision: {delivery}"),
+            Self::Storage(error) => std::fmt::Display::fmt(error, out),
+        }
+    }
+}
+
+impl std::error::Error for SubmissionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Refused(reason) => Some(reason),
+            Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
+            Self::TooLarge | Self::Unknown(_) | Self::Lost(_) => None,
+        }
+    }
+}
+
+impl From<SubmissionFailure> for io::Error {
+    fn from(error: SubmissionFailure) -> Self {
+        let kind = match &error {
+            SubmissionFailure::TooLarge => io::ErrorKind::FileTooLarge,
+            SubmissionFailure::Storage(source) => source.kind(),
+            _ => io::ErrorKind::Other,
+        };
+        io::Error::new(kind, error)
+    }
+}
+
+/// A submission with its physical evidence, kept together across host maintenance.
+#[derive(Debug)]
+pub struct WitnessedSubmission {
+    pub outcome: Result<Evidence, Refusal>,
+    /// Only a new barrier of this call is named here.
+    pub held: Option<Tip>,
+}
+
 /// Hands the frames of a standalone database to its log as decisions. `tip` is behind the last frame that the log took, held
 /// or not.
 pub(super) struct LogMedium {
@@ -139,9 +200,9 @@ impl Medium for LogMedium {
             let frame = segment::read(&mut bytes, record.len() as u64, None, &mut body)?
                 .ok_or_else(|| invalid("incomplete typed decision"))?;
             let decision = Decision::new(self.tip, decision_kind(&body)?, Version(frame.stamp.position), record)
-                .ok_or_else(|| io::Error::other(LogRefusal::OutOfOrder))?;
+                .ok_or_else(|| SubmissionFailure::Refused(LogRefusal::OutOfOrder))?;
             require!(bytes.is_empty() && decision.next().sequence == frame.sequence, "unexpected decision ordinal");
-            self.log.append(decision).map_err(io::Error::other)?;
+            self.log.append(decision).map_err(SubmissionFailure::Refused)?;
             self.tip = decision.next();
         }
         require!(self.tip.sequence == through, "unexpected decision ordinal");
@@ -150,9 +211,9 @@ impl Medium for LogMedium {
                 require!(tip == self.tip, "the log holds another tip");
                 Ok(())
             }
-            Settled::Refused(refusal) => Err(io::Error::other(refusal)),
-            Settled::Unknown(_) => Err(io::Error::other("uncertain write, reopen local database")),
-            Settled::Lost(_) => Err(io::Error::other("the log lost the decision")),
+            Settled::Refused(refusal) => Err(SubmissionFailure::Refused(refusal).into()),
+            Settled::Unknown(claim) => Err(SubmissionFailure::Unknown(claim).into()),
+            Settled::Lost(claim) => Err(SubmissionFailure::Lost(claim).into()),
         }
     }
 }
@@ -306,7 +367,7 @@ impl LocalDatabase {
     }
 
     /// How large a checkpoint image may become, [`DEFAULT_IMAGE_LIMIT`] unless it is set and at most [`MAX_IMAGE_LIMIT`]. A
-    /// decision that adds to the database is refused as [`io::ErrorKind::FileTooLarge`] where the next image would be larger,
+    /// decision that adds to the database is refused as [`SubmissionFailure::TooLarge`] where the next image would be larger,
     /// and the writer goes on. What only removes is admitted up to the largest limit.
     pub fn limit_image(&mut self, limit: usize) -> io::Result<()> {
         require!(limit <= MAX_IMAGE_LIMIT, "image limit above the largest");
@@ -476,22 +537,28 @@ impl LocalDatabase {
         self.deliver(reply)
     }
 
-    /// The outer error is storage. The inner outcome is exactly the native judge's,
+    /// The outer error describes publication or delivery. The inner outcome is exactly the native judge's,
     /// including refusals which may have installed a retry receipt.
     /// Call `witness_time` before using bounded keys with a physical clock.
     /// Until the first witness, the supplied stamp is also the logical clock.
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp)
-        -> io::Result<Result<Evidence, Refusal>>
+        -> Result<Result<Evidence, Refusal>, SubmissionFailure>
     {
-        self.turn(|writer| writer.order(request, principal, visibility, time, None, None).map(SubmitOrder::unticketed))
+        self.submission(
+            |writer| writer.order(request, principal, visibility, time, None, None),
+            |reply, _| reply.unticketed(),
+        )
     }
 
     /// Submit at a physical time, and record that time as witnessed. One decision carries both.
     pub fn submit_witnessed(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, now: Timestamp)
-        -> io::Result<Result<Evidence, Refusal>>
+        -> Result<WitnessedSubmission, SubmissionFailure>
     {
         let witness = WitnessedLower::from_persisted_widened(now);
-        self.turn(|writer| writer.order(request, principal, visibility, now, Some(witness), None).map(SubmitOrder::unticketed))
+        self.submission(
+            |writer| writer.order(request, principal, visibility, now, Some(witness), None),
+            |reply, held| WitnessedSubmission { outcome: reply.unticketed(), held },
+        )
     }
 
     /// Submit with custody evidence issued for this database. The lease and the
@@ -499,8 +566,39 @@ impl LocalDatabase {
     pub fn submit_with_lease(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
         time: Timestamp, lease: &GenerationLease,
-    ) -> io::Result<SubmitOrder> {
-        self.turn(|writer| writer.order(request, principal, visibility, time, None, Some(lease)))
+    ) -> Result<SubmitOrder, SubmissionFailure> {
+        self.submission(|writer| writer.order(request, principal, visibility, time, None, Some(lease)), |reply, _| reply)
+    }
+
+    fn held_tip(&self) -> Option<Tip> {
+        match &self.storage {
+            Storage::Memory(_) => None,
+            Storage::Durable { journal } => Some(journal.log.file.log.tip()),
+        }
+    }
+
+    fn submission<T>(
+        &mut self, apply: impl FnOnce(&mut Self) -> io::Result<SubmitOrder>,
+        deliver: impl FnOnce(SubmitOrder, Option<Tip>) -> T,
+    ) -> Result<T, SubmissionFailure> {
+        self.ready().map_err(SubmissionFailure::Storage)?;
+        // The WAL sequence advances before the barrier. Only the decision log
+        // can tell us that this call actually installed a new tip.
+        let before = self.held_tip();
+        let reply = apply(self);
+        let held = self.held_tip().filter(|tip| Some(*tip) != before);
+        let reply = reply.map_err(|error| {
+            if error.get_ref().is_some_and(|cause| cause.is::<Capacity>()) {
+                return SubmissionFailure::TooLarge;
+            }
+            match error.downcast::<SubmissionFailure>() {
+                Ok(failure) => failure,
+                Err(delivery) if held.is_some() => SubmissionFailure::Withheld { held, delivery },
+                Err(error) => SubmissionFailure::Storage(error),
+            }
+        })?;
+        let _delivery = self.answer_guard().map_err(|delivery| SubmissionFailure::Withheld { held, delivery })?;
+        Ok(deliver(reply, held))
     }
 
     fn order(
@@ -1267,18 +1365,47 @@ mod tests {
     }
 
     #[test]
+    fn a_witnessed_retry_never_inherits_a_previous_barrier() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut writer = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let submit = |writer: &mut LocalDatabase| {
+            writer.submit_witnessed(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1))
+        };
+        let first = submit(&mut writer)?;
+        assert_eq!(first.held, Some(writer.tip()?));
+        let retry = submit(&mut writer)?;
+        assert_eq!(retry.outcome, first.outcome);
+        assert_eq!(retry.held, None);
+        assert_eq!(first.held, Some(writer.tip()?));
+        drop(writer);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn only_a_capacity_refusal_can_promise_a_smaller_turn_will_fit() {
+        let mut writer = LocalDatabase::memory(ID, KEY);
+        let issue = |writer: &mut LocalDatabase, error| writer.submission(|_| Err(error), |reply, _| reply);
+        let full = io::ErrorKind::FileTooLarge;
+        assert!(matches!(issue(&mut writer, full.into()), Err(SubmissionFailure::Storage(_))));
+        assert!(matches!(issue(&mut writer, io::Error::new(full, Capacity)), Err(SubmissionFailure::TooLarge)));
+        let refused = SubmissionFailure::Refused(LogRefusal::NotSent);
+        assert!(matches!(issue(&mut writer, refused.into()), Err(SubmissionFailure::Refused(LogRefusal::NotSent))));
+    }
+
+    #[test]
     fn takeover_after_publication_withholds_the_reply_and_preserves_the_receipt() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let mut replacement = None;
-        let reply = first.turn(|writer| {
+        let reply = first.submission(|writer| {
             let order = writer.order(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1), None, None)?;
-            let evidence = order.unticketed().unwrap();
+            let SubmitOrder::Settled(evidence) = &order else { panic!("expected settled submission") };
             replacement = Some((replace_session(&path)?, evidence.clone()));
-            Ok(evidence)
-        });
-        assert!(reply.is_err());
+            Ok(order)
+        }, |reply, _| reply);
+        let Err(SubmissionFailure::Withheld { held: Some(held), .. }) = reply else { panic!("missing held barrier") };
         let (mut second, decided) = replacement.unwrap();
+        assert_eq!(held, second.tip()?);
         assert_eq!(submit(&mut second), decided);
         assert_eq!(session(&mut second).sequence(), 1);
         drop((first, second));

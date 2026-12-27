@@ -77,6 +77,12 @@
 -- The signed header of each frame states the kind and the ordinal. A stationary frame is no evidence that its version was committed.
 -- The first frame of each segment names the tip that the segment goes on from.
 -- A barrier is held, refused for good, unknown or certified as lost. An unknown outcome stops the writer and leaves a claim that a later opening settles.
+-- A standalone claim binds the originating database, the physical expectation and the last decision commitment before send.
+-- Admitted settlement checks that commitment in the returned packet and checks the sequence against the segment opening and final position.
+-- A withheld live answer preserves the fresh held tip when present and any intervening maintenance failure. A missing fresh tip cannot exclude a retry.
+-- Creation, takeover and checkpoint publication exclude one another through image cleanup even when the session lock is lost.
+-- The checkpoint rechecks writer ownership inside that interval. Only captured predecessor and abandoned image files may be removed.
+-- Simulated creation markers, images and roots share the keeper disk's fault and crash history while remaining RTDB-owned files.
 -- A standalone checkpoint makes the image and its root durable, selects them in the head register, retires the keys of the covered segments, drops the segments and waits for the signed removal, in this order.
 -- The next opening completes an interrupted checkpoint before it answers.
 -- A standalone database is limited to the image size that its host set, 256 MiB by default and never more than 1 GiB. A decision that adds to a larger image is refused before it is appended.
@@ -121,6 +127,9 @@
 -- A family reply requires durable keeper acceptance. Recovery finishes an interrupted full replacement before accepting another turn.
 -- The old image and covered objects must be retired before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
+-- Family publication distinguishes preflight refusal, append failure and maintenance following a selected generation.
+-- Failed replacement, receipt or delivery preserves the generation and any new held turn. Uncertain writes retain their exact expectation.
+-- A requested physical settlement is reported after replay and before recovery can retire the receipt or publish a repair.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
 -- An installed attachment uses a separate keeper scope and an exclusive cache.
 -- A root states its nonzero checkpoint generation and the exact ordinal it covers.

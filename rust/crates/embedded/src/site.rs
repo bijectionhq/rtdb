@@ -3,6 +3,7 @@
 //! | Path | Holds |
 //! |---|---|
 //! | `session.lock` | a lock for as long as the database is open |
+//! | `images.lock` | excludes takeover during image publication and retirement |
 //! | `creating` | nothing, and only until the creation is complete |
 //! | `log/` | Logkeeper's local log |
 //! | `images/` | the checkpoint images and their roots, all sealed |
@@ -16,10 +17,11 @@ use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 use logkeeper_local::LocalMemory;
 
 const LOCK: &str = "session.lock";
-const CREATING: &str = "creating";
+const IMAGE_LOCK: &str = "images.lock";
+pub(crate) const CREATING: &str = "creating";
 const LOG: &str = "log";
-const IMAGES: &str = "images";
-const STAGED: &str = ".next";
+pub(crate) const IMAGES: &str = "images";
+pub(crate) const STAGED: &str = ".tmp";
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +42,8 @@ pub(crate) type Session = Arc<dyn Send + Sync>;
 
 /// Small named files that are replaced whole.
 pub(crate) trait Files: Send + Sync {
+    /// Simulated files already have exclusive ownership for the entire session.
+    fn lock_images(&self) -> io::Result<Session> { Ok(Arc::new(())) }
     /// The bytes and the name are durable when this returns.
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()>;
     fn get(&self, name: &str) -> io::Result<Vec<u8>>;
@@ -57,6 +61,8 @@ pub(crate) enum Medium {
 /// One site, held by this opening.
 pub(crate) struct Site {
     pub(crate) session: Session,
+    /// Hold from before any creation or takeover until all recovery cleanup ends.
+    pub(crate) image_turn: Session,
     pub(crate) medium: Medium,
     pub(crate) files: Arc<dyn Files>,
     creation: Creation,
@@ -77,10 +83,7 @@ impl Site {
                 sync_directory(path, SyncPolicy::Full)
             }
             #[cfg(feature = "sim")]
-            Creation::Memory(simulation) => {
-                simulation.created();
-                Ok(())
-            }
+            Creation::Memory(simulation) => simulation.created(),
         }
     }
 
@@ -88,7 +91,7 @@ impl Site {
     pub(crate) fn simulated(
         session: Session, memory: LocalMemory, files: Arc<dyn Files>, simulation: crate::simulation::Simulation,
     ) -> Self {
-        Self { session, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
+        Self { image_turn: session.clone(), session, medium: Medium::Memory(memory), files, creation: Creation::Memory(simulation) }
     }
 }
 
@@ -98,7 +101,8 @@ pub(crate) fn present(path: &Path) -> io::Result<bool> {
     if !path.try_exists()? { return Ok(false); }
     if path.join(CREATING).try_exists()? { return Ok(false); }
     for entry in fs::read_dir(path)? {
-        if entry?.file_name() != LOCK { return Ok(true); }
+        let name = entry?.file_name();
+        if name != LOCK && name != IMAGE_LOCK { return Ok(true); }
     }
     Ok(false)
 }
@@ -120,7 +124,7 @@ fn private_file() -> OpenOptions {
 }
 
 fn lock(path: &Path) -> io::Result<Session> {
-    let file: File = private_file().open(path.join(LOCK))?;
+    let file: File = private_file().open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(Arc::new(file)),
         Err(TryLockError::WouldBlock) => Err(AlreadyOpen.into()),
@@ -137,7 +141,8 @@ pub(crate) fn create(path: &Path) -> io::Result<Site> {
     }
     let path = path.canonicalize()?;
     sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
-    let session = lock(&path)?;
+    let session = lock(&path.join(LOCK))?;
+    let image_turn = lock(&path.join(IMAGE_LOCK))?;
     // Another opening can have finished one before this one had the lock.
     if present(&path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
     private_file().open(path.join(CREATING))?;
@@ -150,7 +155,7 @@ pub(crate) fn create(path: &Path) -> io::Result<Site> {
     }
     private_dir(&path.join(IMAGES))?;
     sync_directory(&path, SyncPolicy::Full)?;
-    Ok(directory(path, session))
+    Ok(directory(path, session, image_turn))
 }
 
 pub(crate) fn open(path: &Path) -> io::Result<Site> {
@@ -162,13 +167,19 @@ pub(crate) fn open(path: &Path) -> io::Result<Site> {
             return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
         }
     }
-    let session = lock(&path)?;
-    Ok(directory(path, session))
+    let session = lock(&path.join(LOCK))?;
+    let image_turn = lock(&path.join(IMAGE_LOCK))?;
+    if !present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
+    // A previous unlink may be visible even though its directory sync failed.
+    // Neither the creation marker nor a retired root may return after this opening.
+    sync_directory(&path, SyncPolicy::Full)?;
+    sync_directory(&path.join(IMAGES), SyncPolicy::Full)?;
+    Ok(directory(path, session, image_turn))
 }
 
-fn directory(path: PathBuf, session: Session) -> Site {
+fn directory(path: PathBuf, session: Session, image_turn: Session) -> Site {
     Site {
-        session, medium: Medium::Directory(path.join(LOG)), files: Arc::new(ImageDirectory(path.join(IMAGES))),
+        session, image_turn, medium: Medium::Directory(path.join(LOG)), files: Arc::new(ImageDirectory(path.join(IMAGES))),
         creation: Creation::Directory(path),
     }
 }
@@ -176,6 +187,8 @@ fn directory(path: PathBuf, session: Session) -> Site {
 struct ImageDirectory(PathBuf);
 
 impl Files for ImageDirectory {
+    fn lock_images(&self) -> io::Result<Session> { lock(&self.0.with_file_name(IMAGE_LOCK)) }
+
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         let mut options = private_file();
         options.truncate(true);
@@ -200,18 +213,18 @@ impl Files for ImageDirectory {
 }
 
 /// The same files in memory.
-#[cfg(any(test, feature = "sim"))]
+#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Shelf(parking_lot::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
 
-#[cfg(any(test, feature = "sim"))]
+#[cfg(test)]
 impl Shelf {
     pub(crate) fn holds(&self, bytes: &[u8]) -> bool {
         !bytes.is_empty() && self.0.lock().values().any(|file| file.windows(bytes.len()).any(|window| window == bytes))
     }
 }
 
-#[cfg(any(test, feature = "sim"))]
+#[cfg(test)]
 impl Files for Shelf {
     fn put(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         self.0.lock().insert(name.into(), bytes.into());
@@ -252,6 +265,25 @@ mod tests {
         drop(site);
         assert!(open(&path).is_ok());
         assert_eq!(create(&path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn image_turn_excludes_takeover_even_after_losing_the_session_lock() {
+        let parent = tempfile::tempdir().unwrap();
+        let path = parent.path().join("db");
+        let site = create(&path).unwrap();
+        private_dir(&path.join(LOG)).unwrap();
+        site.created().unwrap();
+        let files = site.files.clone();
+        drop(site);
+        let first = open(&path).unwrap();
+        let Site { session: _session, .. } = first;
+        drop(first.image_turn);
+        let turn = files.lock_images().unwrap();
+        fs::remove_file(path.join(LOCK)).unwrap();
+        assert!(open(&path).err().unwrap().get_ref().unwrap().is::<AlreadyOpen>());
+        drop(turn);
+        assert!(open(&path).is_ok());
     }
 
     #[test]

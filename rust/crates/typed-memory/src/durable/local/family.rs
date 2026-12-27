@@ -15,7 +15,7 @@ use rtdb_typed::{purge::ErasureState, submit::Submit};
 use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
 use super::invalid;
-use rtdb_effects::journal::JournalDirectory;
+use rtdb_effects::journal::{CommitError, Expectation, JournalDirectory, Settlement};
 use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
 use rtdb_value::lapse::WitnessedLower;
 use crate::memory::{
@@ -499,26 +499,118 @@ fn wrapping_key(scope: Id, storage_key: &[u8; 32]) -> io::Result<[u8; 32]> {
 
 fn uncertain() -> io::Error { io::Error::other("reopen the family directory after an uncertain turn") }
 
-/// Only the pure preflight of a proposed generation can issue this marker.
-/// A storage error of the same kind says nothing about whether the
-/// original publication reached disk.
-#[derive(Debug)]
-struct FamilyCapacity;
+/// A held family turn. Stationary removal receipts use another physical
+/// ordinal, but never change this logical sequence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FamilyCommit {
+    pub sequence: u64,
+    pub append: Expectation,
+}
 
-impl std::fmt::Display for FamilyCapacity {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "family image exceeds {} bytes before publication", journal::IMAGE_LIMIT)
+/// The unfinished work on a selected generation. Only a checkpoint held
+/// by the keeper establishes physical retirement.
+#[derive(Debug)]
+pub enum FamilyMaintenance {
+    Checkpoint(CommitError),
+    Receipt(CommitError),
+    ReceiptCheckpoint { receipt: Expectation, error: CommitError },
+    Delivery(io::Error),
+}
+
+impl From<io::Error> for FamilyMaintenance {
+    fn from(error: io::Error) -> Self { Self::Receipt(CommitError::Refused(error)) }
+}
+
+/// A failed append and a held append followed by failed maintenance
+/// require different recovery. Never resubmit the latter as a new turn.
+#[derive(Debug)]
+pub enum FamilyError {
+    /// An opening or local operation failed. This settles no earlier write.
+    Local(io::Error),
+    Capacity,
+    Append { sequence: u64, replacement: bool, error: CommitError },
+    /// A repair or explicit checkpoint has no new logical append.
+    Maintenance { sequence: u64, append: Option<Expectation>, failure: FamilyMaintenance },
+}
+
+impl FamilyCommit {
+    fn interrupted(self, failure: FamilyMaintenance) -> FamilyError {
+        FamilyError::Maintenance { sequence: self.sequence, append: Some(self.append), failure }
+    }
+
+    /// The host lost its delivery guard after this turn was held.
+    pub fn withheld(self, error: io::Error) -> FamilyError {
+        self.interrupted(FamilyMaintenance::Delivery(error))
     }
 }
 
-impl std::error::Error for FamilyCapacity {}
-
-fn admission_error(error: io::Error) -> io::Error {
-    if error.kind() == io::ErrorKind::FileTooLarge {
-        io::Error::new(io::ErrorKind::FileTooLarge, FamilyCapacity)
-    } else {
-        error
+impl FamilyError {
+    fn maintenance(sequence: u64, failure: FamilyMaintenance) -> Self {
+        Self::Maintenance { sequence, append: None, failure }
     }
+
+    /// The exact unresolved write, including a replacement or a receipt.
+    pub fn uncertain(&self) -> Option<Expectation> {
+        let error = match self {
+            Self::Local(_) | Self::Capacity => return None,
+            Self::Append { error, .. } => error,
+            Self::Maintenance { failure, .. } => match failure {
+                FamilyMaintenance::Checkpoint(error) | FamilyMaintenance::Receipt(error)
+                | FamilyMaintenance::ReceiptCheckpoint { error, .. } => error,
+                FamilyMaintenance::Delivery(_) => return None,
+            },
+        };
+        match error {
+            CommitError::Unknown(expected, _) => Some(*expected),
+            CommitError::Refused(_) => None,
+        }
+    }
+}
+
+impl From<io::Error> for FamilyError {
+    fn from(error: io::Error) -> Self { Self::Local(error) }
+}
+
+impl From<FamilyError> for io::Error {
+    fn from(error: FamilyError) -> Self { Self::other(error) }
+}
+
+impl std::fmt::Display for FamilyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Local(error) => write!(f, "local family operation failed: {error}"),
+            Self::Capacity => write!(f, "family image exceeds {} bytes before publication", journal::IMAGE_LIMIT),
+            Self::Append { sequence, error, .. } => write!(f, "family append at {sequence}: {error}"),
+            Self::Maintenance { sequence, failure, .. } => {
+                write!(f, "family generation {sequence} selected, ")?;
+                match failure {
+                    FamilyMaintenance::Checkpoint(error) => write!(f, "checkpoint failed: {error}"),
+                    FamilyMaintenance::Receipt(error) => write!(f, "removal receipt failed: {error}"),
+                    FamilyMaintenance::ReceiptCheckpoint { error, .. } => write!(f, "receipt checkpoint failed: {error}"),
+                    FamilyMaintenance::Delivery(error) => write!(f, "delivery failed: {error}"),
+                }
+            }
+        }
+    }
+}
+
+impl std::error::Error for FamilyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Capacity => None,
+            Self::Local(error) => Some(error),
+            Self::Append { error, .. } => Some(error),
+            Self::Maintenance { failure, .. } => match failure {
+                FamilyMaintenance::Checkpoint(error) | FamilyMaintenance::Receipt(error)
+                | FamilyMaintenance::ReceiptCheckpoint { error, .. } => Some(error),
+                FamilyMaintenance::Delivery(error) => Some(error),
+            },
+        }
+    }
+}
+
+fn admission_error(error: io::Error) -> FamilyError {
+    if error.kind() == io::ErrorKind::FileTooLarge { FamilyError::Capacity } else { error.into() }
 }
 
 pub type FamilyDirectory = FamilyJournal<Standalone>;
@@ -541,7 +633,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32],
         families: &FamilySet<A>, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
-    ) -> io::Result<Self> {
+    ) -> Result<Self, FamilyError> {
         let key = wrapping_key(scope, storage_key)?;
         let members = named(members)?;
         let roster = Published::capture(families, &members)?;
@@ -552,25 +644,47 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         let journal = journal::Journal::create(path, scope, key, sequence, image)?;
         let mut owner = Self { writers: std::marker::PhantomData, journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
         for db in &members { db.journal_baseline(Default::default()); }
-        owner.date_removals(families, &members, metadata, now)?;
+        owner.date_removals(families, &members, metadata, now)
+            .map_err(|error| FamilyError::maintenance(sequence, error))?;
         owner.admit_generation(families, &members);
         owner.stopped = family_step::stops_at(Moment::Opened);
+        let _delivery = owner.delivery_guard(None)?;
         Ok(owner)
     }
 
     /// Restore the selected keeper root and its entire committed suffix.
-    pub fn open(path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<(Self, FamilyState<A>)> {
+    pub fn open(
+        path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp,
+    ) -> Result<(Self, FamilyState<A>), FamilyError> {
+        Self::recover(path, scope, storage_key, now, |_| Ok(()))
+    }
+
+    /// Report exact physical evidence after validated replay and before
+    /// any recovery checkpoint can retire it. The report survives even if
+    /// later repair fails. It conveys no authority to release a lost answer.
+    pub fn open_and_settle(
+        path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp,
+        expected: Expectation, report: impl FnOnce(Settlement),
+    ) -> Result<(Self, FamilyState<A>), FamilyError> {
+        Self::recover(path, scope, storage_key, now, |journal| journal.settle(expected).map(report))
+    }
+
+    fn recover(
+        path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp,
+        before_repair: impl FnOnce(&journal::Journal) -> io::Result<()>,
+    ) -> Result<(Self, FamilyState<A>), FamilyError> {
         let key = wrapping_key(scope, storage_key)?;
-        let journal = journal::Journal::open(path, scope, key)?;
+        let journal = journal::Journal::open(path, scope, key, before_repair)?;
         let state = journal.image().restore::<A>()?;
         let live: Vec<_> = state.members.values().collect();
         let roster = Published::capture(&state.families, &live)?;
         let mut owner = Self { writers: std::marker::PhantomData, journal, roster, generation: Arc::new(()), stopped: family_step::stops_at(Moment::Staged) };
-        owner.date_removals(&state.families, &live, &state.projection(), now)?;
+        owner.date_removals(&state.families, &live, &state.projection(), now)
+            .map_err(|error| FamilyError::maintenance(owner.sequence(), error))?;
         owner.admit_generation(&state.families, &live);
         owner.stopped = family_step::stops_at(Moment::Opened);
         // Replay and receipt repair may have yielded the directory.
-        let _delivery = owner.answer_guard()?;
+        let _delivery = owner.delivery_guard(None)?;
         Ok((owner, state))
     }
 
@@ -578,6 +692,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     pub fn sequence(&self) -> u64 { self.journal.sequence() }
 
     pub fn settle(&self, expected: crate::durable::Expectation) -> io::Result<crate::durable::Settlement> {
+        if !family_step::may_go_on(self.stopped) { return Err(uncertain()); }
         self.journal.settle(expected)
     }
     /// Includes a takeover by another process, even at this same sequence.
@@ -589,6 +704,16 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     /// mutation, reacquire before returning data to the caller.
     pub fn answer_guard(&self) -> io::Result<rtdb_effects::journal::AnswerGuard> {
         if family_step::may_go_on(self.stopped) { self.journal.answer_guard() } else { Err(uncertain()) }
+    }
+
+    fn delivery_guard(&mut self, commit: Option<FamilyCommit>) -> Result<rtdb_effects::journal::AnswerGuard, FamilyError> {
+        self.answer_guard().map_err(|error| {
+            self.stop();
+            match commit {
+                Some(commit) => commit.withheld(error),
+                None => FamilyError::maintenance(self.sequence(), FamilyMaintenance::Delivery(error)),
+            }
+        })
     }
 
     /// Inquire under the same installation lock used for publication.
@@ -615,19 +740,13 @@ impl<A: FamilyWriters> FamilyJournal<A> {
 
     /// Compact only the last committed generation. This does not grant
     /// authority to a candidate or advance the transaction sequence.
-    pub fn checkpoint(&mut self) -> io::Result<()> {
+    pub fn checkpoint(&mut self) -> Result<(), FamilyError> {
         drop(self.answer_guard()?);
         self.stopped = family_step::stops_at(Moment::Staged);
-        self.journal.compact()?;
+        self.journal.compact().map_err(|error| FamilyError::maintenance(self.sequence(), FamilyMaintenance::Checkpoint(error)))?;
         self.stopped = family_step::stops_at(Moment::Landed);
+        let _delivery = self.delivery_guard(None)?;
         Ok(())
-    }
-
-    /// The proposed image exceeded the 128 MiB limit before any journal
-    /// write. The mutated candidate is still fenced. Reopen to recover the
-    /// preceding generation. Never infer this verdict from an OS error kind.
-    pub fn capacity_refused(error: &io::Error) -> bool {
-        error.get_ref().is_some_and(|source| source.is::<FamilyCapacity>())
     }
 
     /// Commit all member effects and host metadata as one journal turn.
@@ -635,10 +754,10 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     pub fn publish<'a>(
         &mut self, families: &FamilySet<A>, members: impl IntoIterator<Item = (Id, &'a MemoryDatabase)>, metadata: &FamilyMetadata,
         now: impl FnOnce() -> Timestamp,
-    ) -> io::Result<()> {
+    ) -> Result<FamilyCommit, FamilyError> {
         let sequence = match family_step::begin_family(&mut self.stopped, self.journal.sequence()) {
-            FamilyTurn::Stopped => return Err(uncertain()),
-            FamilyTurn::Exhausted => return Err(invalid("family sequence exhausted")),
+            FamilyTurn::Stopped => return Err(uncertain().into()),
+            FamilyTurn::Exhausted => return Err(invalid("family sequence exhausted").into()),
             FamilyTurn::Write(sequence) => sequence,
         };
         let members = named(members)?;
@@ -651,13 +770,14 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         let roster = Published::capture(families, &members)?;
         let replace = roster.follows(&self.roster)? || members.iter().any(|db| !db.ready_for_publication().is_empty());
         let image = Image::capture(families, &members, metadata, Some(self.journal.image())).map_err(admission_error)?;
-        self.journal.publish(sequence, image, replace)?;
+        let commit = self.journal.publish(sequence, image, replace)?;
         for db in &members { db.journal_baseline(Default::default()); }
         self.roster = roster;
-        self.date_removals(families, &members, metadata, now)?;
+        self.date_removals(families, &members, metadata, now).map_err(|failure| commit.interrupted(failure))?;
         self.admit_generation(families, &members);
         self.stopped = family_step::stops_at(Moment::Landed);
-        Ok(())
+        let _delivery = self.delivery_guard(Some(commit))?;
+        Ok(commit)
     }
 
     /// The keeper has retired the prior root and covered objects.
@@ -665,7 +785,7 @@ impl<A: FamilyWriters> FamilyJournal<A> {
     /// undated base, which the opener repairs only after its own barrier.
     fn date_removals(
         &mut self, families: &FamilySet<A>, members: &[&MemoryDatabase], metadata: &FamilyMetadata, now: impl FnOnce() -> Timestamp,
-    ) -> io::Result<()> {
+    ) -> Result<(), FamilyMaintenance> {
         let retired: Vec<_> = members.iter().filter_map(|db| {
             let positions = db.ready_for_publication();
             (!positions.is_empty()).then_some((*db, positions))
@@ -677,8 +797,9 @@ impl<A: FamilyWriters> FamilyJournal<A> {
             db.record_publication(&positions, observed).map_err(io::Error::other)?;
         }
         let dated = Image::capture(families, members, metadata, Some(self.journal.image()))?;
+        let roster = Published::capture(families, members)?;
         self.journal.date(dated)?;
-        self.roster = Published::capture(families, members)?;
+        self.roster = roster;
         Ok(())
     }
 }
@@ -698,16 +819,35 @@ fn standalone_key(scope: Id, key: &[u8; 32]) -> io::Result<[u8; 32]> {
 }
 
 impl LocalFamily {
-    pub fn create(path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
+    pub fn create(path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], now: impl FnOnce() -> Timestamp) -> Result<Self, FamilyError> {
         let state = FamilyState::default();
         let owner = FamilyDirectory::create(path, scope, &standalone_key(scope, storage_key)?,
             &state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.projection(), now)?;
         Ok(Self { owner, state })
     }
 
-    pub fn open(path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], mut now: impl FnMut() -> Timestamp) -> io::Result<Self> {
-        let (mut owner, mut state) = FamilyDirectory::open(path, scope, &standalone_key(scope, storage_key)?, &mut now)?;
-        if state.families.recover_pending(&mut state.members)? { owner.publish(&state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.projection(), now)?; }
+    pub fn open(path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], mut now: impl FnMut() -> Timestamp) -> Result<Self, FamilyError> {
+        let (owner, state) = FamilyDirectory::open(path, scope, &standalone_key(scope, storage_key)?, &mut now)?;
+        Self::finish_open(owner, state, now)
+    }
+
+    /// Settle the precise interrupted operation before automatic replacement
+    /// or reservation repair. The callback receives physical evidence only.
+    pub fn open_and_settle(
+        path: impl JournalDirectory, scope: Id, storage_key: &[u8; 32], mut now: impl FnMut() -> Timestamp,
+        expected: Expectation, report: impl FnOnce(Settlement),
+    ) -> Result<Self, FamilyError> {
+        let (owner, state) = FamilyDirectory::open_and_settle(
+            path, scope, &standalone_key(scope, storage_key)?, &mut now, expected, report,
+        )?;
+        Self::finish_open(owner, state, now)
+    }
+
+    fn finish_open(mut owner: FamilyDirectory, mut state: FamilyState, now: impl FnOnce() -> Timestamp) -> Result<Self, FamilyError> {
+        let commit = if state.families.recover_pending(&mut state.members)? {
+            Some(owner.publish(&state.families, state.members.iter().map(|(&id, db)| (id, db)), &state.projection(), now)?)
+        } else { None };
+        let _delivery = owner.delivery_guard(commit)?;
         Ok(Self { owner, state })
     }
 
@@ -721,9 +861,12 @@ impl LocalFamily {
 
     pub fn expire_reservations(
         &mut self, now: impl FnOnce() -> Timestamp, lower: WitnessedLower, limit: usize,
-    ) -> io::Result<Vec<Id>> {
-        if limit == 0 || !self.next_reservation()?.is_some_and(|at| rtdb_value::lapse::lapsed(at, Some(lower))) {
-            return Ok(Vec::new());
+    ) -> Result<Vec<Id>, FamilyError> {
+        {
+            let _answer = self.owner.answer_guard()?;
+            if limit == 0 || !self.state.next_reservation().is_some_and(|at| rtdb_value::lapse::lapsed(at, Some(lower))) {
+                return Ok(Vec::new());
+            }
         }
         self.transaction(now, |state| state.expire_reservations(lower, limit))
     }
@@ -733,7 +876,7 @@ impl LocalFamily {
     }
 
     /// Bound subsequent recovery without publishing a logical transaction.
-    pub fn checkpoint(&mut self) -> io::Result<()> { self.owner.checkpoint() }
+    pub fn checkpoint(&mut self) -> Result<(), FamilyError> { self.owner.checkpoint() }
 
     /// Read the committed evidence without publishing a new generation.
     pub fn erase_status(&self, id: Id, erase: &[u8; 16]) -> io::Result<ErasureState> {
@@ -761,15 +904,15 @@ impl LocalFamily {
 
     /// The candidate is detached. Stage replies in the return value of
     /// `apply` so a racing takeover can suppress them before delivery.
-    pub fn transaction<T>(&mut self, now: impl FnOnce() -> Timestamp, apply: impl FnOnce(&mut FamilyState) -> io::Result<T>) -> io::Result<T> {
+    pub fn transaction<T>(&mut self, now: impl FnOnce() -> Timestamp, apply: impl FnOnce(&mut FamilyState) -> io::Result<T>) -> Result<T, FamilyError> {
         let mut candidate = self.snapshot()?;
         let identity = Arc::clone(&candidate.identity);
         let answer = apply(&mut candidate)?;
         require!(Arc::ptr_eq(&identity, &candidate.identity), "family candidate replaced during transaction");
         let next = candidate.detached()?;
-        self.owner.publish(&next.families, next.members.iter().map(|(&id, db)| (id, db)), &next.projection(), now)?;
+        let commit = self.owner.publish(&next.families, next.members.iter().map(|(&id, db)| (id, db)), &next.projection(), now)?;
         self.state = next;
-        let _delivery = self.owner.answer_guard()?;
+        let _delivery = self.owner.delivery_guard(Some(commit))?;
         Ok(answer)
     }
 }
@@ -1044,6 +1187,45 @@ mod tests {
     }
 
     #[test]
+    fn settlement_precedes_retirement_and_discloses_the_held_family_turn() -> io::Result<()> {
+        use rtdb_effects::journal::{Held, Position};
+        for lost in [Position::Decision(2), Position::Checkpoint(2)] {
+            let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let (scope, key) = ([1; 16], [2; 32]);
+            let dir = || rtdb_embedded::Directory::new(&path);
+            let mut store = LocalFamily::create(dir(), scope, &key, || Timestamp(1))?;
+            store.transaction(|| Timestamp(2), |state| state.create_root(scope, [3; 32]))?;
+            let next = store.sequence() + 1;
+            store.owner.journal.lose_reply_at(lost);
+            let failed = store.transaction(|| Timestamp(3), |state| state.retire(scope)).unwrap_err();
+            let expected = failed.uncertain().unwrap();
+            assert_eq!(expected.position, lost);
+            match failed {
+                FamilyError::Append { sequence, replacement: true, error: CommitError::Unknown(_, _) } => {
+                    assert_eq!((sequence, lost), (next, Position::Decision(2)));
+                }
+                FamilyError::Maintenance { sequence, append: Some(held), failure: FamilyMaintenance::Checkpoint(CommitError::Unknown(_, _)) } => {
+                    assert_eq!((sequence, lost), (next, Position::Checkpoint(2)));
+                    assert_eq!(held.position, Position::Decision(2));
+                }
+                error => return Err(error.into()),
+            }
+            assert!(store.snapshot().is_err());
+            assert!(store.settle(expected).is_err());
+            drop(store);
+            let mut report = None;
+            let reopened = LocalFamily::open_and_settle(dir(), scope, &key, || Timestamp(4), expected, |value| report = Some(value))?;
+            assert_eq!(report, Some(Settlement::Held(Held(expected))));
+            assert_eq!(reopened.sequence(), next);
+            assert!(reopened.snapshot()?.members.is_empty());
+            if lost == Position::Decision(2) { assert_eq!(reopened.settle(expected)?, Settlement::Retired); }
+            drop(reopened);
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn wrong_generation_stops_replay_even_when_the_keeper_accepted_the_bytes() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let (scope, key) = ([1; 16], [2; 32]);
@@ -1157,7 +1339,8 @@ mod tests {
                 fresh.metadata = b"current".to_vec();
                 Ok(())
             })?;
-            successor.checkpoint()
+            successor.checkpoint()?;
+            Ok(())
         });
         assert!(outcome.is_err());
         assert!(old.owner.stopped());

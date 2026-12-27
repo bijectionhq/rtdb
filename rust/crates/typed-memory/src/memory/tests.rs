@@ -15854,7 +15854,7 @@ fn family_receipt_uses_the_first_completed_file_barrier() -> std::io::Result<()>
 
 #[test]
 fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrier() -> std::io::Result<()> {
-    use crate::durable::LocalFamily;
+    use crate::durable::{FamilyError, FamilyMaintenance, LocalFamily};
     use rtdb_typed::purge::ErasureState;
     use std::{fs, io};
 
@@ -15882,7 +15882,9 @@ fn a_family_receipt_interrupted_after_keeper_retirement_uses_the_recovery_barrie
         Ok(())
     });
     let (erase, admitted) = erased.unwrap();
-    assert!(interrupted.is_err());
+    assert!(matches!(interrupted, Err(FamilyError::Maintenance {
+        append: Some(_), failure: FamilyMaintenance::Receipt(_), ..
+    })));
     assert!(store.erase_status(id, &erase).is_err());
     drop(store);
     fs::rename(offline, &path)?;

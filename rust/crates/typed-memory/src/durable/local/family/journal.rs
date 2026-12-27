@@ -6,8 +6,8 @@ mod journal_step;
 
 use std::io;
 use bincode::Options;
-use rtdb_effects::journal::{Journal as Storage, JournalDirectory, Kind};
-use super::{Id, family_step, invalid, manifest::Image};
+use rtdb_effects::journal::{CommitError, Expectation, Held, Journal as Storage, JournalDirectory, Kind, Position, Write};
+use super::{FamilyCommit, FamilyError, FamilyMaintenance, Id, family_step, invalid, manifest::Image};
 
 pub(super) const IMAGE_LIMIT: usize = 128 * 1024 * 1024;
 const MAX_TURNS: u64 = 64;
@@ -45,15 +45,24 @@ pub(super) struct Journal {
     base: u64,
     suffix: u64,
     image: Image,
+    #[cfg(test)]
+    lose_reply: Option<Position>,
 }
 
 impl Journal {
     pub(super) fn create(dir: impl JournalDirectory, scope: Id, key: [u8; 32], sequence: u64, image: Image) -> io::Result<Self> {
         let storage = dir.create(Kind::Family, scope, key, &root(sequence, &image)?)?;
-        Ok(Self { storage, scope, sequence, base: sequence, suffix: 0, image })
+        Ok(Self {
+            storage, scope, sequence, base: sequence, suffix: 0, image,
+            #[cfg(test)]
+            lose_reply: None,
+        })
     }
 
-    pub(super) fn open(dir: impl JournalDirectory, scope: Id, key: [u8; 32]) -> io::Result<Self> {
+    pub(super) fn open(
+        dir: impl JournalDirectory, scope: Id, key: [u8; 32],
+        before_repair: impl FnOnce(&Self) -> io::Result<()>,
+    ) -> Result<Self, FamilyError> {
         let storage = dir.open(Kind::Family, scope, key)?;
         let (kind, base, prior, digest, body) = decode(storage.root().1)?;
         require!(kind == ROOT && prior == [0; 32] && family_step::is_published(base), "invalid family root");
@@ -84,9 +93,17 @@ impl Journal {
             sequence = next;
             Ok(())
         })?;
-        let mut journal = Self { storage, scope, sequence, base, suffix, image };
-        // Finish interrupted retirement before permitting a removal receipt.
-        if replace { journal.compact()?; }
+        let mut journal = Self {
+            storage, scope, sequence, base, suffix, image,
+            #[cfg(test)]
+            lose_reply: None,
+        };
+        // A selected replacement still has its exact append receipt here.
+        // Settle before any repair can retire it, even if repair later fails.
+        before_repair(&journal)?;
+        if replace {
+            journal.compact().map_err(|error| FamilyError::maintenance(sequence, FamilyMaintenance::Checkpoint(error)))?;
+        }
         Ok(journal)
     }
 
@@ -102,27 +119,55 @@ impl Journal {
         family_step::receipt_due(self.sequence, self.base, self.suffix != 0)
     }
 
-    pub(super) fn compact(&mut self) -> io::Result<()> {
-        if journal_step::needs_compaction(self.storage.end(), self.storage.root().0) {
-            let through = self.storage.end();
-            self.storage.checkpoint(through, &root(self.sequence, &self.image)?)?;
-            self.base = self.sequence;
-            self.suffix = 0;
+    fn commit(&mut self, position: Position, bytes: &[u8]) -> Result<Expectation, CommitError> {
+        let Held(receipt) = self.storage.commit(Write { position, bytes })?;
+        #[cfg(test)]
+        if self.lose_reply == Some(position) {
+            return Err(CommitError::Unknown(receipt, io::ErrorKind::Interrupted.into()));
+        }
+        let selected = match position {
+            Position::Decision(end) => self.storage.end() == end,
+            Position::Checkpoint(at) => self.storage.end() == at && self.storage.root() == (at, bytes),
+        };
+        if !selected || receipt.position != position {
+            return Err(CommitError::Unknown(receipt, invalid("wrong family publication")));
+        }
+        Ok(receipt)
+    }
+
+    pub(super) fn compact(&mut self) -> Result<(), CommitError> {
+        let through = self.storage.end();
+        if !journal_step::needs_compaction(through, self.storage.root().0) { return Ok(()); }
+        let bytes = root(self.sequence, &self.image).map_err(CommitError::Refused)?;
+        self.commit(Position::Checkpoint(through), &bytes)?;
+        self.base = self.sequence;
+        self.suffix = 0;
+        Ok(())
+    }
+
+    pub(super) fn publish(&mut self, sequence: u64, image: Image, replace: bool) -> Result<FamilyCommit, FamilyError> {
+        require!(journal_step::accepts_turn(family_step::next_sequence(self.sequence), sequence), "nonconsecutive family publication");
+        let (bytes, replacement) = self.prepare(sequence, &image, replace, TURN)?;
+        let append = self.install(sequence, image, replacement, &bytes)
+            .map_err(|error| FamilyError::Append { sequence, replacement, error })?;
+        let commit = FamilyCommit { sequence, append };
+        if replacement {
+            self.compact().map_err(|error| commit.interrupted(FamilyMaintenance::Checkpoint(error)))?;
+        }
+        Ok(commit)
+    }
+
+    pub(super) fn date(&mut self, image: Image) -> Result<(), FamilyMaintenance> {
+        require!(self.undated_base(), "family receipt outside its checkpoint");
+        let (bytes, replacement) = self.prepare(self.sequence, &image, false, RECEIPT)?;
+        let receipt = self.install(self.sequence, image, replacement, &bytes).map_err(FamilyMaintenance::Receipt)?;
+        if replacement {
+            self.compact().map_err(|error| FamilyMaintenance::ReceiptCheckpoint { receipt, error })?;
         }
         Ok(())
     }
 
-    pub(super) fn publish(&mut self, sequence: u64, image: Image, replace: bool) -> io::Result<()> {
-        require!(journal_step::accepts_turn(family_step::next_sequence(self.sequence), sequence), "nonconsecutive family publication");
-        self.install(sequence, image, replace, TURN)
-    }
-
-    pub(super) fn date(&mut self, image: Image) -> io::Result<()> {
-        require!(self.undated_base(), "family receipt outside its checkpoint");
-        self.install(self.sequence, image, false, RECEIPT)
-    }
-
-    fn install(&mut self, sequence: u64, image: Image, replace: bool, kind: u8) -> io::Result<()> {
+    fn prepare(&self, sequence: u64, image: &Image, replace: bool, kind: u8) -> io::Result<(Vec<u8>, bool)> {
         let prior = self.image.digest();
         if family_step::can_extend(replace, self.base, sequence, MAX_TURNS) {
             let delta = image.changes(&self.image);
@@ -130,21 +175,25 @@ impl Journal {
                 .ok_or_else(|| invalid("invalid family stream length"))?;
             if family_step::record_fits(delta.len() as u64, HEADER, room) {
                 require!(Image::read(&delta, Some(&self.image))?.digest() == image.digest(), "family delta disagrees with source image");
-                let bytes = encode(kind, sequence, prior, &image, &delta)?;
-                self.storage.append(&bytes)?;
-                self.suffix += bytes.len() as u64;
-                self.sequence = sequence;
-                self.image = image;
-                return Ok(());
+                return Ok((encode(kind, sequence, prior, image, &delta)?, false));
             }
         }
         let kind = if kind == TURN { REPLACE } else { FULL_RECEIPT };
-        let bytes = encode(kind, sequence, prior, &image, &image.checkpoint())?;
-        self.storage.append(&bytes)?;
+        Ok((encode(kind, sequence, prior, image, &image.checkpoint())?, true))
+    }
+
+    fn install(&mut self, sequence: u64, image: Image, replacement: bool, bytes: &[u8]) -> Result<Expectation, CommitError> {
+        let next = self.storage.end().checked_add(1)
+            .ok_or_else(|| CommitError::Refused(invalid("family ordinal exhausted")))?;
+        let receipt = self.commit(Position::Decision(next), bytes)?;
+        if !replacement { self.suffix += bytes.len() as u64; }
         self.sequence = sequence;
         self.image = image;
-        self.compact()
+        Ok(receipt)
     }
+
+    #[cfg(test)]
+    pub(super) fn lose_reply_at(&mut self, position: Position) { self.lose_reply = Some(position); }
 
     #[cfg(test)]
     pub(super) fn suffix_bytes(&self) -> u64 { self.suffix }
@@ -152,6 +201,6 @@ impl Journal {
     #[cfg(test)]
     pub(super) fn append_wrong_generation(&mut self) -> io::Result<()> {
         let bytes = encode(REPLACE, self.sequence, self.image.digest(), &self.image, &self.image.checkpoint())?;
-        self.storage.append(&bytes)
+        self.commit(Position::Decision(self.storage.end() + 1), &bytes).map(|_| ()).map_err(io::Error::other)
     }
 }

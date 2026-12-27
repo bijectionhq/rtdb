@@ -10693,3 +10693,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **fix(storage): preserve keeper outcomes, fence replies and admit complete attachment checkpoints (unverified)**
   Owes `cargo test --locked -p rtdb-typed-memory --lib durable::`, `cargo test --locked -p rtdb-embedded --features test-support --lib` and `cargo test --locked -p rtdb-embedded --test database`.
   Source review only. These cases do not qualify host projection sizing or power loss on physical media.
+- **fix(embedded): bind settlement and fence checkpoint retirement (unverified)**
+  Owes `cargo test --locked -p rtdb-typed-memory --lib durable::`, `cargo test --locked -p rtdb-embedded --features sim,test-support --lib --test database --test power_loss` `cargo test --locked -p rtdb-typed-memory --lib a_family_receipt_interrupted` and the builds of the history, conformance and host consumers.
+  Source review only. The new cases cover takeover, settlement, family repair, reply interruption and shared simulated media. Physical power loss remains unqualified.

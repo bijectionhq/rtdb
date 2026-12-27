@@ -5,7 +5,7 @@ use logkeeper::NodePorts;
 use logkeeper_local::InstallationId;
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, DecisionLog, OpenLog, Settled, Tip},
+    decision_log::{Claim, CreateLog, DecisionLog, LostClaim, OpenLog, Refusal as LogRefusal, Settled, Tip},
     history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -16,7 +16,10 @@ use rtdb_typed::{
     submit::{Evidence, Refusal, Submit},
 };
 use rtdb_typed_memory::{
-    durable::{AnswerGuard, DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SweepFailure, Swept},
+    durable::{
+        AnswerGuard, DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
+        WitnessedSubmission,
+    },
     memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
 };
 use rtdb_value::{
@@ -92,7 +95,8 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// Why a submission has no outcome. What the judge refuses is an outcome, and so not here.
+/// Why a submission could not deliver a live reply. Keep the retry identity
+/// even when this particular attempt did not publish anything.
 #[derive(Debug)]
 pub enum SubmitError {
     /// The submission names the table that only [`EmbeddedDatabase::install_page`] writes.
@@ -100,10 +104,36 @@ pub enum SubmitError {
     /// The checkpoint image would grow above its limit, or the decision is larger than one append. Nothing was decided, and
     /// the database goes on. A submission that only removes is still admitted.
     TooLarge,
+    /// The decision log definitively refused the append.
+    Refused(LogRefusal),
     /// Nobody knows whether the decision is durable, and this handle stopped. Open the database again, and then ask with
     /// [`EmbeddedDatabase::settle`] or submit the same request once more.
     Unknown(Box<Claim>),
+    /// The log supplied a loss certificate, including its coverage.
+    Lost(Box<LostClaim>),
+    /// A fresh barrier, if present, succeeded. A retry or a stationary
+    /// answer may have needed no new barrier. No logical reply is released.
+    Withheld {
+        held: Option<Tip>,
+        delivery: io::Error,
+        /// A separate failure of the physical work after a decided erase.
+        interrupted: Option<io::Error>,
+    },
+    /// Includes errors before admission. This alone cannot settle a retry.
     Storage(io::Error),
+}
+
+impl From<SubmissionFailure> for SubmitError {
+    fn from(error: SubmissionFailure) -> Self {
+        match error {
+            SubmissionFailure::TooLarge => Self::TooLarge,
+            SubmissionFailure::Refused(reason) => Self::Refused(reason),
+            SubmissionFailure::Unknown(claim) => Self::Unknown(claim),
+            SubmissionFailure::Lost(loss) => Self::Lost(loss),
+            SubmissionFailure::Withheld { held, delivery } => Self::Withheld { held, delivery, interrupted: None },
+            SubmissionFailure::Storage(error) => Self::Storage(error),
+        }
+    }
 }
 
 impl fmt::Display for SubmitError {
@@ -111,13 +141,25 @@ impl fmt::Display for SubmitError {
         match self {
             Self::Reserved => formatter.write_str("the submission names a reserved table"),
             Self::TooLarge => formatter.write_str("the database has no room for the submission"),
+            Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
             Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
+            Self::Lost(_) => formatter.write_str("the log certified loss"),
+            Self::Withheld { held: Some(tip), delivery, .. } => write!(formatter, "decision {} held, delivery failed: {delivery}", tip.sequence),
+            Self::Withheld { held: None, delivery, .. } => write!(formatter, "reply withheld without a new decision: {delivery}"),
             Self::Storage(error) => fmt::Display::fmt(error, formatter),
         }
     }
 }
 
-impl std::error::Error for SubmitError {}
+impl std::error::Error for SubmitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
+            Self::Refused(reason) => Some(reason),
+            Self::Reserved | Self::TooLarge | Self::Lost(_) | Self::Unknown(_) => None,
+        }
+    }
+}
 
 /// A durable outcome.
 #[derive(Debug)]
@@ -186,7 +228,7 @@ impl EmbeddedDatabase {
     /// The same database over Logkeeper's simulated disk.
     #[cfg(feature = "sim")]
     pub fn open_memory(simulation: &crate::Simulation, config: EmbeddedConfig) -> Result<Self, OpenError> {
-        Self::open_site(config, || Ok(simulation.present()), || simulation.create(), || simulation.open())
+        Self::open_site(config, || simulation.present(), || simulation.create(), || simulation.open())
     }
 
     fn open_site(
@@ -247,21 +289,18 @@ impl EmbeddedDatabase {
     ) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
         let now = self.client.clock().map_err(SubmitError::Storage)?.now;
-        let outcome = self.local.submit_witnessed(request, principal, visibility, now).map_err(|error| {
-            match self.local.unsettled() {
-                Some(claim) => SubmitError::Unknown(Box::new(claim)),
-                None if error.kind() == io::ErrorKind::FileTooLarge => SubmitError::TooLarge,
-                None => SubmitError::Storage(error),
-            }
-        })?;
+        let WitnessedSubmission { outcome, held } = self.local.submit_witnessed(request, principal, visibility, now)?;
         let interrupted = match &outcome {
-            Ok(Evidence::Applied { head, erasures, .. }) if self.owes(erasures).map_err(SubmitError::Storage)? => {
-                self.erase_through(head.cut.through).err()
-            }
+            Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
+                if pending { self.erase_through(head.cut.through) } else { Ok(()) }
+            }).err(),
             _ => None,
         };
         // Erase maintenance may have replaced the writer since submission.
-        let _delivery = self.guard_cut().map_err(SubmitError::Storage)?;
+        let _delivery = match self.guard_cut() {
+            Ok(guard) => guard,
+            Err(delivery) => return Err(SubmitError::Withheld { held, delivery, interrupted }),
+        };
         Ok(Decided { outcome, interrupted })
     }
 

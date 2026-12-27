@@ -5,10 +5,11 @@
 //! has to be settled. The writer above is passive, and the host supplies the log.
 use std::{fmt, io, sync::Arc};
 
-use logkeeper_contract::{AppendExpectation, LostClaim, SegmentRef};
+pub use logkeeper_contract::LostClaim;
+use logkeeper_contract::{AppendExpectation, Lsn, PlainBatch, Record, SegmentRef};
 use rtdb_value::coord::Version;
 
-use crate::{certificate::SealedFrame, frame_header::DecisionKind};
+use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalPlace}};
 
 /// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,12 +87,49 @@ impl std::error::Error for Refusal {}
 /// An append whose outcome nobody knows. Whoever has it can ask the log again, also after a new opening.
 #[derive(Clone, Debug)]
 pub struct Claim {
-    /// The segment that the append was sent to.
-    pub origin: SegmentRef,
-    /// What was sent, fixed before any reply.
-    pub expectation: AppendExpectation,
-    /// The tip that the log has if it holds the append.
-    pub tip: Tip,
+    origin: SegmentRef,
+    expectation: AppendExpectation,
+    tip: Tip,
+    last_commitment: [u8; 32],
+}
+
+impl Claim {
+    /// Fix the expectation and the last decision's opening from one batch
+    /// before sending it. A claim retains no record bodies.
+    pub fn for_append(
+        origin: SegmentRef, at: Lsn, prior: Tip, records: &[Record], last: &FrameOpening,
+    ) -> Option<Self> {
+        let FrameHeader::Local(header) = &last.header else { return None };
+        if at <= origin.genesis.base || header.segment() != origin.id ||
+            !matches!(header.place(), LocalPlace::Decision(_)) {
+            return None;
+        }
+        let last_commitment = last.commitment().ok()?;
+        if records.last()?.plain_commit != last_commitment { return None; }
+        let expectation = AppendExpectation::for_records(origin.id, at, records, None)?;
+        let tip = Tip {
+            sequence: prior.sequence.checked_add(u64::try_from(records.len()).ok()?)?,
+            version: header.coordinates().version(expectation.last()).ok()?,
+            ordinal: header.ordinal(),
+        };
+        Some(Self { origin, expectation, tip, last_commitment })
+    }
+
+    pub fn origin(&self) -> &SegmentRef { &self.origin }
+    pub fn expectation(&self) -> &AppendExpectation { &self.expectation }
+    /// The proposed tip. Only a settled batch establishes that the log holds it.
+    pub fn tip(&self) -> Tip { self.tip }
+
+    /// The last signed decision fixes version and ordinal. The segment's
+    /// authenticated opening and the position fix the absolute sequence.
+    pub fn admitted_tip(&self, batch: &PlainBatch, opening: Tip) -> Option<Tip> {
+        let last = self.expectation.last();
+        let count = last.0.checked_sub(self.origin.genesis.base.0)?;
+        if batch.commit(last)? != self.last_commitment || opening.sequence.checked_add(count)? != self.tip.sequence {
+            return None;
+        }
+        Some(self.tip)
+    }
 }
 
 /// What the log says of one barrier. No other value exists, so a timeout is never a failure.
