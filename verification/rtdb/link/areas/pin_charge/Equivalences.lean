@@ -5,6 +5,13 @@ namespace RTDB.Link.pin_charge
 
 open RTDB.Core.PinCharge
 
+/-- The first placement starts the refusal fence.
+Each further placement folds its expiry into the standing fence. -/
+theorem link_fenced_until_spec (standing : Option Int) (p : RTDB.Core.PinSettlement.Pin) :
+    fenced_until_spec standing p.expires =
+      RTDB.Core.PinSettlement.latest (standing.getD p.expires) [p] := by
+  cases standing <;> simp [fenced_until_spec, RTDB.Core.PinSettlement.latest, Int.max_def] <;> grind
+
 /-- At the equality boundary the witness has already ended the hold.
 An absent witness cannot end it. -/
 theorem link_ends_later (lo : Option Int) (expiry : Int) :

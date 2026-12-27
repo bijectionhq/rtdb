@@ -25,6 +25,15 @@ pub(crate) enum Placing {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// The next step of the latest-expiry fold, including its initial placement.
+// lean-link: pin_charge = RTDB.Core.PinSettlement.latest
+pub open spec fn fenced_until_spec(standing: Option<i64>, requested: i64) -> i64 {
+    match standing {
+        Some(prior) => if requested < prior { prior } else { requested },
+        None => requested,
+    }
+}
+
 /// The refusal of the request that the pin is armed on frees it.
 pub open spec fn freed_by_refusal(pin: HistoryPinState) -> bool {
     pin.settling matches Some(arm) && arm.on is Refusal
@@ -65,6 +74,7 @@ pub(super) fn decide(
 
 /// Until when a request stays fenced: a second fence never shortens the first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == fenced_until_spec(match standing { Some(t) => Some(t.0), None => None }, until.0),
     until.0 <= out.0,
     standing matches Some(standing) ==> standing.0 <= out.0,
     out == until || Some(out) == standing,

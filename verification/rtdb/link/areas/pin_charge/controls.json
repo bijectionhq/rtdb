@@ -1,5 +1,12 @@
 [
   {
+    "name": "keep_the_shorter_fence",
+    "file": "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
+    "find": "Some(prior) => if requested < prior { prior } else { requested }",
+    "replace": "Some(prior) => if requested > prior { prior } else { requested }",
+    "theorem": "link_fenced_until_spec"
+  },
+  {
     "name": "hold_survives_equality",
     "file": "rust/crates/history/src/history_pin_w29_step.rs",
     "find": "pub open spec fn ends_later(known: Option<i64>, expires: i64) -> bool {\n    match known {\n        Some(end) => end < expires,",
