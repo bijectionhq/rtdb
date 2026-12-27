@@ -1,10 +1,26 @@
 // Why the bytes of a slice do not depend on the column that it was cut from.
 
 use crate::sequence::rank;
+use crate::slice_step;
 use crate::slice_rules::{cleaned_last_byte, in_front, leg_spans, moved_offset};
 use vstd::prelude::*;
 
 verus! {
+
+proof fn a_child_range_stays_within_its_parent(a: usize, b: usize, c: usize, len: usize, depth: usize)
+    requires slice_step::valid(a, c, len, depth), a <= b <= c,
+    ensures
+        slice_step::valid(a, b, len, depth),
+        slice_step::valid(b, c, len, depth),
+        slice_step::size((b - a) + (c - b)) == Some((c - a) as usize),
+{
+}
+
+proof fn a_nonempty_reused_run_starts_at_zero(start: usize, end: usize, last: usize)
+    requires slice_step::reusable(start, end, Some(last)),
+    ensures start == 0, last == end,
+{
+}
 
 /// ARROW-SLICE-RULES-1: a list has as many values in the slice as in the column, and a slice that stands alone begins at 0.
 fn a_list_keeps_its_length(from: usize, to: usize, first: usize, before: usize)

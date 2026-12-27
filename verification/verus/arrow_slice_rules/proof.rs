@@ -15,6 +15,9 @@ pub mod packed_bits;
 #[path = "../../../rust/crates/ipc/src/slice_rules.rs"]
 mod slice_rules;
 
+#[path = "../../../rust/crates/format/src/batch_ipc/slice_step.rs"]
+mod slice_step;
+
 mod laws;
 
 fn main() {}

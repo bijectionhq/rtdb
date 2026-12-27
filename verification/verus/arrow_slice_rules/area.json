@@ -11,16 +11,237 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::slice_step::scratch": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::allowed": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::clean_list": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::clear_bit": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::map_keys": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::copy_validity": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::fixed_range": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::list_range": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::reuse_ends": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::offset_count": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::buffer_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::payload_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::body_with": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::bitmap_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
+    "proof::slice_step::aligned_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
     "proof::slice_rules::moved_offset": "rust/crates/ipc/src/slice_rules.rs",
     "proof::slice_rules::leg_spans": "rust/crates/ipc/src/slice_rules.rs",
     "proof::slice_rules::cleaned_last_byte": "rust/crates/ipc/src/slice_rules.rs",
     "proof::slice_rules::partial_bitmap_span": "rust/crates/ipc/src/slice_rules.rs",
     "proof::slice_rules::span_bitmap_matches": "rust/crates/ipc/src/slice_rules.rs",
+    "proof::laws::a_child_range_stays_within_its_parent": "verification/verus/arrow_slice_rules/laws.rs",
+    "proof::laws::a_nonempty_reused_run_starts_at_zero": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::a_list_keeps_its_length": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::a_row_finds_its_value": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
   },
   "controls": {
+    "w20_c13_slice_scratch": {
+      "defect": "Undercharges the slice reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    Some(bytes) => bytes.checked_add(1024),",
+          "replace": "    Some(bytes) => bytes.checked_add(1023),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_allowed": {
+      "defect": "Rejects the last allowed nesting level.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    start <= end && end <= len && depth <= 64",
+          "replace": "    start <= end && end <= len && depth < 64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_clean_list": {
+      "defect": "Allows a null list to retain nonempty data.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    present || start == end",
+          "replace": "    present || start <= end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "clean_list",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_map_keys": {
+      "defect": "Allows a null key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    !unsupported && nulls == 0",
+          "replace": "    !unsupported && nulls <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "map_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_copy_validity": {
+      "defect": "Charges validity for the wrong fixed-list child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    has_nulls && !nullable",
+          "replace": "    has_nulls && nullable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "copy_validity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_reuse_ends": {
+      "defect": "Borrows a run extending beyond the selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    match last { None => true, Some(value) => first == 0 && value == end }",
+          "replace": "    match last { None => true, Some(value) => first == 0 && value >= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "reuse_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_offset_count": {
+      "defect": "Forgets the terminal offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    if offsets { rows.checked_add(1) } else { Some(rows) }",
+          "replace": "    if offsets { Some(rows) } else { Some(rows) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "offset_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_buffer_bytes": {
+      "defect": "Adds width instead of scaling by it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    count.checked_mul(width)",
+          "replace": "    count.checked_add(width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "buffer_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_payload_bytes": {
+      "defect": "Reverses the selected payload bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    end.checked_sub(start)",
+          "replace": "    start.checked_sub(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "payload_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_body_with": {
+      "defect": "Drops the next buffer from the body size.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    bytes.checked_add(extra)",
+          "replace": "    Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "body_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_bitmap_bytes": {
+      "defect": "Truncates a partial bitmap byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    if bits % 8 == 0 { bits / 8 } else { bits / 8 + 1 }",
+          "replace": "    if bits % 8 == 0 { bits / 8 } else { bits / 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "bitmap_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c13_slice_aligned_bytes": {
+      "defect": "Leaves low bits set after rounding up.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "find": "    Some(sum) => Some(sum & !mask),",
+          "replace": "    Some(sum) => Some(sum),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
+          "function": "aligned_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "partial_bitmap_span": {
       "defect": "The last byte is taken from the start of the buffer instead of the slice.",
       "mutate": [{"file": "rust/crates/ipc/src/slice_rules.rs", "find": "Some((first, first + rows / 8))", "replace": "Some((first, rows / 8))"}],

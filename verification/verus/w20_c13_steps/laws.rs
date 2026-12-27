@@ -1,24 +1,9 @@
 //! Composition of the production decisions at their boundary cases.
 
-use crate::{cold_tier_step, ended_copies_step, node_step, request_body_step, slice_step};
+use crate::{cold_tier_step, ended_copies_step, node_step, request_body_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn a_child_range_stays_within_its_parent(a: usize, b: usize, c: usize, len: usize, depth: usize)
-    requires slice_step::valid(a, c, len, depth), a <= b <= c,
-    ensures
-        slice_step::valid(a, b, len, depth),
-        slice_step::valid(b, c, len, depth),
-        slice_step::size((b - a) + (c - b)) == Some((c - a) as usize),
-{
-}
-
-proof fn a_nonempty_reused_run_starts_at_zero(start: usize, end: usize, last: usize)
-    requires slice_step::reusable(start, end, Some(last)),
-    ensures start == 0, last == end,
-{
-}
 
 proof fn an_unscoped_expiry_search_stops_at_its_first_hit()
     ensures

@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/batch_ipc/slice_step.rs"]
-mod slice_step;
 #[path = "../../../rust/crates/host/src/config/node_step.rs"]
 mod node_step;
 #[path = "../../../rust/crates/grpc/src/request_body_step.rs"]

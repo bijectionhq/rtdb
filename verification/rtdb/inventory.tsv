@@ -4054,10 +4054,9 @@ rust/crates/format/src/batch_ipc/run_limit.rs	run_limit	verus	keep	r-w1-core	a f
 rust/crates/format/src/batch_ipc/schema_text.rs	schema_text	verus	keep	r-w1-core	the text that the id of a schema is taken from tells the whole schema (SCHEMA-TEXT-1)	design	active
 rust/crates/format/src/batch_ipc/slice.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 rust/crates/format/src/batch_ipc/slice.rs	run_slice	verus	keep	r-w1-core	the runs of a slice of a run-end encoded column	design	active
-rust/crates/format/src/batch_ipc/slice.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	inferred	active
 rust/crates/format/src/batch_ipc/slice.rs	w45_c04_steps	verus	keep	r-w1-core	W45-C04: The delivery prefix of a peer frame and the union slices that keep their offsets. (w45_c04_steps)	design	active
 rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs	w45_c04_steps	verus	keep	r-w1-core	W45-C04: The delivery prefix of a peer frame and the union slices that keep their offsets. (w45_c04_steps)	design	active
-rust/crates/format/src/batch_ipc/slice_step.rs	w20_c13_steps	verus	keep	r-w1-core	W20-C13: Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection. (w20_c13_steps)	design	active
+rust/crates/format/src/batch_ipc/slice_step.rs	arrow_slice_rules	verus	keep	r-w1-core	Arrow child ranges, null padding, run-end reuse and byte bounds of a borrowed slice.	design	active
 rust/crates/format/src/bloom.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 rust/crates/format/src/bloom.rs	bloom_container	verus	keep	r-w1-core	Containers of a serialized bitmap: each answers for exactly the values in its bytes (bloom_container)	design	active
 rust/crates/format/src/bloom.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
