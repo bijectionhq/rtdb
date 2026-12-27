@@ -288,7 +288,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`peer-io-lifetime`](shells/peer-io-lifetime.json) | 19 | 0 | - | `adapter-services`, `net` |
 | [`persisted-carrier-freeze`](shells/persisted-carrier-freeze.json) | 2 | 0 | - | `tx` |
 | [`pin-floor`](shells/pin-floor.json) | 29 | 3 | - | `fold-persisted`, `history`, `maintenance`, `typed-memory`, `writer-retention`, `writer` |
-| [`place-census`](shells/place-census.json) | 42 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `index`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
+| [`place-census`](shells/place-census.json) | 36 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `fold-persisted`, `index`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
 | [`placed-erase-receipt`](shells/placed-erase-receipt.json) | 36 | 1 | - | `database`, `erase-ledger`, `erasure`, `keys`, `reclaim`, `unit-store`, `writer` |
 | [`placed-evidence-carrier`](shells/placed-evidence-carrier.json) | 1 | 0 | - | `log` |
 | [`placed-only-descriptors-frozen`](shells/placed-only-descriptors-frozen.json) | 0 | 0 | `frozen_proto`, `open_admissions` | `catalog`, `fold-persisted`, `format`, `history`, `tx-contract` |
@@ -459,6 +459,14 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Embedded witness and read coverage
+
+The place-census page, held range and occupancy reservation paths left typed-memory in 89f7982b945.
+The retained put still posts occupancy, and the unchanged witness still authenticates its context before matching under the admitted erasures.
+The place-census rules keep both checks.
+After fc67ca8a07e, point reads no longer report copy-on-erase custody.
+The read-reply-edep rules check the retained state and mask, both refusal reports, and the independent custody_at maximum.
 
 ## Size of a reviewed shell
 

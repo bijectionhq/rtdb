@@ -597,9 +597,6 @@ class ReadShellTests(ShellCase):
              "open.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),",
              ("open.snapshot(), &buffers, &table, &range, position, buffers.read_memory(),",
               "base.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),")),
-            ("embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)",
-             "if self.state.retains_occupancy(probe, self.head, &erased)",
-             ("if state.retains_occupancy(probe, position, &erased)",)),
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
@@ -651,14 +648,6 @@ class ReadShellTests(ShellCase):
             ("every embedded retained put contributes an occupancy posting inside the commit delta (R77)",
              "EventOperation::Put(row) => Some(row),",
              ("EventOperation::Put(_) => None,",)),
-            ("the embedded page uses the shared census at the retained cut (R77)",
-             "self.state.census_frontier(&self.table.table_ref(), range, self.at, generation, &self.erased, frontier)",
-             ("self.state.census_frontier(&self.table.table_ref(), range, self.database.head, generation, &self.erased, frontier)",)),
-            ("embedded occupancy masks closed units from indexed attachments (R77)",
-             "hidden.push(entry.version);", ("let _ = entry.version;",)),
-            ("the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)",
-             "let held = self.db.state.occupancy_at(table, &range, self.db.head, self.erased)?;",
-             ("let held = self.db.state.occupancy_at(table, &range, since, self.erased)?;",)),
             ("a prefetched count binds the range and dependencies to the same reader cut",
              "shown.count(table, range, &mut counted).await?",
              ("0", "reader.count(table, range, &mut counted).await?")),
@@ -752,13 +741,6 @@ class ReadShellTests(ShellCase):
             ("one census page serves every store: a held window skips the inventory and a plain window commits to it (R81)",
              "Some(hold) => census.held_window(read.resume, hold, read.limit)?,",
              ("Some(_) => census.window(read.resume, source.retained_floor(), source.inventory(), read.limit)?,",)),
-            ("embedded held pages scan admitted versions at the fresh head (R81)",
-             "if hold.is_some() { self.head } else { cursor.cut.basis.position() }",
-             ("cursor.cut.basis.position()",)),
-            ("embedded ordered range judgment checks the held range under the admitted erase state (R81)",
-             "self.db.state.census_frontier(table, range, self.db.head, generation, self.erased, &mut frontier)?;",
-             ("self.db.state.census_frontier(table, &occupancy::after(None), self.db.head, generation, self.erased, &mut frontier)?;",
-              "self.db.state.census_frontier(table, range, since, generation, self.erased, &mut frontier)?;")),
             ("the durable ordered count reads the requested prefix at its predecessor",
              "repaired_sections_at(&self.snapshot, self.storage, &key, &range, self.cut.basis.position(),",
              ("repaired_sections_at(&self.snapshot, self.storage, &key, &range, 0,",
@@ -2092,14 +2074,14 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("interval-cut", law, original, (mutant,))
 
-    def test_embedded_submit_dispatches_authenticated_census_premises(self):
-        law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
-        for original in (
-            "witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;",
-            "return self.judge_place_census(&witness, premise).map_err(|_| WitnessError::Invalid);",
-            "return self.judge_place_census_range(&witness, premise).map_err(|_| WitnessError::Invalid);",
+    def test_embedded_submit_authenticates_the_unchanged_witness(self):
+        for law, original, mutant in (
+            ("the embedded judge authenticates the unchanged witness before matching its scope, clock and erasures",
+             'witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;', ''),
+            ("the embedded judge authenticates the unchanged witness before matching its scope, clock and erasures",
+             'Use::Unchanged, self.scope, time, false, self.erased', 'Use::Unchanged, self.scope, time, false, &BTreeSet::new()'),
         ):
-            self.check_rejected_replacements("place-census", law, original, ("return Ok(None);",))
+            self.check_rejected_replacements("place-census", law, original, (mutant,))
 
     def test_held_answer_lifetime_and_authentication(self):
         self.check_rejected_replacements(

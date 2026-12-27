@@ -54,7 +54,15 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "R103 embedded point reads and refusals observe the same retained register and mask": "async\\s+fn\\s+evaluate_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!queries\\.is_empty\\(\\)\\s+\\{\\s+report\\.observe_cover\\(state\\.custody_edep\\)\\?;\\s+report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;\\s+\\}\\s+\\(family\\.closed_units\\(id\\),\\s+family\\.reflect\\(id,\\s+state\\)\\?\\)\\s+\\};\\s+let\\s+definitions\\s+=\\s+state\\.definitions\\.as_ref\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?None\\s+=>\\s+MemoryStorage::read\\(\\&mut\\s+source,\\s+\\&mut\\s+budget,\\s+\\&batch,\\s+queries\\)\\.await\\?\\.result,(?:(?!\\n    \\}\\n)[\\s\\S])*?custody_edep:\\s*report\\.evidence\\(\\)\\.cover[\\s\\S]*?\\.await\\.map_err\\(\\|reason\\|\\s*report\\.refusal\\(reason\\)\\)"
+        "embedded point reads use the retained state and its family mask and preserve each refusal report": "let basis = self\\.evaluation_basis\\(at, now, held\\.is_some\\(\\)\\)\\?;\\s+let \\(cut, cut_token\\) = self\\.seal_read_cut\\(&basis\\)\\?;\\s+let state = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);\\s+let \\(erased, carries\\) = \\{\\s+let family = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s+let id = DatabaseId\\(self\\.id\\);\\s+\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s+\\};\\s+let definitions = state\\.definitions\\.as_ref\\(\\);\\s+let mut source = source::MemorySections::new\\(self, cut, scope, state, &carries, &erased\\);[\\s\\S]*?let report = read::ReadReport::from\\(clock\\.is_some\\(\\)\\);\\s+self\\.read_at\\(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Memory\\)\\s+\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\)[\\s\\S]*?let report = read::ReadReport::from\\(clock\\.is_some\\(\\)\\);\\s+let mut batch = None;\\s+let page = self\\.read_at\\(queries, at, scope, budget, options, now, clock, &report, AnswerTarget::Journal\\(&mut batch\\)\\)\\s+\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory.rs"
+      ],
+      "require": {
+        "embedded custody at a retained cut includes the maximum lineage mask": "pub fn custody_at\\(&self, position: u64\\) -> Result<Option<u64>> \\{\\s+let state = self\\.retained\\(position\\)\\?;\\s+let family = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s+Ok\\(state\\.custody_edep\\.max\\(family\\.mask_cover\\(DatabaseId\\(self\\.id\\)\\)\\?\\)\\)"
       }
     },
     {
@@ -87,14 +95,6 @@
       ],
       "require": {
         "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, &report\\)\\).*?let \\(ObservedPage \\{ page, order_time, custody_edep \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep::encode\\(custody_edep, edep::Opening::SingleLog, page\\.cut\\.basis\\.position\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/place_census.rs"
-      ],
-      "require": {
-        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?MemoryStorage::census\\(\\&source,"
       }
     }
   ]
