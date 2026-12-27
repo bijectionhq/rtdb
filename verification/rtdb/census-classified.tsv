@@ -26752,6 +26752,18 @@ rust/crates/plan/src/can_fail.rs	staged_conjuncts	shell	test_falls, conjunct_sta
 rust/crates/plan/src/can_fail.rs	tested_in_order	shell	reduces the conjuncts with then
 rust/crates/plan/src/can_fail.rs	then	shell	needs_test decides for two tests, first_above and raised_stage for two lists of them
 rust/crates/plan/src/can_fail.rs	try_map	shell	changes each conjunct and keeps its stage, or gives nothing
+rust/crates/plan/src/candidates.rs	build	shell	reserves reservation_bytes and appends the fixed-width ids in order
+rust/crates/plan/src/candidates.rs	candidate	shell	reads a row admitted by row_at in big-endian IID order
+rust/crates/plan/src/candidates.rs	contains	shell	dispatches membership to the selected storage or a singleton interval
+rust/crates/plan/src/candidates.rs	from_set	shell	passes the sorted ids and their count to the Arrow builder
+rust/crates/plan/src/candidates.rs	iid_at	shell	reads a fixed-width Arrow value as an IID
+rust/crates/plan/src/candidates.rs	intersects	shell	dispatches a closed interval to the set or the Arrow upper-bound check
+rust/crates/plan/src/candidates.rs	is_empty	shell	passes the storage length to the empty test
+rust/crates/plan/src/candidates.rs	iter	shell	borrows the selected storage and yields its ids in order
+rust/crates/plan/src/candidates.rs	len	shell	reads the length from the selected storage
+rust/crates/plan/src/candidates.rs	lower_bound	shell	delegates the cut to partition_point with the strict precedes predicate
+rust/crates/plan/src/candidates.rs	position	shell	applies position_of to the first row at or above the target
+rust/crates/plan/src/candidates.rs	retain	shell	reuses an unchanged array or rebuilds from the caller predicate
 rust/crates/plan/src/catalog.rs	after	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	alias	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
 rust/crates/plan/src/catalog.rs	allocation_bound	shell	thin planner catalog/schema/lookup shell delegating decisions to verified catalog_step
@@ -28854,18 +28866,6 @@ rust/crates/query-scan/src/bound_merge.rs	new	shell	refuses a merge that `has_or
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/bound_merge.rs	remaining	shell	reads the bound of the head that `leading_head` names
 rust/crates/query-scan/src/bound_merge.rs	turn	shell	reads each head for `head_of` and asks verified `bound_tie::turn`
-rust/crates/query-scan/src/candidates.rs	build	shell	reserves reservation_bytes and appends the fixed-width ids in order
-rust/crates/query-scan/src/candidates.rs	candidate	shell	reads a row admitted by row_at in big-endian IID order
-rust/crates/query-scan/src/candidates.rs	contains	shell	dispatches membership to the selected storage or a singleton interval
-rust/crates/query-scan/src/candidates.rs	from_set	shell	passes the sorted ids and their count to the Arrow builder
-rust/crates/query-scan/src/candidates.rs	iid_at	shell	reads a fixed-width Arrow value as an IID
-rust/crates/query-scan/src/candidates.rs	intersects	shell	dispatches a closed interval to the set or the Arrow upper-bound check
-rust/crates/query-scan/src/candidates.rs	is_empty	shell	passes the storage length to the empty test
-rust/crates/query-scan/src/candidates.rs	iter	shell	borrows the selected storage and yields its ids in order
-rust/crates/query-scan/src/candidates.rs	len	shell	reads the length from the selected storage
-rust/crates/query-scan/src/candidates.rs	lower_bound	shell	delegates the cut to partition_point with the strict precedes predicate
-rust/crates/query-scan/src/candidates.rs	position	shell	applies position_of to the first row at or above the target
-rust/crates/query-scan/src/candidates.rs	retain	shell	reuses an unchanged array or rebuilds from the caller predicate
 rust/crates/query-scan/src/fragment.rs	decode_wire	shell	checks the format tag and portability around typed CBOR decoding
 rust/crates/query-scan/src/fragment.rs	encode_wire	shell	checks predicate portability and writes tagged CBOR into charged storage
 rust/crates/query-scan/src/fragment.rs	evaluate_fragment_batches	shell	checks the snapshot and transaction before opening and encoding batches

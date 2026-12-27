@@ -79754,6 +79754,14 @@
         "rtdb_plan::can_fail::can_fail_step::surely_of_type": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::test_falls": "rust/crates/plan/src/can_fail_step.rs",
         "rtdb_plan::can_fail::can_fail_step::type_matters": "rust/crates/plan/src/can_fail_step.rs",
+        "rtdb_plan::candidates::candidates_step::empty": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::payload_bytes": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::position_of": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::precedes": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::reservation_bytes": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::reversed": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::row_at": "rust/crates/plan/src/candidates_step.rs",
+        "rtdb_plan::candidates::candidates_step::within_upper": "rust/crates/plan/src/candidates_step.rs",
         "rtdb_plan::catalog_step::checked_bytes_add": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::catalog_step::field_matches_lookup": "rust/crates/plan/src/catalog_step.rs",
         "rtdb_plan::catalog_step::lookup_column_entry_bytes": "rust/crates/plan/src/catalog_step.rs",
@@ -81730,6 +81738,54 @@
           "file": "rust/crates/plan/src/constants_step.rs",
           "find": "    independent && !reads_row && !bound\n",
           "replace": "    independent && !reads_row\n"
+        },
+        "w20_c17_candidates_empty": {
+          "function": "rtdb_plan::candidates::candidates_step::empty",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    count == 0\n",
+          "replace": "    count <= 1\n"
+        },
+        "w20_c17_candidates_payload_bytes": {
+          "function": "rtdb_plan::candidates::candidates_step::payload_bytes",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => usize::MAX,\n    }\n",
+          "replace": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => 0,\n    }\n"
+        },
+        "w20_c17_candidates_position_of": {
+          "function": "rtdb_plan::candidates::candidates_step::position_of",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    match held {\n        Some(id) => if id == target { Some(row) } else { None },\n        None => None,\n    }\n",
+          "replace": "    match held {\n        Some(id) => if id >= target { Some(row) } else { None },\n        None => None,\n    }\n"
+        },
+        "w20_c17_candidates_precedes": {
+          "function": "rtdb_plan::candidates::candidates_step::precedes",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    held < lower\n",
+          "replace": "    held <= lower\n"
+        },
+        "w20_c17_candidates_reservation_bytes": {
+          "function": "rtdb_plan::candidates::candidates_step::reservation_bytes",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    if bytes <= usize::MAX - 256 { bytes + 256 } else { usize::MAX }\n",
+          "replace": "    if bytes <= usize::MAX - 256 { bytes } else { usize::MAX }\n"
+        },
+        "w20_c17_candidates_reversed": {
+          "function": "rtdb_plan::candidates::candidates_step::reversed",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    lower > upper\n",
+          "replace": "    lower >= upper\n"
+        },
+        "w20_c17_candidates_row_at": {
+          "function": "rtdb_plan::candidates::candidates_step::row_at",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    if row < count { Some(row) } else { None }\n",
+          "replace": "    if row <= count { Some(row) } else { None }\n"
+        },
+        "w20_c17_candidates_within_upper": {
+          "function": "rtdb_plan::candidates::candidates_step::within_upper",
+          "file": "rust/crates/plan/src/candidates_step.rs",
+          "find": "    match held { Some(id) => id <= upper, None => false }\n",
+          "replace": "    match held { Some(id) => id < upper, None => false }\n"
         },
         "w21_c08_equality_column_first": {
           "function": "rtdb_plan::rules::equalities::equality_step::column_first",
@@ -89205,14 +89261,6 @@
         "rtdb_query_scan::bound_merge::bound_merge_step::stated_bound": "rust/crates/query-scan/src/bound_merge_step.rs",
         "rtdb_query_scan::bound_tie::tie": "rust/crates/query-scan/src/bound_tie.rs",
         "rtdb_query_scan::bound_tie::turn": "rust/crates/query-scan/src/bound_tie.rs",
-        "rtdb_query_scan::candidates::candidates_step::empty": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::payload_bytes": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::position_of": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::precedes": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::reservation_bytes": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::reversed": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::row_at": "rust/crates/query-scan/src/candidates_step.rs",
-        "rtdb_query_scan::candidates::candidates_step::within_upper": "rust/crates/query-scan/src/candidates_step.rs",
         "rtdb_query_scan::fragment::fragment_step::call_can_travel": "rust/crates/query-scan/src/fragment_step.rs",
         "rtdb_query_scan::fragment::fragment_step::can_serve": "rust/crates/query-scan/src/fragment_step.rs",
         "rtdb_query_scan::fragment::fragment_step::capped_start": "rust/crates/query-scan/src/fragment_step.rs",
@@ -89819,54 +89867,6 @@
           "file": "rust/crates/query-scan/src/scan_parts_step.rs",
           "find": "Route::Union(parts) => Some(parts),",
           "replace": "Route::Union(_) => None,"
-        },
-        "w20_c17_candidates_empty": {
-          "function": "rtdb_query_scan::candidates::candidates_step::empty",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    count == 0\n",
-          "replace": "    count <= 1\n"
-        },
-        "w20_c17_candidates_payload_bytes": {
-          "function": "rtdb_query_scan::candidates::candidates_step::payload_bytes",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => usize::MAX,\n    }\n",
-          "replace": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => 0,\n    }\n"
-        },
-        "w20_c17_candidates_position_of": {
-          "function": "rtdb_query_scan::candidates::candidates_step::position_of",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    match held {\n        Some(id) => if id == target { Some(row) } else { None },\n        None => None,\n    }\n",
-          "replace": "    match held {\n        Some(id) => if id >= target { Some(row) } else { None },\n        None => None,\n    }\n"
-        },
-        "w20_c17_candidates_precedes": {
-          "function": "rtdb_query_scan::candidates::candidates_step::precedes",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    held < lower\n",
-          "replace": "    held <= lower\n"
-        },
-        "w20_c17_candidates_reservation_bytes": {
-          "function": "rtdb_query_scan::candidates::candidates_step::reservation_bytes",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    if bytes <= usize::MAX - 256 { bytes + 256 } else { usize::MAX }\n",
-          "replace": "    if bytes <= usize::MAX - 256 { bytes } else { usize::MAX }\n"
-        },
-        "w20_c17_candidates_reversed": {
-          "function": "rtdb_query_scan::candidates::candidates_step::reversed",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    lower > upper\n",
-          "replace": "    lower >= upper\n"
-        },
-        "w20_c17_candidates_row_at": {
-          "function": "rtdb_query_scan::candidates::candidates_step::row_at",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    if row < count { Some(row) } else { None }\n",
-          "replace": "    if row <= count { Some(row) } else { None }\n"
-        },
-        "w20_c17_candidates_within_upper": {
-          "function": "rtdb_query_scan::candidates::candidates_step::within_upper",
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
-          "find": "    match held { Some(id) => id <= upper, None => false }\n",
-          "replace": "    match held { Some(id) => id < upper, None => false }\n"
         },
         "w21_c19_fragment_call_can_travel": {
           "function": "rtdb_query_scan::fragment::fragment_step::call_can_travel",

@@ -15,7 +15,8 @@ use rtdb_columnar::ColumnBatch;
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::{live::RowSource, persisted::point_cancelled, snapshot::Snapshot};
 use rtdb_plan::{Scan, Schema};
-use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead, PointSettling, resolution_order};
+use rtdb_plan::IidScope;
+use rtdb_query_scan::{PointPages, PointRead as PointEventRead, PointSettling, resolution_order};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,

@@ -2,7 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod candidates_step;
 
-use crate::invalid;
+use rtdb_value::error::Anomaly;
 use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
@@ -23,7 +23,7 @@ impl CandidateIids {
     #[cfg(test)]
     pub fn from_sorted(iids: &[Iid], memory: &Arc<MemoryBudget>) -> Result<Self> {
         if !iids.is_sorted_by(|left, right| left < right) {
-            return Err(invalid(crate::errors::CANDIDATE_IID, "Candidate IIDs must be strictly increasing"));
+            return Err(Anomaly::from_code(crate::errors::CANDIDATE_IID, "Candidate IIDs must be strictly increasing"));
         }
         Self::build(iids.len(), iids.iter().copied(), memory)
     }
@@ -31,7 +31,7 @@ impl CandidateIids {
     fn build(capacity: usize, iids: impl IntoIterator<Item = Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(candidates_step::reservation_bytes(capacity))?;
         let mut values = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
-        for iid in iids { values.append_value(iid.0).map_err(|error| invalid(crate::errors::CANDIDATE_IID, error.to_string()))?; }
+        for iid in iids { values.append_value(iid.0).map_err(|error| Anomaly::from_code(crate::errors::CANDIDATE_IID, error.to_string()))?; }
         Ok(Self { values: values.finish(), _reservation: reservation })
     }
 
@@ -77,7 +77,7 @@ impl CandidateIids {
 
     #[cfg(test)]
     pub fn select_visible(&self, visible: &[bool], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if visible.len() != self.len() { return Err(invalid(crate::errors::VERIFIER_IID, "Visibility mask differs from its candidate selection")); }
+        if visible.len() != self.len() { return Err(Anomaly::from_code(crate::errors::VERIFIER_IID, "Visibility mask differs from its candidate selection")); }
         let count = visible.iter().filter(|&&selected| selected).count();
         if count == self.len() { return Ok(self.clone()); }
         Self::build(count, self.iter().zip(visible).filter_map(|(iid, &selected)| selected.then_some(iid)), memory)
@@ -132,27 +132,6 @@ mod tests {
         assert!(!scope.intersects(Iid(257u128.to_be_bytes()), Iid([255; 16])));
         assert_eq!(candidates_step::reservation_bytes(usize::MAX), usize::MAX);
         assert_eq!(candidates_step::reservation_bytes(usize::MAX / 16), usize::MAX);
-    }
-
-    #[test]
-    fn path_and_scan_need_the_same_candidate_at_a_closed_endpoint() {
-        use crate::PageRange;
-        let memory = MemoryBudget::new(4096);
-        let id = |n| Iid([n; 16]);
-        let ids = [id(1), id(9)];
-        let set = BTreeSet::from(ids);
-        let arrow = CandidateIids::from_sorted(&ids, &memory).unwrap();
-        let path = PageRange { lower: id(1), upper: id(8) };
-        for scope in [IidScope::Set(&set), IidScope::Arrow(&arrow)] {
-            let clipped = path.confined(Some((id(2), id(9))));
-            assert!(scope.intersects(path.lower, path.upper));
-            assert!(!scope.intersects(clipped.lower, clipped.upper));
-            let edge = path.confined(Some((id(0), id(1))));
-            assert!(scope.intersects(edge.lower, edge.upper));
-            assert!(scope.intersects(id(8), id(1)));
-            let gap = path.confined(Some((id(9), id(9))));
-            assert!(gap.lower > gap.upper);
-        }
     }
 
     #[test]

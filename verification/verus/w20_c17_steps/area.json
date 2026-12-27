@@ -2,7 +2,7 @@
   "summary": "Cold Parquet policy, candidate lookup, aggregate typing, removal evidence, process key encoding and pool lineage decisions.",
   "caller_sources": [
     "rust/crates/format/src/parquet/mod.rs",
-    "rust/crates/query-scan/src/candidates.rs",
+    "rust/crates/plan/src/candidates.rs",
     "rust/crates/lang/src/aggregate.rs",
     "rust/crates/reclaim/src/removal.rs",
     "rust/crates/identity/src/key.rs",
@@ -24,14 +24,14 @@
     "proof::parquet_step::plain_run": "rust/crates/format/src/parquet/parquet_step.rs",
     "proof::parquet_step::allocation_add": "rust/crates/format/src/parquet/parquet_step.rs",
     "proof::parquet_step::allocation_mul": "rust/crates/format/src/parquet/parquet_step.rs",
-    "proof::candidates_step::payload_bytes": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::reservation_bytes": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::empty": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::precedes": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::row_at": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::within_upper": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::position_of": "rust/crates/query-scan/src/candidates_step.rs",
-    "proof::candidates_step::reversed": "rust/crates/query-scan/src/candidates_step.rs",
+    "proof::candidates_step::payload_bytes": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::reservation_bytes": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::empty": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::precedes": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::row_at": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::within_upper": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::position_of": "rust/crates/plan/src/candidates_step.rs",
+    "proof::candidates_step::reversed": "rust/crates/plan/src/candidates_step.rs",
     "proof::aggregate_step::no_values": "rust/crates/lang/src/aggregate_step.rs",
     "proof::aggregate_step::boolean_leg": "rust/crates/lang/src/aggregate_step.rs",
     "proof::aggregate_step::average": "rust/crates/lang/src/aggregate_step.rs",
@@ -215,14 +215,14 @@
       "defect": "Makes an overflowing payload free.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => usize::MAX,\n    }\n",
           "replace": "    match capacity.checked_mul(16) {\n        Some(bytes) => bytes,\n        None => 0,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "payload_bytes",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Omits Arrow's fixed reservation.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    if bytes <= usize::MAX - 256 { bytes + 256 } else { usize::MAX }\n",
           "replace": "    if bytes <= usize::MAX - 256 { bytes } else { usize::MAX }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "reservation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Drops the only candidate.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    count == 0\n",
           "replace": "    count <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "empty",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Skips the exact lower endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    held < lower\n",
           "replace": "    held <= lower\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Admits the end cursor as a row.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    if row < count { Some(row) } else { None }\n",
           "replace": "    if row <= count { Some(row) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "row_at",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Excludes a candidate on the upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    match held { Some(id) => id <= upper, None => false }\n",
           "replace": "    match held { Some(id) => id < upper, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "within_upper",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Reports the next greater candidate as an exact match.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    match held {\n        Some(id) => if id == target { Some(row) } else { None },\n        None => None,\n    }\n",
           "replace": "    match held {\n        Some(id) => if id >= target { Some(row) } else { None },\n        None => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "position_of",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Treats singleton scopes as reversed.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "find": "    lower > upper\n",
           "replace": "    lower >= upper\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/candidates_step.rs",
+          "file": "rust/crates/plan/src/candidates_step.rs",
           "function": "reversed",
           "category": "postcondition not satisfied"
         }

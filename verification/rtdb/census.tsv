@@ -3386,6 +3386,7 @@ rust/crates/plan/src/binary_op.rs	rust/crates/plan	kernel	1	0	0	0	0	0	0	0	0	1	0	
 rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	13	6	0	0	0	0	0	0	5	2	6	0	bound_reach
 rust/crates/plan/src/can_fail.rs	rust/crates/plan	kernel+test	43	0	0	3	0	0	0	29	10	1	0	0	-
 rust/crates/plan/src/can_fail_step.rs	rust/crates/plan	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w16_c09_steps
+rust/crates/plan/src/candidates.rs	rust/crates/plan	kernel+test	23	0	0	2	0	13	0	0	7	1	0	0	-
 rust/crates/plan/src/catalog.rs	rust/crates/plan	kernel+test	110	0	0	16	0	0	0	86	2	6	0	0	-
 rust/crates/plan/src/catalog_step.rs	rust/crates/plan	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w25_c14_steps;w7_query_plan_steps
 rust/crates/plan/src/column_need.rs	rust/crates/plan	kernel+test	7	0	4	0	0	0	0	0	2	1	4	0	-
@@ -3623,7 +3624,6 @@ rust/crates/query-operators/src/window_target.rs	rust/crates/query-operators	ker
 rust/crates/query-scan/src/basis.rs	rust/crates/query-scan	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/query-scan/src/bound_merge.rs	rust/crates/query-scan	kernel+test	27	0	0	2	0	5	0	1	19	0	0	0	-
 rust/crates/query-scan/src/bound_tie.rs	rust/crates/query-scan	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	bound_tie
-rust/crates/query-scan/src/candidates.rs	rust/crates/query-scan	kernel+test	23	0	0	2	0	13	0	0	7	1	0	0	-
 rust/crates/query-scan/src/fragment.rs	rust/crates/query-scan	kernel+test	24	0	0	6	0	10	0	0	8	0	0	0	-
 rust/crates/query-scan/src/fragment_source.rs	rust/crates/query-scan	kernel	2	1	0	0	0	0	0	0	0	1	1	0	fragment_source
 rust/crates/query-scan/src/iid_path.rs	rust/crates/query-scan	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

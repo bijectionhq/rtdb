@@ -2,7 +2,8 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
 use futures::{FutureExt, TryStreamExt};
 use rtdb_catalog::CatalogTrie;
-use rtdb_query_scan::{IidScope, PointPages, PointSettling};
+use rtdb_plan::IidScope;
+use rtdb_query_scan::{PointPages, PointSettling};
 use rtdb_format::entity_history::{self, HistoryRange, HistoryRoot};
 use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 use rtdb_fold_persisted::live::RowSource;

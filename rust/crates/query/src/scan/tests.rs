@@ -633,7 +633,7 @@ async fn late_half_float_comparison_filters_the_visible_version() {
         ));
         let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(Timestamp(at)).unwrap() };
         let read = bind_partition(state.value().snapshot(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();
-        let offer = rtdb_query_scan::CandidateIids::from_set(
+        let offer = rtdb_plan::CandidateIids::from_set(
             [events[0].iid, events[1].iid, events[0].iid].into(), &memory,
         ).unwrap();
         let projected = PartitionScan::projected(read, execution.scan_observation(), Some(offer), None);
@@ -1134,7 +1134,7 @@ async fn side_candidates_intersect_points_before_persisted_page_selection() {
     let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(cut).unwrap() };
     for (points, expected) in [(vec![a, b], Some(2i64)), (vec![a], None), (vec![], None)] {
         scan.access.restrict(points.into_iter().collect());
-        let offered = rtdb_query_scan::CandidateIids::from_set([b, c, b].into(), &memory).unwrap();
+        let offered = rtdb_plan::CandidateIids::from_set([b, c, b].into(), &memory).unwrap();
         let read = bind_partition(snapshot.clone(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();
         let mut part = PartitionScan::projected(read, execution.scan_observation(), Some(offered), None);
         if let Some(value) = expected {
@@ -1756,7 +1756,7 @@ async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() 
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let snapshot = value.snapshot();
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
-    let candidates = rtdb_query_scan::CandidateIids::from_set([events[0].iid].into(), &memory).unwrap();
+    let candidates = rtdb_plan::CandidateIids::from_set([events[0].iid].into(), &memory).unwrap();
     let cut = snapshot.tx_basis().unwrap().system_time;
     let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(cut).unwrap() };
     let read = bind_partition(snapshot.clone(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();

@@ -10,7 +10,8 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath, Schema, UnaryOp};
 use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::Pushdowns};
-use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
+use rtdb_plan::CandidateIids;
+use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound, OrderKey}, time::TemporalBounds};
 
 use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedStep, OrderedSteps, PartitionCapture, PartitionReadContext};

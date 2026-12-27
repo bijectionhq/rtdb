@@ -2,10 +2,6 @@
 
 use rtdb_value::error::{Code, IncorrectKind, Kind, UnavailableKind};
 
-pub const CANDIDATE_IID: Code = Code::new(
-    "rtdb.query/candidate-iid",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const DROPPED_COLUMN_TYPE: Code = Code::new(
     "rtdb.query/dropped-column-type",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -48,10 +44,6 @@ pub const SCAN_TASK_SIZE: Code = Code::new(
 );
 pub const TRIE_PREFIX: Code = Code::new(
     "rtdb.query/trie-prefix",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const VERIFIER_IID: Code = Code::new(
-    "rtdb.query/verifier-iid",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const ABSENT_PAGE: Code = Code::new(

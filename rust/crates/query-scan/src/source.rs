@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
-use crate::IidScope;
+use rtdb_plan::IidScope;
 use {rtdb_value::{error::Result, time::{EventHeader, EventOrigin, row_rank::precedes}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 use crate::{OpenedRange, PointSettling};

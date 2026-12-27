@@ -118,3 +118,11 @@ pub const SQL_ERROR: Code = Code::new(
     "rtdb.sql/sql-error",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const CANDIDATE_IID: Code = Code::new(
+    "rtdb.query/candidate-iid",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const VERIFIER_IID: Code = Code::new(
+    "rtdb.query/verifier-iid",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::CandidateIids;
+use rtdb_plan::CandidateIids;
 
 /// One candidate emitted by an ordered side-index stream with its sound upper/lower bound under the exact order key.
 #[derive(Clone, Debug, PartialEq, Eq)]
