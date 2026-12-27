@@ -145,6 +145,7 @@
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
 -- The admitted Logkeeper contract is the release selected by [Cargo.lock](../Cargo.lock).
+-- Proof and release checks match each workspace dependency to its package name in the lock and require the same exact Logkeeper commit.
 -- The lock supplies the revision for docs/endgame/CONTRACT.md in that release.
 -- Each data pool carries the storage domain assigned by the cell's create-only PoolDomain registry.
 -- Data pool names are cell-unique and exclude control, ingress and keepers.

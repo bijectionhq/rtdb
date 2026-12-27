@@ -119,6 +119,20 @@ class ReleaseSelectionTests(unittest.TestCase):
             manifest.write_text(source)
             lock.write_text("".join(reversed(locked)))
             self.assertEqual(release.selected_logkeeper_revision(root), revision)
+            for component in ("effects", "primitives"):
+                package = f"bijection-{component}"
+                alias = f"logkeeper-{component}"
+                declaration = f'{alias} = {{ package = "{package}", git = "{git}", rev = "{revision}" }}\n'
+                manifest.write_text(source + declaration)
+                with self.assertRaisesRegex(ValueError, package):
+                    release.selected_logkeeper_revision(root)
+                entry = f'[[package]]\nname = "{package}"\nsource = "git+{git}?rev={revision}#{revision}"\n'
+                lock.write_text("".join(locked) + entry)
+                self.assertEqual(release.selected_logkeeper_revision(root), revision)
+                manifest.write_text(source + declaration.replace(package, "keyhome"))
+                with self.assertRaisesRegex(ValueError, alias):
+                    release.selected_logkeeper_revision(root)
+                lock.write_text("".join(locked))
             for invalid in (
                 header,
                 source.replace(declarations[1], ""),

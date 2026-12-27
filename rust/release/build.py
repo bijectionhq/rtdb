@@ -95,6 +95,11 @@ def retain_tzdb(context, override=None):
 
 LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
 LOGKEEPER_CORE = frozenset({"logkeeper", "logkeeper-contract"})
+# Cargo.lock records package names, even when the workspace gives the dependency another name.
+LOGKEEPER_PACKAGE_NAMES = {
+    "logkeeper-effects": "bijection-effects",
+    "logkeeper-primitives": "bijection-primitives",
+}
 
 
 # The simulation engine and its fault sites come from the same repository at one revision of their own.
@@ -115,7 +120,8 @@ def declared_logkeeper_source(repository):
         name = spec.get("package", alias)
         if not (keeper_package(alias) or keeper_package(name) or spec.get("git") == LOGKEEPER_GIT):
             continue
-        if spec.get("git") != LOGKEEPER_GIT or (keeper_package(alias) and alias != name):
+        expected = LOGKEEPER_PACKAGE_NAMES.get(alias, alias)
+        if spec.get("git") != LOGKEEPER_GIT or (keeper_package(alias) and expected != name):
             raise ValueError(f"Cargo.toml: {alias} must select its Logkeeper package at {LOGKEEPER_GIT}")
         revision = spec.get("rev")
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or revision == "0" * 40:
