@@ -31261,6 +31261,60 @@ rust/crates/session/src/visibility.rs	query	shell	admit_scoped applies the proje
 rust/crates/session/src/visibility.rs	raw_start	shell	reads the cut of the cursor and refuses one below the floor or in an undone interval
 rust/crates/session/src/visibility.rs	show_backfills	shell	reads the cut that the page reaches and passes it to the source
 rust/crates/session/src/visibility.rs	stops	shell	reads the first erase and drop of the scope; erase_at and first_stop decide
+rust/crates/sim/src/clock.rs	advance	shell	Adds the supplied duration with the standard saturating clock operation and passes the target to advance_to.
+rust/crates/sim/src/clock.rs	advance_to	shell	Uses step::due to keep time monotone, splits the ordered sleeper map at the resulting deadline and wakes after unlocking.
+rust/crates/sim/src/clock.rs	cooperate	shell	Boxes Tokio's budget yield for the monotonic port.
+rust/crates/sim/src/clock.rs	drop	shell	Removes the registered wait from the clock under the line lock.
+rust/crates/sim/src/clock.rs	new	shell	Captures the host tick and creates an empty line, or attaches the wall epoch and a zeroed atomic skew to that clock.
+rust/crates/sim/src/clock.rs	now	shell	Projects elapsed time onto the host tick or passes epoch, elapsed microseconds and atomic skew to step::wall_micros.
+rust/crates/sim/src/clock.rs	poll	shell	Applies step::registration under the line lock, allocating a seat only on Reserve and installing the current task's waker.
+rust/crates/sim/src/clock.rs	skew	shell	Stores the requested wall offset atomically.
+rust/crates/sim/src/clock.rs	sleep_until	shell	Converts the host deadline to an elapsed duration and boxes an unregistered sleep.
+rust/crates/sim/src/clock.rs	spawn	shell	Hands the task to the current Tokio runtime with cancellation on drop, returning the task on runtime lookup failure.
+rust/crates/sim/src/clock.rs	step	shell	Reads the first deadline from the ordered wait map and advances to it if present.
+rust/crates/sim/src/clock.rs	yield_now	shell	Boxes Tokio's yield future for the monotonic port.
+rust/crates/sim/src/database.rs	advance	shell	Forwards the duration to the virtual clock and records ClockAdvanced.
+rust/crates/sim/src/database.rs	below	shell	Supplies a seeded draw and the duration in microseconds to link::delay_micros and wraps the result as a duration.
+rust/crates/sim/src/database.rs	call	shell	Serializes clock advance, link::connected and link::route, runs arrived work, records the observed end and notifies followers before link::deliver.
+rust/crates/sim/src/database.rs	calm	shell	Installs FaultProfile::calm through set_profile.
+rust/crates/sim/src/database.rs	crash	shell	Installs DiskFaults::at_crash during session drop, restores the configured rates, crashes the disk and notifies followers.
+rust/crates/sim/src/database.rs	cut_link	shell	Sends the cut command through the controller's link operation.
+rust/crates/sim/src/database.rs	disk_holds	shell	Forwards the byte probe to the simulated disk.
+rust/crates/sim/src/database.rs	draw	shell	Fills the request name from caller entropy and maps a failed read to the typed unavailable anomaly.
+rust/crates/sim/src/database.rs	fmt	shell	Writes the diagnostic for each simulation error and delegates storage details to the source error.
+rust/crates/sim/src/database.rs	follow	shell	Acquires the session through link::connected, polls the supplied look and records only completed observations.
+rust/crates/sim/src/database.rs	from	shell	Wraps I/O failures and translates embedded open errors, preserving absence and the underlying storage failure.
+rust/crates/sim/src/database.rs	happens	shell	Reads entropy only when link::needs_draw requests it and applies link::injects to successful draws.
+rust/crates/sim/src/database.rs	head	shell	Reads the running session's head under the state lock and projects its version when available.
+rust/crates/sim/src/database.rs	heal_link	shell	Sends the heal command through the controller's link operation.
+rust/crates/sim/src/database.rs	limit_disk	shell	Sets the simulated capacity and records the supplied limit.
+rust/crates/sim/src/database.rs	link	shell	Updates the cut flag under the machine lock, records trace::link_effect and wakes followers.
+rust/crates/sim/src/database.rs	new	shell	Binds the supplied seed to the calm profile, default epoch and one millisecond call duration.
+rust/crates/sim/src/database.rs	notice_power_loss	shell	Observes disk power while the session is live, detaches the stopped session and records LostPower.
+rust/crates/sim/src/database.rs	open	shell	Wires seeded ports, virtual clock, memory disk and turn notifications, opening the embedded session with the requested absence policy before enabling faults.
+rust/crates/sim/src/database.rs	pass	shell	Holds the machine lock while forwarding the caller's wait to the clock.
+rust/crates/sim/src/database.rs	restart	shell	Detaches the old session, crashes a powerless disk, masks faults across reopen, restores the profile and publishes only a successful restart.
+rust/crates/sim/src/database.rs	set_profile	shell	Installs the profile under the machine lock, applies DiskFaults::on_disk and records ProfileSet.
+rust/crates/sim/src/database.rs	skew_wall	shell	Forwards the wall offset to the atomic clock and records ClockSkewed.
+rust/crates/sim/src/database.rs	source	shell	Exposes the underlying I/O error only for the Failed variant.
+rust/crates/sim/src/database.rs	tend	shell	Runs maintenance through worked, records the observed version, handles disk power and wakes followers.
+rust/crates/sim/src/database.rs	tended	shell	Translates the embedded maintenance result into success, ClockHeldBack or the propagated storage error.
+rust/crates/sim/src/database.rs	worked	shell	Invokes the supplied operation once and reads the optional post-call head for the trace.
+rust/crates/sim/src/handle.rs	apply_schema	shell	Delegates the schema protocol to the client API with this handle as database and host.
+rust/crates/sim/src/handle.rs	arrow_page	shell	Forwards one analytical page and its cursor through ask under the Read trace tag.
+rust/crates/sim/src/handle.rs	ask	shell	Attaches caller authority, performs the machine call and resolves a pending answer through link::immediate.
+rust/crates/sim/src/handle.rs	changes	shell	Subscribes before looking, marks the observed turn before each follow call and waits on the watch receiver between pending looks.
+rust/crates/sim/src/handle.rs	draw	shell	Forwards schema request naming to the machine's caller entropy stream.
+rust/crates/sim/src/handle.rs	from	shell	Maps link::prior_use_unknown to anomaly metadata and to the Unknown or NotApplied submission error.
+rust/crates/sim/src/handle.rs	now	shell	Polls the pinned embedded call once with a no-op waker and exposes only a ready result.
+rust/crates/sim/src/handle.rs	pause	shell	Advances virtual time only for the retry selected by link::retry_after_pause.
+rust/crates/sim/src/handle.rs	query_join	shell	Forwards the join request through ask with the Join trace tag.
+rust/crates/sim/src/handle.rs	raise_floor	shell	Forwards the requested floor through ask with the RaiseFloor trace tag.
+rust/crates/sim/src/handle.rs	read	shell	Forwards the read request through ask with the Read trace tag.
+rust/crates/sim/src/handle.rs	retained_floor	shell	Forwards the floor lookup through ask with the RetainedFloor trace tag.
+rust/crates/sim/src/handle.rs	submit	shell	Forwards the submission through ask with the Submit trace tag.
+rust/crates/sim/src/handle.rs	unavailable	shell	Builds the client anomaly from the unavailable kind's code and the supplied message.
+rust/crates/sim/src/handle.rs	witnessed_time	shell	Forwards the time lookup through ask with the WitnessedTime trace tag.
 rust/crates/sql-ident/src/lib.rs	is_keyword	shell	lexicon::is_keyword_in decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	is_unquoted_identifier	shell	qualified::is_unquoted_identifier decides over SPELLINGS
 rust/crates/sql-ident/src/lib.rs	lookup	shell	lexicon::lookup_in decides over ALL_KEYWORDS and SPELLINGS
