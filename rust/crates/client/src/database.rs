@@ -16,6 +16,7 @@ use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
     coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version},
+    epochs::EpochExpectation,
     error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind},
     timestamp::Timestamp,
 };
@@ -160,16 +161,51 @@ impl HostedDatabase {
         })).await
     }
 
-    /// Who verifies the page of `asked`, if it asks for that.
-    fn page_evidence(&self, asked: &ReadRequest) -> Result<Option<&WriterEvidence>, Anomaly> {
-        if !asked.verify { return Ok(None); }
+    /// Who verifies the page of a read, if it asks for that.
+    fn page_evidence(&self, verify: bool) -> Result<Option<&WriterEvidence>, Anomaly> {
+        if !verify { return Ok(None); }
         self.config.evidence.as_ref().map(Some).ok_or_else(|| {
             Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by")
         })
     }
 
-    async fn read_once(&self, asked: &ReadRequest, message: &proto::ReadRequest, lane: Lane) -> Result<ReadPage, Anomaly> {
-        let evidence = self.page_evidence(asked)?;
+    /// What every read says beside its question.
+    fn read_message(&self, at: ReadAt, expected: Option<&EpochExpectation>, verify: bool) -> proto::ReadRequest {
+        proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
+            database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
+            expect_epochs: expected.map(typed::epochs::expectation_to_wire),
+            require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
+            ..Default::default()
+        }
+    }
+
+    /// Sends a read until it is answered or refused. `admit` says what the page answers.
+    async fn read_page<T: Send>(
+        &self, at: ReadAt, expected: Option<&EpochExpectation>, message: &proto::ReadRequest,
+        admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
+    ) -> Result<T, Anomaly> {
+        // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
+        let twice = matches!(at, ReadAt::Exact(_)) && !message.record_answers;
+        let once = |lane| self.read_once(expected, message, lane, &admit);
+        let send = || async {
+            let lane = self.connections.turn();
+            if !twice { return once(lane).await; }
+            self.connections.hedges.ask(&*self.connections.effects.clock, |copy| {
+                once(if copy == Copied::First { lane } else { lane.beside() })
+            }).await
+        };
+        if !twice { return self.repeated(send).await; }
+        let effects = &self.connections.effects;
+        self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), send, |answer| {
+            answer.as_ref().err().cloned()
+        }).await
+    }
+
+    async fn read_once<T>(
+        &self, expected: Option<&EpochExpectation>, message: &proto::ReadRequest, lane: Lane,
+        admit: &(impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Sync),
+    ) -> Result<T, Anomaly> {
         self.in_time(async {
             let mut request = self.admitted(message.clone()).await?;
             if message.unwitnessed {
@@ -179,8 +215,8 @@ impl HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::read_reply::Outcome::Page(page) => answers::page(self.config.id, asked, message, evidence, &page),
-                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::unread(asked, &refusal)),
+                proto::read_reply::Outcome::Page(page) => admit(&page),
+                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::unread(expected, &refusal)),
             }
         }).await
     }
@@ -350,33 +386,14 @@ impl Database for HostedDatabase {
     }
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
-        let at = match request.at {
-            ReadAt::Head => typed::ReadAt::Head,
-            ReadAt::Exact(version) => typed::ReadAt::Exact(version.0),
-            ReadAt::AtLeast(version) => typed::ReadAt::AtLeast(version.0),
-        };
+        let evidence = self.page_evidence(request.verify)?;
         let message = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: at.to_wire(),
-            queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?, database: self.config.name.clone(),
+            queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?,
             max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record,
-            writer_epoch: self.config.binding.writer_epoch,
-            expect_epochs: request.expect_epochs.as_ref().map(typed::epochs::expectation_to_wire),
-            require_cut_evidence: request.verify, signed_cut: request.verify.then(proto::SignedCutRequest::default),
-            ..Default::default()
+            ..self.read_message(request.at, request.expect_epochs.as_ref(), request.verify)
         };
-        // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
-        let twice = matches!(request.at, ReadAt::Exact(_)) && !request.record;
-        let send = || async {
-            let lane = self.connections.turn();
-            if !twice { return self.read_once(request, &message, lane).await; }
-            self.connections.hedges.ask(&*self.connections.effects.clock, |copy| {
-                self.read_once(request, &message, if copy == Copied::First { lane } else { lane.beside() })
-            }).await
-        };
-        if !twice { return self.repeated(send).await; }
-        let effects = &self.connections.effects;
-        self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), send, |answer| {
-            answer.as_ref().err().cloned()
+        self.read_page(request.at, request.expect_epochs.as_ref(), &message, |page| {
+            answers::page(self.config.id, request, &message, evidence, page)
         }).await
     }
 

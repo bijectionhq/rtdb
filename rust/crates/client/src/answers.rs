@@ -112,10 +112,10 @@ fn checks(expected: &EpochExpectation) -> bool {
 }
 
 /// The refusal of a read. One for its epochs says which differ, in the form of `EpochMismatch::of_anomaly`.
-pub(crate) fn unread(asked: &ReadRequest, refusal: &proto::Refusal) -> Anomaly {
+pub(crate) fn unread(expected: Option<&EpochExpectation>, refusal: &proto::Refusal) -> Anomaly {
     let Some(Reason::EpochMismatch(told)) = &refusal.reason else { return status::refused(refusal) };
     match epochs::epoch_mismatch_from_wire(told) {
-        Ok(told) if asked.expect_epochs.as_ref() == Some(&told.expected) => told.mismatch.into_anomaly(),
+        Ok(told) if expected == Some(&told.expected) => told.mismatch.into_anomaly(),
         Ok(_) | Err(_) => malformed(),
     }
 }
@@ -129,22 +129,26 @@ fn asked_at(at: ReadAt) -> Asked {
     }
 }
 
+/// The selector of a read as the wire has it.
+pub(crate) fn selector(at: ReadAt) -> typed::ReadAt {
+    match at {
+        ReadAt::Head => typed::ReadAt::Head,
+        ReadAt::Exact(version) => typed::ReadAt::Exact(version.0),
+        ReadAt::AtLeast(version) => typed::ReadAt::AtLeast(version.0),
+    }
+}
+
 /// No result escapes until every slot answers the request at this cut.
 pub(crate) fn page(
     id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
-    let at = match asked.at {
-        ReadAt::Head => typed::ReadAt::Head,
-        ReadAt::Exact(version) => typed::ReadAt::Exact(version.0),
-        ReadAt::AtLeast(version) => typed::ReadAt::AtLeast(version.0),
-    };
     if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
     }
     page.admitted_edep().map_err(|_| malformed())?;
     let epochs = observed_epochs(asked.expect_epochs.as_ref(), page.epochs.as_ref())?;
     let admitted = typed::read_admission::Page::admit(
-        id, at, asked.asks.iter().map(|ask| &ask.query.predicate.table),
+        id, selector(asked.at), asked.asks.iter().map(|ask| &ask.query.predicate.table),
         asked.record, !asked.record, page,
     ).map_err(unreadable)?;
     let cut = admitted.cut();
@@ -376,11 +380,10 @@ mod tests {
         };
         let told = epochs::epoch_mismatch_to_wire(&expected, &mismatch, Some(at(4)), false).unwrap();
         let refusal = proto::Refusal::new(Reason::EpochMismatch(told), RefusalEffect::NotApplied);
-        let asked = ReadRequest { expect_epochs: Some(expected), ..Default::default() };
-        let anomaly = unread(&asked, &refusal);
+        let anomaly = unread(Some(&expected), &refusal);
         assert_eq!(anomaly.effect(), OutcomeEffect::NotApplied);
         assert_eq!(EpochMismatch::of_anomaly(&anomaly), Some(mismatch));
-        assert_eq!(EpochMismatch::of_anomaly(&unread(&ReadRequest::default(), &refusal)), None);
+        assert_eq!(EpochMismatch::of_anomaly(&unread(None, &refusal)), None);
     }
 
     #[test]
