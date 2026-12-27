@@ -289,6 +289,17 @@ mod tests {
         assert!(matches!(feed.hear(reply(Outcome::Ended(ended))), Some(Notice::Failed(_))));
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_opening_breaks_the_feed_at_its_deadline() {
+        let patience = Duration::from_secs(3);
+        let mut feed = SharedFeed::new(ID, Version(3), Arc::new(crate::test_clock::TestClock), patience, |_| {
+            futures::future::pending().boxed()
+        });
+        let start = tokio::time::Instant::now();
+        assert!(matches!(feed.hear().await, Some(Notice::Broken(error)) if error.code == answers::unanswered().code));
+        assert_eq!(start.elapsed(), patience);
+    }
+
     #[tokio::test]
     async fn a_command_past_the_room_of_the_feed_ends_it() {
         let (taken, commands) = futures::channel::oneshot::channel();

@@ -257,3 +257,9 @@ fn at_once<T>(work: impl Future<Output = T>) -> Result<T, Refusal> {
         Poll::Pending => Err(Refusal::ProviderUnavailable),
     }
 }
+
+#[test]
+fn an_observation_that_waits_is_refused_on_the_first_poll() {
+    assert!(matches!(at_once(std::future::ready(7)), Ok(7)));
+    assert!(matches!(at_once(std::future::pending::<()>()), Err(Refusal::ProviderUnavailable)));
+}

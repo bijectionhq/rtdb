@@ -8,7 +8,13 @@
 \* rust/crates/delivery (delivery.rs),
 \* rust/crates/flight-sql (messages.rs, server.rs, service.rs, state.rs),
 \* rust/crates/outbound (aws.rs, connection_pool.rs, http_client.rs, http_stream.rs),
-\* and rust/crates/native-api (grpc/session_service.rs).
+\* rust/crates/native-api (grpc/session_service.rs).
+\* One bounded outbound wait is one admitted call.
+\* A ready result wins the same poll as an elapsed deadline in client admin.rs
+\* and database.rs (in_time), client feed/shared.rs (hear with an armed timer),
+\* fold-persisted durable_roots/fetch.rs (StoredRoots::image), identity-aws
+\* registers.rs (read body), and telemetry metric_export/cloudwatch.rs (send_batch).
+\* The outcome of the operation itself may be an error.
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Conns, Calls, MaxOpenConns, MaxCalls
@@ -25,10 +31,10 @@ VARIABLES
 vars == <<connState, peerExpired, callState, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
 
 ConnStates == {"idle", "handshaking", "open", "closing", "closed"}
-CallStates == {"idle", "admitted", "streaming", "fenced", "done"}
+CallStates == {"idle", "admitted", "streaming", "ready", "fenced", "done"}
 
 ActiveConns == Cardinality({c \in Conns : connState[c] \in {"handshaking", "open", "closing"}})
-ActiveCalls == Cardinality({r \in Calls : callState[r] \in {"admitted", "streaming", "fenced"}})
+ActiveCalls == Cardinality({r \in Calls : callState[r] \in {"admitted", "streaming", "ready", "fenced"}})
 
 TypeOK ==
   /\ connState \in [Conns -> ConnStates]
@@ -118,6 +124,13 @@ StreamCall(r) ==
   /\ callState' = [callState EXCEPT ![r] = "streaming"]
   /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
 
+\* The future is polled first. Once ready, neither expiry nor a concurrent
+\* connection close can turn its result into a timeout.
+ReplyReady(r) ==
+  /\ callState[r] \in {"admitted", "streaming"}
+  /\ callState' = [callState EXCEPT ![r] = "ready"]
+  /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
+
 TriggerDeadline(r) ==
   /\ callState[r] \in {"admitted", "streaming"}
   /\ ~deadlineHit[r]
@@ -140,7 +153,7 @@ FenceCallOnClosingConn(r) ==
   /\ UNCHANGED <<connState, peerExpired, callConn, deadlineHit, bodyStalled, poolCheckedOut>>
 
 CompleteCall(r) ==
-  /\ callState[r] \in {"admitted", "streaming", "fenced"}
+  /\ callState[r] \in {"admitted", "streaming", "ready", "fenced"}
   /\ callState' = [callState EXCEPT ![r] = "done"]
   /\ callConn' = [callConn EXCEPT ![r] = "none"]
   /\ UNCHANGED <<connState, peerExpired, deadlineHit, bodyStalled, poolCheckedOut>>
@@ -158,6 +171,7 @@ Next ==
   \/ (\E r \in Calls, c \in Conns : AdmitCall(r, c))
   \/ (\E r \in Calls :
         \/ StreamCall(r)
+        \/ ReplyReady(r)
         \/ TriggerDeadline(r)
         \/ TriggerBodyStall(r)
         \/ FenceCallOnClosingConn(r)
@@ -191,6 +205,9 @@ DoneCallReleasesConn ==
 \* Liveness: closing connections and fenced calls drain and release all permits.
 ClosingConnReachesClosed ==
   \A c \in Conns : (connState[c] = "closing") ~> (connState[c] = "closed")
+
+ReadyReplyWins ==
+  \A r \in Calls : [][callState[r] = "ready" => callState'[r] \in {"ready", "done"}]_vars
 
 FencedCallReachesDone ==
   \A r \in Calls : (callState[r] = "fenced") ~> (callState[r] = "done")

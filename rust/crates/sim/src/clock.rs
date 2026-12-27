@@ -131,6 +131,18 @@ mod tests {
     }
 
     #[test]
+    fn a_task_refused_outside_the_runtime_can_be_spawned_and_cancelled_inside_it() {
+        let clock = SimClock::new();
+        let (done, answer) = tokio::sync::oneshot::channel();
+        let task = clock.spawn(Box::pin(async move { let _ = done.send(()); })).unwrap_err();
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(async {
+            let running = clock.spawn(task).ok().unwrap();
+            drop(running);
+            assert!(answer.await.is_err());
+        });
+    }
+
+    #[test]
     fn a_step_ends_the_earliest_wait_alone_and_a_dropped_wait_holds_no_seat() {
         let clock = SimClock::new();
         let woken = Arc::new(Woken::default());

@@ -143,5 +143,18 @@ pub(crate) mod test_support {
         }
     }
 
+    #[tokio::test]
+    async fn concurrent_openers_share_one_key_home() {
+        let at = TestCustody::new();
+        let keys = PoolKeys::new(
+            &crate::session_state::SESSION_STATE, &at.domain, &at.cell, &at.pool,
+            at.primary, at.replica, at.kms, runtime(),
+        );
+        let (left, right) = tokio::join!(keys.home(), keys.home());
+        let first = left.unwrap();
+        assert!(Arc::ptr_eq(&first, &right.unwrap()));
+        assert!(Arc::ptr_eq(&first, &keys.home().await.unwrap()));
+    }
+
     pub(crate) fn runtime() -> KeyRuntime { crate::keyrings::key_runtime(&rtdb_effects::system::effects()) }
 }

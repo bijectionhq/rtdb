@@ -19,14 +19,20 @@ VARIABLES
   activeClaims,    \* Append claims currently driven in flight.
   committedClaims, \* Append claims committed in order.
   confirmedPrefix, \* Linearizable confirmed prefix for reads.
+  orderState,      \* One WriterHandle::order crossing the input FIFO.
   holdSettling     \* Whether an erasure hold stream settlement is active.
 
-vars == <<gen, withdrawn, prepState, prepGen, cutState, activeClaims, committedClaims, confirmedPrefix, holdSettling>>
+core == <<gen, withdrawn, prepState, prepGen, cutState, activeClaims, committedClaims, confirmedPrefix, holdSettling>>
+
+vars == <<core, orderState>>
 
 PrepStates == {"idle", "preparing", "ready"}
 CutStates == {"idle", "preparing", "flushing"}
 
+Terminal == {"unsent", "unanswered", "answered"}
+
 TypeOK ==
+  /\ orderState \in {"idle", "reserved", "offered", "waiting", "replied"} \cup Terminal
   /\ gen \in 1..MaxGen
   /\ withdrawn \in BOOLEAN
   /\ prepState \in PrepStates
@@ -38,6 +44,7 @@ TypeOK ==
   /\ holdSettling \in BOOLEAN
 
 Init ==
+  /\ orderState = "idle"
   /\ gen = 1
   /\ withdrawn = FALSE
   /\ prepState = "idle"
@@ -140,7 +147,7 @@ DrainProgress ==
   \/ FinishCut
   \/ FinishHoldSettle
 
-Next ==
+CoreNext ==
   \/ StartPrepare
   \/ FinishPrepare
   \/ ConsumePrepared
@@ -154,7 +161,40 @@ Next ==
   \/ Withdraw
   \/ DrainProgress
 
-Spec == Init /\ [][Next]_vars /\ WF_vars(DrainProgress)
+\* Preparation may finish after withdrawal. The close check precedes the
+\* send, so a close between them can leave the sender in the channel buffer.
+OrderStep ==
+  /\ UNCHANGED core
+  /\ \/ /\ orderState = "reserved"
+        /\ orderState' = IF withdrawn THEN "unsent" ELSE "offered"
+     \/ /\ orderState = "offered"
+        /\ orderState' = "waiting"
+     \/ /\ orderState = "waiting" /\ withdrawn
+        /\ orderState' = "unanswered"
+     \/ /\ orderState = "replied"
+        /\ orderState' = "answered"
+
+Next ==
+  \/ /\ CoreNext
+     /\ UNCHANGED orderState
+  \/ /\ ~withdrawn
+     /\ UNCHANGED core
+     /\ \/ /\ orderState = "idle"
+           /\ orderState' = "reserved"
+        \/ /\ orderState = "waiting"
+           /\ orderState' = "replied"
+  \/ OrderStep
+
+Spec ==
+  /\ Init
+  /\ [][Next]_vars
+  /\ WF_vars(DrainProgress /\ UNCHANGED orderState)
+  /\ WF_vars(OrderStep)
+
+\* A queued reply takes priority over closure, even when both are ready.
+ReplyWins == (orderState = "replied") ~> (orderState = "answered")
+CloseReleasesCaller == (withdrawn /\ orderState # "idle") ~> (orderState \in Terminal)
+SentIsNeverUnsent == [][orderState \in {"offered", "waiting", "replied"} => orderState' # "unsent"]_vars
 
 \* Safety invariants.
 PreparedMatchesGeneration ==

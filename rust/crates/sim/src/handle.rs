@@ -134,3 +134,9 @@ impl ArchiveSource for SimHandle {
         self.ask(Call::Archive, |session| now(session.capture(request, deliver)))
     }
 }
+
+#[test]
+fn a_call_that_waits_has_no_immediate_answer() {
+    assert_eq!(now(std::future::ready(7)), Some(7));
+    assert_eq!(now(std::future::pending::<u8>()), None);
+}

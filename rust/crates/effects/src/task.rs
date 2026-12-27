@@ -15,3 +15,13 @@ where
 {
     tokio::spawn(future)
 }
+
+#[tokio::test]
+async fn dropping_a_join_handle_does_not_cancel_its_task() {
+    let (release, wait) = tokio::sync::oneshot::channel();
+    let (done, answer) = tokio::sync::oneshot::channel();
+    let task = spawn(async move { done.send(wait.await.unwrap()).unwrap(); });
+    drop(task);
+    release.send(7).unwrap();
+    assert_eq!(answer.await.unwrap(), 7);
+}

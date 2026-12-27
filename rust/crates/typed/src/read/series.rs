@@ -575,6 +575,13 @@ mod tests {
         series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
     use rtdb_value::{coord::{Cut, TimedCut}, error::LimitKind};
 
+    #[test]
+    fn a_resident_scan_refuses_a_page_that_is_not_ready() {
+        assert_eq!(resident(std::future::ready(Ok(7))).unwrap(), 7);
+        let error = resident(std::future::pending::<Result<()>>()).unwrap_err();
+        assert_eq!(error.code, crate::errors::INVALID_PREDICATE);
+    }
+
     fn sample(at: i64) -> Sample {
         Sample { at_micros: at, value: vec![1], label: vec![1], units: Default::default(),
             expires_micros: None, accepted_micros: None, expires_after_micros: None }

@@ -223,6 +223,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn directory_tasks_run_on_the_worker_even_outside_the_callers_runtime() {
+        let worker = Worker::start().unwrap();
+        let clock = DirectoryRuntime {
+            timeline: rtdb_effects::system::monotonic(),
+            executor: worker.run(|| async { rtdb_effects::system::monotonic() }).unwrap(),
+        };
+        let (done, answer) = mpsc::sync_channel(1);
+        let _task = clock.spawn(Box::pin(async move {
+            done.send(tokio::runtime::Handle::current().id()).unwrap();
+        })).ok().unwrap();
+        assert_eq!(answer.recv().unwrap(), worker.runtime.as_ref().unwrap().handle().id());
+    }
+
+    #[test]
     fn a_call_ends_on_the_callers_thread_also_inside_a_runtime() {
         let worker = Worker::start().unwrap();
         assert_eq!(worker.run(|| async { 7 }).unwrap(), 7);
