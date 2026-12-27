@@ -1,7 +1,7 @@
 # Where RTDB ends and Bijection begins
 
 This is the plan for the last cut between RTDB and Bijection.
-Its first step and [one Submit for every batch](#one-submit-for-every-batch) are built and unverified, as [the order of the cut](#the-order-of-the-cut) says. The rest is a proposal.
+Its first step and [one Submit for every batch](#one-submit-for-every-batch) are built, and so are parts of steps 2, 4 and 5, as [the order of the cut](#the-order-of-the-cut) says. All of that is unverified. The rest is a proposal.
 
 ## The rule
 
@@ -89,18 +89,26 @@ No primitive names a pool, a member, a shard or a route.
 
 A caller names a database. RTDB finds the pool, the member and the writer.
 
-Today the caller finds the pool: it reads `Route`, follows `RouteChanges` and `PoolWatch`, and names the pool in `x-rtdb-pool-target-bin`.
-A move of a database is then a protocol between RTDB and each of its callers.
+A caller names the database in `x-rtdb-database-target-bin`, and the ingress finds the pool (built, unverified).
+A caller can still find the pool itself: it reads `Route`, follows `RouteChanges` and `PoolWatch`, and names the pool in `x-rtdb-pool-target-bin`.
+A move of a database is then a protocol between RTDB and that caller. Bijection's hosted store is one.
 
 `rtdb_adapter_server::ingress::PoolRouter` is the boundary.
-The cell ingress takes from it the members that can answer a call, and nothing else.
+The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
 `CellRouter` implements it from the membership and the route registers.
-The endgame adds one question to it, the home of a database id, and removes `PoolTarget` from the request.
 
-That step changes what a client certificate proves.
-Today it grants pools, and the ingress checks the named pool against it before it forwards the call.
-Once no caller names a pool, the certificate has to grant databases or feed-key intervals, or the ingress has to check the pool that it resolved itself.
-The second keeps the present authority and is the one to build.
+The ingress checks the pool that it found against the client certificate, like one that the caller named.
+So a certificate still grants pools, and naming a database gives a caller nothing that naming its pool did not.
+A database without a route is refused like a pool that is not granted, so the refusal does not say whether the database exists.
+
+The ingress caches a route, so a call can still reach the pool that a database has left.
+That pool answers `Moved` with the route generation. The caller sends the generation with its next call, and the ingress reads the route again if its own is older.
+
+`PoolTarget` leaves the request once these have another way:
+
+- the owner feeds and the family reads, which name two pools, until the router joins them below Read;
+- the calls on a pool and not on a database, such as `PoolEnvelope`, until they are on the peer plane;
+- the callers that find the pool themselves.
 
 ## One Submit for every batch
 
@@ -143,8 +151,9 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    The ingress reads membership through `PoolRouter`.
    `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
    Beside it, `Submit` takes every batch, and the staging calls wait for their last caller.
-2. **The router resolves a database.**
-   The ingress takes the database id, and `PoolTarget` goes.
+2. **The router resolves a database (built, unverified).**
+   The ingress takes the database id, and `rtdb-client` names no pool.
+   [`PoolTarget` stays](#the-router) for the calls that name no single database, and until the last caller has stopped finding pools.
    The seven topology calls move to the peer plane once Bijection has stopped reading them.
 3. **One table of deadlines.**
    `ArmedDeadlines`, `FiredDeadlines`, `PendingRowDues` and `PendingOwnerCounterWakes` become one system table and one Watch.
@@ -178,6 +187,9 @@ For step 1:
 Bijection pins an RTDB revision, so nothing breaks until it moves the pin.
 Then the `duty` module of its store port takes `rtdb_typed::wakeup::{self, WakeupAddress}`.
 Its `DEADLINE_ROLE` follows `wakeup::PURPOSE`, whose stored value changed from `duty` to `wakeup`: a deadline armed before is not found under the new purpose, so its databases are reset.
+
+For step 2, a client that names its databases by id drops its route feed, its pool envelope and its pool hint.
+It keeps the highest `route_generation` that a `Moved` told it and sends it with each later call.
 
 For the names of steps 4 and 5, when it moves the pin:
 

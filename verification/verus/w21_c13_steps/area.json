@@ -29,6 +29,7 @@
     "proof::genesis_step::pending": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
     "proof::routing_step::cache_age": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::within_ttl": "rust/crates/cell-membership/src/routing_step.rs",
+    "proof::routing_step::reaches": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::read_cache": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::can_resolve": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::after_lookup": "rust/crates/cell-membership/src/routing_step.rs",
@@ -287,6 +288,23 @@
         {
           "file": "rust/crates/cell-membership/src/routing_step.rs",
           "function": "within_ttl",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c13_routing_reaches": {
+      "defect": "Reads the route again at the exact generation that the caller was told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    match told { Some(told) => generation >= told, None => true }\n}",
+          "replace": "    match told { Some(told) => generation > told, None => true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "function": "reaches",
           "category": "postcondition not satisfied"
         }
       ]

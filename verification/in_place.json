@@ -21525,6 +21525,7 @@
         "rtdb_cell_membership::routing::routing_step::binding": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::cache_age": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::can_resolve": "rust/crates/cell-membership/src/routing_step.rs",
+        "rtdb_cell_membership::routing::routing_step::reaches": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::read_cache": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::route_target": "rust/crates/cell-membership/src/routing_step.rs",
         "rtdb_cell_membership::routing::routing_step::unbound": "rust/crates/cell-membership/src/routing_step.rs",
@@ -21734,6 +21735,12 @@
           "file": "rust/crates/cell-membership/src/routing_step.rs",
           "find": "    completed < 2\n",
           "replace": "    completed <= 2\n"
+        },
+        "w21_c13_routing_reaches": {
+          "function": "rtdb_cell_membership::routing::routing_step::reaches",
+          "file": "rust/crates/cell-membership/src/routing_step.rs",
+          "find": "    match told { Some(told) => generation >= told, None => true }\n}",
+          "replace": "    match told { Some(told) => generation > told, None => true }\n}"
         },
         "w21_c13_routing_read_cache": {
           "function": "rtdb_cell_membership::routing::routing_step::read_cache",

@@ -8,7 +8,6 @@ use futures::stream;
 use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, typed};
 use rtdb_client_api::{Database, Decision, Feed, Follow, Pin, ReadAt, ReadPage, ReadRequest, SubmitError, require_log};
-use rtdb_domain::names::PoolName;
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
@@ -16,6 +15,7 @@ use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, OutcomeEffect},
     timestamp::Timestamp,
 };
+use rtdb_wire::grpc::pool::{DatabaseTarget, target_database};
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
@@ -32,8 +32,6 @@ const IDLE_FEEDS: usize = 16;
 pub struct HostedConfig {
     pub id: DatabaseId,
     pub name: String,
-    /// The pool that serves it. The client follows the database when it moves.
-    pub pool: PoolName,
     pub credentials: Arc<dyn Credentials>,
     /// How long one send may take. It does not bound the wait of a feed for the next commit.
     pub patience: Duration,
@@ -46,8 +44,9 @@ pub struct HostedConfig {
 pub struct HostedDatabase {
     connections: Arc<Connections>,
     config: HostedConfig,
-    /// Where the database was last said to be.
-    pool: Mutex<PoolName>,
+    /// The highest route generation that a node told. The router of the cell finds the pool, and no older route sends a
+    /// call back to a pool that the database has left.
+    told: Mutex<Option<u64>>,
     pipeline: Pipeline,
     idle: IdleFeeds,
 }
@@ -83,22 +82,22 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self {
-            pool: Mutex::new(config.pool.clone()), connections, config, pipeline: Pipeline::new(), idle: IdleFeeds(Mutex::default()),
-        }
+        Self { told: Mutex::default(), connections, config, pipeline: Pipeline::new(), idle: IdleFeeds(Mutex::default()) }
     }
 
     fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
 
     fn now(&self) -> Tick { self.connections.effects.clock.now() }
 
-    fn address<T>(&self, request: &mut Request<T>) { rtdb_wire::grpc::pool::target(request, &self.pool.lock()); }
+    fn address<T>(&self, request: &mut Request<T>) {
+        target_database(request, DatabaseTarget { database: self.config.id, told: *self.told.lock() });
+    }
 
     /// Follows a database that has moved. Whether the call is sent again is for its caller to say.
     fn learn(&self, anomaly: &Anomaly) {
-        let Some((pool, _)) = anomaly.moved_to() else { return };
-        // A name that no pool can have moves nothing.
-        if let Ok(pool) = PoolName::try_from(pool.to_owned()) { *self.pool.lock() = pool; }
+        let Some((_, generation)) = anomaly.moved_to() else { return };
+        let mut told = self.told.lock();
+        *told = (*told).max(Some(generation));
     }
 
     async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {

@@ -29,7 +29,6 @@ parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-client-api.workspace = true
-rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true

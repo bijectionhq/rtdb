@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use bijection_effects::WallClock;
 use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 
 use crate::outcome::Outcome;
 use crate::dispatch::DispatchBudget;
@@ -58,6 +58,8 @@ pub struct CellRouter {
     ttl: Duration,
     schemas: Option<rtdb_history::admission::AdmittedSchemas>,
     routes: Mutex<Lru<String, Cached<RouteRecord>>>,
+    /// The routes that callers asked for by the id of their database.
+    homes: Mutex<Lru<Db, Cached<RouteRecord>>>,
     membership: Arc<Membership>,
 }
 
@@ -76,6 +78,7 @@ impl CellRouter {
             schemas,
             wall,
             routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
+            homes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
             membership: Arc::default(),
         }
     }
@@ -103,6 +106,26 @@ impl CellRouter {
             .lock()
             .insert(name.to_owned(), Cached { value: route.value.clone(), at: now }, 1);
         Ok(route.value)
+    }
+
+    /// The pool that the route of `database` names, or `None` if it has no route. `told` is the route generation that a
+    /// node told the caller: a cached route below it is read again.
+    pub async fn home(&self, database: DatabaseId, told: Option<u64>) -> Result<Option<Pool>> {
+        let database = Db(database.uuid());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        if routing_step::read_cache(rtdb_effects::buggify!("cell_membership.routing.bypass_home_cache", 120_000))
+            && let Some(route) = self.fresh(self.homes.lock().get_mut(&database), now)
+            && routing_step::reaches(route.generation.0, told)
+        {
+            return Ok(Some(route.pool));
+        }
+        let Some(route) = self.registers.control_records().read_route(&self.cell, database).await? else {
+            self.homes.lock().remove(&database);
+            return Ok(None);
+        };
+        let pool = route.value.pool.clone();
+        self.homes.lock().insert(database, Cached { value: route.value, at: now }, 1);
+        Ok(Some(pool))
     }
 
     /// Resolves `name`: route, then name, then the ranked ring for its database. `Moved` refreshes the route once.
@@ -207,5 +230,29 @@ impl RouteControl {
         self.registers.control_records().read_named_route(&self.cell, name).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_NAME, format!("{name} has no route"))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_database_is_found_by_its_id_and_a_told_move_passes_over_the_cached_route() {
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let (cell, first, second) = (Cell::new("c"), Pool::new("pool-a"), Pool::new("pool-b"));
+        let router = CellRouter::new(registers.clone(), cell.clone(), Duration::from_secs(600), None, rtdb_effects::system::wall());
+        let database = DatabaseId([7; 16]);
+        let db = Db(database.uuid());
+        assert_eq!(router.home(database, None).await.unwrap(), None);
+
+        records.claim_route(&cell, "orders", &first, db, true).await.unwrap();
+        assert_eq!(router.home(database, None).await.unwrap(), Some(first.clone()), "an absent route is not remembered");
+        records.put_name(&second, "orders", None, &NameRecord::Bound { db, share: None, read_fanout: None }).await.unwrap();
+        let moved = records.route_name_to(&cell, "orders", &second, db).await.unwrap();
+        assert_eq!(router.home(database, None).await.unwrap(), Some(first));
+        assert_eq!(router.home(database, Some(moved.generation.0)).await.unwrap(), Some(second.clone()));
+        assert_eq!(router.home(database, None).await.unwrap(), Some(second), "the newer route replaced the cached one");
     }
 }

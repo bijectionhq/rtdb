@@ -4009,7 +4009,6 @@ dependencies = [
  "prost",
  "rtdb-adapter-api",
  "rtdb-client-api",
- "rtdb-domain",
  "rtdb-history",
  "rtdb-trust",
  "rtdb-typed",

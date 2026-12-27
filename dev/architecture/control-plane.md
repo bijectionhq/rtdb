@@ -155,7 +155,7 @@ The cell adapter decodes `Heads` and `ForkFilterOpening` to database identities 
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-cell::edge` (the client splice and front) and `rtdb-adapter-server::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`.
-The cell ingress sees it through the port `rtdb_adapter_server::ingress::PoolRouter`, which answers only which members can take a call; no second pool-membership monitor exists.
+The cell ingress sees it through the port `rtdb_adapter_server::ingress::PoolRouter`, which answers the pool that serves a database and the members that can take a call; no second pool-membership monitor exists.
 A node's client front (`rtdb_cell::edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before its gRPC listener (`h2`), which serves Flight SQL beside RTDB's gRPC services.
 The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for every non-overload Busy in `busy_code`, including through a relay.
 The decoded kind determines retry and effect and holds its own local code.
@@ -163,7 +163,12 @@ Pgwire puts the producer's Busy code in `ErrorResponse` field `y` and derives SQ
 An unmet prerequisite such as `rtdb.shard/merge-folding` or `rtdb.shard/floor-untaken` uses `55000`, while connection overload uses `53300`.
 Hosted replies and gRPC adapter status details carry non-overload Busy as `Refusal.busy` with `Busy.code`, or use the existing typed arm for staging, erasure, or SPAN.
 Connection and admission limits carry their actual overload dimension.
-The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
+Each RPC on the cell ingress, including a streaming one, names its database or its pool in metadata, and never both.
+A database is named in `x-rtdb-database-target-bin`: the 16 bytes of its id, then the route generation of the last `Moved` that the caller was told, as eight big-endian bytes, if there was one.
+The ingress reads the pool from the database's route and caches it for `route_ttl`, and reads it again when the cached generation is below the one that the caller was told.
+It then checks that pool against the client certificate, as if the caller had named it.
+A database without a route gets the same refusal as a pool that the certificate does not grant, so the refusal does not say which of the two it was.
+An RPC that concerns a pool, or that goes through an authorized home or root pool, carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 The certificate can carry names for other programs, such as a SPIFFE ID or a sign-in name; they give nothing at the ingress.
 Any other name that begins with `urn:rtdb:`, in any letter case, refuses the certificate, and so do bytes that are no name.
@@ -1933,7 +1938,7 @@ With `postgresql` the edge selects the pool by the first SNI label and offers th
 The selected node terminates TLS with its own pool identity.
 With `h2` the edge continues the handshake with the cell client wildcard and requires a client certificate under `clientCaPem` (the cell CA by default).
 `rtdb_adapter_server::ingress::RoutedIngress` serves that session, authorizes each RPC's pool target against the certificate and forwards it over the peer plane under `rtdb-pool-http2/1`.
-Flight SQL clients use the same host and port and supply the pool target on every RPC.
+Flight SQL clients use the same host and port and supply the database or the pool target on every RPC.
 The TLS identity and client trust are mandatory even for deployments whose clients currently use only pgwire.
 The `flightListen` key, the Terraform Flight toggle and the separate listener are gone.
 

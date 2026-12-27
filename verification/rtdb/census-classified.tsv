@@ -2043,6 +2043,7 @@ rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim 
 rust/crates/adapter-server/src/ingress.rs	lost_subscription	shell	maps the loss of a read-only subscription to a deadline or a translated peer status
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
+rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
 rust/crates/adapter-server/src/ingress/family.rs	answer_family_member	shell	reads one member by forward_family_member and sends its result back on the scan
@@ -2066,6 +2067,7 @@ rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the in
 rust/crates/adapter-server/src/ingress/family.rs	told_failure	shell	maps the answer of failure to unsupported or to the status as it came
 rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
 rust/crates/adapter-server/src/ingress/pool_router.rs	candidates	shell	takes the first ranked members of the router up to the limit
+rust/crates/adapter-server/src/ingress/pool_router.rs	home	shell	passes the database and the told generation to the router and admits the pool name that it answers
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
 rust/crates/adapter-server/src/protocol/change_feed.rs	answers	shell	projects each protobuf outcome to the matching Event before requires_release judges the frame
@@ -4170,6 +4172,7 @@ rust/crates/cell-membership/src/routing.rs	changed_dispatch_address	shell	Member
 rust/crates/cell-membership/src/routing.rs	follow	shell	follows redirects with the supplied deadline and invalidates moved routes
 rust/crates/cell-membership/src/routing.rs	forget	shell	removes one cached route
 rust/crates/cell-membership/src/routing.rs	fresh	shell	clones an entry only within the checked TTL
+rust/crates/cell-membership/src/routing.rs	home	shell	reads or populates the cache of routes by database id; reaches decides whether a cached route is new enough for what the caller was told
 rust/crates/cell-membership/src/routing.rs	new	shell	allocates the bounded route cache and empty membership
 rust/crates/cell-membership/src/routing.rs	ranked_members	shell	ranks the current snapshot with wall time and admitted schemas
 rust/crates/cell-membership/src/routing.rs	resolve	shell	reads the binding and follows the bounded refresh decision
@@ -40644,8 +40647,10 @@ rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/pool.rs	set_target	shell	projects selector_fields into the protobuf and inserts its bytes into the request
+rust/crates/wire/src/grpc/pool.rs	take_database_target	shell	check_sole_header supplies the value; its 16 or 24 bytes are the id and the told generation
 rust/crates/wire/src/grpc/pool.rs	take_target	shell	check_sole_header supplies the value and read_selector admits the parsed names before metadata removal
 rust/crates/wire/src/grpc/pool.rs	target	shell	passes the direct selector to set_target
+rust/crates/wire/src/grpc/pool.rs	target_database	shell	encodes the id and the told generation into the request metadata
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes the member destination and root home to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes the serving owner and authorized home to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message

@@ -54,6 +54,14 @@ pub(crate) fn read_cache(bypass: bool) -> bool {
     !bypass
 }
 
+/// A caller that was told a generation is not sent by a route that is older.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match told { Some(told) => generation >= told, None => true },
+))]
+pub(crate) fn reaches(generation: u64, told: Option<u64>) -> bool {
+    match told { Some(told) => generation >= told, None => true }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> attempt(completed),
 ))]

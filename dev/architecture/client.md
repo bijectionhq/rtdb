@@ -67,8 +67,10 @@ Calls take turns over eight HTTP/2 connections.
 Feeds have four of their own, because a feed holds a stream for as long as it is followed.
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.
 
-The client follows a database to the pool that `Moved` names.
-Naming the pool in each request goes once the router of the cell resolves a database ([the boundary](bijection-boundary-endgame.md)).
+A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
+The host configures no pool, and reads no route and no pool envelope.
+Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
+A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 
 ### Second copies
 
@@ -155,4 +157,3 @@ Neither is new.
 
 - Bijection has its own hosted client and does not use this one yet.
 - No test runs both implementations through one suite against a cell. The hosted one is tested only in its parts.
-- The router of a cell does not resolve a database, so the host still names a pool.

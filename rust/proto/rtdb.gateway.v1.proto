@@ -1,7 +1,7 @@
 syntax = "proto3";
 package rtdb.gateway.v1;
 
-// Every RPC on the cell ingress carries exactly one PoolTarget in the
+// An RPC on the cell ingress that names no database carries exactly one PoolTarget in the
 // x-rtdb-pool-target-bin gRPC metadata entry.
 // The target stays fixed for the lifetime of that RPC, including its stream.
 message PoolTarget {

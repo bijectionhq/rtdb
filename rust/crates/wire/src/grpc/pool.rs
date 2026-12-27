@@ -2,11 +2,16 @@
 
 use prost::Message;
 use rtdb_domain::names::PoolName;
+use rtdb_value::coord::DatabaseId;
 use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 
 use crate::{gateway::v1::PoolTarget, pool_rule::{self, Selector, SoleHeaderFault}};
 
 pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
+
+/// Names the database of a request whose pool the ingress finds: the 16 bytes of its id, then the route generation that
+/// its caller was told, big-endian, if it was told one.
+pub const DATABASE_TARGET_HEADER: &str = "x-rtdb-database-target-bin";
 
 /// Selects the pool for this RPC on a shared ingress channel.
 pub fn target<T>(request: &mut Request<T>, pool: &PoolName) {
@@ -21,6 +26,45 @@ pub fn target_owner_feed<T>(request: &mut Request<T>, owner: &PoolName, home: &P
 /// Routes a family member page or point probe through the client's authorized root pool.
 pub fn target_family_member<T>(request: &mut Request<T>, member_pool: &PoolName, root_pool: &PoolName) {
     set_target(request, Selector::Through { destination: member_pool, home: root_pool });
+}
+
+/// A database as its caller knows it, who does not know its pool.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DatabaseTarget {
+    pub database: DatabaseId,
+    /// The route generation of the last `Moved` that the caller was told. An older route is not worth following.
+    pub told: Option<u64>,
+}
+
+/// Leaves it to the ingress to find the pool of this RPC's database.
+pub fn target_database<T>(request: &mut Request<T>, target: DatabaseTarget) {
+    let mut bytes = target.database.0.to_vec();
+    bytes.extend(target.told.into_iter().flat_map(u64::to_be_bytes));
+    request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER, MetadataValue::from_bytes(&bytes));
+}
+
+/// Decodes and consumes the database that the request names, or `None` if it names none. A request that names a pool too
+/// is refused, because the two can disagree.
+pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<DatabaseTarget>, Status> {
+    let invalid = || Status::invalid_argument("Invalid target database metadata");
+    let values = metadata.get_all_bin(DATABASE_TARGET_HEADER);
+    let mut values = values.iter();
+    let value = match pool_rule::check_sole_header(values.next(), values.next()) {
+        Ok(value) => value,
+        Err(SoleHeaderFault::Missing) => return Ok(None),
+        Err(SoleHeaderFault::Duplicate) => return Err(Status::invalid_argument("The request repeats its target database")),
+    };
+    if metadata.get_bin(POOL_TARGET_HEADER).is_some() {
+        return Err(Status::invalid_argument("The request names both its target database and a target pool"));
+    }
+    let bytes = value.to_bytes().map_err(|_| invalid())?;
+    let (id, told) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
+    let told = match told {
+        [] => None,
+        told => Some(u64::from_be_bytes(told.try_into().map_err(|_| invalid())?)),
+    };
+    metadata.remove_bin(DATABASE_TARGET_HEADER);
+    Ok(Some(DatabaseTarget { database: DatabaseId(*id), told }))
 }
 
 fn set_target<T>(request: &mut Request<T>, selector: Selector<&PoolName>) {
@@ -43,7 +87,7 @@ pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
     let values = metadata.get_all_bin(POOL_TARGET_HEADER);
     let mut values = values.iter();
     let value = pool_rule::check_sole_header(values.next(), values.next()).map_err(|fault| match fault {
-        SoleHeaderFault::Missing => Status::invalid_argument("The request must name one target pool"),
+        SoleHeaderFault::Missing => Status::invalid_argument("The request must name its target database or one target pool"),
         SoleHeaderFault::Duplicate => Status::invalid_argument("The request repeats its target pool"),
     })?;
     let bytes = value.to_bytes().map_err(|_| Status::invalid_argument("Invalid target pool metadata"))?;
@@ -81,6 +125,37 @@ mod tests {
         assert_eq!(request.metadata().get_all_bin(POOL_TARGET_HEADER).iter().count(), 2);
         request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(b"not protobuf"));
         assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
+    }
+
+    #[test]
+    fn a_request_names_its_database_in_place_of_a_pool_and_only_once() {
+        let database = DatabaseId([7; 16]);
+        let mut request = Request::new(());
+        assert_eq!(take_database_target(request.metadata_mut()).unwrap(), None);
+        for told in [None, Some(0), Some(u64::MAX - 1)] {
+            let target = DatabaseTarget { database, told };
+            target_database(&mut request, target);
+            assert_eq!(take_database_target(request.metadata_mut()).unwrap(), Some(target));
+            assert!(request.metadata().get_bin(DATABASE_TARGET_HEADER).is_none());
+        }
+
+        let refused = |request: &mut Request<()>| {
+            assert_eq!(take_database_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert!(request.metadata().get_bin(DATABASE_TARGET_HEADER).is_some());
+        };
+        for bytes in [&b""[..], &[7; 15], &[7; 17], &[7; 23], &[7; 25]] {
+            request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER, MetadataValue::from_bytes(bytes));
+            refused(&mut request);
+        }
+        target_database(&mut request, DatabaseTarget { database, told: None });
+        let duplicate = request.metadata().get_bin(DATABASE_TARGET_HEADER).unwrap().clone();
+        request.metadata_mut().append_bin(DATABASE_TARGET_HEADER, duplicate);
+        refused(&mut request);
+
+        target_database(&mut request, DatabaseTarget { database, told: None });
+        target(&mut request, &PoolName::try_from("orders".to_owned()).unwrap());
+        refused(&mut request);
         assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
     }
 

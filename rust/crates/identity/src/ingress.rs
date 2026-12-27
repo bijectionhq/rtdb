@@ -87,6 +87,12 @@ pub struct IngressClient {
     not_after: SystemTime,
 }
 
+/// The refusal of a pool that the certificate does not grant. A request for a database that the cell does not have gets
+/// the same one, so its caller does not learn which of the two it was.
+pub fn unauthorized_pool() -> Anomaly { invalid(UNAUTHORIZED_POOL) }
+
+const UNAUTHORIZED_POOL: &str = "The client certificate does not authorize the requested pool";
+
 impl IngressClient {
     pub fn not_after(&self) -> SystemTime { self.not_after }
 
@@ -95,7 +101,7 @@ impl IngressClient {
     pub fn authorize(&self, target: &PoolName, now: SystemTime) -> Result<KeyDigest> {
         let cutoff = certificate_cutoff(WallTime::from_system_time(self.not_after));
         if !peer_step::may_ask_pool(WallTime::from_system_time(now).as_micros(), cutoff.as_micros(), self.pools.contains(target)) {
-            return Err(invalid("The client certificate does not authorize the requested pool"));
+            return Err(invalid(UNAUTHORIZED_POOL));
         }
         Ok(self.key)
     }

@@ -19,11 +19,11 @@ pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 pub const MEMBER_SCOPE_HEADER: &str = "x-rtdb-member-scope";
 
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
-/// names the database, a capability chain, the pool or the way of the answer.
-const KNOWN_HEADERS: [&str; 10] = [
+/// names the database, a capability chain, the pool, the database whose pool the ingress finds, or the way of the answer.
+const KNOWN_HEADERS: [&str; 11] = [
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER, MEMBER_SCOPE_HEADER,
     "x-rtdb-database", rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER,
-    rtdb_wire::grpc::pool::POOL_TARGET_HEADER,
+    rtdb_wire::grpc::pool::POOL_TARGET_HEADER, rtdb_wire::grpc::pool::DATABASE_TARGET_HEADER,
 ];
 
 /// Refuses a header that would have no effect, by its name.
