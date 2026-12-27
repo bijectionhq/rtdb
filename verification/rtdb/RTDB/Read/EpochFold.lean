@@ -15,7 +15,7 @@ of a closed unit, which moves the erasure version (`a_row_change_is_told`). A ta
 a restore leaves it there. A row that expires in between is no change: it moves no version until a record sweeps it
 (`EpochSlice.Controls.expiry_is_not_covered`).
 
-`Kind`, `changeOf`, `unnamed`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
+`Kind`, `changeOf`, `unnamed`, `erasing`, `passesSuspension`, `stagesRow`, `ledgerPart` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
 its answers disagree. `movesCatalog`, `movesErasure` and `movesTable` are `record_effect.rs` `version_change` over a
 record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how a version rises.
@@ -50,7 +50,7 @@ open RTDB.Read.EpochSlice (Entry advancesCatalog advancesErasure advancesTable l
 
 inductive Kind where
   | put | delete | deletePlaced | erase | eraseIid | eraseVersions | familyErase | rowsOwed | countGroup | censusIndex
-  | foldExpired | place | heldCopies | bindingPremise | lineageAttach
+  | foldExpired | place
   deriving DecidableEq, Repr
 
 /-- How an effect changes the one row that it names. -/
@@ -62,20 +62,33 @@ def changeOf : Kind → Option RowChange
   | .put | .delete | .deletePlaced => some .slice
   | .erase | .eraseIid => some .row
   | .eraseVersions => some .versions
-  | .familyErase | .rowsOwed | .countGroup | .censusIndex | .foldExpired | .place | .heldCopies | .bindingPremise
-  | .lineageAttach => none
+  | .familyErase | .rowsOwed | .countGroup | .censusIndex | .foldExpired | .place => none
 
 /-- The erases that leave the rows they end to other records. -/
 def unnamed : Kind → Bool
   | .familyErase | .rowsOwed => true
   | .put | .delete | .deletePlaced | .erase | .eraseIid | .eraseVersions | .countGroup | .censusIndex | .foldExpired
-  | .place | .heldCopies | .bindingPremise | .lineageAttach => false
+  | .place => false
+
+def erasing : Kind → Bool
+  | .erase | .eraseIid | .eraseVersions | .familyErase | .rowsOwed => true
+  | .put | .delete | .deletePlaced | .countGroup | .censusIndex | .foldExpired | .place => false
+
+/-- A suspended database can record an erase and the counts it moves. -/
+def passesSuspension : Kind → Bool
+  | .erase | .eraseIid | .eraseVersions | .familyErase | .rowsOwed | .countGroup | .foldExpired => true
+  | .put | .delete | .deletePlaced | .censusIndex | .place => false
+
+theorem suspension_admits_only_erasure_and_its_counts (kind : Kind) :
+    passesSuspension kind = true ↔ erasing kind = true ∨ kind = .countGroup ∨ kind = .foldExpired := by
+  cases kind <;> simp [passesSuspension, erasing]
+
+#print axioms suspension_admits_only_erasure_and_its_counts
 
 /-- The effects that stage one event each. -/
 def stagesRow : Kind → Bool
   | .put | .delete | .deletePlaced | .erase | .eraseIid | .countGroup => true
-  | .eraseVersions | .familyErase | .rowsOwed | .censusIndex | .foldExpired | .place | .heldCopies | .bindingPremise
-  | .lineageAttach => false
+  | .eraseVersions | .familyErase | .rowsOwed | .censusIndex | .foldExpired | .place => false
 
 /-- The one thing that staging an effect may change beside rows. -/
 inductive LedgerPart where
@@ -88,8 +101,7 @@ def ledgerPart (marks : Bool) : Kind → LedgerPart
   | .eraseVersions => .versions
   | .familyErase | .rowsOwed => .closes
   | .place => .places
-  | .delete | .deletePlaced | .erase | .eraseIid | .countGroup | .censusIndex | .foldExpired | .heldCopies | .bindingPremise
-  | .lineageAttach => .keeps
+  | .delete | .deletePlaced | .erase | .eraseIid | .countGroup | .censusIndex | .foldExpired => .keeps
 
 /-- What the versions hear. `marks`: a put writes the marker of a closed unit. `keyed`: a key of its row can be read. -/
 def entryOf (marks keyed : Bool) : Kind → Entry
@@ -97,7 +109,7 @@ def entryOf (marks keyed : Bool) : Kind → Entry
   | .delete | .deletePlaced => .row
   | .erase | .eraseIid | .eraseVersions => .erases
   | .familyErase | .rowsOwed => .closes
-  | .countGroup | .censusIndex | .foldExpired | .heldCopies | .bindingPremise | .lineageAttach => .keeps
+  | .countGroup | .censusIndex | .foldExpired => .keeps
   | .place => .places
 
 section Fold
@@ -180,8 +192,7 @@ theorem told (kept : T → Bool) (e : Effect T) (s m : Stored T U R V D) (t : T)
         | erase => exact elsewhere .row (by rw [kind]; rfl) own
         | eraseIid => exact elsewhere .row (by rw [kind]; rfl) own
         | countGroup => exact counts kind
-        | eraseVersions | familyErase | rowsOwed | censusIndex | foldExpired | place | heldCopies | bindingPremise
-        | lineageAttach => simp [kind, stagesRow] at stages
+        | eraseVersions | familyErase | rowsOwed | censusIndex | foldExpired | place => simp [kind, stagesRow] at stages
     obtain ⟨definition, erased⟩ := ledgers t
     refine ⟨rows t quiet, ?_, definition, closed⟩
     rcases erased with ⟨versions, own⟩ | same

@@ -124,6 +124,7 @@ pub open spec fn entry_of(kind: EffectKind, marks: bool, keyed: bool) -> Entry {
     }
 }
 
+// lean-link: epoch_step = RTDB.Read.EpochFold.erasing
 pub open spec fn erasing(kind: EffectKind) -> bool {
     kind is Erase || kind is EraseIid || kind is EraseVersions || unnamed(kind)
 }
@@ -134,6 +135,7 @@ pub open spec fn tally(kind: EffectKind) -> bool {
 
 /// What a suspended database may record: an erase, and the counts that it moves. A
 /// census recount follows a declaration, which is none of these.
+// lean-link: epoch_step = RTDB.Read.EpochFold.passesSuspension
 pub open spec fn passes_a_suspension(kind: EffectKind) -> bool {
     erasing(kind) || kind is CountGroup || kind is FoldExpired
 }
