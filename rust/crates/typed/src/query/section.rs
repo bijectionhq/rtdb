@@ -59,6 +59,14 @@ impl SectionCursor {
         encoding().deserialize(authenticated).map_err(|_| SectionCursorToken::invalid())
     }
 
+    /// Reconcile the authenticated payload with the independently selected cut.
+    /// The query engine checks the plan and erasure context when it resumes.
+    pub fn decode_at(cut: Cut, authenticated: &[u8]) -> Result<Self> {
+        let cursor = Self::decode(authenticated)?;
+        if cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
+        Ok(cursor)
+    }
+
     /// Whether the cursor was made by a page of the read at `cut` whose context is `context`.
     pub fn goes_on(&self, cut: Cut, context: [u8; 32]) -> bool { goes_on((self.cut, self.context), (cut, context)) }
 

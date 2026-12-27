@@ -1,4 +1,6 @@
 -- allium: 3
+-- The embedded writer issues section continuations only at the selected database and position.
+-- Embedded and hosted readers compare the authenticated cursor cut to the independently selected cut before resuming the query.
 -- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.
 -- Transition observation is private to the custody owner.
 -- The signed wire image binds one head and closure revision, including transferred and retired ledger coverage.

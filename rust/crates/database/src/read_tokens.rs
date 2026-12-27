@@ -307,9 +307,7 @@ impl ReadTokens {
 
     pub async fn open_section_cursor(&self, cut: Basis, token: &[u8]) -> Result<SectionCursor> {
         let payload = tokens::open_read_token::<SectionCursorToken>(self.database_id, self.keys.as_ref(), token).await?;
-        let cursor = SectionCursor::decode(&payload)?;
-        if cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
-        Ok(cursor)
+        SectionCursor::decode_at(cut, &payload)
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &ScopeGrant) -> Result<Claim> {

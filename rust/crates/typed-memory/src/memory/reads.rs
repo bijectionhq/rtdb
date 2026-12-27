@@ -8,6 +8,8 @@ use reads_step as step;
 mod reads_w31_step;
 
 use super::*;
+use rtdb_index::read_token::SectionCursorToken;
+use rtdb_typed::query::SectionCursor;
 use super::memory_step::{PublicationCheck, SubjectAccess};
 use std::num::NonZeroU32;
 use rtdb_typed::erase::binding::{
@@ -30,6 +32,20 @@ impl TokenPayload for ReadCutToken {
 }
 
 impl MemoryDatabase {
+    /// Carry a continuation from this writer's page. A different writer
+    /// or position cannot supply a cursor for the selected cut.
+    pub fn seal_section_cursor(&self, cut: Cut, cursor: &SectionCursor) -> Result<Vec<u8>> {
+        if cut.database_id() != self.id || cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
+        Ok(TokenSealer::new(self.id).seal::<SectionCursorToken>(0, &self.key, &cursor.encode()?)?.into_bytes())
+    }
+
+    /// The outer cursor is an address. Only its authenticated payload can resume a query.
+    pub fn open_section_cursor(&self, cut: Cut, token: &[u8]) -> Result<SectionCursor> {
+        if cut.database_id() != self.id { return Err(SectionCursorToken::invalid()); }
+        let bytes = TokenSealer::new(self.id).open::<SectionCursorToken>(0, &self.key, token)?;
+        SectionCursor::decode_at(cut, &bytes)
+    }
+
     /// Local issuance binds the database, position and exact timestamp,
     /// including the placeholder at genesis. This does not sign answer bytes
     /// or establish replicated durability.

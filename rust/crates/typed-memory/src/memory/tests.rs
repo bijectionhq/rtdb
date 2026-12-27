@@ -28,6 +28,26 @@ fn complete<F: Future>(future: F) -> F::Output {
 }
 
 #[test]
+fn section_continuations_belong_to_one_writer_and_selected_cut() {
+    use rtdb_typed::query::{SectionCursor, SectionPosition};
+    let db = MemoryDatabase::create([1; 16], [9; 32]);
+    let other = MemoryDatabase::create([2; 16], [9; 32]);
+    let cut = db.cut().basis;
+    let cursor = SectionCursor {
+        cut, context: [3; 32], position: SectionPosition::Aggregate { next: vec![1] },
+    };
+    let token = db.seal_section_cursor(cut, &cursor).unwrap();
+    assert_eq!(db.open_section_cursor(cut, &token).unwrap(), cursor);
+    for different in [Cut::new([1; 16], 1), other.cut().basis] {
+        assert!(db.seal_section_cursor(different, &cursor).is_err());
+        assert!(db.open_section_cursor(different, &token).is_err());
+    }
+    assert!(other.seal_section_cursor(cut, &cursor).is_err());
+    assert!(other.open_section_cursor(other.cut().basis, &token).is_err());
+    assert!(db.open_section_cursor(cut, &token[1..]).is_err());
+}
+
+#[test]
 fn retained_window_follows_the_surviving_prefix_and_never_uses_a_marker_as_a_clock() {
     use CollectionPace::{First, Through};
     let policy = |micros, pace| RetentionPolicy::Window { micros, pace };
