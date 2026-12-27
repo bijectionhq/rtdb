@@ -5,7 +5,8 @@ use arrow_buffer::Buffer;
 use rtdb_arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
-use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_ipc::fragment::FragmentBytes;
 use sha2::{Digest, Sha256};
 use rtdb_ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
@@ -297,33 +298,6 @@ fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>
     Ok(Arc::new(field.clone().with_name(format!("c{position}")).with_metadata(metadata)))
 }
 
-/// Fragment IPC and the reservation for the bytes it retains.
-pub struct FragmentBytes { bytes: PaidVec<u8> }
-
-impl FragmentBytes {
-    pub fn new(memory: &Arc<MemoryBudget>) -> Self { Self { bytes: PaidVec::new(memory) } }
-
-    pub fn as_slice(&self) -> &[u8] { &self.bytes }
-    pub fn into_ipc_buffer(self) -> Buffer { Buffer::from(Bytes::from_owner(self)) }
-}
-
-impl std::fmt::Debug for FragmentBytes {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "FragmentBytes({} bytes)", self.bytes.len()) }
-}
-
-impl AsRef<[u8]> for FragmentBytes {
-    fn as_ref(&self) -> &[u8] { self.as_slice() }
-}
-
-impl Write for FragmentBytes {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.bytes.append(bytes).map_err(io::Error::other)?;
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
-}
-
 /// Appends length-prefixed Arrow IPC streams in scan order, splitting where selected vectors require different schemas
 /// and where a frame would outgrow the run ends of a run-end column it copies.
 pub fn encode_batch(batch: &ColumnBatch, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {
@@ -387,7 +361,7 @@ fn encode_batch_with_registered_schema_inner(
     if !registered.matches_arrow_batch(batch) {
         return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Batch columns differ from the registered schema"));
     }
-    let prefix = out.bytes.len();
+    let prefix = out.as_slice().len();
     let result = (|| -> Result<()> {
         let mut arrays = Vec::with_capacity(batch.columns.len());
         for column in &batch.columns {
@@ -406,7 +380,7 @@ fn encode_batch_with_registered_schema_inner(
         let record = clear_record(record, &mut slice_bodies, &mut reservations, memory)?;
         write_compact_record(&record, &slice_bodies, registered, inline_schema, memory, out)
     })();
-    if result.is_err() { out.bytes.truncate(prefix); }
+    if result.is_err() { out.truncate(prefix); }
     result
 }
 
@@ -473,9 +447,9 @@ fn for_each_frame_range(
 
 /// Appends one frame, leaving `out` as it was if the frame fails.
 fn append_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>, out: &mut FragmentBytes) -> Result<()> {
-    let prefix = out.bytes.len();
+    let prefix = out.as_slice().len();
     let result = encode_frame(batch, rows, memory, out);
-    if result.is_err() { out.bytes.truncate(prefix); }
+    if result.is_err() { out.truncate(prefix); }
     result
 }
 
@@ -586,7 +560,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
             .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "IPC allocation bound overflow"))
     })?;
     let _encoding = memory.reserve(scratch)?;
-    let prefix = out.bytes.len();
+    let prefix = out.as_slice().len();
     out.write_all(&[0; 8]).map_err(fragment_io)?;
     let mut tracker = DictionaryTracker::new(false);
     let header = rtdb_ipc::encode_schema_message(&schema, &mut tracker, &options)?;
@@ -603,7 +577,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
 
 /// Writes the length of the fragment that follows the eight bytes left open at `prefix`.
 fn close_fragment(out: &mut FragmentBytes, prefix: usize) -> Result<()> {
-    let open = out.bytes.get_mut(prefix..).and_then(|rest| rest.split_first_chunk_mut::<8>());
+    let open = out.as_mut_slice().get_mut(prefix..).and_then(|rest| rest.split_first_chunk_mut::<8>());
     let (length, frame) = open.ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "The fragment has no length prefix"))?;
     *length = fragment::length_prefix(frame.len());
     Ok(())
@@ -618,9 +592,9 @@ fn append_compact_frame(
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<SchemaId> {
-    let prefix = out.bytes.len();
+    let prefix = out.as_slice().len();
     let result = encode_compact_frame(batch, rows, registry, emitted, memory, out);
-    if result.is_err() { out.bytes.truncate(prefix); }
+    if result.is_err() { out.truncate(prefix); }
     result
 }
 
@@ -677,7 +651,7 @@ fn write_compact_record(
             .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "IPC allocation bound overflow"))
     })?;
     let _encoding = memory.reserve(scratch)?;
-    let prefix = out.bytes.len();
+    let prefix = out.as_slice().len();
     out.write_all(&[0; 8]).map_err(fragment_io)?;
     write_compact_header(out, registered.id, inline_schema).map_err(fragment_io)?;
     let mut tracker = DictionaryTracker::new(false);
@@ -698,7 +672,7 @@ fn write_compact_record(
 fn open_frame(out: &mut FragmentBytes, head: usize, metadata: usize, body: usize) -> Result<()> {
     let (length, taken) = fragment::frame_size(head, metadata, body)
         .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow"))?;
-    out.bytes.room_for(taken)?;
+    out.room_for(taken)?;
     out.write_all(&fragment::length_prefix(length)).map_err(fragment_io)
 }
 
@@ -988,7 +962,7 @@ mod tests {
         out.write_all(&[2; 16]).unwrap();
 
         assert!(out.write_all(&[3; 17]).is_err());
-        assert_eq!(out.bytes.len(), 48);
+        assert_eq!(out.as_slice().len(), 48);
         assert_eq!((memory.used_bytes(), memory.peak_bytes()), (64, 32 + 64));
         assert_eq!(&out.as_slice()[32..], &[2; 16]);
         drop(out);
@@ -1022,7 +996,7 @@ mod tests {
         append_frame(&batch, 1..3, &memory, &mut actual).unwrap();
         assert_eq!(&actual.as_slice()[..8], &(expected.len() as u64).to_be_bytes());
         assert_eq!(&actual.as_slice()[8..], expected.as_slice());
-        assert_eq!(memory.used_bytes(), actual.bytes.capacity());
+        assert_eq!(memory.used_bytes(), actual.capacity());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }

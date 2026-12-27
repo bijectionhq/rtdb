@@ -376,7 +376,7 @@ impl Node {
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
     /// The evaluator checks the exact snapshot it captures after the wait. The answer stays charged until it is dropped.
     pub async fn scan_fragment(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration,
-        cancellation: &CancellationToken) -> Result<rtdb_format::FragmentBytes> {
+        cancellation: &CancellationToken) -> Result<rtdb_ipc::fragment::FragmentBytes> {
         self.ensure_open()?;
         let database = self.catalog().database(fragment.database())?;
         let basis = fragment_basis(&database, fragment)?;

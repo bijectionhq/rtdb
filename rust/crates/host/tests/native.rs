@@ -67,7 +67,7 @@ async fn a_placed_session_waits_for_its_own_await_basis() {
         placed.attach(name).await;
     }
     let mut session = node.session("shop", placed::principal().await).unwrap();
-    let other_basis = rtdb_format::basis::encode_tx_basis(&TxBasis {
+    let other_basis = rtdb_wire::basis::encode_tx_basis(&TxBasis {
         databases: BTreeMap::from([("other".into(), vec![TxId(1_000_000)])]),
     });
     session.state_mut().set_await_token(Some(other_basis)).unwrap();

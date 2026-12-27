@@ -2,7 +2,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use prost::Message;
 use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, position::{TimeBasis, TxBasis, TxId}};
 
-use crate::generated::rtdb::format::basis as proto;
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.format.basis.rs"));
+}
 
 #[path = "basis_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -73,13 +75,20 @@ pub fn decode_time_basis(token: &str) -> Result<TimeBasis> {
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_BASIS, format!("Invalid basis: {error}"))
+    Anomaly::from_code(rtdb_value::errors::INVALID_BASIS, format!("Invalid basis: {error}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn await_tokens_keep_partition_order() {
+        let tx = TxBasis { databases: BTreeMap::from([("xtdb".into(), vec![TxId(0), TxId(42)])]) };
+        assert_eq!(decode_tx_basis(&encode_tx_basis(&tx)).unwrap(), tx);
+        assert!(decode_tx_basis("invalid%%").is_err());
+    }
 
     const SUPPORTED_SECONDS: std::ops::RangeInclusive<i64> = -31_557_014_167_219_200..=31_556_889_864_403_199;
 
@@ -114,7 +123,7 @@ mod tests {
             let wire = proto::TimeBasis {
                 databases: BTreeMap::from([("db".to_owned(), proto::SystemTimes { system_times: vec![time] })]),
             };
-            assert_eq!(decode_time_basis(&encode(TIME_BASIS, wire)).unwrap_err().code, crate::errors::INVALID_BASIS);
+            assert_eq!(decode_time_basis(&encode(TIME_BASIS, wire)).unwrap_err().code, rtdb_value::errors::INVALID_BASIS);
         }
     }
 }

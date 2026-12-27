@@ -147,3 +147,8 @@ pub const INVALID_HLL: Code = Code::new(
 );
 /// Stored sketch registers that no writer makes.
 pub const CORRUPT_HLL: Code = Code::new("rtdb.format/corrupt-hll", Kind::Fault(FaultKind::CorruptObject));
+
+pub const INVALID_BASIS: Code = Code::new(
+    "rtdb.value/invalid-basis",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

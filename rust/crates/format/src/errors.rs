@@ -154,10 +154,6 @@ pub const IID_PATH: Code = Code::new(
 );
 /// A stored filter of row identifiers that does not decode.
 pub const INVALID_IID_FILTER: Damage = Damage::of("rtdb.trie/invalid-iid-filter");
-pub const INVALID_BASIS: Code = Code::new(
-    "rtdb.value/invalid-basis",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRIE_DEPTH: Code = Code::new(
     "rtdb/trie-depth",
     Kind::Incorrect(IncorrectKind::Invalid),

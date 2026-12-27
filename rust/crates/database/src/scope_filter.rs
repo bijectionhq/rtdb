@@ -24,7 +24,61 @@ use super::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scope_filter_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod image_step;
+use image_step::Image;
+use crate::{feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeRow, ChangeSource, Changes, append_change_rows, table_images}, retained_batches::AppliedBatch};
 use scope_filter_step::RowRule;
+
+/// The images before a write as the reader saw them, and whether it saw one. An image outside the scope reads as deleted.
+fn readable_images<'e>(
+    images: impl Iterator<Item = &'e StoredEvent>, visible: impl Fn(&StoredEvent) -> bool,
+) -> (Vec<StoredEvent>, bool) {
+    let mut visible_before: Vec<_> = images.cloned().collect();
+    let mut has_readable_predecessor = false;
+    for event in &mut visible_before {
+        if visible(event) {
+            has_readable_predecessor = true;
+        } else {
+            event.operation = StoredOperation::DELETE;
+            event.admission = None;
+        }
+    }
+    (visible_before, has_readable_predecessor)
+}
+
+/// The changes of one batch that the scope can see.
+pub async fn scoped_batch_rows(labels: &ScopeGrant, source: &ChangeSource<'_>, request: &Changes, batch: &AppliedBatch) -> Result<Vec<ChangeRow>> {
+    let head = source.head;
+    let scope = ScopeFilter::scoped(labels.clone());
+    let writes = &batch.writes;
+    let before = source.storage.standing_rows(
+        head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+        CHANGE_IMAGE_READ_BYTES, &scope,
+    ).await?;
+    let mut rows = Vec::new();
+    let order = BatchOrder::of(writes);
+    for write in writes {
+        let visible = |event: &StoredEvent| {
+            event_visible(head, &write.table, batch.cut.basis, event, labels)
+        };
+        let before = before.of(&write.table, write.event.iid)?;
+        let (visible_before, has_readable_predecessor) =
+            readable_images(table_images(head, &write.table, batch.cut.basis, before), visible);
+        let mut written = write.event.clone();
+        project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);
+        match image_step::image(&written.operation, visible(&written), has_readable_predecessor) {
+            Image::Omit => continue,
+            Image::Mask => {
+                written.operation = StoredOperation::DELETE;
+                written.admission = None;
+            }
+            Image::Keep => {}
+        }
+        append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &visible_before, request.images)?;
+    }
+    Ok(rows)
+}
 
 /// Refuses a floor in projected coordinates that the head does not hold. One that a restore undid is refused with that restore.
 async fn scoped_floor(

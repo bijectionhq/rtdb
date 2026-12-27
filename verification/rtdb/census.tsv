@@ -2049,8 +2049,8 @@ rust/crates/format/examples/batch_probe.rs	rust/crates/format	test	3	0	0	0	0	0	0
 rust/crates/format/src/alp.rs	rust/crates/format	kernel+test	30	0	0	1	0	0	0	22	5	2	0	0	-
 rust/crates/format/src/alp/alp_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w19_c04_steps
 rust/crates/ipc/src/arrow_tail.rs	rust/crates/ipc	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	arrow_tail
-rust/crates/format/src/basis.rs	rust/crates/format	kernel+test	13	0	0	0	0	0	0	10	3	0	0	0	-
-rust/crates/format/src/basis_step.rs	rust/crates/format	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w22_c03_steps
+rust/crates/wire/src/basis.rs	rust/crates/format	kernel+test	13	0	0	0	0	0	0	10	3	0	0	0	-
+rust/crates/wire/src/basis_step.rs	rust/crates/format	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w22_c03_steps
 rust/crates/format/src/batch.rs	rust/crates/format	kernel+test	168	0	0	5	0	0	0	139	24	0	0	0	-
 rust/crates/format/src/batch/batch_step.rs	rust/crates/format	kernel+test	26	22	0	0	0	0	0	0	1	3	22	0	format_col_engine_steps
 rust/crates/format/src/batch/cell_rules.rs	rust/crates/format	kernel+test	10	6	0	0	0	0	0	0	2	2	6	0	cell_rules
@@ -3984,7 +3984,7 @@ rust/crates/session/src/txn/submission_key.rs	rust/crates/session	kernel	3	2	0	0
 rust/crates/session/src/txn/unasked_step.rs	rust/crates/session	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	key_doubt
 rust/crates/session/src/txn/undecided.rs	rust/crates/session	kernel+test	4	0	1	0	0	0	0	0	1	2	1	0	-
 rust/crates/session/src/visibility.rs	rust/crates/session	kernel	4	0	0	0	0	2	0	2	0	0	0	0	-
-rust/crates/session/src/visibility/image_step.rs	rust/crates/session	kernel+test	7	1	2	0	0	0	0	0	2	2	3	0	receipt_visibility
+rust/crates/database/src/scope_filter/image_step.rs	rust/crates/session	kernel+test	7	1	2	0	0	0	0	0	2	2	3	0	receipt_visibility
 rust/crates/session/src/visibility/page_step.rs	rust/crates/session	kernel+test	6	1	2	0	0	0	0	0	2	1	3	0	feed_delivery
 rust/crates/sim/examples/dst-rtdb.rs	rust/crates/sim	not-shipped	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/sim/tests/cluster/mod.rs	rust/crates/sim	not-shipped	39	0	0	0	0	0	0	0	39	0	0	0	-

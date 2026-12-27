@@ -174,7 +174,7 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
 
 /// Evaluates a delegated scan at the coordinator's exact captured transaction head. The answer stays charged until the caller
 /// has sent it and drops it.
-pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<rtdb_format::FragmentBytes> {
+pub async fn evaluate_fragment(context: Arc<QueryContext>, fragment: &ScanFragment) -> Result<rtdb_ipc::fragment::FragmentBytes> {
     let cancellation = context.cancellation.clone();
     let owner = context.owner_cancellation.clone();
     let work = async {

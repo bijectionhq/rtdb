@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Durati
 
 use base64::Engine as _;
 use rtdb_attachment::placement::AttachmentGeneration;
-use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
+use rtdb_wire::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::txn::unasked_step::unasked;
 use crate::portable::{ReadFloor, floor_step::{FloorNamed, Named, await_token_db_visibility, floor_named}};

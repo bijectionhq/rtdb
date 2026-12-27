@@ -10,7 +10,6 @@ pub mod dod;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packed_cells;
 mod series_pack;
-pub mod basis;
 pub mod bloom;
 pub mod catalog;
 pub mod catalog_time;
@@ -122,7 +121,7 @@ pub mod log_record;
 pub mod trie;
 
 pub mod batch_ipc;
-pub use batch_ipc::{FragmentBytes, decode_batches, decode_batches_observed, encode_batch};
+pub use batch_ipc::{ decode_batches, decode_batches_observed, encode_batch};
 #[cfg(test)]
 mod batch_ipc_contract;
 pub mod errors;

@@ -1,4 +1,4 @@
-edition = "2023";
+syntax = "proto3";
 
 package rtdb.format.basis;
 
@@ -9,7 +9,7 @@ message TxBasis {
 }
 
 message MessageIds {
-    repeated int64 message_ids = 1;
+    repeated int64 message_ids = 1 [packed = true];
 }
 
 message TimeBasis {

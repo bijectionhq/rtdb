@@ -16,7 +16,6 @@ RTDB's own trie schema is `proto/trie.proto` (package `rtdb.format.trie`: trie m
 Both are proto2 with explicit field presence and packed repeated scalars.
 A table's publication record and each trie's catalog entry are the catalog fold's schema, `rtdb-fold-persisted`'s `proto/publication.proto`.
 RTDB log entries use the sectioned frame format described in link:../../../spec/log.allium[the log specification].
-The build script maps the remaining edition-2023 schema's (`xtdb/proto/basis.proto`, deferred with pass J) explicit field presence to prost's proto2 descriptor model, keeping packed repeated scalars.
 Neither protobuf generation nor compilation has run during Phase 1.
 
 The log and storage formats are RTDB's own: an XTDB node cannot open an RTDB store or follow an RTDB log, and RTDB opens no XTDB store.

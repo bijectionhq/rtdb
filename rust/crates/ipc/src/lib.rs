@@ -13,6 +13,7 @@ use arrow_buffer::Buffer;
 use arrow_data::ArrayData;
 use rtdb_value::error::{Anomaly, Result};
 
+pub mod fragment;
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod admission_step;

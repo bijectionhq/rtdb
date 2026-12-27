@@ -11,7 +11,8 @@ use rtdb_arrow_ipc::{CompressionType, writer::{FileWriter, IpcWriteOptions}};
 use arrow_schema::{DataType, Field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, page_holds_only_rows};
-use rtdb_format::{batch::funded_put_batch, batch_ipc::{FragmentBytes, encode_batch}, ipc::ArrowFile};
+use rtdb_format::{batch::funded_put_batch, batch_ipc::encode_batch, ipc::ArrowFile};
+use rtdb_ipc::fragment::FragmentBytes;
 use rtdb_ipc::RecordSpans;
 use rtdb_value::{id::Iid, time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};
 

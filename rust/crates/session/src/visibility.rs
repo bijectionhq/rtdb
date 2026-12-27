@@ -1,6 +1,4 @@
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod image_step;
-use image_step::{DropQuery, Image};
+use rtdb_database::scope_filter::image_step::{self, DropQuery};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 use page_step::ScopedErase;
@@ -11,10 +9,9 @@ use visibility_w35_step::{Asked, PageCap};
 use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_database::scope_filter::{admit_scoped, event_visible, project_event_at_cut, scope_column_at_cut};
+use rtdb_database::scope_filter::{admit_scoped, event_visible, scoped_batch_rows, scope_column_at_cut};
 use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_domain::scope::ScopeFilter;
 use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
@@ -22,7 +19,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_attachment::read_selector::ReadSelector;
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{BatchOrder, CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, FeedStop, PageEnd, append_change_rows, cursor_expired, first_stop, page_end, table_dropped, table_images};
+use rtdb_database::feeds::{ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FeedStop, PageEnd, cursor_expired, first_stop, page_end, table_dropped};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -50,23 +47,6 @@ fn in_page_order(applied: &[AppliedBatch], descending: bool) -> Box<dyn Iterator
 /// Whether the feed ends at the batch or before it.
 fn is_past(stop: Option<FeedStop>, batch: &AppliedBatch) -> bool {
     visibility_w35_step::past_stop(stop.map(|stop| stop.at), batch.cut.basis.position())
-}
-
-/// The images before a write as the reader saw them, and whether it saw one. An image outside the scope reads as deleted.
-fn readable_images<'e>(
-    images: impl Iterator<Item = &'e StoredEvent>, visible: impl Fn(&StoredEvent) -> bool,
-) -> (Vec<StoredEvent>, bool) {
-    let mut visible_before: Vec<_> = images.cloned().collect();
-    let mut has_readable_predecessor = false;
-    for event in &mut visible_before {
-        if visible(event) {
-            has_readable_predecessor = true;
-        } else {
-            event.operation = StoredOperation::DELETE;
-            event.admission = None;
-        }
-    }
-    (visible_before, has_readable_predecessor)
 }
 
 /// Whether more groups follow the page, or the refusal that it ends with.
@@ -205,45 +185,12 @@ impl ServingScope {
             if is_past(stop, batch) { break; }
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if !page_step::in_page(batch.cut.basis.position(), source.floor, projected.position(), after, upper) { continue; }
-            let rows = self.batch_rows(source, request, batch).await?;
+            let rows = scoped_batch_rows(&self.labels, source, request, batch).await?;
             if rows.is_empty() { continue; }
             if visibility_w35_step::is_full(groups.len(), request.limit) { return Ok((groups, true)); }
             groups.push(ChangeGroup { cut: Cut { basis: projected, system_time: batch.cut.system_time }, rows });
         }
         Ok((groups, false))
-    }
-
-    /// The changes of one batch that the scope can see.
-    async fn batch_rows(&self, source: &ChangeSource<'_>, request: &Changes, batch: &AppliedBatch) -> Result<Vec<ChangeRow>> {
-        let head = source.head;
-        let scope = ScopeFilter::scoped(self.labels.clone());
-        let writes = &batch.writes;
-        let before = source.storage.standing_rows(
-            head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-            CHANGE_IMAGE_READ_BYTES, &scope,
-        ).await?;
-        let mut rows = Vec::new();
-        let order = BatchOrder::of(writes);
-        for write in writes {
-            let visible = |event: &StoredEvent| {
-                event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
-            };
-            let before = before.of(&write.table, write.event.iid)?;
-            let (visible_before, has_readable_predecessor) =
-                readable_images(table_images(head, &write.table, batch.cut.basis, before), visible);
-            let mut written = write.event.clone();
-            project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);
-            match image_step::image(&written.operation, visible(&written), has_readable_predecessor) {
-                Image::Omit => continue,
-                Image::Mask => {
-                    written.operation = StoredOperation::DELETE;
-                    written.admission = None;
-                }
-                Image::Keep => {}
-            }
-            append_change_rows(&mut rows, &write.table, &write.id, &written, order.after(write), &visible_before, request.images)?;
-        }
-        Ok(rows)
     }
 
     /// Shows the images of the page as a read of this scope at `reached` shows them.

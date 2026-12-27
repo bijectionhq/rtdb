@@ -19,7 +19,7 @@ use rtdb_value::{logical::LogicalType, error::Result};
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 use tokio_util::sync::CancellationToken;
 
-use {rtdb_columnar::{Column, ColumnBatch, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, gather_column_cells, nested_layout, size_error}, rtdb_format::{FragmentBytes, decode_batches, encode_batch}, crate::with_borrowed_record};
+use {rtdb_columnar::{Column, ColumnBatch, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, gather_column_cells, nested_layout, size_error}, rtdb_ipc::fragment::FragmentBytes, rtdb_format::{ decode_batches, encode_batch}, crate::with_borrowed_record};
 use crate::invalid;
 use crate::spill_frames::{self, Extent};
 use crate::spill_step::{self, ReassembleStart, SpillPageMarker};

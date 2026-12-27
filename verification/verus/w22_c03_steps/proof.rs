@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/objects_step.rs"]
 mod objects_step;
-#[path = "../../../rust/crates/format/src/basis_step.rs"]
+#[path = "../../../rust/crates/wire/src/basis_step.rs"]
 mod basis_step;
 #[path = "../../../rust/crates/typed/src/procedure_step.rs"]
 mod procedure_step;

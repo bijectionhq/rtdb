@@ -14,6 +14,7 @@ grpc = ["dep:tonic"]
 verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
+base64.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true

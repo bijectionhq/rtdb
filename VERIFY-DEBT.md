@@ -11301,3 +11301,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(tx-contract): separate admission evidence, retained errors and control-plane bounds (unverified)**
   Owes `cargo test --locked -p rtdb-tx-contract -p rtdb-cell-records -p rtdb-domain -p rtdb-schema-vocab -p rtdb-adapter-server -p rtdb-native-api`, admission ID, retry horizon and retained-byte proofs and replay shells.
+
+- **refactor(session): put basis tokens on the wire and scoped images behind the database port (unverified)**
+  Owes `cargo test --locked -p rtdb-wire basis`, `cargo test --locked -p rtdb-database scope_filter`, `cargo test --locked -p rtdb-format fragment`, session and FFI token round trips and row_image proofs. Check packed message IDs and canonical byte equality.

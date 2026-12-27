@@ -156,7 +156,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
 
         async fn dispatch(&self, _: &ScanFragment, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_scan::FragmentReply>> {
             let answered = |bytes: &[u8]| -> Result<Option<rtdb_query_scan::FragmentReply>> {
-                let mut reply = rtdb_format::FragmentBytes::new(memory);
+                let mut reply = rtdb_ipc::fragment::FragmentBytes::new(memory);
                 std::io::Write::write_all(&mut reply, bytes).unwrap();
                 Ok(Some(Box::pin(std::future::ready(Ok(reply)))))
             };

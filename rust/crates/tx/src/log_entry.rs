@@ -1440,8 +1440,8 @@ impl WalBatchCodec {
         &self,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
-        let mut out = rtdb_format::FragmentBytes::new(memory);
+    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
         let ids = rtdb_format::batch_ipc::encode_batch_compact(batch, &self.registry, memory, &mut out)?;
         Ok((out, ids))
     }
@@ -1454,8 +1454,8 @@ impl WalBatchCodec {
         schema_version: u64,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_format::FragmentBytes> {
-        let mut out = rtdb_format::FragmentBytes::new(memory);
+    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
+        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
         if let Some(registered) = self.registry.resolve_table_schema(table_id, schema_version) {
             rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &registered, memory, &mut out)?;
             return Ok(out);
@@ -1476,8 +1476,8 @@ impl WalBatchCodec {
         batch: &rtdb_columnar::ColumnBatch,
         emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
-        let mut out = rtdb_format::FragmentBytes::new(memory);
+    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
         let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, emitted, &self.registry, memory, &mut out)?;
         Ok((out, ids))
     }
@@ -1505,8 +1505,8 @@ impl WalBatchCodec {
         schema_version: u64,
         batch: &rtdb_columnar::ColumnBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_format::FragmentBytes> {
-        let mut out = rtdb_format::FragmentBytes::new(memory);
+    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
+        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
         let registered = self.registry.resolve_table_schema(table_id, schema_version);
         let already_emitted = registered.as_ref().is_some_and(|reg| {
             self.emitted.read().is_ok_and(|seen| seen.contains(&reg.id()))
@@ -1537,7 +1537,7 @@ impl WalBatchCodec {
         schema_version: u64,
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_format::FragmentBytes> {
+    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_table_batch_default(table_id, schema_version, &batch, memory)
     }
@@ -1558,7 +1558,7 @@ impl WalBatchCodec {
         schema_version: u64,
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_format::FragmentBytes> {
+    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_table_batch(table_id, schema_version, &batch, memory)
     }
@@ -1569,7 +1569,7 @@ impl WalBatchCodec {
         record: &arrow_array::RecordBatch,
         emitted: &mut std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<(rtdb_format::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
+    ) -> Result<(rtdb_ipc::fragment::FragmentBytes, Vec<rtdb_format::batch_ipc::SchemaId>)> {
         let batch = column_batch_from_record(record, memory)?;
         self.encode_batch_stream(&batch, emitted, memory)
     }
@@ -1578,9 +1578,9 @@ impl WalBatchCodec {
     pub fn encode_record_batch_legacy(
         record: &arrow_array::RecordBatch,
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Result<rtdb_format::FragmentBytes> {
+    ) -> Result<rtdb_ipc::fragment::FragmentBytes> {
         let batch = column_batch_from_record(record, memory)?;
-        let mut out = rtdb_format::FragmentBytes::new(memory);
+        let mut out = rtdb_ipc::fragment::FragmentBytes::new(memory);
         rtdb_format::encode_batch(&batch, memory, &mut out)?;
         Ok(out)
     }
@@ -1676,7 +1676,7 @@ mod wal_batch_codec_tests {
         let row1 = sample_wal_row(&memory, 1, "first");
         let row2 = sample_wal_row(&memory, 2, "second");
 
-        let mut legacy = rtdb_format::FragmentBytes::new(&memory);
+        let mut legacy = rtdb_ipc::fragment::FragmentBytes::new(&memory);
         rtdb_format::encode_batch(&row1, &memory, &mut legacy).unwrap();
         let legacy_len = legacy.as_slice().len();
 
@@ -1724,7 +1724,7 @@ mod wal_batch_codec_tests {
         let row2 = sample_wal_row(&memory, 102, "two");
         let row3 = sample_wal_row(&memory, 103, "three");
 
-        let mut legacy = rtdb_format::FragmentBytes::new(&memory);
+        let mut legacy = rtdb_ipc::fragment::FragmentBytes::new(&memory);
         rtdb_format::encode_batch(&row2, &memory, &mut legacy).unwrap();
 
         let f1 = writer.encode_table_batch_default(9, 1, &row1, &memory).unwrap();

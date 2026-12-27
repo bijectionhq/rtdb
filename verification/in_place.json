@@ -51719,9 +51719,9 @@
         "rtdb_format::alp::alp_step::shortest": "rust/crates/format/src/alp/alp_step.rs",
         "rtdb_format::alp::alp_step::sums_exactly": "rust/crates/format/src/alp/alp_step.rs",
         "rtdb_format::alp::alp_step::widened": "rust/crates/format/src/alp/alp_step.rs",
-        "rtdb_format::basis::basis_step::is_supported": "rust/crates/format/src/basis_step.rs",
-        "rtdb_format::basis::basis_step::read_nanos": "rust/crates/format/src/basis_step.rs",
-        "rtdb_format::basis::basis_step::written_nanos": "rust/crates/format/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::is_supported": "rust/crates/wire/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::read_nanos": "rust/crates/wire/src/basis_step.rs",
+        "rtdb_wire::basis::basis_step::written_nanos": "rust/crates/wire/src/basis_step.rs",
         "rtdb_format::batch::batch_step::copy_schema_bytes": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_charges_bound": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::event_read_column_bytes": "rust/crates/format/src/batch/batch_step.rs",
@@ -55280,20 +55280,20 @@
           "replace": "if value > 1 { Some(value) }"
         },
         "w22_c03_basis_is_supported": {
-          "function": "rtdb_format::basis::basis_step::is_supported",
-          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "rtdb_wire::basis::basis_step::is_supported",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "seconds <= 31_556_889_864_403_199\n}\n\n/// The nanoseconds",
           "replace": "seconds < 31_556_889_864_403_199\n}\n\n/// The nanoseconds"
         },
         "w22_c03_basis_read_nanos": {
-          "function": "rtdb_format::basis::basis_step::read_nanos",
-          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "rtdb_wire::basis::basis_step::read_nanos",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "else { None }",
           "replace": "else { Some(0) }"
         },
         "w22_c03_basis_written_nanos": {
-          "function": "rtdb_format::basis::basis_step::written_nanos",
-          "file": "rust/crates/format/src/basis_step.rs",
+          "function": "rtdb_wire::basis::basis_step::written_nanos",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "    nanos as i32\n",
           "replace": "    0\n"
         },
@@ -99433,9 +99433,9 @@
         "rtdb_session::txn::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
-        "rtdb_session::visibility::image_step::drop_query": "rust/crates/session/src/visibility/image_step.rs",
-        "rtdb_session::visibility::image_step::image": "rust/crates/session/src/visibility/image_step.rs",
-        "rtdb_session::visibility::image_step::named_drop": "rust/crates/session/src/visibility/image_step.rs",
+        "rtdb_database::scope_filter::image_step::drop_query": "rust/crates/database/src/scope_filter/image_step.rs",
+        "rtdb_database::scope_filter::image_step::image": "rust/crates/database/src/scope_filter/image_step.rs",
+        "rtdb_database::scope_filter::image_step::named_drop": "rust/crates/database/src/scope_filter/image_step.rs",
         "rtdb_session::visibility::page_step::erase_at": "rust/crates/session/src/visibility/page_step.rs",
         "rtdb_session::visibility::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
         "rtdb_session::visibility::page_step::resume_at": "rust/crates/session/src/visibility/page_step.rs",
@@ -99508,20 +99508,20 @@
           "replace": "*shown = false;"
         },
         "a_scoped_change_discloses_the_hidden_payload": {
-          "function": "rtdb_session::visibility::image_step::image",
-          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "function": "rtdb_database::scope_filter::image_step::image",
+          "file": "rust/crates/database/src/scope_filter/image_step.rs",
           "find": "Operation::Put(_) if !visible => Image::Mask,\n        Operation::Delete(_) if !visible => Image::Mask,",
           "replace": "Operation::Put(_) if !visible => Image::Keep,\n        Operation::Delete(_) if !visible => Image::Keep,"
         },
         "a_scoped_drop_accepts_a_denied_batch": {
-          "function": "rtdb_session::visibility::image_step::named_drop",
-          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "function": "rtdb_database::scope_filter::image_step::named_drop",
+          "file": "rust/crates/database/src/scope_filter/image_step.rs",
           "find": "matches!(named, Some(true))",
           "replace": "named.is_some()"
         },
         "a_scoped_drop_forgets_preexisting_rows": {
-          "function": "rtdb_session::visibility::image_step::drop_query",
-          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "function": "rtdb_database::scope_filter::image_step::drop_query",
+          "file": "rust/crates/database/src/scope_filter/image_step.rs",
           "find": "if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }",
           "replace": "DropQuery::FindWrite"
         },

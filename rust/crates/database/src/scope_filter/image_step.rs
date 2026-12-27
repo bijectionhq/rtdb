@@ -10,7 +10,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: row_image
-pub(super) enum DropQuery {
+pub enum DropQuery {
     Ignore,
     CheckBatch,
     FindWrite,
@@ -37,14 +37,14 @@ pub(super) open spec fn masks_change(ordinary: bool, visible: bool, predecessor:
     out is CheckBatch <==> labelled && !starts_empty,
     out is FindWrite <==> labelled && starts_empty,
 ))]
-pub(super) fn drop_query(labelled: bool, starts_empty: bool) -> DropQuery {
+pub fn drop_query(labelled: bool, starts_empty: bool) -> DropQuery {
     if !labelled { return DropQuery::Ignore; }
     if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }
 }
 
 /// A drop without its own projected position cannot end a scoped page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (named == Some(true))))]
-pub(super) fn named_drop(named: Option<bool>) -> bool {
+pub fn named_drop(named: Option<bool>) -> bool {
     matches!(named, Some(true))
 }
 

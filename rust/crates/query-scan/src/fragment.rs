@@ -9,7 +9,8 @@ use futures::future::BoxFuture;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::BoxBatchCursor;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_format::{FragmentBytes, encode_batch, iid_bounds::paths_of_length, metadata::iid_path::path_range};
+use rtdb_ipc::fragment::FragmentBytes;
+use rtdb_format::{ encode_batch, iid_bounds::paths_of_length, metadata::iid_path::path_range};
 use rtdb_plan::{Scan, TemporalFilter, names_object};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{

@@ -1,4 +1,10 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-changed=proto/basis.proto");
+    let mut basis = prost_build::Config::new();
+    basis.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
+    basis.btree_map(["."]);
+    basis.compile_protos(&["proto/basis.proto"], &[std::path::PathBuf::from("proto"), protoc_bin_vendored::include_path()?])?;
+
     let root = "../../proto";
     let include = [
         std::path::PathBuf::from(root),

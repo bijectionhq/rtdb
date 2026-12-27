@@ -2,7 +2,7 @@
   "summary": "Pure decisions for staged pages, basis tokens, shard procedures, instant texts and parked rewinds.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/staging/objects.rs",
-    "rust/crates/format/src/basis.rs",
+    "rust/crates/wire/src/basis.rs",
     "rust/crates/typed/src/procedure.rs",
     "rust/crates/value/src/instant_text.rs",
     "rust/crates/log/src/parked_root.rs"
@@ -16,9 +16,9 @@
   ],
   "required_functions": {
     "proof::objects_step::page_bytes": "rust/crates/fold-persisted/src/history/staging/objects_step.rs",
-    "proof::basis_step::is_supported": "rust/crates/format/src/basis_step.rs",
-    "proof::basis_step::written_nanos": "rust/crates/format/src/basis_step.rs",
-    "proof::basis_step::read_nanos": "rust/crates/format/src/basis_step.rs",
+    "proof::basis_step::is_supported": "rust/crates/wire/src/basis_step.rs",
+    "proof::basis_step::written_nanos": "rust/crates/wire/src/basis_step.rs",
+    "proof::basis_step::read_nanos": "rust/crates/wire/src/basis_step.rs",
     "proof::procedure_step::admission": "rust/crates/typed/src/procedure_step.rs",
     "proof::procedure_step::is_bounded": "rust/crates/typed/src/procedure_step.rs",
     "proof::procedure_step::is_cell": "rust/crates/typed/src/procedure_step.rs",
@@ -80,14 +80,14 @@
       "defect": "Refuses the last second that a basis holds.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "seconds <= 31_556_889_864_403_199\n}\n\n/// The nanoseconds",
           "replace": "seconds < 31_556_889_864_403_199\n}\n\n/// The nanoseconds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "function": "is_supported",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Drops the nanoseconds of an instant.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "    nanos as i32\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "function": "written_nanos",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Reads nanoseconds below zero as none at all.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "find": "else { None }",
           "replace": "else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/basis_step.rs",
+          "file": "rust/crates/wire/src/basis_step.rs",
           "function": "read_nanos",
           "category": "postcondition not satisfied"
         }

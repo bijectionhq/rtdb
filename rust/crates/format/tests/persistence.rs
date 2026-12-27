@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_array::Array;
-use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
+use rtdb_format::{columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
 use rtdb_format::table_keys::*;
 use rtdb_value::ordered_hex::parse_lex_hex;
 use rtdb_format::trie::proto as pb;
-use rtdb_value::{coord::Version, position::{TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
 
 #[test]
 fn lexicographic_hex_preserves_numeric_order_and_width_boundaries() {
@@ -136,13 +136,6 @@ fn a_trie_key_has_one_spelling_and_a_far_date_may_carry_its_old_sign() {
         "20200230", "20210229", "19000229", "20000231", "20200431", "2800000231", "+2800000231", "0101", "00000000010101", "20200001", "20201301", "20200100", "20200132", "20200299", "2020+101", "202001+1", "++20200101", "-20200101", "+", " 20200101", "20200101 ", "2020a101"] {
         assert!(format!("l01-r{recency}-b00").parse::<TrieKey>().is_err(), "{recency}");
     }
-}
-
-#[test]
-fn await_tokens_keep_partition_order() {
-    let tx = TxBasis { databases: BTreeMap::from([("xtdb".into(), vec![TxId(0), TxId(42)])]) };
-    assert_eq!(basis::decode_tx_basis(&basis::encode_tx_basis(&tx)).unwrap(), tx);
-    assert!(basis::decode_tx_basis("invalid%%").is_err());
 }
 
 #[test]
