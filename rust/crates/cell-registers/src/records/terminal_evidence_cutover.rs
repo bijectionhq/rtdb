@@ -1,4 +1,4 @@
-use super::{Anomaly, Cell, ControlFamily, ControlRecords, Pool, Result, damaged::{StartRuling, start_over, told_apart}};
+use super::{Anomaly, Cell, ControlFamily, ControlRecords, Pool, Register, RegisterKey, Result, damaged::{StartRuling, start_over, told_apart}};
 use super::replace_step::{Probe, inspect_key, legacy_evidence, legacy_terminal};
 
 const PAGE_SIZE: usize = 128;
@@ -43,36 +43,44 @@ impl ControlRecords {
         while let Some(after) = walk.asks() {
             let (page, next) = receipts.scan_page(&prefix, after, PAGE_SIZE).await?;
             for key in page {
-                let stamp = key.as_str().strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/'))
-                    .and_then(|(issued, _)| issued.parse::<i64>().ok());
-                let issued = match inspect_key(stamp, expired_through) {
-                    Probe::Tell => {
-                        let error = Anomaly::from_code(FORMAT_UNSUPPORTED, "The key of a receipt names no time");
-                        damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error });
-                        continue;
-                    }
-                    Probe::Skip => continue,
-                    Probe::Read(issued) => issued,
-                };
-                let legacy = receipts.read(&key).await.map(|receipt| receipt.map(|receipt| {
-                    let outcome = receipt.value.get("outcome");
-                    ["TerminalSealed"].into_iter().any(|kind| {
-                        outcome.and_then(|outcome| outcome.get(kind)).is_some_and(|terminal| {
-                            legacy_terminal(terminal.get("end_version").and_then(serde_json::Value::as_u64))
-                        })
-                    })
-                }));
-                match start_over(told_apart(legacy)?) {
-                    StartRuling::GoOn => {}
-                    StartRuling::Tell((_, error)) => damaged.push(DamagedReceipt { key: key.as_str().to_owned(), error }),
-                    StartRuling::Refuse => return Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
-                        format!("Legacy terminal receipt in {pool} issued at {issued}; complete the offline terminal evidence cutover"))),
+                if let Some(row) = inspect_receipt(&receipts, &key, prefix.as_str(), expired_through, pool).await? {
+                    damaged.push(row);
                 }
             }
             walk.advance(next, None).map_err(|_| Anomaly::from_code(FORMAT_UNSUPPORTED, "Terminal receipt inventory did not advance"))?;
         }
         Ok(damaged)
     }
+}
+
+async fn inspect_receipt(
+    receipts: &Register<serde_json::Value>, key: &RegisterKey, prefix: &str, expired_through: i64, pool: &Pool,
+) -> Result<Option<DamagedReceipt>> {
+    let stamp = receipt_stamp(key.as_str(), prefix);
+    let issued = match inspect_key(stamp, expired_through) {
+        Probe::Tell => {
+            let error = Anomaly::from_code(FORMAT_UNSUPPORTED, "The key of a receipt names no time");
+            return Ok(Some(DamagedReceipt { key: key.as_str().to_owned(), error }));
+        }
+        Probe::Skip => return Ok(None),
+        Probe::Read(issued) => issued,
+    };
+    let legacy = receipts.read(key).await.map(|receipt| receipt.map(|receipt| {
+        receipt.value.get("outcome").and_then(|outcome| outcome.get("TerminalSealed")).is_some_and(|terminal| {
+            legacy_terminal(terminal.get("end_version").and_then(serde_json::Value::as_u64))
+        })
+    }));
+    match start_over(told_apart(legacy)?) {
+        StartRuling::GoOn => Ok(None),
+        StartRuling::Tell((_, error)) => Ok(Some(DamagedReceipt { key: key.as_str().to_owned(), error })),
+        StartRuling::Refuse => Err(Anomaly::from_code(FORMAT_UNSUPPORTED,
+            format!("Legacy terminal receipt in {pool} issued at {issued}; complete the offline terminal evidence cutover"))),
+    }
+}
+
+fn receipt_stamp(key: &str, prefix: &str) -> Option<i64> {
+    let (issued, _) = key.strip_prefix(prefix)?.split_once('/')?;
+    issued.parse().ok()
 }
 
 #[cfg(test)]

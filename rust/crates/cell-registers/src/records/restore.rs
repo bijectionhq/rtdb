@@ -63,16 +63,40 @@ impl RestoreStatement {
         refused_for_good(matches!(self.basis, RestoreBasis::Suspension { .. }), refusal)
     }
 
+    fn custody_evidence(&self, sender: &SuspensionParty) -> Evidence {
+        match &self.basis {
+            RestoreBasis::Suspension { .. } => Evidence::Suspension { by_owner: matches!(sender, SuspensionParty::Caller { .. }) },
+            RestoreBasis::Standalone { .. } => Evidence::TargetOnly,
+        }
+    }
+
+    fn restore_error(&self, refusal: Refusal, current: &ServingScope, standing: &Standing, last_commit: Version) -> Anomaly {
+        let id = current.r#ref.database_id;
+        match (refusal, standing) {
+            (Refusal::OtherDatabase, _) => Anomaly::from_code(crate::errors::RESTORE_STATEMENT, format!(
+                "The statement allows the restore of {}, and the order restores {id}", self.restored,
+            )),
+            (Refusal::OtherCommit, _) => later_commit(id, last_commit),
+            (Refusal::OtherStanding, Standing::Ended(_)) => Anomaly::ended(),
+            (Refusal::OtherStanding, Standing::Live {
+                service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
+            }) => identity.refusal(cut, &current.pool, &current.cell),
+            (Refusal::OtherStanding, Standing::Live { .. }) => Anomaly::from_code(
+                rtdb_log::errors::WRITER_EPOCH_STALE, format!("{id} is not in the suspension that the restore names; nothing was undone"),
+            ).with_held_scope(&HeldScope {
+                database: *id.0.as_bytes(), writer_epoch: current.r#ref.writer_epoch,
+                pool: current.pool.as_str().to_owned(), cell: current.cell.as_str().to_owned(),
+            }),
+        }
+    }
+
     /// Admits the order over the head that `current` wrote, its `standing` and its `last_commit`, or refuses it before anything
     /// is undone. `sender` sent the order. A refusal leaves a suspension as it is.
     pub fn admit(
         &self, custody: Custody, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
     ) -> Result<AdmittedRestore> {
         let id = current.r#ref.database_id;
-        let evidence = match &self.basis {
-            RestoreBasis::Suspension { .. } => Evidence::Suspension { by_owner: matches!(sender, SuspensionParty::Caller { .. }) },
-            RestoreBasis::Standalone { .. } => Evidence::TargetOnly,
-        };
+        let evidence = self.custody_evidence(sender);
         if !custody.admits(Operation::Restore, evidence) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_STATEMENT,
                 format!("{id} is a managed database, which only its owner restores, under a suspension")));
@@ -99,22 +123,8 @@ impl RestoreStatement {
             }
             Standing::Live { .. } | Standing::Ended(_) => Stand::Changing,
         };
-        admit_restore(self.restored.0.as_u128(), id.0.as_u128(), ground, stand).map_err(|refusal| match (refusal, standing) {
-            (Refusal::OtherDatabase, _) => Anomaly::from_code(crate::errors::RESTORE_STATEMENT, format!(
-                "The statement allows the restore of {}, and the order restores {id}", self.restored,
-            )),
-            (Refusal::OtherCommit, _) => later_commit(id, last_commit),
-            (Refusal::OtherStanding, Standing::Ended(_)) => Anomaly::ended(),
-            (Refusal::OtherStanding, Standing::Live {
-                service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, ..
-            }) => identity.refusal(cut, &current.pool, &current.cell),
-            (Refusal::OtherStanding, Standing::Live { .. }) => Anomaly::from_code(
-                rtdb_log::errors::WRITER_EPOCH_STALE, format!("{id} is not in the suspension that the restore names; nothing was undone"),
-            ).with_held_scope(&HeldScope {
-                database: *id.0.as_bytes(), writer_epoch: current.r#ref.writer_epoch,
-                pool: current.pool.as_str().to_owned(), cell: current.cell.as_str().to_owned(),
-            }),
-        })
+        admit_restore(self.restored.0.as_u128(), id.0.as_u128(), ground, stand)
+            .map_err(|refusal| self.restore_error(refusal, current, standing, last_commit))
     }
 }
 
