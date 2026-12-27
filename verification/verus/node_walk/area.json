@@ -25,7 +25,8 @@
     "proof::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
-    "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs"
+    "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs"
   },
   "controls": {
     "pushdown_crosses_effect": {
@@ -198,6 +199,23 @@
         {
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "function": "rewrite_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rewrite_swallows_rebuild_refusal": {
+      "defect": "A failed rebuild silently reuses the parent whose children changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Some(node) => rebuild(node),",
+          "replace": "Some(node) => match rebuild(node) { Ok(parent) => Ok(parent), Err(_) => Ok(reuse()) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "parent_step",
           "category": "postcondition not satisfied"
         }
       ]

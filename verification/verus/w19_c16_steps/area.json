@@ -79,7 +79,8 @@
     "proof::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-    "proof::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
+    "proof::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::physical_step::mark_name_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
     "window_projection_keeps_a_computed_key": {
@@ -1052,6 +1053,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
           "function": "move_gone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_correlation_loses_apply_label": {
+      "defect": "A mark join with one correlated argument receives the uncorrelated label.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "if correlated_mark(arguments) { \"apply-mark-join\" }",
+          "replace": "if arguments > 1 { \"apply-mark-join\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "function": "mark_name_step",
           "category": "postcondition not satisfied"
         }
       ]
