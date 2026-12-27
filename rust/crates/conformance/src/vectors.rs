@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
-use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
+use rtdb_index::total::{Overflow, TotalFrame};
 use rtdb_typed::{
     erase::binding,
     filter::{
@@ -13,7 +13,7 @@ use rtdb_typed::{
     instant,
     interest::Selection,
     model::{
-        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
+        ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
         TableDef, TableName, TotalBound, ValidMode, ValidTime, Value,
     },
     query::{FirstExpiry, Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
@@ -27,10 +27,12 @@ use rtdb_typed::{
 use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit}};
 
 use crate::{
-    Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
+    Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Operation, ReadAnswer, Stage, Vector,
 };
 
-pub(crate) const HERE: &[u8] = b"tenant\0here";
+mod builders;
+pub(crate) use builders::HERE;
+use builders::*;
 const THERE: &[u8] = b"other_\0here";
 const DESCRIBE: &str = "typed.describe";
 const STAGE_LEASE: &str = "typed.stage-lease";
@@ -3106,19 +3108,6 @@ impl Fixture {
     }
 }
 
-fn column(name: &str, ty: ColumnType, nullable: bool, backfill: Option<Value>) -> ColumnDef {
-    ColumnDef {
-        name: name.into(),
-        ty,
-        nullable,
-        backfill,
-    }
-}
-
-fn define(def: &TableDef) -> Mutation {
-    Mutation::Define(def.clone())
-}
-
 pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
         bound_debits: Default::default(),
@@ -3176,137 +3165,11 @@ fn add(def: &TableDef, place: &[u8], column: &str, delta: i64, overflow: Overflo
     }
 }
 
-fn text_index() -> IndexDef {
-    IndexDef {
-        name: "by_body".into(),
-        kind: IndexKind::Text {
-            column: "body".into(),
-            analyzer: Default::default(),
-            filter_fields: vec![],
-        },
-    }
-}
-
-fn with_text(base: &TableDef) -> TableDef {
-    let mut def = base.clone();
-    def.indexes.push(text_index());
-    def
-}
-
-fn total_index(on_expire: OnExpire) -> IndexDef {
-    IndexDef {
-        name: "total".into(),
-        kind: IndexKind::Total {
-            group_by: vec![],
-            sums: vec![],
-            keeps_erased: on_expire == OnExpire::Fold,
-            overflow: Overflow::Refuse,
-            on_expire,
-            bound: None,
-        },
-    }
-}
-
-fn stage(def: &TableDef, owner: &[u8], expires_at: Timestamp) -> Mutation {
-    Mutation::PrepareIndex {
-        def: def.clone(),
-        lease: StageLease {
-            owner: owner.to_vec(),
-            expires_at_micros: expires_at.0,
-        },
-    }
-}
-
-fn predicate(def: &TableDef, place: &[u8]) -> Predicate {
-    Predicate {
-        table: def.table.clone(),
-        places: BTreeSet::from([place.to_vec()]),
-        families: BTreeSet::new(),
-        valid: ValidSelect::All,
-        filter: None,
-    }
-}
-
-fn shape(def: &TableDef, shape: Shape) -> Query {
-    Query {
-        predicate: predicate(def, HERE),
-        shape,
-        staged: Default::default(),
-        section_after: None,
-    }
-}
-
-fn rows(def: &TableDef) -> Query {
-    shape(
-        def,
-        Shape::Rows {
-            project: Projection::All,
-            order: vec![],
-            limit: 32,
-            after: None,
-        },
-    )
-}
-
-fn ranked(def: &TableDef) -> Query {
-    shape(
-        def,
-        Shape::Text {
-            index: "by_body".into(),
-            query: "fox".into(),
-            project: Projection::All,
-            limit: 32,
-            after: None,
-        },
-    )
-}
-
-fn total(def: &TableDef, frame: Option<TotalFrame>) -> Query {
-    shape(
-        def,
-        Shape::Total {
-            index: "total".into(),
-            group: vec![],
-            frame,
-        },
-    )
-}
-
 fn describe(def: &TableDef) -> Query {
     rtdb_typed::read::Read::Describe {
         table: def.table.clone(),
     }
     .into()
-}
-
-fn read(at: Option<Mark>, query: Query, expected: Expected) -> Check {
-    Check {
-        operation: Operation::Read {
-            database: Database::Parent,
-            at,
-            query,
-        },
-        expected,
-    }
-}
-
-fn described(def: &TableDef, stage: Option<Stage>) -> Expected {
-    Expected::Described {
-        def: def.clone(),
-        added: BTreeMap::new(),
-        stage,
-    }
-}
-
-fn submit(batch: Batch, expected: Expected) -> Check {
-    Check {
-        operation: Operation::Submit(batch),
-        expected,
-    }
-}
-
-fn applied(batch: Batch, mark: Mark) -> Check {
-    submit(batch, Expected::Applied { mark, adds: vec![] })
 }
 
 fn cells<const N: usize>(place: &[u8], id: u8, columns: [(&str, Value); N]) -> Expected {
@@ -3317,11 +3180,4 @@ fn cells<const N: usize>(place: &[u8], id: u8, columns: [(&str, Value); N]) -> E
     Expected::Rows {
         cells: vec![(place.to_vec(), vec![id], columns)],
     }
-}
-
-fn count(count: u64) -> Expected {
-    Expected::Read(ReadAnswer::Total {
-        count,
-        sums: vec![],
-    })
 }
