@@ -20,6 +20,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",

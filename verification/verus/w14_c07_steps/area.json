@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::certificate_step::registry_base": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::scan_item": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::scan_shape": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
     "proof::certificate_step::scan_next": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",

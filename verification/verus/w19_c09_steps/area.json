@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",

@@ -64,6 +64,8 @@
     "proof::refused_open_step::stays_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::minutes": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::warns_of_loss": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
+    "proof::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
