@@ -62,6 +62,40 @@
         }
       ]
     },
+    "exclude_maximum_predecessor": {
+      "defect": "Rejects a reachable counter when the previous value was i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
+          "find": "before <= i64::MAX as i128",
+          "replace": "before < i64::MAX as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
+          "function": "may_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "projection_swaps_bounds": {
+      "defect": "Passes the upper bound as the minimum and the lower bound as the maximum.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "find": "    atomic_add::checked(current, delta, minimum, maximum)\n}",
+          "replace": "    atomic_add::checked(current, delta, maximum, minimum)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_resolution_candidate/proof.rs",
+          "function": "atomic_add_projects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "project_without_delta": {
       "defect": "Checks the old counter against the bounds while ignoring the requested delta.",
       "mutate": [
