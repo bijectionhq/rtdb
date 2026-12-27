@@ -10,7 +10,7 @@ use crate::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
-use schema_step::{BinaryRule, NodeShape, OperandCheck, SourceRule, UnaryRule};
+use schema_step::{BinaryRule, EmittedNode, OperandCheck, SourceRule, UnaryRule};
 
 #[cfg(test)]
 fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mode: EmissionMode) -> Vec<L> {
@@ -79,15 +79,8 @@ struct Emitter<'a> {
 pub struct EmittedRelation {
     physical: Arc<PhysicalNode>,
     output: Arc<RuntimeSchema>,
-    node: EmittedNode,
+    node: EmittedNode<Arc<EmittedRelation>, Vec<crate::AggregateTypes>>,
     operators: crate::compiled::Operators,
-}
-
-enum EmittedNode {
-    Leaf,
-    Unary(Arc<EmittedRelation>),
-    Binary(Arc<EmittedRelation>, Arc<EmittedRelation>),
-    Aggregate { input: Arc<EmittedRelation>, types: Vec<crate::AggregateTypes> },
 }
 
 impl EmittedRelation {
@@ -96,11 +89,8 @@ impl EmittedRelation {
     pub fn physical(&self) -> &Arc<PhysicalNode> { &self.physical }
     pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
     pub fn child(&self, index: usize) -> Result<Arc<Self>> {
-        match (&self.node, index) {
-            (EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } | EmittedNode::Binary(input, _), 0) => Ok(Arc::clone(input)),
-            (EmittedNode::Binary(_, right), 1) => Ok(Arc::clone(right)),
-            _ => Err(invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent")),
-        }
+        schema_step::child_step(&self.node, index).cloned()
+            .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))
     }
     pub fn aggregates(&self) -> Result<&[crate::AggregateTypes]> {
         match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid(crate::errors::RUNTIME_PLAN, "Runtime relation is not an aggregate")) }
@@ -174,7 +164,8 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
             schema
         }
     };
-    let node = emitted_node(&children, aggregates)?;
+    let node = schema_step::emitted_step(children, aggregates)
+        .ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs"))?;
     Ok(Arc::new(EmittedRelation { physical: Arc::clone(physical), output: Arc::new(RuntimeSchema { schema, _reservation: Arc::clone(emitter.reservation) }), node,
         operators: Default::default() }))
 }
@@ -349,19 +340,6 @@ fn aggregate_types(expression: &rtdb_plan::AggregateExpr, input: &Schema, global
     if let Some(filter) = &expression.filter { expression_type(filter, input, emitter)?; }
     for order in &expression.order_by { expression_type(&order.expr, input, emitter)?; }
     crate::reduction::aggregate_types(expression, input_type, global, emitter.mode)
-}
-
-/// The node over its emitted `children`. `aggregates` are the types of an aggregation, and `None` for every other operator.
-fn emitted_node(children: &[Arc<EmittedRelation>], aggregates: Option<Vec<crate::AggregateTypes>>) -> Result<EmittedNode> {
-    match (schema_step::node_shape(children.len(), aggregates.is_some()), children) {
-        (Some(NodeShape::Leaf), _) => Ok(EmittedNode::Leaf),
-        (Some(NodeShape::Aggregate), [input, ..]) =>
-            Ok(EmittedNode::Aggregate { input: Arc::clone(input), types: aggregates.unwrap_or_default() }),
-        (Some(NodeShape::Unary), [input, ..]) => Ok(EmittedNode::Unary(Arc::clone(input))),
-        (Some(NodeShape::Binary), [left, right, ..]) => Ok(EmittedNode::Binary(Arc::clone(left), Arc::clone(right))),
-        (None | Some(NodeShape::Aggregate | NodeShape::Unary | NodeShape::Binary), _) =>
-            Err(invalid(crate::errors::RUNTIME_PLAN, "A physical node has more than two inputs")),
-    }
 }
 
 fn coalesce_type(args: &[Expr], input: &Schema, emitter: &Emitter<'_>) -> Result<L> {

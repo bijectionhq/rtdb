@@ -86,12 +86,8 @@ fn pending_columns<'a>(
     (0..width).map(|position| {
         let reservation = memory.reserve(bytes)?;
         let gathered = if gather { bound_values_nulls(rows, position, execution)? } else { None };
-        let values = Vec::with_capacity(literals_step::scratch_capacity(rows.len(), gathered.is_some()));
-        let input = match gathered {
-            Some(nulls) => ColumnInput::Gather { nulls },
-            None => ColumnInput::Evaluate,
-        };
-        Ok((values, reservation, input))
+        let (capacity, input) = literals_step::pending_step(rows.len(), gathered);
+        Ok((Vec::with_capacity(capacity), reservation, input))
     }).collect()
 }
 

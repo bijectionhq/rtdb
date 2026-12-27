@@ -77793,6 +77793,7 @@
         "rtdb_query_operators::literals::literals_step::nullable": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::offset_room": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::packing": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::literals::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plain_arrow": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plan_gather": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::literals::literals_step::plus": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -77949,8 +77950,10 @@
         "rtdb_query_operators::run_starts::started": "rust/crates/query-operators/src/run_starts.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_plan": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::binary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::declares": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_scopes": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -79049,6 +79052,12 @@
           "find": "ColumnInput::Evaluate if rows == 1 => PreparedCell::TryBorrow",
           "replace": "ColumnInput::Evaluate if rows > 1 => PreparedCell::TryBorrow"
         },
+        "literal_gather_loses_null_count": {
+          "function": "rtdb_query_operators::literals::literals_step::pending_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(nulls) => ColumnInput::Gather { nulls },",
+          "replace": "Some(_) => ColumnInput::Gather { nulls: 0 },"
+        },
         "matched_row_extended": {
           "function": "rtdb_query_operators::join_sides::extends_probe",
           "file": "rust/crates/query-operators/src/join_sides.rs",
@@ -79443,6 +79452,18 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "if left && right() { Some(expr) }",
           "replace": "if left { Some(expr) }"
+        },
+        "runtime_schema_aliases_right_input": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::child_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "(EmittedNode::Binary(_, right), 1) => Some(right),",
+          "replace": "(EmittedNode::Binary(left, _), 1) => Some(left),"
+        },
+        "runtime_schema_reverses_inputs": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::emitted_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(EmittedNode::Binary(left, right))",
+          "replace": "Some(EmittedNode::Binary(right, left))"
         },
         "runtime_scope_reversed": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::outer_scope",

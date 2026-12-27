@@ -314,9 +314,32 @@ pub(crate) fn scratch_capacity(rows: usize, gathered: bool) -> usize {
     if gathered { 0 } else { rows }
 }
 
+/// A gathered column retains its exact null count and needs no scratch values.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match gathered {
+        Some(nulls) => out == (0usize, ColumnInput::Gather { nulls }),
+        None => out == (rows, ColumnInput::Evaluate),
+    },
+))]
+pub(super) fn pending_step<T>(rows: usize, gathered: Option<usize>) -> (usize, ColumnInput<T>) {
+    let capacity = scratch_capacity(rows, gathered.is_some());
+    let input = match gathered {
+        Some(nulls) => ColumnInput::Gather { nulls },
+        None => ColumnInput::Evaluate,
+    };
+    (capacity, input)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gathered_columns_keep_zero_and_nonzero_null_counts_without_scratch() {
+        assert!(matches!(pending_step::<()>(3, None), (3, ColumnInput::Evaluate)));
+        assert!(matches!(pending_step::<()>(3, Some(0)), (0, ColumnInput::Gather { nulls: 0 })));
+        assert!(matches!(pending_step::<()>(3, Some(2)), (0, ColumnInput::Gather { nulls: 2 })));
+    }
 
     #[test]
     fn a_width_mismatch_or_first_incompatible_cell_ends_the_probe() {

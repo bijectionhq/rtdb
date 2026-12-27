@@ -16,6 +16,73 @@ pub(super) enum NodeShape {
     Binary,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EmittedNode<T, A> {
+    Leaf,
+    Unary(T),
+    Binary(T, T),
+    Aggregate { input: T, types: A },
+}
+
+/// Transfer the emitted children in physical order, keeping the aggregate types with their input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if children@.len() == 0 {
+        Some(EmittedNode::Leaf)
+    } else if children@.len() == 1 {
+        match aggregates {
+            Some(types) => Some(EmittedNode::Aggregate { input: children@[0], types }),
+            None => Some(EmittedNode::Unary(children@[0])),
+        }
+    } else if children@.len() == 2 {
+        Some(EmittedNode::Binary(children@[0], children@[1]))
+    } else {
+        None
+    },
+))]
+pub(super) fn emitted_step<T, A>(mut children: Vec<T>, aggregates: Option<A>) -> Option<EmittedNode<T, A>> {
+    match node_shape(children.len(), aggregates.is_some())? {
+        NodeShape::Leaf => Some(EmittedNode::Leaf),
+        NodeShape::Unary => Some(EmittedNode::Unary(children.pop()?)),
+        NodeShape::Aggregate => Some(EmittedNode::Aggregate { input: children.pop()?, types: aggregates? }),
+        NodeShape::Binary => {
+            let right = children.pop()?;
+            let left = children.pop()?;
+            Some(EmittedNode::Binary(left, right))
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match node {
+        EmittedNode::Leaf => out is None,
+        EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } =>
+            out == if index == 0 { Some(input) } else { None },
+        EmittedNode::Binary(left, right) =>
+            out == if index == 0 { Some(left) } else if index == 1 { Some(right) } else { None },
+    },
+))]
+pub(super) fn child_step<T, A>(node: &EmittedNode<T, A>, index: usize) -> Option<&T> {
+    match (node, index) {
+        (EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } | EmittedNode::Binary(input, _), 0) => Some(input),
+        (EmittedNode::Binary(_, right), 1) => Some(right),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn emitted_inputs_keep_order_and_aggregate_types() {
+    let pair = emitted_step(vec![7, 9], None::<u8>).unwrap();
+    assert_eq!(child_step(&pair, 0), Some(&7));
+    assert_eq!(child_step(&pair, 1), Some(&9));
+    assert_eq!(child_step(&pair, 2), None);
+    let aggregate = emitted_step(vec![11], Some(13)).unwrap();
+    assert_eq!(child_step(&aggregate, 0), Some(&11));
+    assert_eq!(child_step(&aggregate, 1), None);
+    assert!(matches!(aggregate, EmittedNode::Aggregate { input: 11, types: 13 }));
+    assert!(emitted_step(vec![1, 2, 3], None::<u8>).is_none());
+}
+
 /// Where the type of a unary operator comes from.
 #[derive(Clone, Copy)]
 pub(super) enum UnaryRule {
