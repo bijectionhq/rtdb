@@ -86,6 +86,16 @@ pub(super) open spec fn local_history(same_pool: bool, ended: Option<u64>) -> bo
 pub(super) open spec fn head_matches(marker: u64, held: Option<u64>) -> bool {
     held == Some(marker)
 }
+
+// lean-link: history_page = RTDB.Serve.RestoreChain.historyNeedsBoundary
+pub(super) open spec fn needs_boundary(version: u64) -> bool {
+    version > 0
+}
+
+// lean-link: history_page = RTDB.Serve.RestoreChain.historyRetired
+pub(super) open spec fn history_retired(cursor: u64, floor_lsn: u64) -> bool {
+    cursor < floor_lsn
+}
 }
 
 /// Another pool's head requires departure evidence even if it ended there.
@@ -182,7 +192,7 @@ pub(super) struct Ends {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if position == 0 { None } else { Some(position) },
+    out == if needs_boundary(position) { Some(position) } else { None },
 ))]
 pub(super) fn floor_version(position: u64) -> Option<u64> {
     if position > 0 { Some(position) } else { None }
@@ -190,7 +200,7 @@ pub(super) fn floor_version(position: u64) -> Option<u64> {
 
 /// The floor version identifies a frame, but retirement compares physical log positions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> at < floor_lsn,
+    out is Some <==> history_retired(at, floor_lsn),
     out matches Some(end) ==> end == floor_lsn,
 ))]
 pub(super) fn retired_at(at: u64, floor_lsn: u64) -> Option<u64> {
@@ -373,6 +383,17 @@ pub(super) fn genesis_limit(position: u64) -> Option<(u64, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_resolves_a_home_version_then_retires_only_before_its_physical_boundary() {
+        assert_eq!(floor_version(0), None);
+        assert_eq!(floor_version(1), Some(1));
+        assert_eq!(floor_version(101), Some(101));
+        assert_eq!(retired_at(6, 7), Some(7));
+        assert_eq!(retired_at(7, 7), None);
+        assert_eq!(retired_at(8, 7), None);
+        assert_eq!(retired_at(u64::MAX - 1, u64::MAX), Some(u64::MAX));
+    }
 
     #[test]
     fn only_a_live_local_head_supplies_its_own_restore() {

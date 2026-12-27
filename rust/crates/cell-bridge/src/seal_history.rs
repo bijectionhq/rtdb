@@ -323,23 +323,20 @@ impl SealHistory {
         if observed.last_restore(&log.db)?.is_none() {
             return Ok(());
         }
-        self.check_restore_boundaries(log, &observed, start, at, through).await
-    }
-
-    async fn check_restore_boundaries(
-        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
-        start: &HistoryStart, at: Lsn, through: Lsn,
-    ) -> Result<(), HistoryError> {
         let genesis = match *start {
             HistoryStart::Genesis { segment, chain, .. } => Some((segment, chain)),
             HistoryStart::After(_) => None,
         };
+        self.check_restore_boundaries(log, &observed, genesis, at, through).await
+    }
+
+    async fn check_restore_boundaries(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
+        genesis: Option<(SegmentId, Digest32)>, at: Lsn, through: Lsn,
+    ) -> Result<(), HistoryError> {
         let asked = ends(genesis.is_some(), at.0, through.0);
         for boundary in asked.first.into_iter().chain(asked.last).map(Lsn) {
-            let frame = match live_frame(log, observed, boundary).await? {
-                Some(frame) => frame,
-                None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
-            };
+            let frame = self.read_boundary(log, observed, boundary).await?;
             if !page_step::archived_frame(frame.position()?.0, boundary.0, names(&frame.witness.genesis.log_ref, &log.db)) {
                 return Err(HistoryError::Discontinuous);
             }
@@ -355,6 +352,15 @@ impl SealHistory {
             }
         }
         Ok(())
+    }
+
+    async fn read_boundary(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, boundary: Lsn,
+    ) -> Result<SealedFrame, HistoryError> {
+        match live_frame(log, observed, boundary).await? {
+            Some(frame) => Ok(frame),
+            None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable),
+        }
     }
 }
 

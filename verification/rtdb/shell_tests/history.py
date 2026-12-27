@@ -2815,6 +2815,19 @@ class HistoryShellTests(ShellCase):
                 shell, "a parked move independently authenticates an Anchor at its floor",
                 "frame.require_home_cut(cut, at, self.facts())", ("Ok::<(), Anomaly>(())",),
             )
+        for original, mutant in (
+            ("page_step::retired_at(at.0, boundary.position().0)", "page_step::retired_at(at.0, floor.position)"),
+            ("asked.first.into_iter().chain(asked.last)", "asked.first.into_iter()"),
+            ("self.read_boundary(log, observed, boundary).await?", "self.read_boundary(log, observed, at).await?"),
+        ):
+            self.check_rejected_replacements(
+                "floor-evidence", "history resolves the signed floor before checking both restored page boundaries",
+                original, (mutant,),
+            )
+        self.check_rejected_replacements(
+            "floor-evidence", "a history endpoint falls back to the same retained position on a live miss",
+            "self.kept_frame(log, boundary).await?", ("self.kept_frame(log, Lsn(1)).await?",),
+        )
         for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
             self.check_rejected_replacements(
                 shell, "the signed version of every history boundary is checked for undo",

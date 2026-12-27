@@ -71,6 +71,18 @@ def localHistory (samePool : Bool) (ended : Option Nat) : Prop :=
 def headMatches (marker : Nat) (held : Option Link) : Prop :=
   ∃ link, held = some link ∧ accepts (.marker marker) link = true
 
+/-- The zero home version has no signed floor frame to resolve. -/
+def historyNeedsBoundary (version : Nat) : Prop := version ≠ 0
+
+/-- History is retained from the resolved physical boundary, inclusive. -/
+def historyRetired (cursor floorLsn : Nat) : Prop := ¬ floorLsn ≤ cursor
+
+theorem history_floor_admission (version cursor floorLsn : Nat) :
+    ¬ (historyNeedsBoundary version ∧ historyRetired cursor floorLsn) ↔
+      version = 0 ∨ floorLsn ≤ cursor := by
+  unfold historyNeedsBoundary historyRetired
+  omega
+
 theorem a_foreign_head_cannot_serve (ended : Option Nat) : ¬ localHistory false ended := by
   simp [localHistory]
 

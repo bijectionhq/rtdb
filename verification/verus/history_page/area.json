@@ -33,7 +33,12 @@
     "proof::laws::a_marker_below_the_floor_is_taken": "verification/verus/history_page/laws.rs",
     "proof::page_step::remaining": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
     "proof::page_step::opens": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
-    "proof::page_step::same_history": "rust/crates/cell-bridge/src/seal_history/page_step.rs"
+    "proof::page_step::same_history": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+    "proof::page_step::floor_version": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+    "proof::page_step::retired_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+    "proof::page_step::opening_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+    "proof::page_step::named_frame": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+    "proof::page_step::batch_candidate": "rust/crates/cell-bridge/src/seal_history/page_step.rs"
   },
   "controls": {
     "history_serves_a_foreign_head": {
@@ -372,6 +377,91 @@
         {
           "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
           "function": "same_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bridge_reads_zero_floor": {
+      "defect": "The zero home version initiates a signed boundary lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "if position > 0 { Some(position) } else { None }",
+          "replace": "Some(position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "function": "floor_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bridge_retires_floor_itself": {
+      "defect": "A cursor exactly at the physical boundary is refused as retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "if at < floor_lsn { Some(floor_lsn) }",
+          "replace": "if at <= floor_lsn { Some(floor_lsn) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "function": "retired_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bridge_checks_later_opening": {
+      "defect": "A later frame must open the genesis named for the first boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some(at) if at == boundary => genesis,",
+          "replace": "Some(at) if at <= boundary => genesis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "function": "opening_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bridge_takes_foreign_frame": {
+      "defect": "A frame for another database is returned from the archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some((frame, named)) => if named { Some(frame) } else { None },",
+          "replace": "Some((frame, _)) => Some(frame),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "function": "named_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bridge_accepts_empty_candidate": {
+      "defect": "A seal with an empty span can anchor a history page.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some((seal, previous, last)) if nonempty(previous, last) => Some(seal),",
+          "replace": "Some((seal, previous, last)) if previous <= last => Some(seal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "function": "batch_candidate",
           "category": "postcondition not satisfied"
         }
       ]
