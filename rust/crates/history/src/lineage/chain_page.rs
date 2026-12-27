@@ -531,7 +531,7 @@ impl<'a> ChainPage<'a> {
     }
 
     /// Check the claimed end. A continuation needs progress on this page.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
         ensures
             forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) ==> {
@@ -552,30 +552,7 @@ impl<'a> ChainPage<'a> {
                 }
             },
     ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-        requires self.holds(origin@, before@),
-        ensures
-            out is Some <==> ends(origin@, before@ + self.read_so_far(), claimed)
-                && (claimed is More ==> self.read_so_far().len() > 0),
-            out matches Some((entries, end)) ==> {
-                &&& entries@ == self.read_so_far()
-                &&& match claimed {
-                    ClaimedEnd::More(marker) => {
-                        &&& end matches VerifiedChainEnd::More(next)
-                        &&& next.issued(origin@, before@ + entries@)
-                        &&& next.owner() == self.owner()
-                        &&& next.next() == marker
-                    },
-                    ClaimedEnd::Birth => end is Birth,
-                    ClaimedEnd::Floor(at) => end == VerifiedChainEnd::Floor(at),
-                }
-            },
-    ))]
-    pub fn finish(
-        self, claimed: ClaimedEnd,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] origin: Ghost<Origin>,
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] before: Ghost<Seq<Fields>>,
-    ) -> Option<(Vec<RestoredControlFields>, VerifiedChainEnd)> {
+    pub fn finish(self, claimed: ClaimedEnd) -> Option<(Vec<RestoredControlFields>, VerifiedChainEnd)> {
         let Self { database, expected, entries } = self;
         let end = match claimed {
             ClaimedEnd::More(marker) => {

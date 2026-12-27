@@ -20,16 +20,14 @@ pub(super) fn contains_at(haystack: &[u8], offset: u32, needle: &[u8]) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            start == offset, start + needle@.len() <= haystack@.len(), at <= needle@.len(),
-            forall|i: int| 0 <= i < at ==> #[trigger] haystack@[start + i] == needle@[i],
+            start == offset, start + needle@.len() <= haystack@.len() <= usize::MAX, at <= needle@.len(),
+            forall|i: int| 0 <= i < at ==> haystack@.subrange(offset as int, offset + needle@.len())[i] == #[trigger] needle@[i],
         decreases needle@.len() - at,
     ))]
     while at < needle.len() {
-        if haystack[start + at] != needle[at] {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(haystack@.subrange(offset as int, offset + needle@.len())[at as int] == haystack@[start + at]); }
-            return false;
-        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(haystack@.subrange(offset as int, offset + needle@.len())[at as int] == haystack@[start + at]); }
+        if haystack[start + at] != needle[at] { return false; }
         at += 1;
     }
     #[cfg(verus_keep_ghost)]

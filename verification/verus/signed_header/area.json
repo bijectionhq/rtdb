@@ -59,7 +59,7 @@
     "proof::birth::ForkedBirth::branch": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::database": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::created": "rust/crates/history/src/lineage/birth.rs",
-    "proof::birth::Birth::class": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::lineage_policy": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::terms": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::statement": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::Birth::audience": "rust/crates/history/src/lineage/birth.rs",

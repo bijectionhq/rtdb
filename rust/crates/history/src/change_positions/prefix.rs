@@ -72,7 +72,10 @@ impl Prefix {
             places = wider;
             suffix_bits = bits;
             #[cfg(verus_keep_ghost)]
-            proof! { if suffix_bits < 32 { four_more_bits(suffix_bits); } }
+            proof! {
+                assert((1u64 << suffix_bits) <= 0x1_0000_0000) by (bit_vector) requires suffix_bits <= 32;
+                if suffix_bits < 32 { four_more_bits(suffix_bits); }
+            }
         }
         Some((Self { start: start as u32, suffix_bits }, start + places))
     }
