@@ -106986,6 +106986,13 @@
           "replace": "    1\n}\n\n/// Whether this",
           "defect": "Gives an absent time the bytes of time zero."
         },
+        "w33_c04_local_receipt_witness": {
+          "function": "rtdb_typed_memory::memory::local_receipt::local_receipt_step::witness",
+          "file": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+          "find": "return if birth == 0 { Some(0) } else { None };",
+          "replace": "return Some(0);",
+          "defect": "A database born above zero claims a genesis witness."
+        },
         "w33_c05_finish_byte_factor": {
           "function": "rtdb_typed_memory::memory::relations::finish::finish_step::byte_factor",
           "file": "rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs",

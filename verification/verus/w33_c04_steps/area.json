@@ -26,6 +26,7 @@
     "proof::local_receipt_step::head_stands": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
     "proof::local_receipt_step::entry_agrees": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
     "proof::local_receipt_step::attests_purge": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
+    "proof::local_receipt_step::witness": "rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs",
     "proof::due_w33_step::owed": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
     "proof::due_w33_step::sooner": "rust/crates/fold-persisted/src/obligations/derive_step.rs",
     "proof::laws::a_sealed_cap_is_read_back": "verification/verus/w33_c04_steps/laws.rs",
