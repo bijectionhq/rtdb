@@ -38,6 +38,21 @@
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
   },
   "controls": {
+    "list_accepts_reversed_offsets": {
+      "defect": "A decreasing pair of nonnegative offsets is accepted as a child range.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "find": "if start < 0 || end < start { return None; }", "replace": "if start < 0 || end < 0 { return None; }"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "function": "list_range", "category": "postcondition not satisfied"}]
+    },
+    "fixed_length_counts_rows": {
+      "defect": "A fixed-size list takes one child slot per row regardless of its declared width.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "find": "let length = count.checked_mul(width)?;", "replace": "let length = count;"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "function": "fixed_range", "category": "postcondition not satisfied"}]
+    },
+    "padding_ignores_bitmap_offset": {
+      "defect": "The check reads a bit relative to the whole buffer instead of the selected slice.",
+      "mutate": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "find": "let bit = match offset.checked_add(row) { Some(bit) => bit, None => return false };", "replace": "let bit = row;"}],
+      "expect": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "function": "clear_bit", "category": "postcondition not satisfied"}]
+    },
     "w20_c13_slice_scratch": {
       "defect": "Undercharges the slice reservation.",
       "mutate": [
