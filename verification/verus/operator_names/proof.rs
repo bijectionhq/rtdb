@@ -11,16 +11,16 @@ use vstd::prelude::*;
 
 verus! {
 
-/// Both external identifiers fit the operator alphabet, but their widths are disjoint.
-proof fn external_identifiers_are_distinct_segments(bytes: Seq<u8>)
+/// Both external identifiers fit the operator alphabet.
+proof fn external_identifiers_are_segments(bytes: Seq<u8>)
     requires syntax::full_commit(bytes) || syntax::account_id(bytes),
-    ensures syntax::segment(bytes), syntax::full_commit(bytes) != syntax::account_id(bytes),
+    ensures syntax::segment(bytes),
 {
     assert forall|i: int| 0 <= i < bytes.len() implies syntax::segment_byte(#[trigger] bytes[i]) by {
         if syntax::full_commit(bytes) {
             assert(syntax::hex(bytes[i]));
         } else {
-            assert(syntax::digit(bytes[i]));
+            assert(syntax::segment_byte(bytes[i]));
         }
     }
 }

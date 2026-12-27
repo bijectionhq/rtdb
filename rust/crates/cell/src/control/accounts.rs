@@ -1,4 +1,4 @@
-//! Control's side of the AWS accounts in which the cell runs pools: which of them get node certificates.
+//! Control's side of the provider accounts in which the cell runs pools: which of them get node certificates.
 
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccountState};
 
@@ -8,7 +8,7 @@ impl ControlPlane {
     /// The account that owns the cell. A cell that manages no other accounts has none configured.
     fn home_account(&self) -> Result<&AccountId> {
         self.home_account.as_ref().ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_records::errors::EXTENSION_UNSUPPORTED.kind.code(), "This cell does not manage AWS cell accounts",
+            rtdb_cell_records::errors::EXTENSION_UNSUPPORTED.kind.code(), "This cell does not manage cell accounts",
         ))
     }
 

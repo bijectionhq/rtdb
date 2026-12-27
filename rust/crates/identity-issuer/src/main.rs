@@ -206,7 +206,7 @@ fn configure_keepers(
 
 async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
-    let account = AccountId::parse(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
+    let account = rtdb_identity_aws::accounts::aws_account_id(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
     let bucket = variable("RTDB_ISSUER_REGISTERS_BUCKET")?;
     let cell = variable("RTDB_ISSUER_CELL")?;
     let authority = variable("RTDB_ISSUER_CA_ARN")?;

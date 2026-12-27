@@ -33325,7 +33325,6 @@
         "rtdb_domain::names::names_step::zone_mark": "rust/crates/domain/src/names_step.rs",
         "rtdb_domain::names::names_step::zone_spans": "rust/crates/domain/src/names_step.rs",
         "rtdb_domain::names::syntax::Alphabet::holds": "rust/crates/domain/src/names/syntax.rs",
-        "rtdb_domain::names::syntax::all_digits": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::all_hex": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::is_account_id": "rust/crates/domain/src/names/syntax.rs",
         "rtdb_domain::names::syntax::is_full_commit": "rust/crates/domain/src/names/syntax.rs",
@@ -34062,8 +34061,8 @@
         "an_account_id_has_any_length": {
           "function": "rtdb_domain::names::syntax::is_account_id",
           "file": "rust/crates/domain/src/names/syntax.rs",
-          "find": "digits.len() == 12 && ",
-          "replace": ""
+          "find": "valid_segment(account)",
+          "replace": "true"
         },
         "an_admitting_pool_serves": {
           "function": "rtdb_domain::pool::lifecycle::stage_serves",
@@ -34238,12 +34237,6 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "arrays_are_ordered::<32>(); }\n        self.rows.get(principal)",
           "replace": "arrays_are_ordered::<32>(); }\n        self.rows.get(&[0; 32])"
-        },
-        "every_text_but_digits_is_digits": {
-          "function": "rtdb_domain::names::syntax::all_digits",
-          "file": "rust/crates/domain/src/names/syntax.rs",
-          "find": "run(Alphabet::Digits, bytes, 0) == bytes.len()",
-          "replace": "run(Alphabet::Digits, bytes, 0) != bytes.len()"
         },
         "every_text_but_hex_is_hex": {
           "function": "rtdb_domain::names::syntax::all_hex",

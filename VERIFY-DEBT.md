@@ -931,6 +931,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(identity-aws): use bounded S3 register reads and injected issuance time (unverified)**
   Owes S3 register, identity-aws and issuer tests, deployment checks and member-account-issuer shell checks and the affected static and proof gates.
+
+- **refactor(domain): validate provider account numbers at AWS admission (unverified)**
+  Owes domain account grammar, control account paging, AWS admission tests and operator_names proofs and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

@@ -7,6 +7,24 @@ use rtdb_identity::issuer_records::accounts::{CellAccountSource, account_key, de
 use rtdb_domain::cell_account::{AccountId, CellAccount};
 use rtdb_value::error::Result;
 
+/// Accept only AWS account numbers at the AWS attestation boundary.
+pub fn aws_account_id(text: &str) -> Result<AccountId> {
+    if text.len() != 12 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id",
+        ));
+    }
+    AccountId::parse(text)
+}
+
+#[test]
+fn aws_account_numbers_require_exactly_twelve_ascii_digits() {
+    assert_eq!(aws_account_id("000123456789").unwrap().as_str(), "000123456789");
+    for invalid in ["project-east", "00012345678", "0001234567890", "00012345678a"] {
+        assert!(aws_account_id(invalid).is_err());
+    }
+}
+
 pub struct S3CellAccounts {
     registers: Arc<crate::registers::S3IssuerRegisters>,
     cell: String,

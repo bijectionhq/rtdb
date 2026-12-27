@@ -37,7 +37,7 @@ impl AccountId {
     ))]
     pub fn parse(account: &str) -> Result<Self> {
         if !is_account_id(account) {
-            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
+            return Err(Anomaly::from_code(rtdb_value::errors::ACCOUNT_ID, "Expected an account id of 1 to 63 lowercase letters, digits or hyphens"));
         }
         Ok(Self(account.to_owned()))
     }
@@ -83,10 +83,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn account_ids_preserve_leading_zeroes_and_require_twelve_ascii_digits() {
+    fn account_ids_preserve_provider_names_and_fit_one_segment() {
         let account = "000123456789";
         assert_eq!(AccountId::parse(account).unwrap().as_str(), account);
-        for bad in ["", "00012345678", "0001234567890", "00012345678a", "0001234567é"] {
+        assert_eq!(AccountId::parse("project-east-7").unwrap().as_str(), "project-east-7");
+        for bad in ["", "../owner", "a/b", "abc.def", "0001234567é", &"a".repeat(64)] {
             assert!(AccountId::parse(bad).is_err());
             assert!(AccountId::try_from(bad.to_owned()).is_err());
         }

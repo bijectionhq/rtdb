@@ -84,7 +84,7 @@ impl AwsAttestation {
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         let node = NodeId::new(task_node(session)?)?;
         if !home {
-            let account = AccountId::parse(account).map_err(|_| forbidden("Malformed caller account"))?;
+            let account = crate::accounts::aws_account_id(account).map_err(|_| forbidden("Malformed caller account"))?;
             let current = self.members.current(&account).await?;
             if !current.is_some_and(|record| record.state == CellAccountState::Open) {
                 return Err(forbidden("The caller's account is outside the cell"));

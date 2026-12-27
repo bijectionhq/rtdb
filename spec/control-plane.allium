@@ -1591,6 +1591,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 
 ---- Rules
 
+-- A provider account id occupies one register segment of 1 to 63 lowercase ASCII letters, digits or hyphens.
+-- AWS attestation additionally requires exactly twelve decimal digits.
 rule SetCellAccount {
     -- An operator orders it as the request set_account of Operator.Admin, and no RPC of its own carries it.
     -- Control requires a live permit from a same-cell operator mTLS connection before dispatch to the lifecycle desk.

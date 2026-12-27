@@ -160,11 +160,6 @@ pub(super) fn is_zone_id(id: &[u8]) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (forall|i: int| 0 <= i < bytes@.len() ==> digit(#[trigger] bytes@[i])),
-))]
-fn all_digits(bytes: &[u8]) -> bool { run(Alphabet::Digits, bytes, 0) == bytes.len() }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (forall|i: int| 0 <= i < bytes@.len() ==> hex(#[trigger] bytes@[i])),
 ))]
 fn all_hex(bytes: &[u8]) -> bool { run(Alphabet::Hex, bytes, 0) == bytes.len() }
@@ -209,9 +204,9 @@ pub(crate) fn revision_set_admits(distinct: usize, checked: usize) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// An AWS account id: twelve digits.
+/// Provider account names occupy one register segment.
 pub open spec fn account_id(id: Seq<u8>) -> bool {
-    id.len() == 12 && (forall|i: int| 0 <= i < id.len() ==> digit(#[trigger] id[i]))
+    segment(id)
 }
 
 /// A full commit: forty lowercase hexadecimal digits.
@@ -229,6 +224,5 @@ pub(crate) fn is_full_commit(revision: &str) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == account_id(encode_utf8(account@))))]
 pub(crate) fn is_account_id(account: &str) -> bool {
-    let digits = account.as_bytes();
-    digits.len() == 12 && all_digits(digits)
+    valid_segment(account)
 }
