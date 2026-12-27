@@ -14,7 +14,6 @@ verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "r
 
 [dependencies]
 futures.workspace = true
-rtdb-net.workspace = true
 rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 parking_lot.workspace = true

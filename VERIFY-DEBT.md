@@ -896,6 +896,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(ports): move claim reads, relay evidence and issuer contracts to their owners (unverified) — Run `cargo test --locked -p rtdb-domain claim`, `cargo test --locked -p rtdb-domain relay`, `cargo test --locked -p rtdb-effects certificate`, `cargo test --locked -p rtdb-s3 registers`, `cargo check --locked -p rtdb-identity-issuer -p rtdb-deploy -p rtdb-database -p rtdb-trust -p rtdb-session -p rtdb-resolve` and `python3 verification/rtdb/check_verus_bindings.py`. Refresh moved-file census rows and verify moved proof areas.
+
 - fix(purity): enforce deterministic decisions below roots by default (unverified) — Run `cargo test --locked -p rtdb-typed-memory points`, `cargo test --locked -p rtdb-unit-store cache`, `cargo test --locked -p rtdb-read-tiers cache`, `cargo test --locked -p rtdb-adapter-api typed` and `cargo test --locked -p rtdb-aws-dr witness`.
 
 - fix(graph): fix gate inputs and local key failures (unverified) — Run `cargo test --locked -p rtdb-crypto signing_key`, `cargo test --locked -p rtdb-sql --test set_equality`, `cargo check --locked -p rtdb-host -p rtdb-dues --tests` and `dev/check-static.sh`.

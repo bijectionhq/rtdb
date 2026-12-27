@@ -109,7 +109,11 @@ class Architecture(unittest.TestCase):
         self.assertIn(feeds, ideal.LOGKEEPER_QUARANTINE)
         self.assertTrue(ideal.permits(feeds, 'rtdb-typed-engine', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-identity-aws', 'rtdb-s3', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-s3', 'rtdb-identity', 'normal'))
+        for source in ('delivery', 'trust'):
+            self.assertFalse(ideal.permits(f'rtdb-{source}', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
         for consumer in ('database', 'session', 'cell', 'adapter-services', 'flight-sql', 'native-api'):
             self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))

@@ -119,7 +119,7 @@ The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `scope` module owns the scopes that a caller may read and write and the labels that they admit. The labels of stored cells need its feature `arrow`.
 Its `table_versions` module owns the versions that a database checks, and `cut_selection` the rule by which a version or a cut is admitted.
 Its `lapse` module owns when a leased claim ends. It stands here and not in `rtdb-reclaim`, because the effects, the history and the typed layer below that crate judge leases as well.
-Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads, `claim::footprint` the passive bounded claim footprint used by bound plans, and `admission::client_tag` the tag that a client's admission is bound to.
+Its `claim::reads` module owns the `ClaimReads` accumulator for one transaction's reads, `claim::footprint` the passive bounded claim footprint used by bound plans, and `admission::client_tag` the tag that a client's admission is bound to.
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-token-issuer` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and `rtdb-delivery` and the readers only take the value.
@@ -143,7 +143,7 @@ The shared crate `logkeeper_effects` owns the one runtime port every core crate 
 `rtdb-buggify` owns fault sites and deterministic thread scope without a runtime.
 Callers name it directly.
 `rtdb-guidance` supplies coverage callbacks, corpus management and fault mutation to simulation tests only.
-The `relay` module of `rtdb-net` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
+The `relay` module of `rtdb-domain` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
 Logkeeper's law judges one witness and bounds a rate.
 The `actor` module of `rtdb-effects` owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
@@ -231,7 +231,7 @@ No crate of Foundation takes one of these.
 
 ## 3. Transport and security
 
-**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-net`, `rtdb-outbound`, `rtdb-trust`.
+**Crates.** `rtdb-auth`, `rtdb-identity`, `rtdb-net`, `rtdb-outbound`, `rtdb-trust`.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
@@ -261,11 +261,11 @@ It proves nobody and opens no connection.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing, TLS handshakes and verified certificate paths.
 It is the crate's only RTDB edge outside Foundation, so clients in other repositories can take `rtdb-outbound` without the engine, a Cell or a server.
 - `rtdb-net -> logkeeper-net` only under `test-support`, without default features and with `sim-wire`, for the one deterministic pipe (`SimWire`).
-- `rtdb-trust -> rtdb-net` supplies the certificate cutoff and relay time witness.
+- `rtdb-trust` takes the certificate cutoff from `rtdb-effects` and the relay time witness from `rtdb-domain`.
 - `rtdb-trust -> rtdb-identity` under the adapter’s `relay` feature consumes the authenticated channel’s private peer proof for relayed answers.
 - `rtdb-identity -> rtdb-net` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
-- `rtdb-identity-aws` takes `rtdb-blob::store::RegisterRead` for read-only membership and pool-domain views.
+- `rtdb-identity-aws` takes `rtdb-identity::issuer_records::IssuerRegisterStore` for read-only membership and pool-domain views.
   `rtdb-identity-issuer` supplies the bounded reader from `rtdb-s3`.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-identity-aws -> rtdb-net` binds each AWS service scope and the selected credential exchange to the injected network.
@@ -329,7 +329,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-delivery -> rtdb-blob` for held-read authority and `rtdb-net` for the time witness of a relay hop.
+- `rtdb-delivery -> rtdb-blob` for held-read authority and `rtdb-domain` for the time witness of a relay hop.
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
@@ -501,7 +501,7 @@ The typed engine knows only the two ports, and uses the composition in tests and
 `rtdb-typed-memory` uses Foundation, including the signed sections in `rtdb-index`, the typed model, and the shared judge and evaluation of `rtdb-typed-engine`.
 `rtdb-adapter-feeds` uses `rtdb-typed-engine` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
 The database, cell, session, adapter services, Flight SQL and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
-The database resolution port shares `rtdb-query::claim::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
+The database resolution port shares `rtdb-domain::claim::reads::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
 Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
 Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.
 The hosted peer runs a seated writer over in-memory units and keepers.
@@ -633,7 +633,7 @@ The adapter, Flight SQL and native services use the same delivery fence.
 
 ## 13. Provider leaves
 
-**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-store-fs`, `rtdb-telemetry`.
+**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-identity-aws`, `rtdb-s3`, `rtdb-store-fs`, `rtdb-telemetry`.
 
 **Owns.** Storage adapters connect the `rtdb-blob` port to their services.
 `rtdb-telemetry` records process logs, metrics and spans and exports them to OTLP or CloudWatch.
@@ -646,7 +646,7 @@ The host registers those measurements with the telemetry provider.
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `rtdb-blob-http` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
-- `rtdb-s3` uses `rtdb-blob` and `rtdb-outbound`.
+- `rtdb-s3` uses `rtdb-blob` and `rtdb-outbound` and implements the read-only issuer port of `rtdb-identity`.
 - `rtdb-aws-dr` uses `rtdb-dr-recovery` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
 - `rtdb-telemetry` uses `rtdb-net` for listener counts and `rtdb-outbound` for exports.

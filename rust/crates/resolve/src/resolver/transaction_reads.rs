@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::read::{DatabaseCapture, Read, with_own_writes};
-use rtdb_query::claim::ClaimReads;
+use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_observe::SpanContext;
 use rtdb_query::{OverlaidCapture, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;

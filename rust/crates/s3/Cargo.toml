@@ -18,6 +18,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-identity.workspace = true
 logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }

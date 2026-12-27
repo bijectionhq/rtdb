@@ -15,7 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use logkeeper_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
-use rtdb_net::relay::relay_witness::RelayWitness;
+use rtdb_domain::relay::relay_witness::RelayWitness;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use rtdb_blob::{HeldView, ReadLease};
@@ -228,13 +228,13 @@ impl DeliveryDeadline {
 
     /// A relayed cutoff (Lean `Logkeeper.WitnessedTime.Relay`): the origin's `witness` carried forward by the true time
     /// this host's count since its `anchor` can stand for, judged by Logkeeper's rule, and the time left counted out on
-    /// this host's monotonic clocks at the slowest rate X-5 admits ([`rtdb_net::relay::hop_allowance`]), no longer
+    /// this host's monotonic clocks at the slowest rate X-5 admits ([`rtdb_domain::relay::hop_allowance`]), no longer
     /// than one answer window. Monotonic-only ([`Self::from_suspend_sample`]): no host wall clock judges or bounds a
     /// relayed answer. `None` unless the verdict is "not yet", and on a port with no suspend-counting clock: a hop with
     /// no witness has nothing to deliver, and absent evidence of a suspend never extends a window.
     pub fn relayed(witness: &RelayWitness, anchor: &RelayAnchor, monotonic: Arc<dyn Monotonic>) -> Option<Self> {
         let (sampled, through_suspend, counted) = anchor.observe(&monotonic)?;
-        let allowance = rtdb_net::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);
+        let allowance = rtdb_domain::relay::hop_allowance(witness, counted)?.min(GRANT_WINDOW);
         Self::from_suspend_sample(sampled, through_suspend, allowance, monotonic)
     }
 

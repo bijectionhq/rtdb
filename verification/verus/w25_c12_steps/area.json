@@ -4,7 +4,7 @@
     "rust/crates/reclaim/src/cold_erasure.rs",
     "rust/crates/host/src/reactors.rs",
     "rust/crates/query-operators/src/row_batch_policy.rs",
-    "rust/crates/net/src/relay.rs"
+    "rust/crates/domain/src/relay.rs"
   ],
   "flags": [
     "--edition",
@@ -38,16 +38,16 @@
     "proof::row_batch_policy_step::computed_key": "rust/crates/query-operators/src/row_batch_policy_step.rs",
     "proof::row_batch_policy_step::requires_limit": "rust/crates/query-operators/src/row_batch_policy_step.rs",
     "proof::row_batch_policy_step::scan_input": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-    "proof::relay_step::whole_us": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::rounded_numerator": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::fraction_us": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::total_us": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::fits": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::checked_us": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::on_overflow": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::counted_us": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::after_handoff": "rust/crates/net/src/relay_step.rs",
-    "proof::relay_step::positive": "rust/crates/net/src/relay_step.rs",
+    "proof::relay_step::whole_us": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::rounded_numerator": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::fraction_us": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::total_us": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::fits": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::checked_us": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::on_overflow": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::counted_us": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::after_handoff": "rust/crates/domain/src/relay_step.rs",
+    "proof::relay_step::positive": "rust/crates/domain/src/relay_step.rs",
     "proof::laws::inherited_manifests_follow_live_ones": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::nonempty_lists_are_both_retained": "verification/verus/w25_c12_steps/laws.rs",
     "proof::laws::only_the_first_workers_gain_one": "verification/verus/w25_c12_steps/laws.rs",
@@ -469,42 +469,42 @@
     "w25_c12_relay_handoff": {
       "defect": "Spends the true handoff reserve on delivery.",
       "mutate": [{
-        "file": "rust/crates/net/src/relay_step.rs",
+        "file": "rust/crates/domain/src/relay_step.rs",
         "find": "Some(true_us - HANDOFF_US)",
         "replace": "Some(true_us)"
       }],
-      "expect": [{"file": "rust/crates/net/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/domain/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
     },
     "w25_c12_relay_equal_handoff": {
       "defect": "Rejects the measurable zero remainder at exact equality.",
       "mutate": [{
-        "file": "rust/crates/net/src/relay_step.rs",
+        "file": "rust/crates/domain/src/relay_step.rs",
         "find": "if true_us < HANDOFF_US",
         "replace": "if true_us <= HANDOFF_US"
       }],
-      "expect": [{"file": "rust/crates/net/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/domain/src/relay_step.rs", "function": "after_handoff", "category": "postcondition not satisfied"}]
     },
     "w25_c12_relay_zero": {
       "defect": "Accepts a zero count after rate conversion.",
       "mutate": [{
-        "file": "rust/crates/net/src/relay_step.rs",
+        "file": "rust/crates/domain/src/relay_step.rs",
         "find": "if counted > 0 { Some(counted) } else { None }",
         "replace": "Some(counted)"
       }],
-      "expect": [{"file": "rust/crates/net/src/relay_step.rs", "function": "positive", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/domain/src/relay_step.rs", "function": "positive", "category": "postcondition not satisfied"}]
     },
     "w25_c12_relay_whole_us": {
       "defect": "Counts milliseconds as microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "seconds as u128 * 1_000_000",
           "replace": "seconds as u128 * 1_000"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "whole_us",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Loses a single nanosecond past an exact microsecond.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "nanos as u64 + 999",
           "replace": "nanos as u64 + 998"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "rounded_numerator",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Divides the fractional count by too many nanoseconds.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "rounded_numerator(nanos) / 1_000",
           "replace": "rounded_numerator(nanos) / 1_001"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "fraction_us",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Drops the fractional second.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "whole_us(seconds) + fraction_us(nanos) as u128",
           "replace": "whole_us(seconds)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "total_us",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Refuses the largest representable count.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "us <= u64::MAX as u128",
           "replace": "us < u64::MAX as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Reads overflow as zero elapsed time.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "if fits(us) { Some(us as u64) } else { None }",
           "replace": "if fits(us) { Some(us as u64) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "checked_us",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Shortens an unrepresentable wait to zero.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "    None => u64::MAX,",
           "replace": "    None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "on_overflow",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Rounds the elapsed time down to whole seconds.",
       "mutate": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "find": "on_overflow(checked_us(total_us(seconds, nanos)))",
           "replace": "on_overflow(checked_us(total_us(seconds, 0)))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/net/src/relay_step.rs",
+          "file": "rust/crates/domain/src/relay_step.rs",
           "function": "counted_us",
           "category": "postcondition not satisfied"
         }

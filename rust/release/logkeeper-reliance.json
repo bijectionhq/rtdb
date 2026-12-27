@@ -24,7 +24,7 @@
     ]
   },
   "logkeeper-counted-within": {
-    "caller": "rust/crates/net/src/relay.rs",
+    "caller": "rust/crates/domain/src/relay.rs",
     "functions": [
       "counted_within_us"
     ]
@@ -61,7 +61,7 @@
     ]
   },
   "logkeeper-rate-elapsed": {
-    "caller": "rust/crates/net/src/relay.rs",
+    "caller": "rust/crates/domain/src/relay.rs",
     "functions": [
       "rate_max_elapsed_us"
     ]

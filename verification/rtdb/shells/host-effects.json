@@ -37,7 +37,7 @@
       }
     },
     {
-      "paths": ["rust/crates/net/src/certificate.rs"],
+      "paths": ["rust/crates/effects/src/certificate.rs"],
       "require": {
         "certificate expiry uses the host lag and falls back to the earliest reading": "^pub fn certificate_cutoff\\(not_after: WallTime\\) -> WallTime \\{\\s*let cutoff = certificate_end_step::earlier\\(not_after\\.as_micros\\(\\), rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US\\);\\s*WallTime::from_micros\\(certificate_end_step::expiry\\(cutoff, i64::MIN\\)\\)\\s*\\}",
         "the advertised host lag uses the same microsecond bound": "^pub const HOST_WALL_BEHIND: Duration = Duration::from_micros\\(rtdb_domain::lapse::DEFAULT_MAX_BEHIND_US\\);"

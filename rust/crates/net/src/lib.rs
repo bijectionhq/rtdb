@@ -12,8 +12,6 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
-pub mod relay;
-pub mod certificate;
 pub mod errors;
 #[cfg(test)]
 mod contract;
@@ -213,7 +211,7 @@ impl NetStream {
     }
 
     /// Verifies the peer at the paired sample and binds the returned certificate lifetime to its stream, which ends as soon as
-    /// the certificate's end can have passed ([`crate::certificate::certificate_cutoff`]).
+    /// the certificate's end can have passed ([`rtdb_effects::certificate::certificate_cutoff`]).
     pub fn admit_peer_lifetime<T>(
         mut self,
         wall: Arc<dyn WallClock>,
@@ -229,7 +227,7 @@ impl NetStream {
         let verified_at = now.to_system_time().filter(|_| valid_wall(now))
             .ok_or_else(|| Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS handshake wall sample is invalid"))?;
         let (peer, endpoint) = verify(&self, verified_at)?;
-        let endpoint = crate::certificate::certificate_cutoff(WallTime::from_system_time(endpoint));
+        let endpoint = rtdb_effects::certificate::certificate_cutoff(WallTime::from_system_time(endpoint));
         if !step::stands_at(valid_wall(endpoint), now.as_micros(), endpoint.as_micros()) {
             return Err(Anomaly::from_code(errors::TLS_PEER_EXPIRED, "The TLS peer certificate expired at admission"));
         }

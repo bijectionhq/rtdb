@@ -213,7 +213,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- An operator permit binds the complete request under the registered OperatorRequest domain.
 -- The digest covers compact UTF-8 JSON with object keys sorted recursively and array order preserved.
--- A peer channel, a use of an operator's permit and a request of an ingress client judge that expiry on the host's wall clock, and count the certificate as expired half a second before it (rtdb_net::certificate::HOST_WALL_BEHIND).
+-- A peer channel, a use of an operator's permit and a request of an ingress client judge that expiry on the host's wall clock, and count the certificate as expired half a second before it (rtdb_effects::certificate::HOST_WALL_BEHIND).
 -- So under the premise that a host's wall clock is no further behind than that (Premise ledger X-19), no use follows the certificate's end (Lean RTDB.Trust.CertificateEnd).
 -- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
 -- The certificate's remaining lifetime is also counted through a host suspend from before the wall sample.

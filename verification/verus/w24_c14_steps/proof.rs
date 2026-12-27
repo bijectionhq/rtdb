@@ -6,7 +6,7 @@ mod score_step;
 mod record_reader_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/point_evidence.rs"]
 mod point_evidence;
-#[path = "../../../rust/crates/query/src/claim_step.rs"]
+#[path = "../../../rust/crates/domain/src/claim/reads_step.rs"]
 mod claim_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/staged_step.rs"]
 mod staged_step;

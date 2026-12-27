@@ -426,7 +426,7 @@
     },
     {
       "paths": [
-        "rust/crates/net/src/relay.rs"
+        "rust/crates/domain/src/relay.rs"
       ],
       "require": {
         "the relay rounds both parts of the measured duration": "fn micros_up\\(counted: Duration\\) -> u64 \\{\\s*step::counted_us\\(counted\\.as_secs\\(\\), counted\\.subsec_nanos\\(\\)\\)\\s*\\}",
@@ -443,7 +443,7 @@
         "rust/crates/trust/src/release.rs"
       ],
       "require": {
-        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_net::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?"
+        "a relayed release is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_domain::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?"
       }
     },
     {
@@ -452,7 +452,7 @@
       ],
       "require": {
         "delivery refuses a reading outside the original boot interval": "through_suspend\\(\\)\\.and_then\\(\\|now\\| self\\.through_suspend\\.left\\(now\\.as_nanos\\(\\)\\)\\);",
-        "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(&monotonic\\)\\?;\\s*let allowance = rtdb_net::relay::hop_allowance\\(witness, counted\\)\\?\\.min\\(GRANT_WINDOW\\);",
+        "a relayed cutoff is the carried witness's allowance counted from the hop's anchor": "let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(&monotonic\\)\\?;\\s*let allowance = rtdb_domain::relay::hop_allowance\\(witness, counted\\)\\?\\.min\\(GRANT_WINDOW\\);",
         "an origin caps the wire deadline from the keeper floor within its own window": "RelayWitness::capped\\(floor_us, ceiling_us, u64::try_from\\(remaining\\.as_micros\\(\\)\\)\\.ok\\(\\)\\?\\)"
       }
     },

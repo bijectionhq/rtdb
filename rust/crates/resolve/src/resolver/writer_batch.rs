@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_catalog::Admission;
-use rtdb_query::claim::ClaimReads;
+use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_domain::claim::evidence::{ClaimBinding, ClaimEvidence};
 use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 

@@ -77,7 +77,7 @@ impl MaterializedDelivery {
 /// One admitted protocol execution, retaining the catalog pins and transaction claim collector through binding.
 pub struct StatementAdmission {
     read: QueryAdmission,
-    claims: Option<Arc<rtdb_query::claim::ClaimReads>>,
+    claims: Option<Arc<rtdb_domain::claim::reads::ClaimReads>>,
 }
 
 impl StatementAdmission {
@@ -696,7 +696,7 @@ async fn try_open_arrow_fallback(
     read: &QueryAdmission,
     track: bool,
     collections: bool,
-    claims: Option<&rtdb_query::claim::ClaimReads>,
+    claims: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
     let memory = read.binding().memory;
     let batch = funded.as_record_batch();
@@ -747,7 +747,7 @@ async fn open_arrow_non_direct(
     prepared: &PreparedSql,
     read: &QueryAdmission,
     track: bool,
-    claims: Option<&rtdb_query::claim::ClaimReads>,
+    claims: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
     let memory = read.binding().memory;
     let batch = funded.as_record_batch();
@@ -767,7 +767,7 @@ async fn open_arrow_kinds(
     prepared: &PreparedSql,
     read: &QueryAdmission,
     track: bool,
-    claims: Option<&rtdb_query::claim::ClaimReads>,
+    claims: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
     let memory = read.binding().memory;
     let funded = parameters.batch();
@@ -790,7 +790,7 @@ async fn try_open_arrow(
     prepared: &PreparedSql,
     read: &QueryAdmission,
     track: bool,
-    claims: Option<&rtdb_query::claim::ClaimReads>,
+    claims: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
     let funded = parameters.batch();
     let batch = funded.as_record_batch();

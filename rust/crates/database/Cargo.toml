@@ -34,8 +34,6 @@ verus = [
 
 [dependencies]
 rtdb-adapter-feeds.workspace = true
-rtdb-net.workspace = true
-rtdb-query.workspace = true
 rtdb-buggify.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true

@@ -659,7 +659,7 @@ async fn execute(
     context: Arc<QueryContext>,
     arguments: Option<BoundArgumentRow<'_>>,
     syntax: Option<Arc<MemoryReservation>>,
-    claim_reads: Option<&rtdb_query::claim::ClaimReads>,
+    claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<QueryCursor> {
     check_argument_count(&input, arguments)?;
     let query = PreparedQuery::new_in(input, &context.memory)?;
@@ -672,7 +672,7 @@ async fn execute_prepared(
     context: Arc<QueryContext>,
     arguments: Option<BoundArgumentRow<'_>>,
     syntax: Option<Arc<MemoryReservation>>,
-    claim_reads: Option<&rtdb_query::claim::ClaimReads>,
+    claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<QueryCursor> {
     check_argument_count(input, arguments)?;
     run_prepared(query, context, arguments, syntax, claim_reads).await
@@ -691,7 +691,7 @@ async fn run_prepared(
     context: Arc<QueryContext>,
     arguments: Option<BoundArgumentRow<'_>>,
     syntax: Option<Arc<MemoryReservation>>,
-    claim_reads: Option<&rtdb_query::claim::ClaimReads>,
+    claim_reads: Option<&rtdb_domain::claim::reads::ClaimReads>,
 ) -> Result<QueryCursor> {
     drop(syntax);
     match arguments {

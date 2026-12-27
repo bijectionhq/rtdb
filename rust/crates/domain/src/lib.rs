@@ -27,6 +27,7 @@ pub mod erase_observation;
 pub mod erasure_assurance;
 pub mod errors;
 pub mod lapse;
+pub mod relay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod liveness;
 pub mod names;

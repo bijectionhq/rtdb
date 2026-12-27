@@ -1,14 +1,14 @@
 [
   {
     "name": "a_cutoff_at_the_first_reading_is_unrepresentable",
-    "file": "rust/crates/net/src/certificate_end_step.rs",
+    "file": "rust/crates/effects/src/certificate_end_step.rs",
     "find": "if expiry - lag < floor",
     "replace": "if expiry - lag <= floor",
     "theorem": "link_earlier_spec"
   },
   {
     "name": "an_unadjusted_endpoint_survives_the_skew_check",
-    "file": "rust/crates/net/src/certificate_end_step.rs",
+    "file": "rust/crates/effects/src/certificate_end_step.rs",
     "find": "Some(expiry - lag)",
     "replace": "Some(expiry)",
     "theorem": "link_earlier_spec"
@@ -127,7 +127,7 @@
   },
   {
     "name": "a_relay_drops_the_last_representable_ceiling",
-    "file": "rust/crates/net/src/relay_witness.rs",
+    "file": "rust/crates/domain/src/relay_witness.rs",
     "find": "ceiling as int + n as int > i64::MAX as int",
     "replace": "ceiling as int + n as int >= i64::MAX as int",
     "theorem": "link_carry_spec"

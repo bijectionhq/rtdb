@@ -15,6 +15,7 @@ arrow = ["rtdb-value/arrow"]
 verus = ["logkeeper-law/verus", "rtdb-value/verus"]
 
 [dependencies]
+parking_lot.workspace = true
 logkeeper-law.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

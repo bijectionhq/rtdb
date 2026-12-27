@@ -1,7 +1,7 @@
 {
   "summary": "Per-table coarsening and inclusive byte limits for transaction read footprints.",
   "caller_sources": [
-    "rust/crates/query/src/claim.rs",
+    "rust/crates/domain/src/claim/reads.rs",
     "rust/crates/domain/src/claim/footprint.rs"
   ],
   "flags": ["--edition", "2024", "--no-external-by-default"],

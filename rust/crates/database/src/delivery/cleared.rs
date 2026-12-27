@@ -7,7 +7,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_domain::region_answer::RegionServed;
-use rtdb_net::relay::relay_witness::RelayWitness;
+use rtdb_domain::relay::relay_witness::RelayWitness;
 use super::DeliveryGrant;
 use crate::delivery::adapter::AdapterReadDelivery;
 

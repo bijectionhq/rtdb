@@ -13,7 +13,7 @@ mod number;
 mod routing;
 #[path = "../../../rust/crates/domain/src/cell_step.rs"]
 mod cell_step;
-#[path = "../../../rust/crates/net/src/certificate_end_step.rs"]
+#[path = "../../../rust/crates/effects/src/certificate_end_step.rs"]
 mod certificate_end_step;
 #[path = "../../../rust/crates/cell/src/peer/served_claims_step.rs"]
 mod served_claims_step;

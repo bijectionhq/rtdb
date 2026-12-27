@@ -6,7 +6,7 @@ extern crate self as logkeeper_law;
 mod witnessed_time;
 pub use witnessed_time::{DeadlineVerdict, arm_deadline, judge_spec, judge_witness, witness_before};
 
-#[path = "../../../../rust/crates/net/src/relay_witness.rs"]
+#[path = "../../../../rust/crates/domain/src/relay_witness.rs"]
 mod relay_witness;
 
 fn main() {}

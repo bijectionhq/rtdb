@@ -19,7 +19,7 @@ TARGET = REPO / 'dev/architecture/README.md'
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
     'Data models and wire contracts': 'attachment client-api derivation pg-codec tx-contract typed-model wire',
-    'Transport and security': 'auth identity identity-aws net outbound trust',
+    'Transport and security': 'auth identity net outbound trust',
     'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
     'Query engine': 'eval lang plan query '
@@ -30,7 +30,7 @@ BANDS = {
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
-    'Provider leaves': 'aws-dr azure gcs s3 store-fs telemetry',
+    'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
     'Assembly': 'deploy deploy-config engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
@@ -97,7 +97,7 @@ USES = {
     'fold-persisted': 'catalog dues fold-core erase-ledger row-deadlines',
     'row-deadlines': 'erase-ledger fold-core',
     'identity': 'net store',
-    'trust': 'identity net',  # Peer proofs, certificate cutoffs and relay witnesses.
+    'trust': 'identity',  # A relay carries the peer proof.
     'identity-aws': 'blob identity net outbound',
     'cell-evidence': 'store',
     'log': 'blob cell-evidence reclaim scratch served store',  # In-process keepers write to a temporary directory.
@@ -108,7 +108,7 @@ USES = {
     'dr-recovery': 'keys',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
-    'delivery': 'blob net',
+    'delivery': 'blob',
     'fork-staging': 'blob store',
     'unit-store': 'blob dr-recovery fork-staging keys read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
@@ -118,7 +118,7 @@ USES = {
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
     'azure': 'blob blob-http outbound',
     'gcs': 'blob blob-http outbound',
-    's3': 'blob outbound',
+    's3': 'blob identity outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
@@ -133,7 +133,7 @@ USES = {
     'query-scan': 'blob unit-store plan',
     'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
     'adapter-feeds': 'typed-engine',  # It serves the typed storage port over persisted pages.
-    'database': 'adapter-feeds query typed-engine',  # ResolutionBatch shares the transaction's ClaimReads with the session.
+    'database': 'adapter-feeds typed-engine',
     'typed-memory': 'derivation typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look',

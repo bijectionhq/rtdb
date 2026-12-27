@@ -18,6 +18,7 @@ pub mod act;
 pub mod actor;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
+pub mod certificate;
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;

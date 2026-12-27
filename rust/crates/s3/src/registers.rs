@@ -11,7 +11,8 @@ use aws_sdk_s3::{
     config::{http::HttpResponse, timeout::TimeoutConfig}, error::{ProvideErrorMetadata, SdkError},
     operation::get_object::GetObjectError, primitives::ByteStream,
 };
-use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot, store::RegisterRead};
+use rtdb_blob::{ObjectKey, RegisterSpace, StorageRoot};
+use rtdb_identity::issuer_records::IssuerRegisterStore;
 use rtdb_value::error::{Anomaly, Result};
 
 /// What the body of one record may take after its headers. The limits of the SDK end at them.
@@ -45,7 +46,7 @@ impl RegisterReader {
 }
 
 #[async_trait::async_trait]
-impl RegisterRead for RegisterReader {
+impl IssuerRegisterStore for RegisterReader {
     async fn read(&self, relative_key: &str, valid_size: fn(Option<i64>) -> bool) -> Result<Option<Vec<u8>>> {
         let mount = RegisterSpace::physical_prefix(&StorageRoot::root())?;
         let key = mount.join(&ObjectKey::new(relative_key)?)?.to_string();
@@ -228,7 +229,7 @@ mod tests {
             let registers = RegisterReader::new(
                 aws_sdk_s3::Client::from_conf(config), "fixture-bucket".into(), "000011112222".into(), rtdb_effects::system::monotonic(),
             );
-            let reader: &dyn RegisterRead = &registers;
+            let reader: &dyn IssuerRegisterStore = &registers;
             let read = reader.read("record", valid_size).await;
             if status == 200 {
                 assert_eq!(read.unwrap().unwrap(), b"record");

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_domain::claim::evidence::ClaimEvidence;
-use rtdb_query::claim::ClaimReads;
+use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_fold_persisted::read::Read;
 use rtdb_tx::transact::{CatalogEffect, RowEffect};
 use rtdb_tx_contract::{
