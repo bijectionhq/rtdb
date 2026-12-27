@@ -11423,3 +11423,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes `cargo metadata --locked` here and in `bench`, a build with all targets and all features, and `cargo test --locked` of every crate named above and of `rtdb-fold-persisted`, `rtdb-maintenance`, `rtdb-cell`, `rtdb-adapter-server`, `rtdb-engine-memory`, `rtdb-database`, `rtdb-deploy`, `rtdb-iam` and `rtdb-host`.
   Owes the in-place proofs of the moved files, every area whose `proof.rs` mounts one, `census.py`, the shell tests, and `verification/storage_rights.py` with its self-test.
   Look first at `rust/crates/erasure/src/domain_collection.rs`, then at the test collections of `rust/crates/writer/tests/erasure_suite/test_support.rs`, which now run the domain's own collection.
+
+- **fix(erase-ledger): drive owned page reads on single-thread runtimes (unverified)**
+  Owes rtdb-effects task group cancellation and cross-thread submission tests, plus rtdb-erase-ledger closed_units repeated asks and cancellation tests on the deterministic runtime.

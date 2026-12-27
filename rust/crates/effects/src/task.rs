@@ -26,23 +26,42 @@ async fn dropping_a_join_handle_does_not_cancel_its_task() {
     assert_eq!(answer.await.unwrap(), 7);
 }
 
-/// Work owned by one resource. The executor comes from the resource's host,
-/// even when a caller submits work from a thread outside the executor.
-/// Dropping the group cancels outstanding work. Tasks must not own the group.
-#[derive(Default)]
-pub struct TaskGroup(std::sync::Mutex<Vec<(std::sync::Weak<()>, logkeeper_effects::Spawned)>>);
+/// The runtime opening a resource also drives its background work, including
+/// when a caller later submits work from a thread outside that runtime.
+/// Dropping the group aborts all its tasks. Tasks must not own the group.
+pub struct TaskGroup {
+    executor: tokio::runtime::Handle,
+    tasks: std::sync::Mutex<tokio::task::JoinSet<()>>,
+}
 
 impl TaskGroup {
-    /// Refusal drops the future immediately, just like cancellation.
-    pub fn start(&self, executor: &dyn logkeeper_effects::Monotonic, work: logkeeper_effects::Task) {
-        let running = std::sync::Arc::new(());
-        let live = std::sync::Arc::downgrade(&running);
-        let Ok(handle) = executor.spawn(Box::pin(async move {
-            let _running = running;
-            work.await;
-        })) else { return };
-        let mut tasks = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        tasks.retain(|(live, _)| live.strong_count() != 0);
-        tasks.push((live, handle));
+    pub fn capture() -> Option<Self> {
+        let executor = tokio::runtime::Handle::try_current().ok()?;
+        Some(Self { executor, tasks: std::sync::Mutex::new(tokio::task::JoinSet::new()) })
     }
+
+    pub fn start(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn_on(work, &self.executor);
+    }
+}
+
+#[tokio::test]
+async fn a_request_from_outside_the_single_thread_executor_runs_on_the_opening_runtime() {
+    let group = TaskGroup::capture().unwrap();
+    let (done, answer) = tokio::sync::oneshot::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| group.start(async move { done.send(7).unwrap(); }));
+    });
+    assert_eq!(answer.await.unwrap(), 7);
+}
+
+#[tokio::test]
+async fn dropping_a_group_cancels_even_unpolled_work() {
+    let group = TaskGroup::capture().unwrap();
+    let (done, answer) = tokio::sync::oneshot::channel();
+    group.start(async move { done.send(7).unwrap(); });
+    drop(group);
+    assert!(answer.await.is_err());
 }

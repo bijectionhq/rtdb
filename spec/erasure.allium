@@ -116,6 +116,8 @@ entity WrappingGenerationWrite {
 
 entity ClosedUnitWrite {
     -- Typed submits, plain and SQL writes, and grouped writes all check unit closure.
+    -- A missing page answer refuses the decision until the opened runs have fetched it or a reader has established it directly.
+    -- The runs own the pending reads across refreshes of the same ledger and cancel them when the last owner leaves.
     carries_closed_unit: Boolean
     landed: Boolean
     refused_erased: Boolean

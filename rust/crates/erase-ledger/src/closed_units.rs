@@ -395,7 +395,12 @@ impl OpenRuns {
         let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
         let same = known.filter(|known| known.closed.standing.chosen.iter().map(|run| run.run).eq(closed.standing.chosen.iter().map(|run| run.run)));
         let answers = same.map_or_else(|| Arc::new(Answers::charged_to(memory)), |known| Arc::clone(&known.answers));
-        let fetches = same.map_or_else(Arc::default, |known| Arc::clone(&known.fetches));
+        let fetches = match same {
+            Some(known) => Arc::clone(&known.fetches),
+            None => Arc::new(TaskGroup::capture().ok_or_else(|| Anomaly::from_code(
+                crate::errors::ERASE_LEDGER, "Opening closed units requires an executor for page reads",
+            ))?),
+        };
         Ok(Self { closed: Arc::new(closed), relied, answers, clock, fetches })
     }
 
@@ -412,9 +417,9 @@ impl OpenRuns {
     fn fetch(&self, unit: [u8; 32]) {
         let (closed, relied) = (Arc::clone(&self.closed), self.relied);
         let mut fetch = Fetch { answers: Arc::clone(&self.answers), clock: Arc::clone(&self.clock), unit, found: None };
-        self.fetches.start(self.closed.store.keys().monotonic().as_ref(), Box::pin(async move {
+        self.fetches.start(async move {
             fetch.found = read_once(&closed, relied, &fetch.answers, unit).await;
-        }));
+        });
     }
 }
 
