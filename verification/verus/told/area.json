@@ -190,6 +190,7 @@
     "proof::folded_fields::pin": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::count": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::count_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
+    "proof::native_fields::declaration_form": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::bound": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::valid_at": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::group_width": "rust/crates/native-api/src/native_fields.rs",
@@ -300,6 +301,23 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "native_declaration_form": {
+      "defect": "A current-only declaration grants archive access.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "if code == current { TableSetting::Current }",
+          "replace": "if code == current { TableSetting::Archive }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "declaration_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "total_frame_omitted_moving": {
       "defect": "Leave the valid-time choice unset.",
       "mutate": [

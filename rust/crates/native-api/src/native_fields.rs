@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 use rtdb_wire::{
     told::reach::Reach,
-    v1::{count_bound, group_width, valid_at, window::{End, Start}, Anchor, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, RetryKey, TransactRequest, ValidAt,
+    v1::{self as proto, declare::Change, count_bound, group_width, valid_at, window::{End, Start}, Anchor, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, RetryKey, TransactRequest, ValidAt,
         Window},
 };
 
@@ -196,4 +196,59 @@ pub(crate) fn write(wire: TransactRequest) -> WriteForm {
         require, window: times, guards, ops, otherwise, requires, anchor, database: _, client_admission_tag: _, retry_key, conditions,
     } = wire;
     WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor, conditions }
+}
+
+/// A declaration either needs a second decoder or sets a table property directly.
+pub(crate) enum DeclarationForm {
+    Schema(Vec<u8>),
+    Index(proto::Index),
+    Constraint(proto::Constraint),
+    Setting(TableSetting),
+}
+
+pub(crate) enum TableSetting {
+    Ttl(Option<u64>),
+    Drop,
+    Visibility(String),
+    SingleScopePerTx,
+    Erasable,
+    Current,
+    Archive,
+}
+
+/// Only the two named history codes declare access. In particular, zero is not a default.
+#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures
+    out == match change {
+        Change::Schema(s) => Some(DeclarationForm::Schema(s.arrow_schema_ipc)),
+        Change::Index(i) => Some(DeclarationForm::Index(i)),
+        Change::Constraint(c) => Some(DeclarationForm::Constraint(c)),
+        Change::Ttl(t) => Some(DeclarationForm::Setting(TableSetting::Ttl(t.duration_micros))),
+        Change::Drop(_) => Some(DeclarationForm::Setting(TableSetting::Drop)),
+        Change::Visibility(v) => Some(DeclarationForm::Setting(TableSetting::Visibility(v.column))),
+        Change::SingleScopePerTx(_) => Some(DeclarationForm::Setting(TableSetting::SingleScopePerTx)),
+        Change::Erasable(_) => Some(DeclarationForm::Setting(TableSetting::Erasable)),
+        Change::History(code) => if code == current {
+            Some(DeclarationForm::Setting(TableSetting::Current))
+        } else if code == archive {
+            Some(DeclarationForm::Setting(TableSetting::Archive))
+        } else { None },
+    },
+))]
+pub(crate) fn declaration_form(change: Change, current: i32, archive: i32) -> Option<DeclarationForm> {
+    let setting = match change {
+        Change::Schema(proto::Schema { arrow_schema_ipc }) => return Some(DeclarationForm::Schema(arrow_schema_ipc)),
+        Change::Index(index) => return Some(DeclarationForm::Index(index)),
+        Change::Constraint(constraint) => return Some(DeclarationForm::Constraint(constraint)),
+        Change::Ttl(proto::Ttl { duration_micros }) => TableSetting::Ttl(duration_micros),
+        Change::Drop(_) => TableSetting::Drop,
+        Change::Visibility(proto::Visibility { column }) => TableSetting::Visibility(column),
+        Change::SingleScopePerTx(_) => TableSetting::SingleScopePerTx,
+        Change::Erasable(_) => TableSetting::Erasable,
+        Change::History(code) => {
+            if code == current { TableSetting::Current }
+            else if code == archive { TableSetting::Archive }
+            else { return None }
+        }
+    };
+    Some(DeclarationForm::Setting(setting))
 }

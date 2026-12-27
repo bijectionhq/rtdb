@@ -194,24 +194,29 @@ fn declaration(
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<Declaration, Status> {
-    use proto::declare::Change;
-    Ok(
-        match change.ok_or_else(|| status::incorrect("Missing declaration"))? {
-            Change::Schema(schema) => schema_declaration(&schema.arrow_schema_ipc, memory)?,
-            Change::Index(index) => index_declaration(table, index, validate_spec)?,
-            Change::Ttl(ttl) => Declaration::Ttl(ttl.duration_micros),
-            Change::Constraint(constraint) => constraint_declaration(table, constraint, memory)?,
-            Change::Drop(_) => Declaration::Drop,
-            Change::Visibility(value) => Declaration::Visibility { column: value.column },
-            Change::SingleScopePerTx(_) => Declaration::SingleScopePerTx,
-            Change::Erasable(_) => Declaration::Erasable,
-            Change::History(value) => match proto::HistoryAccess::try_from(value) {
-                Ok(proto::HistoryAccess::Current) => Declaration::History(HistoryAccess::Current),
-                Ok(proto::HistoryAccess::Archive) => Declaration::History(HistoryAccess::Archive),
-                _ => return Err(status::incorrect("History access requires Current or Archive")),
-            },
-        },
-    )
+    use native_fields::DeclarationForm;
+    let change = change.ok_or_else(|| status::incorrect("Missing declaration"))?;
+    let form = native_fields::declaration_form(change, proto::HistoryAccess::Current as i32, proto::HistoryAccess::Archive as i32)
+        .ok_or_else(|| status::incorrect("History access requires Current or Archive"))?;
+    match form {
+        DeclarationForm::Schema(bytes) => schema_declaration(&bytes, memory),
+        DeclarationForm::Index(index) => index_declaration(table, index, validate_spec),
+        DeclarationForm::Constraint(constraint) => constraint_declaration(table, constraint, memory),
+        DeclarationForm::Setting(setting) => Ok(table_setting(setting)),
+    }
+}
+
+fn table_setting(setting: native_fields::TableSetting) -> Declaration {
+    use native_fields::TableSetting;
+    match setting {
+        TableSetting::Ttl(duration) => Declaration::Ttl(duration),
+        TableSetting::Drop => Declaration::Drop,
+        TableSetting::Visibility(column) => Declaration::Visibility { column },
+        TableSetting::SingleScopePerTx => Declaration::SingleScopePerTx,
+        TableSetting::Erasable => Declaration::Erasable,
+        TableSetting::Current => Declaration::History(HistoryAccess::Current),
+        TableSetting::Archive => Declaration::History(HistoryAccess::Archive),
+    }
 }
 
 fn schema_declaration(message: &[u8], memory: &Arc<MemoryBudget>) -> Result<Declaration, Status> {
@@ -826,6 +831,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let table = TableRef::new("public", "events");
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
+        let unknown = Some(proto::declare::Change::History(i32::MAX));
+        assert!(matches!(declaration(&table, unknown, &memory, no_specs), Err(error) if error.code() == tonic::Code::InvalidArgument));
         let change = |value: proto::HistoryAccess| Some(proto::declare::Change::History(value as i32));
         assert!(matches!(
             declaration(&table, change(proto::HistoryAccess::Current), &memory, no_specs).unwrap(),

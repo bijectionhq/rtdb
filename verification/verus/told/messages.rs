@@ -471,6 +471,18 @@ pub mod v1 {
     pub struct Op { pub op: u8 }
     pub struct RetryKey { pub kind: u8 }
     pub struct Anchor { pub group: u8, pub locality: u8 }
+    pub struct Schema { pub arrow_schema_ipc: Vec<u8> }
+    pub struct Ttl { pub duration_micros: Option<u64> }
+    pub struct Visibility { pub column: String }
+    /// Index and constraint payloads go intact to their own decoders.
+    pub struct Index { pub payload: u8 }
+    pub struct Constraint { pub payload: u8 }
+    pub mod declare {
+        pub enum Change {
+            Schema(super::Schema), Index(super::Index), Ttl(super::Ttl), Constraint(super::Constraint),
+            Drop(()), Visibility(super::Visibility), SingleScopePerTx(()), Erasable(()), History(i32),
+        }
+    }
     pub struct TransactRequest {
         pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
         pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub client_admission_tag: u8, pub retry_key: Option<RetryKey>,
