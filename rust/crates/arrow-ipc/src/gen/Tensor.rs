@@ -32,7 +32,7 @@ pub enum TensorDimOffset {}
 /// Data structures for dense tensors
 /// Shape data for a single axis in a tensor
 pub struct TensorDim<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for TensorDim<'a> {
@@ -156,7 +156,7 @@ pub enum TensorOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Tensor<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Tensor<'a> {
@@ -763,7 +763,12 @@ impl flatbuffers::Verifiable for Tensor<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    _ => Ok(()),
+                    // Even an unknown tag exposes a raw table.
+                    // Null has no fields, so its verifier checks just the table layout.
+                    _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
+                        "unknown union table",
+                        pos,
+                    ),
                 },
             )?
             .visit_field::<flatbuffers::ForwardsUOffset<

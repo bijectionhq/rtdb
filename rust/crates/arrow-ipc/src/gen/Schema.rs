@@ -1274,7 +1274,7 @@ pub enum NullOffset {}
 
 /// These are stored in the flatbuffer in the Type union below
 pub struct Null<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Null<'a> {
@@ -1354,7 +1354,7 @@ pub enum Struct_Offset {}
 /// (according to the physical memory layout). We used Struct_ here as
 /// Struct is a reserved word in Flatbuffers
 pub struct Struct_<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Struct_<'a> {
@@ -1431,7 +1431,7 @@ pub enum ListOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct List<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for List<'a> {
@@ -1510,7 +1510,7 @@ pub enum LargeListOffset {}
 /// Same as List, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeList<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for LargeList<'a> {
@@ -1590,7 +1590,7 @@ pub enum ListViewOffset {}
 /// sizes allowing for writes in any order and sharing of child values among
 /// list values.
 pub struct ListView<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for ListView<'a> {
@@ -1669,7 +1669,7 @@ pub enum LargeListViewOffset {}
 /// Same as ListView, but with 64-bit offsets and sizes, allowing to represent
 /// extremely large data values.
 pub struct LargeListView<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for LargeListView<'a> {
@@ -1748,7 +1748,7 @@ pub enum FixedSizeListOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FixedSizeList<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for FixedSizeList<'a> {
@@ -1878,7 +1878,7 @@ pub enum MapOffset {}
 /// for Map can make Map an alias for List. The "layout" attribute for the Map
 /// field must have the same contents as a List.
 pub struct Map<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Map<'a> {
@@ -1985,7 +1985,7 @@ pub enum UnionOffset {}
 /// optionally typeIds provides an indirection between the child offset and the type id
 /// for each child `typeIds[offset]` is the id used in the type vector
 pub struct Union<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Union<'a> {
@@ -2119,7 +2119,7 @@ pub enum IntOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Int<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Int<'a> {
@@ -2240,7 +2240,7 @@ pub enum FloatingPointOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FloatingPoint<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for FloatingPoint<'a> {
@@ -2347,7 +2347,7 @@ pub enum Utf8Offset {}
 
 /// Unicode with UTF-8 encoding
 pub struct Utf8<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Utf8<'a> {
@@ -2425,7 +2425,7 @@ pub enum BinaryOffset {}
 
 /// Opaque binary data
 pub struct Binary<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Binary<'a> {
@@ -2504,7 +2504,7 @@ pub enum LargeUtf8Offset {}
 /// Same as Utf8, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeUtf8<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for LargeUtf8<'a> {
@@ -2583,7 +2583,7 @@ pub enum LargeBinaryOffset {}
 /// Same as Binary, but with 64-bit offsets, allowing to represent
 /// extremely large data values.
 pub struct LargeBinary<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for LargeBinary<'a> {
@@ -2669,7 +2669,7 @@ pub enum Utf8ViewOffset {}
 /// Since it uses a variable number of data buffers, each Field with this type
 /// must have a corresponding entry in `variadicBufferCounts`.
 pub struct Utf8View<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Utf8View<'a> {
@@ -2753,7 +2753,7 @@ pub enum BinaryViewOffset {}
 /// Since it uses a variable number of data buffers, each Field with this type
 /// must have a corresponding entry in `variadicBufferCounts`.
 pub struct BinaryView<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for BinaryView<'a> {
@@ -2832,7 +2832,7 @@ pub enum FixedSizeBinaryOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct FixedSizeBinary<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for FixedSizeBinary<'a> {
@@ -2937,7 +2937,7 @@ pub enum BoolOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Bool<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Bool<'a> {
@@ -3019,7 +3019,7 @@ pub enum RunEndEncodedOffset {}
 /// each corresponding index in the values child array ends.
 /// Like list/struct types, the value array can be of any type.
 pub struct RunEndEncoded<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for RunEndEncoded<'a> {
@@ -3102,7 +3102,7 @@ pub enum DecimalOffset {}
 /// are used. The representation uses the endianness indicated
 /// in the Schema.
 pub struct Decimal<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Decimal<'a> {
@@ -3116,6 +3116,11 @@ impl<'a> flatbuffers::Follow<'a> for Decimal<'a> {
 }
 
 impl<'a> Decimal<'a> {
+    /// Borrow the verified table to locate fields in the original IPC bytes.
+    pub fn table(&self) -> &flatbuffers::Table<'a> {
+        &self._tab
+    }
+
     pub const VT_PRECISION: flatbuffers::VOffsetT = 4;
     pub const VT_SCALE: flatbuffers::VOffsetT = 6;
     pub const VT_BITWIDTH: flatbuffers::VOffsetT = 8;
@@ -3255,7 +3260,7 @@ pub enum DateOffset {}
 ///   leap seconds), where the values are evenly divisible by 86400000
 /// * Days (32 bits) since the UNIX epoch
 pub struct Date<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Date<'a> {
@@ -3373,7 +3378,7 @@ pub enum TimeOffset {}
 /// measurements with leap seconds will need to be corrected when ingesting
 /// into Arrow (for example by replacing the value 86400 with 86399).
 pub struct Time<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Time<'a> {
@@ -3599,7 +3604,7 @@ pub enum TimestampOffset {}
 /// was UTC; for example, the naive date-time "January 1st 1970, 00h00" would
 /// be encoded as timestamp value 0.
 pub struct Timestamp<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Timestamp<'a> {
@@ -3740,7 +3745,7 @@ pub enum IntervalOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Interval<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Interval<'a> {
@@ -3844,7 +3849,7 @@ pub enum DurationOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct Duration<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Duration<'a> {
@@ -3951,7 +3956,7 @@ pub enum KeyValueOffset {}
 /// user defined key value pairs to add custom metadata to arrow
 /// key namespacing is the responsibility of the user
 pub struct KeyValue<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for KeyValue<'a> {
@@ -4079,7 +4084,7 @@ pub enum DictionaryEncodingOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct DictionaryEncoding<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for DictionaryEncoding<'a> {
@@ -4278,7 +4283,7 @@ pub enum FieldOffset {}
 /// A field represents a named column in a record / row batch or child of a
 /// nested type.
 pub struct Field<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Field<'a> {
@@ -4943,7 +4948,12 @@ impl flatbuffers::Verifiable for Field<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    _ => Ok(()),
+                    // Even an unknown tag exposes a raw table.
+                    // Null has no fields, so its verifier checks just the table layout.
+                    _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
+                        "unknown union table",
+                        pos,
+                    ),
                 },
             )?
             .visit_field::<flatbuffers::ForwardsUOffset<DictionaryEncoding>>(
@@ -5343,7 +5353,7 @@ pub enum SchemaOffset {}
 /// ----------------------------------------------------------------------
 /// A Schema describes the columns in a row batch
 pub struct Schema<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Schema<'a> {
@@ -5357,6 +5367,11 @@ impl<'a> flatbuffers::Follow<'a> for Schema<'a> {
 }
 
 impl<'a> Schema<'a> {
+    /// Borrow the verified table to locate fields in the original IPC bytes.
+    pub fn table(&self) -> &flatbuffers::Table<'a> {
+        &self._tab
+    }
+
     pub const VT_ENDIANNESS: flatbuffers::VOffsetT = 4;
     pub const VT_FIELDS: flatbuffers::VOffsetT = 6;
     pub const VT_CUSTOM_METADATA: flatbuffers::VOffsetT = 8;

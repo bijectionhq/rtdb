@@ -263,7 +263,7 @@ pub enum SparseTensorIndexCOOOffset {}
 /// (row-major order), and it does not have duplicated entries.  Otherwise,
 /// the indices may not be sorted, or may have duplicated entries.
 pub struct SparseTensorIndexCOO<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCOO<'a> {
@@ -475,7 +475,7 @@ pub enum SparseMatrixIndexCSXOffset {}
 
 /// Compressed Sparse format, that is matrix-specific.
 pub struct SparseMatrixIndexCSX<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for SparseMatrixIndexCSX<'a> {
@@ -746,7 +746,7 @@ pub enum SparseTensorIndexCSFOffset {}
 
 /// Compressed Sparse Fiber (CSF) sparse tensor index.
 pub struct SparseTensorIndexCSF<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for SparseTensorIndexCSF<'a> {
@@ -1074,7 +1074,7 @@ pub enum SparseTensorOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
 pub struct SparseTensor<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for SparseTensor<'a> {
@@ -1761,7 +1761,12 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
                             "Type::LargeListView",
                             pos,
                         ),
-                    _ => Ok(()),
+                    // Even an unknown tag exposes a raw table.
+                    // Null has no fields, so its verifier checks just the table layout.
+                    _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
+                        "unknown union table",
+                        pos,
+                    ),
                 },
             )?
             .visit_field::<flatbuffers::ForwardsUOffset<
@@ -1790,7 +1795,12 @@ impl flatbuffers::Verifiable for SparseTensor<'_> {
                             "SparseTensorIndex::SparseTensorIndexCSF",
                             pos,
                         ),
-                    _ => Ok(()),
+                    // Even an unknown tag exposes a raw table.
+                    // Null has no fields, so its verifier checks just the table layout.
+                    _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
+                        "unknown union table",
+                        pos,
+                    ),
                 },
             )?
             .visit_field::<Buffer>("data", Self::VT_DATA, true)?

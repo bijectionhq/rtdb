@@ -10,9 +10,9 @@ fn scalar_positions(schema: rtdb_arrow_ipc::Schema<'_>, base: usize) -> [usize;3
     let field = schema.fields().unwrap().get(0).children().unwrap().get(0).children().unwrap().get(0);
     let decimal = field.type_as_decimal().unwrap();
     [rtdb_arrow_ipc::Decimal::VT_PRECISION,rtdb_arrow_ipc::Decimal::VT_SCALE,rtdb_arrow_ipc::Decimal::VT_BITWIDTH].map(|slot| {
-        let offset = decimal._tab.vtable().get(slot);
+        let offset = decimal.table().vtable().get(slot);
         assert_ne!(offset,0);
-        base+decimal._tab.loc()+usize::from(offset)
+        base+decimal.table().loc()+usize::from(offset)
     })
 }
 

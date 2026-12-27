@@ -197,7 +197,7 @@ pub enum FooterOffset {}
 /// Arrow File metadata
 ///
 pub struct Footer<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Footer<'a> {

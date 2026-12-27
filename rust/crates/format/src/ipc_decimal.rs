@@ -92,9 +92,9 @@ pub fn decode(schema: rtdb_arrow_ipc::Schema<'_>) -> Result<Schema> {
         Ok(())
     })?;
     let native = if step::needs_copy(replacements.len()) {
-        let mut bytes = schema._tab.buf().to_vec();
+        let mut bytes = schema.table().buf().to_vec();
         apply(&mut bytes, &replacements)?;
-        let root = u32::try_from(schema._tab.loc()).map_err(invalid)?.to_le_bytes();
+        let root = u32::try_from(schema.table().loc()).map_err(invalid)?.to_le_bytes();
         step::write_root(&mut bytes, root).ok_or_else(|| invalid("Arrow schema has no root offset"))?;
         rtdb_arrow_ipc::convert::checked_schema(rtdb_arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
     } else {
@@ -128,8 +128,8 @@ fn patches(schema: rtdb_arrow_ipc::Schema<'_>, decimals: &[DecimalParameters]) -
 fn append(patches: &mut Vec<(usize, i32)>, decimal: rtdb_arrow_ipc::Decimal<'_>, replacements: patch::Replacements) -> Result<()> {
     for (parameter, replacement) in [(rtdb_arrow_ipc::Decimal::VT_PRECISION, replacements.0), (rtdb_arrow_ipc::Decimal::VT_SCALE, replacements.1)] {
         if let Some(value) = replacement {
-            let offset = decimal._tab.vtable().get(parameter);
-            let position = patch::position(decimal._tab.loc(), offset).map_err(patch_error)?;
+            let offset = decimal.table().vtable().get(parameter);
+            let position = patch::position(decimal.table().loc(), offset).map_err(patch_error)?;
             patches.push((position, value));
         }
     }

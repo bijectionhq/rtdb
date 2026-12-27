@@ -1277,7 +1277,7 @@ class StorageShellTests(ShellCase):
             ("the wire schema removes both annotations only after recording each decimal",
              "metadata.remove(INTERNAL_DECIMAL_SCALE_KEY);", ""),
             ("the copied schema rebases the original little endian root after applying replacements",
-             "u32::try_from(schema._tab.loc())", "u32::try_from(0)"),
+             "u32::try_from(schema.table().loc())", "u32::try_from(0)"),
             ("the native schema consumes exactly the visited decimal parameters",
              "with_decimal_parameters(field, decimals.next()", "with_decimal_parameters(field, decimals.next_back()"),
         ):

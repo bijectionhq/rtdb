@@ -1112,6 +1112,25 @@ impl MessageBuffer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn unknown_union_tag_still_requires_a_valid_table() {
+        let mut builder = FlatBufferBuilder::new();
+        let header = crate::Schema::create(&mut builder, &Default::default());
+        let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+            header_type: crate::MessageHeader(255),
+            header: Some(header.as_union_value()),
+            ..Default::default()
+        });
+        builder.finish(message, None);
+        let mut bytes = builder.finished_data().to_vec();
+        let message = crate::root_as_message(&bytes).unwrap();
+        assert!(message.header().is_some());
+        let table = message.table();
+        let slot = table.loc() + usize::from(table.vtable().get(crate::Message::VT_HEADER));
+        bytes[slot..slot + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(crate::root_as_message(&bytes).is_err());
+    }
+
     /// RTDB: a schema that names no type is an error, and one whose dictionary leaves its indices out has 32-bit ones.
     #[test]
     fn a_schema_that_names_no_type_is_refused() {

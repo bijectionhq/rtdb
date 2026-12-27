@@ -1502,8 +1502,8 @@ mod tests {
         let schema = u32::from_le_bytes(honest[4..8].try_into().unwrap()) as usize;
         let batch = 8 + schema + 8;
         let message = rtdb_arrow_ipc::root_as_message(&honest[batch..]).unwrap();
-        let slot = usize::from(message._tab.vtable().get(rtdb_arrow_ipc::Message::VT_BODYLENGTH));
-        let at = batch + message._tab.loc() + slot;
+        let slot = usize::from(message.table().vtable().get(rtdb_arrow_ipc::Message::VT_BODYLENGTH));
+        let at = batch + message.table().loc() + slot;
         assert!(slot != 0 && honest[at..at + 8] == message.bodyLength().to_le_bytes());
         for stated in [1i64 << 46, i64::MAX, -1] {
             let mut bytes = honest.to_vec();

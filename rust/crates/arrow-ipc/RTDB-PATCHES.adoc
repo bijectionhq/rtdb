@@ -24,3 +24,6 @@ Arrow 59.1.0 makes `RecordBatchDecoder::try_new`, `with_skip_validation` and `re
 Arrow 60 also caps the room that a stated decompressed length makes (https://github.com/apache/arrow-rs/pull/12077[Arrow #12077]), and has no allocator of the caller's.
 Replace this crate with `arrow-ipc` when the pinned Arrow release offers the read, the checks and an allocator, and build the decoder directly where `read_record_batch_unchecked` is called.
 `reader::BufferAllocator` and `read_record_batch_funded` / `read_record_batch_unchecked_funded` / `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.
+Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
+Message, Schema and Decimal expose shared table references for locating fields.
+An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.

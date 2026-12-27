@@ -493,7 +493,7 @@ pub enum BodyCompressionOffset {}
 /// bodies. Intended for use with RecordBatch but could be used for other
 /// message types
 pub struct BodyCompression<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for BodyCompression<'a> {
@@ -636,7 +636,7 @@ pub enum RecordBatchOffset {}
 /// batch. Some systems call this a "row batch" internally and others a "record
 /// batch".
 pub struct RecordBatch<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for RecordBatch<'a> {
@@ -903,7 +903,7 @@ pub enum DictionaryBatchOffset {}
 /// may be spread across multiple dictionary batches by using the isDelta
 /// flag
 pub struct DictionaryBatch<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for DictionaryBatch<'a> {
@@ -1058,8 +1058,16 @@ impl core::fmt::Debug for DictionaryBatch<'_> {
 pub enum MessageOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
+/// A message keeps the table verified for its schema.
+///
+/// ```compile_fail,E0616
+/// use rtdb_arrow_ipc::{Message, Schema};
+/// fn replace<'a>(message: &mut Message<'a>, schema: Schema<'a>) {
+///     message._tab = *schema.table();
+/// }
+/// ```
 pub struct Message<'a> {
-    pub _tab: flatbuffers::Table<'a>,
+    _tab: flatbuffers::Table<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for Message<'a> {
@@ -1073,6 +1081,11 @@ impl<'a> flatbuffers::Follow<'a> for Message<'a> {
 }
 
 impl<'a> Message<'a> {
+    /// Borrow the verified table to locate fields in the original IPC bytes.
+    pub fn table(&self) -> &flatbuffers::Table<'a> {
+        &self._tab
+    }
+
     pub const VT_VERSION: flatbuffers::VOffsetT = 4;
     pub const VT_HEADER_TYPE: flatbuffers::VOffsetT = 6;
     pub const VT_HEADER: flatbuffers::VOffsetT = 8;
@@ -1277,7 +1290,12 @@ impl flatbuffers::Verifiable for Message<'_> {
                             "MessageHeader::SparseTensor",
                             pos,
                         ),
-                    _ => Ok(()),
+                    // Even an unknown tag exposes a raw table.
+                    // Null has no fields, so its verifier checks just the table layout.
+                    _ => v.verify_union_variant::<flatbuffers::ForwardsUOffset<Null>>(
+                        "unknown union table",
+                        pos,
+                    ),
                 },
             )?
             .visit_field::<i64>("bodyLength", Self::VT_BODYLENGTH, false)?
