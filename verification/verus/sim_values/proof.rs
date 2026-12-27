@@ -37,6 +37,10 @@ impl Duration {
     pub fn from_millis(ms: u64) -> (out: Self)
         ensures out.0 == ms * 1_000_000,
     { Duration(ms as u128 * 1_000_000) }
+
+    pub fn as_nanos(&self) -> (out: u128)
+        ensures out == self.0,
+    { self.0 }
 }
 }
 

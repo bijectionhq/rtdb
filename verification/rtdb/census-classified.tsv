@@ -31113,7 +31113,7 @@ rust/crates/session/src/visibility.rs	raw_start	shell	reads the cut of the curso
 rust/crates/session/src/visibility.rs	show_backfills	shell	reads the cut that the page reaches and passes it to the source
 rust/crates/session/src/visibility.rs	stops	shell	reads the first erase and drop of the scope; erase_at and first_stop decide
 rust/crates/sim/src/clock.rs	advance	shell	Adds the supplied duration with the standard saturating clock operation and passes the target to advance_to.
-rust/crates/sim/src/clock.rs	advance_to	shell	Uses step::due to keep time monotone, splits the ordered sleeper map at the resulting deadline and wakes after unlocking.
+rust/crates/sim/src/clock.rs	advance_to	shell	Installs the time from step::wake_boundary, splits the ordered sleeper map at that key and wakes the due tasks after unlocking.
 rust/crates/sim/src/clock.rs	cooperate	shell	Boxes Tokio's budget yield for the monotonic port.
 rust/crates/sim/src/clock.rs	drop	shell	Removes the registered wait from the clock under the line lock.
 rust/crates/sim/src/clock.rs	new	shell	Captures the host tick and creates an empty line, or attaches the wall epoch and a zeroed atomic skew to that clock.

@@ -41,4 +41,9 @@ theorem link_survives_work (running lostPower : Bool) :
     survives_work running lostPower ↔ stillRunning running lostPower := by
   cases running <;> cases lostPower <;> simp [survives_work, stillRunning]
 
+theorem link_wake_through (now target : Nat) :
+    wake_through now target = wakeThrough now target := by
+  unfold wake_through wakeThrough
+  split <;> omega
+
 end RTDB.Link.sim_values

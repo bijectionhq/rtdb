@@ -43,8 +43,8 @@ impl SimClock {
     fn advance_to(&self, to: Duration) {
         let due = {
             let mut line = self.line.lock();
-            if step::due(to.as_nanos(), line.now.as_nanos()) { line.now = to; }
-            let boundary = (line.now, u64::MAX);
+            let boundary = step::wake_boundary(line.now, to);
+            line.now = boundary.0;
             let later = line.sleepers.split_off(&boundary);
             std::mem::replace(&mut line.sleepers, later)
         };

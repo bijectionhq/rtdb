@@ -1,14 +1,21 @@
 //! Deadline comparisons use nanoseconds. The wall clock counts signed microseconds.
 #![allow(unexpected_cfgs)]
 
+#[cfg(not(verus_keep_ghost))]
+use std::time::Duration;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use {crate::Duration, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {
 // lean-link: sim_values = RTDB.Serve.SimValues.due
 pub open spec fn due_spec(now: u128, deadline: u128) -> bool {
     now >= deadline
+}
+
+// lean-link: sim_values = RTDB.Serve.SimValues.wakeThrough
+pub open spec fn wake_through(now: u128, target: u128) -> u128 {
+    if target > now { target } else { now }
 }
 
 // lean-link: sim_values = RTDB.Serve.SimValues.wallRange
@@ -20,7 +27,19 @@ pub open spec fn wall_range(value: int) -> int {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> due_spec(now, deadline)))]
-pub(super) fn due(now: u128, deadline: u128) -> bool { deadline <= now }
+fn due(now: u128, deadline: u128) -> bool { deadline <= now }
+
+/// The ordered map keeps keys at and above this boundary.
+/// The last seat is the sentinel after all sleepers at the effective deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0.0 == wake_through(now.0, target.0),
+        out.1 == u64::MAX,
+))]
+pub(super) fn wake_boundary(now: Duration, target: Duration) -> (Duration, u64) {
+    let through = if due(target.as_nanos(), now.as_nanos()) { target } else { now };
+    (through, u64::MAX)
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
@@ -65,6 +84,18 @@ pub(super) fn wall_micros(epoch: i64, elapsed: u128, skew: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waking_includes_every_seat_at_the_deadline_and_never_rewinds() {
+        let earlier = Duration::from_nanos(5);
+        let now = Duration::from_nanos(6);
+        let later = Duration::from_nanos(7);
+        let boundary = wake_boundary(now, earlier);
+        assert_eq!(boundary, wake_boundary(now, now));
+        assert!((now, u64::MAX - 1) < boundary);
+        assert!((later, 0) > boundary);
+        assert_eq!(wake_boundary(now, later), (later, u64::MAX));
+    }
 
     #[test]
     fn only_a_new_future_wait_reserves_a_seat() {

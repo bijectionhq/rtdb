@@ -61,5 +61,12 @@
     "find": "running && !lost_power",
     "replace": "running",
     "theorem": "link_survives_work"
+  },
+  {
+    "name": "rewind_clock",
+    "file": "rust/crates/sim/src/clock/step.rs",
+    "find": "if target > now { target } else { now }",
+    "replace": "if target > now { now } else { target }",
+    "theorem": "link_wake_through"
   }
 ]

@@ -52,6 +52,15 @@ theorem answer_requires_both_directions (cut running requestLost answerLost : Bo
 
 def due (now deadline : Nat) : Prop := deadline ≤ now
 
+def wakeThrough (now target : Nat) : Nat := max now target
+
+theorem wakes_exactly_due (now target deadline seat : Nat) (allocated : seat < 18446744073709551615) :
+    (deadline < wakeThrough now target ∨
+      (deadline = wakeThrough now target ∧ seat < 18446744073709551615)) ↔
+      due now deadline ∨ due target deadline := by
+  unfold wakeThrough due
+  omega
+
 theorem stays_due {now later deadline : Nat} (ready : due now deadline) (step : now ≤ later) :
     due later deadline := Nat.le_trans ready step
 

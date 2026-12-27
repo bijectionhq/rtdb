@@ -37,7 +37,9 @@
     "proof::trace::follow_effect": "rust/crates/sim/src/trace.rs",
     "proof::link::missed": "rust/crates/sim/src/link.rs",
     "proof::trace::power_effect": "rust/crates/sim/src/trace.rs",
-    "proof::trace::restart_effect": "rust/crates/sim/src/trace.rs"
+    "proof::trace::restart_effect": "rust/crates/sim/src/trace.rs",
+    "proof::clock_step::wake_boundary": "rust/crates/sim/src/clock/step.rs",
+    "proof::Duration::as_nanos": "verification/verus/sim_values/proof.rs"
   },
   "controls": {
     "sim_new": {
@@ -597,6 +599,57 @@
         {
           "file": "rust/crates/sim/src/trace.rs",
           "function": "restart_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_wake_boundary": {
+      "defect": "Rewinds virtual time on a stale target.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "{ target } else { now };",
+          "replace": "{ target } else { target };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "wake_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_wake_seat": {
+      "defect": "Keeps every sleeper whose deadline equals the new clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "find": "(through, u64::MAX)",
+          "replace": "(through, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/clock/step.rs",
+          "function": "wake_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_nanos": {
+      "defect": "Reads microseconds instead of nanoseconds.",
+      "mutate": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "find": "{ self.0 }",
+          "replace": "{ self.0 / 1000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sim_values/proof.rs",
+          "function": "as_nanos",
           "category": "postcondition not satisfied"
         }
       ]
