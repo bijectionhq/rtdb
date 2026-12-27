@@ -7,17 +7,20 @@
 //! and may deliver only for a count within the true time left ([`hop_allowance`]). No host wall clock is an input:
 //! X-19 is not a premise of the hop's judgement, which rests on the wire carrying the origin's witness.
 //!
-//! The arithmetic is Logkeeper's (`logkeeper_law::{RelayWitness, rate_max_elapsed_us, counted_within_us}`); this
-//! module only fixes the rate X-5 admits and converts units.
+//! The judgement of one witness and the arithmetic of rates are Logkeeper's (`logkeeper_law::{judge_witness,
+//! rate_max_elapsed_us, counted_within_us}`). RTDB owns the witness that crosses a hop, the rate X-5 admits and the units.
 
 #[path = "relay_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relay_step;
+#[path = "relay_witness.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relay_witness;
 use relay_step as step;
 
 use std::time::Duration;
 
-pub use logkeeper_law::RelayWitness;
+pub use relay_witness::RelayWitness;
 
 fn micros_up(counted: Duration) -> u64 {
     step::counted_us(counted.as_secs(), counted.subsec_nanos())
@@ -43,7 +46,7 @@ pub fn counted_within(true_us: u64) -> Option<Duration> {
 }
 
 /// The one hop judgement: `witness` carried forward by what `counted` since the hop's anchor can stand for, judged by
-/// Logkeeper's rule ([`RelayWitness::judge`]), and the count the hop may still deliver for. `None` unless the verdict
+/// [`RelayWitness::judge`], and the count the hop may still deliver for. `None` unless the verdict
 /// is `NotYet` (`Relay.relay_notYet_sound`): a past, undetermined or unreadable judgement delivers nothing.
 pub fn hop_allowance(witness: &RelayWitness, counted: Duration) -> Option<Duration> {
     let remaining = witness.left_us(elapsed_bound_us(counted)?)?;

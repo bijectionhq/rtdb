@@ -7,7 +7,27 @@
 
 #[doc(hidden)]
 pub use fault_sites;
-pub use fault_sites::{Config as BuggifyConfig, Guard as BuggifyGuard, PPM as BUGGIFY_PPM_SCALE, Stats as BuggifyReport, Totals as BuggifySweepStats};
+pub use fault_sites::{Config as BuggifyConfig, Guard as BuggifyGuard, PPM as BUGGIFY_PPM_SCALE, Stats as BuggifyReport};
+use std::sync::{Mutex, PoisonError};
+
+/// What the sites of many runs did. Several threads add to it.
+#[derive(Debug, Default)]
+pub struct BuggifySweepStats(Mutex<BuggifyReport>);
+
+impl BuggifySweepStats {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn merge(&self, run: &BuggifyReport) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).merge(run);
+    }
+
+    /// The counts so far, with a zero for each site of the program that no run reached.
+    pub fn stats(&self) -> BuggifyReport {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone().with_known()
+    }
+}
 
 /// Whether this build has fault sites.
 pub const fn is_compiled() -> bool {

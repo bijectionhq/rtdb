@@ -32587,7 +32587,13 @@
         "rtdb_effects::relay::relay_step::positive": "rust/crates/effects/src/relay_step.rs",
         "rtdb_effects::relay::relay_step::rounded_numerator": "rust/crates/effects/src/relay_step.rs",
         "rtdb_effects::relay::relay_step::total_us": "rust/crates/effects/src/relay_step.rs",
-        "rtdb_effects::relay::relay_step::whole_us": "rust/crates/effects/src/relay_step.rs"
+        "rtdb_effects::relay::relay_step::whole_us": "rust/crates/effects/src/relay_step.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::capped": "rust/crates/effects/src/relay_witness.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::credential_margin_us": "rust/crates/effects/src/relay_witness.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::judge": "rust/crates/effects/src/relay_witness.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::left_us": "rust/crates/effects/src/relay_witness.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::meet": "rust/crates/effects/src/relay_witness.rs",
+        "rtdb_effects::relay::relay_witness::RelayWitness::release_margin_us": "rust/crates/effects/src/relay_witness.rs"
       },
       "controls": {
         "a_completion_starts_unrequested_work": {
