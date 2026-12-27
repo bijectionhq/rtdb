@@ -1,7 +1,7 @@
 //! Typed Data refusal choices before protobuf encoding.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, ConflictKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal};
+use rtdb_value::error::{BusyKind, ConflictKind, ForbiddenKind, Kind, LimitKind, NotFoundKind, Overload, RouteRefusal, UnavailableKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -350,9 +350,106 @@ pub(super) fn missing_leaf(missing: NotFoundKind, detail: Option<public::Detail>
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum IncorrectLeaf {
+    MemberIpv4, PublicationWrongDatabase, FounderAuthorityIntegrity, NotAFounder, Query,
+}
+
+/// Admission diagnostics take precedence over query-specific errors.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is MemberIpv4 <==> detail == Some(public::MEMBER_IPV4),
+    out is PublicationWrongDatabase <==> detail == Some(public::PUBLICATION_WRONG_DATABASE),
+    out is FounderAuthorityIntegrity <==> detail == Some(public::FOUNDER_AUTHORITY_INTEGRITY),
+    out is NotAFounder <==> detail == Some(public::NOT_A_FOUNDER),
+))]
+pub(super) fn incorrect_leaf(detail: Option<public::Detail>) -> IncorrectLeaf {
+    match detail {
+        Some(public::MEMBER_IPV4) => IncorrectLeaf::MemberIpv4,
+        Some(public::PUBLICATION_WRONG_DATABASE) => IncorrectLeaf::PublicationWrongDatabase,
+        Some(public::FOUNDER_AUTHORITY_INTEGRITY) => IncorrectLeaf::FounderAuthorityIntegrity,
+        Some(public::NOT_A_FOUNDER) => IncorrectLeaf::NotAFounder,
+        _ => IncorrectLeaf::Query,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ForbiddenLeaf {
+    FenceEnrolledCellMove, NoStableActor, ConfigurationDrift, GrantRootRotationNotAuthorized,
+    ProtectedRowUnreadable, ConstraintAboveWriter, Unauthorized, Forbidden,
+}
+
+/// Only an authentication or permission failure without a more specific cause can report grant roots.
+/// A claimed id is indistinguishable from an out-of-scope target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(ForbiddenLeaf::FenceEnrolledCellMove) <==> detail == Some(public::FENCE_ENROLLED_CELL_MOVE),
+    out == Some(ForbiddenLeaf::NoStableActor) <==> detail == Some(public::NO_STABLE_ACTOR),
+    out == Some(ForbiddenLeaf::ConfigurationDrift) <==> detail == Some(public::CONFIGURATION_DRIFT),
+    out == Some(ForbiddenLeaf::GrantRootRotationNotAuthorized) <==> detail == Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED),
+    out == Some(ForbiddenLeaf::ProtectedRowUnreadable) <==> detail == Some(public::PROTECTED_ROW_UNREADABLE),
+    out == Some(ForbiddenLeaf::ConstraintAboveWriter) <==> detail == Some(public::CONSTRAINT_ABOVE_WRITER),
+    out == Some(ForbiddenLeaf::Unauthorized) <==> ((kind is PermissionDenied || kind is AuthenticationFailed)
+        && (detail is None || detail == Some(public::NOT_OWNER))),
+    out == Some(ForbiddenLeaf::Forbidden) <==> (detail == Some(public::OUT_OF_SCOPE) || detail == Some(public::ID_TAKEN)),
+))]
+pub(super) fn forbidden_leaf(kind: ForbiddenKind, detail: Option<public::Detail>) -> Option<ForbiddenLeaf> {
+    Some(match detail {
+        Some(public::FENCE_ENROLLED_CELL_MOVE) => ForbiddenLeaf::FenceEnrolledCellMove,
+        Some(public::NO_STABLE_ACTOR) => ForbiddenLeaf::NoStableActor,
+        Some(public::CONFIGURATION_DRIFT) => ForbiddenLeaf::ConfigurationDrift,
+        Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED) => ForbiddenLeaf::GrantRootRotationNotAuthorized,
+        Some(public::PROTECTED_ROW_UNREADABLE) => ForbiddenLeaf::ProtectedRowUnreadable,
+        Some(public::CONSTRAINT_ABOVE_WRITER) => ForbiddenLeaf::ConstraintAboveWriter,
+        None | Some(public::NOT_OWNER) if matches!(kind, ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) =>
+            ForbiddenLeaf::Unauthorized,
+        Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Forbidden,
+        _ => return None,
+    })
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Availability {
+    KeyMissing, ReplicationDiffers, VectorUncalibrated,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(Availability::KeyMissing) <==> *kind == Kind::Unavailable(UnavailableKind::KeyMissing),
+    out == Some(Availability::ReplicationDiffers) <==> *kind == Kind::Unavailable(UnavailableKind::ReplicationDiffers),
+    out == Some(Availability::VectorUncalibrated) <==> *kind == Kind::Unavailable(UnavailableKind::VectorUncalibrated),
+))]
+pub(super) fn availability(kind: &Kind) -> Option<Availability> {
+    match kind {
+        Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::KeyMissing),
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Some(Availability::ReplicationDiffers),
+        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Some(Availability::VectorUncalibrated),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_credential_failures_can_name_a_grant_root() {
+        for kind in [ForbiddenKind::AuthenticationFailed, ForbiddenKind::PermissionDenied] {
+            assert!(matches!(forbidden_leaf(kind, None), Some(ForbiddenLeaf::Unauthorized)));
+            assert!(matches!(forbidden_leaf(kind, Some(public::NOT_OWNER)), Some(ForbiddenLeaf::Unauthorized)));
+            assert!(matches!(forbidden_leaf(kind, Some(public::ID_TAKEN)), Some(ForbiddenLeaf::Forbidden)));
+            assert!(matches!(forbidden_leaf(kind, Some(public::OUT_OF_SCOPE)), Some(ForbiddenLeaf::Forbidden)));
+            assert!(matches!(forbidden_leaf(kind, Some(public::NO_STABLE_ACTOR)), Some(ForbiddenLeaf::NoStableActor)));
+        }
+        assert!(forbidden_leaf(ForbiddenKind::NoMatchingRule, None).is_none());
+        assert!(forbidden_leaf(ForbiddenKind::NoMatchingRule, Some(public::NOT_OWNER)).is_none());
+    }
+
+    #[test]
+    fn specific_diagnostics_leave_other_requests_to_their_family() {
+        assert!(matches!(incorrect_leaf(Some(public::NOT_A_FOUNDER)), IncorrectLeaf::NotAFounder));
+        assert!(matches!(incorrect_leaf(Some(public::INVALID_PREDICATE)), IncorrectLeaf::Query));
+        assert!(matches!(availability(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)), Some(Availability::VectorUncalibrated)));
+        assert!(availability(&Kind::Unavailable(UnavailableKind::Stopping)).is_none());
+        assert!(availability(&Kind::Busy(BusyKind::Busy)).is_none());
+    }
 
     #[test]
     fn public_details_and_family_facts_keep_their_precedence() {

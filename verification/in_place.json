@@ -242,9 +242,12 @@
         "rtdb_adapter_api::status::received::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
         "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::availability": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::forbidden_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::incorrect_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -499,6 +502,27 @@
           "find": "if matches!(kind, Kind::Unsupported(_)) { Some(name) }",
           "replace": "if !matches!(kind, Kind::Unsupported(_)) { Some(name) }",
           "defect": "Expose a diagnostic code as a missing feature on an ordinary refusal."
+        },
+        "adapter_missing_key_as_replication": {
+          "function": "rtdb_adapter_api::status::refusal_step::availability",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::KeyMissing),",
+          "replace": "Kind::Unavailable(UnavailableKind::KeyMissing) => Some(Availability::ReplicationDiffers),",
+          "defect": "Report a missing key as a replication policy mismatch."
+        },
+        "adapter_discloses_claimed_id": {
+          "function": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Forbidden,",
+          "replace": "Some(public::OUT_OF_SCOPE | public::ID_TAKEN) => ForbiddenLeaf::Unauthorized,",
+          "defect": "Expose grant root information on a concealed target."
+        },
+        "adapter_founder_as_query": {
+          "function": "rtdb_adapter_api::status::refusal_step::incorrect_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::NotAFounder,",
+          "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query,",
+          "defect": "Let a founder refusal fall through to query handling."
         },
         "adapter_page_limit": {
           "function": "rtdb_adapter_api::status::refusal_step::limit",

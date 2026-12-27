@@ -5,7 +5,7 @@ use rtdb_domain::pool::need::{PoolNeed, PoolWork};
 use rtdb_history::history_pin::{earliest_until, latest_until};
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, HeldScope, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Remedy, RouteRefusal, UnavailableKind,
+    InterruptedKind, Remedy, RouteRefusal,
 };
 use rtdb_wire::error_codec::table::{self, RemedyForm};
 
@@ -78,7 +78,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     Some(match error.kind {
         Kind::Conflict(ref kind) => return conflict_refusal(error, kind),
         Kind::Incorrect(_) => incorrect_refusal(error),
-        Kind::Forbidden(_) => return forbidden_refusal(error),
+        Kind::Forbidden(kind) => return forbidden_refusal(error, kind),
         Kind::NotFound(missing) => return missing_refusal(error, missing),
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
@@ -172,12 +172,13 @@ fn administration_conflict(error: &Anomaly, leaf: refusal_step::AdministrationCo
 }
 
 fn incorrect_refusal(error: &Anomaly) -> Reason {
-    match error.code.detail {
-        Some(public::MEMBER_IPV4) => Reason::MemberIpv4(Empty {}),
-        Some(public::PUBLICATION_WRONG_DATABASE) => Reason::PublicationWrongDatabase(Empty {}),
-        Some(public::FOUNDER_AUTHORITY_INTEGRITY) => Reason::FounderAuthorityIntegrity(Empty {}),
-        Some(public::NOT_A_FOUNDER) => Reason::NotAFounder(Empty {}),
-        _ => query_refusal(error),
+    use refusal_step::IncorrectLeaf;
+    match refusal_step::incorrect_leaf(error.code.detail) {
+        IncorrectLeaf::MemberIpv4 => Reason::MemberIpv4(Empty {}),
+        IncorrectLeaf::PublicationWrongDatabase => Reason::PublicationWrongDatabase(Empty {}),
+        IncorrectLeaf::FounderAuthorityIntegrity => Reason::FounderAuthorityIntegrity(Empty {}),
+        IncorrectLeaf::NotAFounder => Reason::NotAFounder(Empty {}),
+        IncorrectLeaf::Query => query_refusal(error),
     }
 }
 
@@ -205,26 +206,17 @@ fn bound_refusal(error: &Anomaly) -> Reason {
     }
 }
 
-fn forbidden_refusal(error: &Anomaly) -> Option<Reason> {
-    Some(match error.code.detail {
-        Some(public::FENCE_ENROLLED_CELL_MOVE) => Reason::FenceEnrolledCellMove(Empty {}),
-        Some(public::NO_STABLE_ACTOR) => Reason::NoStableActor(Empty {}),
-        Some(public::CONFIGURATION_DRIFT) => Reason::ConfigurationDrift(Empty {}),
-        Some(public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED) => Reason::GrantRootRotationNotAuthorized(Empty {}),
-        Some(public::PROTECTED_ROW_UNREADABLE) => Reason::ProtectedRowUnreadable(Empty {}),
-        Some(public::CONSTRAINT_ABOVE_WRITER) => Reason::ConstraintAboveWriter(Empty {}),
-        _ => return authority_refusal(error),
-    })
-}
-
-fn authority_refusal(error: &Anomaly) -> Option<Reason> {
-    Some(match error.kind {
-        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed)
-            if matches!(error.code.detail, None | Some(public::NOT_OWNER)) => unauthorized(error),
-        // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
-        // lifecycle service judges.
-        _ if matches!(error.code.detail, Some(public::OUT_OF_SCOPE | public::ID_TAKEN)) => Reason::Forbidden(Empty {}),
-        _ => return None,
+fn forbidden_refusal(error: &Anomaly, kind: ForbiddenKind) -> Option<Reason> {
+    use refusal_step::ForbiddenLeaf;
+    Some(match refusal_step::forbidden_leaf(kind, error.code.detail)? {
+        ForbiddenLeaf::FenceEnrolledCellMove => Reason::FenceEnrolledCellMove(Empty {}),
+        ForbiddenLeaf::NoStableActor => Reason::NoStableActor(Empty {}),
+        ForbiddenLeaf::ConfigurationDrift => Reason::ConfigurationDrift(Empty {}),
+        ForbiddenLeaf::GrantRootRotationNotAuthorized => Reason::GrantRootRotationNotAuthorized(Empty {}),
+        ForbiddenLeaf::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(Empty {}),
+        ForbiddenLeaf::ConstraintAboveWriter => Reason::ConstraintAboveWriter(Empty {}),
+        ForbiddenLeaf::Unauthorized => unauthorized(error),
+        ForbiddenLeaf::Forbidden => Reason::Forbidden(Empty {}),
     })
 }
 
@@ -245,13 +237,13 @@ fn missing_refusal(error: &Anomaly, missing: NotFoundKind) -> Option<Reason> {
 }
 
 fn availability_refusal(error: &Anomaly) -> Option<Reason> {
-    Some(match error.kind {
-        Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
-        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => Reason::ReplicationDiffers(Empty {}),
-        Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
+    use refusal_step::Availability;
+    Some(match refusal_step::availability(&error.kind)? {
+        Availability::KeyMissing => Reason::KeyMissing(Empty {}),
+        Availability::ReplicationDiffers => Reason::ReplicationDiffers(Empty {}),
+        Availability::VectorUncalibrated => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
-        _ => return None,
     })
 }
 
@@ -460,7 +452,7 @@ fn request_fallback(error: &Anomaly, request: refusal_step::RequestFallback) -> 
 mod tests {
     use super::*;
     use rtdb_wire::error::v1::OverloadDimension;
-    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, UnsupportedKind};
+    use rtdb_value::error::{Code, HeldSuspension, MovedHead, Overload, UnavailableKind, UnsupportedKind};
 
     #[test]
     fn terminal_publication_conflicts_keep_the_deciding_position() {
