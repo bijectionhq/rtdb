@@ -20,6 +20,14 @@ theorem link_delimited (n : Nat) : delimited n = (BatchLength.field n : Int) := 
   simp only [delimited, BatchLength.field, link_length]
   omega
 
+theorem link_refusal_bytes (code details : Nat) :
+    refusal_bytes (BatchLength.width code) (BatchLength.width details) details =
+      (BatchLength.refusal code details : Int) := by
+  simp only [refusal_bytes, BatchLength.refusal, BatchLength.number, BatchLength.field]
+  omega
+
+#print axioms link_refusal_bytes
+
 theorem link_origin_size (b : BatchLength.Batch) :
     origin_size b.key (BatchLength.width b.key) (BatchLength.width b.position) (BatchLength.width b.time) b.answer =
       (BatchLength.receipt b : Int) := by

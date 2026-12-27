@@ -78,6 +78,16 @@ def field (n : Nat) : Nat := 1 + width n + n
 /-- A varint field of encoded value `v`. -/
 def number (v : Nat) : Nat := 1 + width v
 
+/-- The inner refusal carries a numeric code and a delimited details field. -/
+def refusal (code details : Nat) : Nat := number code + field details
+
+theorem refusal_bounds (code details : Nat) :
+    details + 4 ≤ refusal code details ∧ refusal code details ≤ details + 22 := by
+  have hc := width_bounds code
+  have hd := width_bounds details
+  unfold refusal number field
+  omega
+
 theorem field_bounds (n : Nat) : n + 2 ≤ field n ∧ field n ≤ n + 11 := by
   have h := width_bounds n
   unfold field

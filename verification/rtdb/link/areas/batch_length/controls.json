@@ -21,6 +21,13 @@
     "theorem": "link_delimited"
   },
   {
+    "name": "a_refusal_omits_the_details_tag",
+    "file": "rust/crates/tx/src/transact/answer_writer.rs",
+    "find": "2 + code_width + length_width + details",
+    "replace": "1 + code_width + length_width + details",
+    "theorem": "link_refusal_bytes"
+  },
+  {
     "name": "an_origin_drops_a_fixed_byte",
     "file": "rust/crates/tx/src/transact/recorded.rs",
     "find": "key + 23 + key_width",

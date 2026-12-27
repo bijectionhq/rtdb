@@ -14,6 +14,11 @@ use {super::answer, vstd::prelude::*};
 
 #[cfg(all(verus_keep_ghost, tx_area))]
 verus! {
+// lean-link: batch_length = RTDB.Writer.BatchLength.refusal
+pub(super) open spec fn refusal_bytes(code_width: nat, length_width: nat, details: nat) -> int {
+    (2 + code_width + length_width + details) as int
+}
+
 spec fn framed(n: int) -> int {
     1 + varint::bytes(n as u64).len() + n
 }
@@ -52,6 +57,8 @@ fn header(out: &mut Vec<u8>, tag: u8, len: usize) {
 #[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
     out.is_some() == (recorded::number(8, code as u64).len() + framed(len as int) <= usize::MAX),
     out matches Some(n) ==> n == recorded::number(8, code as u64).len() + framed(len as int),
+    out.is_some() == (refusal_bytes(varint::bytes(code as u64).len(), varint::bytes(len as u64).len(), len as nat) <= usize::MAX),
+    out matches Some(n) ==> n == refusal_bytes(varint::bytes(code as u64).len(), varint::bytes(len as u64).len(), len as nat),
 ))]
 fn refusal_size(code: i32, len: usize) -> Option<usize> {
     let code_size = 1 + varint::encoded_len(code as u64);
