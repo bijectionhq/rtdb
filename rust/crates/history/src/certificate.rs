@@ -1818,6 +1818,12 @@ mod tests {
     fn the_seal_of_an_embedded_segment_bounds_no_version() {
         let signer = Signer::from_seed(&[11u8; 32]);
         let genesis = local_genesis(7, &signer);
+        assert!(matches!(
+            crate::writer_evidence::WriterSegment::decode(
+                genesis.db.db.0.to_be_bytes(), genesis.id().0.to_be_bytes(), &genesis.bytes(),
+            ),
+            Err(Invalid::Downgrade),
+        ));
         let at = Lsn(9);
         let header = local_header(genesis.id(), at, 9, 0, LocalPlace::Decision(DecisionKind::Submit));
         let frame = seal_frame(&genesis, &signer, at, header);

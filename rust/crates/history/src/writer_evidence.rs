@@ -102,6 +102,9 @@ impl WriterSegment {
     /// Check only shape and identity. Use [`Self::decode_history`] to authenticate the writer.
     pub(super) fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
+        // WriterSegment opens hosted receipts. Local decisions use SealedFrame
+        // and must establish the kind of decision before naming a version.
+        if crate::frame_header::is_local_cell(&genesis.db.cell) { return Err(Invalid::Downgrade); }
         let replication = segment_replication(&genesis)?;
         if !crate::frame_header::commitment::segment_identity_matches(
             &genesis.id().0.to_be_bytes(), &segment, &genesis.db.db.0.to_be_bytes(), &database,
@@ -173,6 +176,7 @@ impl WriterSegment {
             self.0.id().0, batch.seal.segment_id().0, header, index, siblings, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
                 let header = FrameHeader::decode(bytes).ok()?;
+                if matches!(header, FrameHeader::Local(_)) { return None; }
                 let canonical = header.encode().ok()?;
                 let opening = FrameOpening { header, record_leaf };
                 let at = opening.batch_position(&self.0, seal, index).map(|p| p.0);

@@ -103,6 +103,7 @@ impl Frame<'_> {
                 }
                 restore
             }
+            FrameHeader::Local(_) => return Err(Invalid::Downgrade),
             FrameHeader::Extension { .. } => return Err(Invalid::Malformed),
         };
         let matches = match requested {
