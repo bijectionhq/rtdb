@@ -23,7 +23,7 @@ use record_protection_step::Evidence;
 #[derive(Clone)]
 pub struct DomainRecordKeys {
     store: Arc<UnitStore>,
-    keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+    keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
@@ -31,7 +31,7 @@ impl DomainRecordKeys {
     /// The record keys of the databases whose birth records `store` holds, sealed under `keyrings`; an opening that
     /// disagrees with its frame is counted in `incidents`.
     pub fn new(
-        store: Arc<UnitStore>, keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+        store: Arc<UnitStore>, keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>,
         incidents: Arc<dyn rtdb_observe::IncidentSink>,
     ) -> Self {
         Self { store, keyrings, incidents }
@@ -303,7 +303,7 @@ mod tests {
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
+        let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
@@ -362,7 +362,7 @@ mod tests {
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
+        let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let protection = Arc::new(LogRecordProtection {
@@ -478,7 +478,7 @@ mod tests {
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let store = Arc::new(rtdb_unit_store::memory::units());
         let protection = LogRecordProtection {
-            keys: RecordKeys::new(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)), LineageId([2; 16]), db),
+            keys: RecordKeys::new(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages)), LineageId([2; 16]), db),
             incidents: incidents.clone(),
             store: Arc::clone(&store),
         };

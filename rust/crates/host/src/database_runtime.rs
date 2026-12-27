@@ -7,7 +7,7 @@ use rtdb_fold_persisted::HeadExtension;
 use rtdb_history::{admission::SchemaInventory, frame_facts::FrameFacts};
 use rtdb_keys::StorageDomain;
 use rtdb_store::register::{Cell, NodeId, Pool};
-use rtdb_unit_store::keyrings::LeaseClock;
+use rtdb_keys::keyrings::LeaseClock;
 use rtdb_value::error::Result;
 use rtdb_writer::{OpenerInterpreters, PoolPorts};
 

@@ -14,6 +14,7 @@ pub mod compartment;
 mod contract;
 pub mod database_keys;
 pub mod database_secret;
+pub mod due_signing;
 pub mod family_head;
 #[cfg(any(test, feature = "test-support"))]
 pub mod faulty;
@@ -30,8 +31,10 @@ pub mod keystore;
 pub mod lineage;
 pub mod memory;
 pub mod names;
+mod pool_keys;
 pub mod pool_lineage;
 pub mod service;
+pub mod session_state;
 pub mod tokens;
 
 pub use bucket::{

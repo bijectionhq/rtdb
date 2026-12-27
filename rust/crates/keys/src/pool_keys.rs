@@ -134,5 +134,5 @@ pub(crate) mod test_support {
         }
     }
 
-    pub(crate) fn runtime() -> KeyRuntime { rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()) }
+    pub(crate) fn runtime() -> KeyRuntime { crate::keyrings::key_runtime(&rtdb_effects::system::effects()) }
 }

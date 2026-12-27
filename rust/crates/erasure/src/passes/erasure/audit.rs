@@ -10,7 +10,7 @@ use rtdb_format::derived::OwnerView;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::keyrings::PublicationKeys;
+use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::UnreadRow};
 use sha2::{Digest, Sha256};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis, id::TableRef, unit_evidence::{of_rows, settles}}};

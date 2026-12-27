@@ -6063,7 +6063,6 @@ dependencies = [
  "rtdb-scratch",
  "rtdb-seal",
  "rtdb-store",
- "rtdb-trust",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

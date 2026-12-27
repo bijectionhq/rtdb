@@ -1526,7 +1526,7 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
 /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
 async fn a_child_whose_key_leases_end_before_its_mark_lease()
     -> (HostedCell, Attachment, Attachment) {
-    use rtdb_unit_store::keyrings::L_KEY;
+    use rtdb_keys::keyrings::L_KEY;
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
     cell.create(parent_id).await;
@@ -1568,7 +1568,7 @@ async fn opened_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>> 
 
 #[tokio::test]
 async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_parent_erased_and_punctured_as_absent() {
-    use rtdb_unit_store::keyrings::L_KEY;
+    use rtdb_keys::keyrings::L_KEY;
     let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease().await;
     let cancellation = CancellationToken::new();
     cell.pass_writes();

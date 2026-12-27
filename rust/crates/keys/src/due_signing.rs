@@ -1,11 +1,12 @@
+//! The due-signing key generations of one pool. The host makes the signer of a generation from its key.
+
 use std::sync::Arc;
 
-use keyhome::{KeyRuntime, Kms, Result};
+use keyhome::{Key32, KeyRuntime, Kms, Result};
 use logkeeper_proto::Bucket;
-use rtdb_trust::capability::PoolSigner;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
-use super::pool_keys::{PoolKeyPurpose, PoolKeys};
+use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
 
 static DUE_SIGNING: PoolKeyPurpose = PoolKeyPurpose {
     name: "due-signing",
@@ -27,24 +28,22 @@ impl DueSigningKeys {
     }
 
     /// Stages a key in both buckets before its public key can be published.
-    pub async fn stage(&self, version: u64) -> Result<PoolSigner> {
-        let key = self.keys.stage(version).await?;
-        Ok(PoolSigner::new(version, key.as_bytes()))
+    pub async fn stage(&self, version: u64) -> Result<Key32> {
+        self.keys.stage(version).await
     }
 
-    pub async fn open(&self, version: u64) -> Result<PoolSigner> {
-        let key = self.keys.open(version).await?;
-        Ok(PoolSigner::new(version, key.as_bytes()))
+    pub async fn open(&self, version: u64) -> Result<Key32> {
+        self.keys.open(version).await
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Change, Error, Key32};
+    use keyhome::{Change, Error};
     use logkeeper_proto::Objects as _;
 
     use super::*;
-    use crate::crypt::pool_keys::test_support::{TestCustody, runtime};
+    use crate::pool_keys::test_support::{TestCustody, runtime};
 
     fn keys(at: &TestCustody) -> DueSigningKeys {
         DueSigningKeys::new(&at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime())
@@ -55,10 +54,10 @@ mod tests {
         let at = TestCustody::new();
         let (first, second) = (keys(&at), keys(&at));
         let (a, b) = tokio::join!(first.stage(1), second.stage(1));
-        let slot = a.unwrap().slot();
-        assert_eq!(b.unwrap().slot(), slot);
-        assert_eq!(keys(&at).open(1).await.unwrap().slot(), slot);
-        assert_ne!(keys(&at).stage(2).await.unwrap().slot().key(), slot.key());
+        let key = a.unwrap();
+        assert_eq!(b.unwrap().as_bytes(), key.as_bytes());
+        assert_eq!(keys(&at).open(1).await.unwrap().as_bytes(), key.as_bytes());
+        assert_ne!(keys(&at).stage(2).await.unwrap().as_bytes(), key.as_bytes());
         let path = "keys/domain/due-signing/v1/cell/pool/1";
         let stored = at.primary.get(path).await.unwrap().unwrap().0;
         assert_eq!(at.replica.get(path).await.unwrap().unwrap().0, stored);

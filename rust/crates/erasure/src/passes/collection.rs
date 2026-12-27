@@ -41,7 +41,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_
 use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
-use rtdb_unit_store::keyrings::{KeptRing, KeyringRegions, Unnamed};
+use rtdb_keys::keyrings::{KeptRing, KeyringRegions, Unnamed};
 use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};

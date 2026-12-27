@@ -14,7 +14,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AncestorMarks {
-    /// As this node read it within [`L_KEY`](rtdb_unit_store::keyrings::L_KEY): a writer's own reading of the chain, which clears no answer.
+    /// As this node read it within [`L_KEY`](rtdb_keys::keyrings::L_KEY): a writer's own reading of the chain, which clears no answer.
     Leased,
     /// Afresh: what clears an answer, a flush cut's and a root's, so no object written holds a version an acknowledged erase
     /// hides, and a pass a due item drives, which nothing re-arms if it misses the masking it was armed for.

@@ -45,7 +45,6 @@ pub use rtdb_blob::{
 };
 pub use object_store::{SealedPages, StoredUnit};
 
-pub use rtdb_keys::keyrings;
 pub mod record_payload;
 mod remembered_rows;
 pub mod unit;

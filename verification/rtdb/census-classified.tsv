@@ -38484,18 +38484,18 @@ rust/crates/unit-store/src/collection_kind.rs	on_disposal	shell	returns the disp
 rust/crates/unit-store/src/collection_kind.rs	pool	shell	builds the directory of a single pool
 rust/crates/unit-store/src/collection_kind.rs	read	shell	slices the key at checked component boundaries and parses the declared kind and canonical UUID
 rust/crates/unit-store/src/collection_kind.rs	require_removable	shell	applies the declared disposal rule to collection deletions and formats unsupported errors
-rust/crates/unit-store/src/crypt/due_signing.rs	new	shell	gives the due-signing purpose to the pool keys
-rust/crates/unit-store/src/crypt/due_signing.rs	open	shell	opens the key and builds its signer
-rust/crates/unit-store/src/crypt/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (unit-store/src/crypt/pool_keys.rs)
-rust/crates/unit-store/src/crypt/pool_keys.rs	context	shell	joins the wrapping context and the whole object path
-rust/crates/unit-store/src/crypt/pool_keys.rs	home	shell	opens the key home of the domain once
-rust/crates/unit-store/src/crypt/pool_keys.rs	new	shell	keeps the clients and the directory of the pool
-rust/crates/unit-store/src/crypt/pool_keys.rs	open	shell	reads the key home; nothing there is a missing key
-rust/crates/unit-store/src/crypt/pool_keys.rs	stage	shell	keeps or creates the generation through the key home; pool_keys_step::own_key decides whose key it is
-rust/crates/unit-store/src/crypt/pool_keys.rs	unwrap	shell	asks the KMS for the key; pool_keys_step::key_start decides where it begins
-rust/crates/unit-store/src/crypt/session_state.rs	new	shell	passes the purpose, the names and the buckets to the pool keys
-rust/crates/unit-store/src/crypt/session_state.rs	open	shell	passes the id to the pool keys
-rust/crates/unit-store/src/crypt/session_state.rs	stage	shell	passes the id to the pool keys; open callees: stage (unit-store/src/crypt/pool_keys.rs)
+rust/crates/keys/src/due_signing.rs	new	shell	gives the due-signing purpose to the pool keys
+rust/crates/keys/src/due_signing.rs	open	shell	opens the key and builds its signer
+rust/crates/keys/src/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (keys/src/pool_keys.rs)
+rust/crates/keys/src/pool_keys.rs	context	shell	joins the wrapping context and the whole object path
+rust/crates/keys/src/pool_keys.rs	home	shell	opens the key home of the domain once
+rust/crates/keys/src/pool_keys.rs	new	shell	keeps the clients and the directory of the pool
+rust/crates/keys/src/pool_keys.rs	open	shell	reads the key home; nothing there is a missing key
+rust/crates/keys/src/pool_keys.rs	stage	shell	keeps or creates the generation through the key home; pool_keys_step::own_key decides whose key it is
+rust/crates/keys/src/pool_keys.rs	unwrap	shell	asks the KMS for the key; pool_keys_step::key_start decides where it begins
+rust/crates/keys/src/session_state.rs	new	shell	passes the purpose, the names and the buckets to the pool keys
+rust/crates/keys/src/session_state.rs	open	shell	passes the id to the pool keys
+rust/crates/keys/src/session_state.rs	stage	shell	passes the id to the pool keys; open callees: stage (keys/src/pool_keys.rs)
 rust/crates/unit-store/src/crypt/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
 rust/crates/unit-store/src/crypt/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
 rust/crates/unit-store/src/crypt/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.

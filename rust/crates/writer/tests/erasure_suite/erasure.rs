@@ -726,7 +726,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let (entry, subjects) = erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
     let mask = erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects);
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
-    let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
+    let keys = Arc::new(rtdb_keys::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
     let raw: Arc<UnitStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
@@ -1236,7 +1236,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 
 #[tokio::test]
 async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
-    use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+    use rtdb_keys::keyrings::{LeafPuncture, ObjectErasure};
     use rtdb_value::error::{FaultKind, Kind};
 
     let (cell, writer, data) = one_row_of_many_erased().await;
@@ -1261,7 +1261,7 @@ async fn the_audit_finds_erased_data_after_its_routing_metadata_is_punctured() {
 
 #[tokio::test]
 async fn only_the_issuers_scope_follows_the_successor() {
-    use rtdb_unit_store::keyrings::KeyringRead;
+    use rtdb_keys::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let lineage = [*DATABASE.as_bytes()];
@@ -1297,7 +1297,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
 
 #[tokio::test]
 async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_a_pass_patches_it() {
-    use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+    use rtdb_keys::keyrings::{LeafPuncture, ObjectErasure};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1508,7 +1508,7 @@ async fn fork_in_the_middle_of_a_pass(
 
     let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     if !found.is_empty() {
-        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
+        let keys = Arc::new(rtdb_keys::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
         let raw: Arc<UnitStore> = cell.store.clone();
         let sealing = cell.storage.units().sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
         let records = rtdb_erasure::progress::EraseProgressRecords::new(sealing.as_ref(), "test");
@@ -1891,7 +1891,7 @@ impl Bucket for ServingOutage {
 /// erase job wait instead, and the erase settles once both regions answer.
 #[tokio::test]
 async fn an_outage_over_a_lagging_recovery_copy_keeps_the_patch_and_the_erase_owed_until_the_serving_region_returns() {
-    use rtdb_unit_store::keyrings::KeyringRead;
+    use rtdb_keys::keyrings::KeyringRead;
     use rtdb_value::error::{BusyKind, Kind};
     let refused = Arc::new(std::sync::Mutex::new(None));
     let primary = Arc::new(ServingOutage { inner: keyhome::MemoryKeyBucket::new("primary"), out: Default::default() });
@@ -3322,7 +3322,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
 #[tokio::test]
 async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issuer_replaced_still_opens() {
-    use rtdb_unit_store::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
+    use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -3657,7 +3657,7 @@ impl Objects for ContendingBucket {
         };
         Box::pin(async move {
             if let Some(rival) = racing {
-                use rtdb_unit_store::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
+                use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
                 self.rivalling.store(true, SeqCst);
                 let n = self.rivals.fetch_add(1, SeqCst);
                 let mut successors = Vec::new();
@@ -5633,7 +5633,7 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&db_log).await.unwrap();
 
     // Absent keyring was tombstoned in both buckets so a late writer can never create it.
-    assert_eq!(cell.storage.units().keys().settle(absent_ring).await.unwrap(), rtdb_unit_store::keyrings::KeyringRegions::Retired);
+    assert_eq!(cell.storage.units().keys().settle(absent_ring).await.unwrap(), rtdb_keys::keyrings::KeyringRegions::Retired);
     assert!(!records.claims(DATABASE).await.unwrap().contains_key(&late_absent));
     // Missing object on live keyring kept its claim so review_images fails closed with ImagesHeld::Upload.
     assert!(records.claims(DATABASE).await.unwrap().contains_key(&missing_on_live));

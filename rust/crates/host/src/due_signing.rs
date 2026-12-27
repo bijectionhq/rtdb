@@ -1,7 +1,7 @@
 //! The host's signer custody adapter over the pool's wrapped key generations.
 
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
-use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
+use rtdb_keys::due_signing::DueSigningKeys;
 use rtdb_value::error::{Anomaly, Result};
 
 #[path = "due_signing_step.rs"]
@@ -23,11 +23,11 @@ impl DueSigningCustody {
 
 impl SignerCustody for DueSigningCustody {
     async fn stage(&self, version: u64) -> Result<PoolSigner> {
-        self.keys.stage(version).await.map_err(unavailable)
+        self.keys.stage(version).await.map(|key| PoolSigner::new(version, key.as_bytes())).map_err(unavailable)
     }
 
     async fn open(&self, version: u64) -> Result<PoolSigner> {
-        self.keys.open(version).await.map_err(unavailable)
+        self.keys.open(version).await.map(|key| PoolSigner::new(version, key.as_bytes())).map_err(unavailable)
     }
 }
 

@@ -868,7 +868,8 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_keys::names::LineageId;
-    use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag, unit_store::UnitStore};
+    use rtdb_keys::keyrings::PublicationKeys;
+    use rtdb_unit_store::{publication::UploadTag, unit_store::UnitStore};
 
     use super::*;
 
@@ -1140,7 +1141,7 @@ mod tests {
 
     #[tokio::test]
     async fn two_missing_rings_do_not_starve_a_later_registered_close() {
-        use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+        use rtdb_keys::keyrings::{LeafPuncture, ObjectErasure};
         let (_, units) = sealed_store().await;
         let issuer = Uuid::from_u128(3);
         let (keys, sealing) = sealing_handle(&units, issuer).await;
@@ -1165,7 +1166,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_partial_fence_cannot_start_the_reader_wait_and_reopening_recovers_the_first_floor() {
-        use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+        use rtdb_keys::keyrings::{LeafPuncture, ObjectErasure};
         let (_raw, units) = sealed_store().await;
         let issuer = Uuid::from_u128(1);
         let (keys, sealing) = sealing_handle(&units, issuer).await;

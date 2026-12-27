@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/selection.rs",
     "rust/crates/typed/src/submit/recorded.rs",
-    "rust/crates/unit-store/src/crypt/pool_keys.rs",
+    "rust/crates/keys/src/pool_keys.rs",
     "rust/crates/log/src/seal_pack.rs"
   ],
   "flags": [
@@ -54,10 +54,10 @@
     "proof::recorded_step::in_arm": "rust/crates/typed/src/submit/recorded_step.rs",
     "proof::recorded_step::named_place": "rust/crates/typed/src/submit/recorded_step.rs",
     "proof::recorded_step::named_edit": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::pool_keys_step::has_format": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::key_start": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::envelope": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-    "proof::pool_keys_step::own_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+    "proof::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::pool_keys_step::own_key": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::seal_pack_step::opening_fits": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::stated": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::pack_admitted": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
@@ -392,14 +392,14 @@
       "defect": "Takes an envelope of another format.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "if bytes[i] != format[i] { return false; }",
           "replace": "if bytes[i] != format[i] { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "has_format",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "Reads the format as part of the key.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "{ Some(format.len()) }",
           "replace": "{ Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "key_start",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "Stores an empty envelope.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "    wrapped\n}",
           "replace": "    Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "envelope",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Uses a drawn key that no bucket kept.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "if won { Some(drawn) } else { None }\n}",
           "replace": "Some(drawn)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "own_key",
           "category": "postcondition not satisfied"
         }

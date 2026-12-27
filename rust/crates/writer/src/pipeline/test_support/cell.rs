@@ -10,7 +10,7 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use logkeeper_contract::Lsn;
 use rtdb_keys::StorageDomain;
 use rtdb_catalog::Limits;
-use rtdb_unit_store::keyrings::UnitKeyrings;
+use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_blob::{BlobStore as _, StorageRoot, memory::MemoryBlobStore, probe::Probe};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::PlaintextTier};
@@ -276,7 +276,7 @@ impl Cell {
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
-        self.lease.advance(rtdb_unit_store::keyrings::L_KEY);
+        self.lease.advance(rtdb_keys::keyrings::L_KEY);
     }
 
     fn with_secrets(

@@ -8,7 +8,7 @@ use keyhome::{Key32, KeyRuntime, Kms, Result};
 use logkeeper_proto::Bucket;
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 
-use super::pool_keys::{PoolKeyPurpose, PoolKeys};
+use crate::pool_keys::{PoolKeyPurpose, PoolKeys};
 
 static SESSION_STATE: PoolKeyPurpose = PoolKeyPurpose {
     name: "session-state",
@@ -47,7 +47,7 @@ mod tests {
     use logkeeper_proto::{Condition, Objects as _};
 
     use super::*;
-    use crate::crypt::pool_keys::test_support::{TestCustody, runtime};
+    use crate::pool_keys::test_support::{TestCustody, runtime};
 
     fn keys(at: &TestCustody) -> SessionStateKeys {
         SessionStateKeys::new(&at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime())
@@ -101,7 +101,7 @@ mod tests {
     #[tokio::test]
     async fn a_session_state_key_is_not_the_pool_s_due_signing_key() {
         let at = TestCustody::new();
-        let due = super::super::due_signing::DueSigningKeys::new(
+        let due = crate::due_signing::DueSigningKeys::new(
             &at.domain, &at.cell, &at.pool, at.primary.clone(), at.replica.clone(), at.kms.clone(), runtime(),
         );
         keys(&at).stage(1).await.unwrap();

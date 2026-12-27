@@ -67791,6 +67791,10 @@
         "rtdb_keys::lineage::lineage_step::same_lineage": "rust/crates/keys/src/lineage_step.rs",
         "rtdb_keys::memory::memory_step::refusal": "rust/crates/keys/src/memory/memory_step.rs",
         "rtdb_keys::memory::memory_step::standing": "rust/crates/keys/src/memory/memory_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::own_key": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_lineage::envelope::header": "rust/crates/keys/src/pool_lineage/envelope.rs",
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs",
         "rtdb_keys::pool_lineage::pool_lineage_step::digit": "rust/crates/keys/src/pool_lineage_step.rs",
@@ -69559,6 +69563,30 @@
           "file": "rust/crates/keys/src/database_keys/series_runs.rs",
           "find": "if !own_service || !own_series {",
           "replace": "if !own_series {"
+        },
+        "w22_c01_pool_keys_envelope": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::envelope",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "    wrapped\n}",
+          "replace": "    Vec::new()\n}"
+        },
+        "w22_c01_pool_keys_has_format": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::has_format",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "if bytes[i] != format[i] { return false; }",
+          "replace": "if bytes[i] != format[i] { return true; }"
+        },
+        "w22_c01_pool_keys_key_start": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::key_start",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "{ Some(format.len()) }",
+          "replace": "{ Some(0) }"
+        },
+        "w22_c01_pool_keys_own_key": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::own_key",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    if won { Some(drawn) } else { None }",
+          "replace": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    Some(drawn)"
         }
       }
     },
@@ -124862,10 +124890,6 @@
         "rtdb_unit_store::collection_kind::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::collection_kind::collection_kind_step::slash": "rust/crates/unit-store/src/collection_kind_step.rs",
         "rtdb_unit_store::copy_trust::stands": "rust/crates/unit-store/src/copy_trust.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::envelope": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::has_format": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::key_start": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-        "rtdb_unit_store::crypt::pool_keys::pool_keys_step::own_key": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::begun": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::is_foreign": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
         "rtdb_unit_store::crypt::token_keys::token_keys_step::may_follow": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
@@ -125794,30 +125818,6 @@
           "file": "rust/crates/unit-store/src/memory_step.rs",
           "find": "    [0x5a; 16]\n",
           "replace": "    [0; 16]\n"
-        },
-        "w22_c01_pool_keys_envelope": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::envelope",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "    wrapped\n}",
-          "replace": "    Vec::new()\n}"
-        },
-        "w22_c01_pool_keys_has_format": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::has_format",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "if bytes[i] != format[i] { return false; }",
-          "replace": "if bytes[i] != format[i] { return true; }"
-        },
-        "w22_c01_pool_keys_key_start": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::key_start",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "{ Some(format.len()) }",
-          "replace": "{ Some(0) }"
-        },
-        "w22_c01_pool_keys_own_key": {
-          "function": "rtdb_unit_store::crypt::pool_keys::pool_keys_step::own_key",
-          "file": "rust/crates/unit-store/src/crypt/pool_keys_step.rs",
-          "find": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    if won { Some(drawn) } else { None }",
-          "replace": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    Some(drawn)"
         },
         "w22_c02_scoped_path_begins_with": {
           "function": "rtdb_unit_store::scoped_path::scoped_path_step::begins_with",

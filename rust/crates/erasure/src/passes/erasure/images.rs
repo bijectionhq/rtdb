@@ -947,7 +947,7 @@ impl Collector {
             Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(self.storage.units().keys().settle(seal.ring()).await? == rtdb_unit_store::keyrings::KeyringRegions::Retired)
+        Ok(self.storage.units().keys().settle(seal.ring()).await? == rtdb_keys::keyrings::KeyringRegions::Retired)
     }
 
     /// Whether the store holds `key`. A deletion takes the recovery region's copy before the serving one.

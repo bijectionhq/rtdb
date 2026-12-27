@@ -10994,7 +10994,7 @@ impl ClosedBehind {
         use rtdb_erase_ledger::{closed_units, settled::Settled};
 
         let (store, domain, position) = (&self.cell.store, self.root.options.domain.clone(), self.erases[erase]);
-        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(
+        let keys = Arc::new(rtdb_keys::keyrings::PublicationKeys::new(
             Arc::clone(store.keys()), rtdb_keys::names::LineageId(DATABASE.into_bytes())));
         let marking = store.sealing(Arc::clone(&keys), rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(store), DATABASE, 0));
         let settled = Settled { through: position, entries: erase as u64 + 1 };

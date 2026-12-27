@@ -232,7 +232,6 @@ It is the crate's only RTDB edge outside Foundation, so clients in other reposit
 - `rtdb-identity-aws -> rtdb-net` binds each AWS service scope and the selected credential exchange to the injected network.
 - `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.
 - `rtdb-deploy` uses the AWS credential SDK to implement the S3 credential port.
-- `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
 
 The host assembles certificate identity with the keeper transport.
 
@@ -262,7 +261,7 @@ What makes one is a free function, and `rtdb-log` re-exports the types alone, so
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
-`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation and protected-read token key custody.
+`rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, the key generations that a pool signs dues and seals session state under, and protected-read token key custody.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, upload tagging (`UploadTag` / `claims`) and due-armed fork-staged unit publication, unit names, page overlays, object retirement and the erasable log record payload codec.
 `rtdb-delivery` owns plaintext release checks, deadlines and the transport handoff.

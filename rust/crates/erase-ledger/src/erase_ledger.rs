@@ -24,7 +24,7 @@ pub use super::masking_mark::MaskingMark;
 use super::masking_mark::{LostMark, MaskingMarkRegisters, decision::{Counted, ProvedMark, closes_the_record, counted, is_held, is_later, is_whole, may_enter, same_resolutions}, missing, skipped, unconfigured};
 use super::{closed_units::{OpenRuns, Relied, Uncounted, relied_on}, failed_read::FailedRead, finished, looked_up::OwnAnswers, mark_age::{self, MarkSource}, retirement, settled::{Kept, Root, RootPastErases, Settled, opening}};
 use rtdb_unit_store::unit_name::UnitName;
-use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
+use rtdb_keys::keyrings::{L_KEY, LeaseClock};
 use rtdb_layout::FIXED;
 use rtdb_fold_core::erasure::{
     Closes, EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
@@ -2625,9 +2625,9 @@ mod tests {
     async fn sealing_handle(
         units: &Arc<rtdb_unit_store::unit_store::UnitStore>,
         issuer: Uuid,
-    ) -> (Arc<rtdb_unit_store::keyrings::PublicationKeys>, Arc<UnitStore>) {
+    ) -> (Arc<rtdb_keys::keyrings::PublicationKeys>, Arc<UnitStore>) {
         let lineage = rtdb_keys::names::LineageId(*issuer.as_bytes());
-        let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
+        let keys = Arc::new(rtdb_keys::keyrings::PublicationKeys::new(Arc::clone(units.keys()), lineage));
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(units) as Arc<UnitStore>, issuer, 0);
         let sealing = units.sealing(Arc::clone(&keys), uploads);
         (keys, sealing)

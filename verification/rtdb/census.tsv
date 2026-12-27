@@ -4974,9 +4974,9 @@ rust/crates/unit-store/src/cache.rs	rust/crates/unit-store	kernel+test	84	0	0	8	
 rust/crates/unit-store/src/cache/cache_step.rs	rust/crates/unit-store	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w12_csde_steps
 rust/crates/unit-store/src/collection_kind.rs	rust/crates/unit-store	kernel+test	13	0	0	0	0	7	0	0	4	2	0	0	-
 rust/crates/unit-store/src/copy_trust.rs	rust/crates/unit-store	kernel	2	1	0	0	0	0	0	0	0	1	1	0	copy_trust
-rust/crates/unit-store/src/crypt/due_signing.rs	rust/crates/unit-store	kernel+test	5	0	0	0	0	1	0	2	2	0	0	0	-
-rust/crates/unit-store/src/crypt/pool_keys.rs	rust/crates/unit-store	kernel	10	0	0	2	0	8	0	0	0	0	0	0	-
-rust/crates/unit-store/src/crypt/session_state.rs	rust/crates/unit-store	kernel+test	8	0	0	0	0	1	0	2	5	0	0	0	-
+rust/crates/keys/src/due_signing.rs	rust/crates/unit-store	kernel+test	5	0	0	0	0	1	0	2	2	0	0	0	-
+rust/crates/keys/src/pool_keys.rs	rust/crates/unit-store	kernel	10	0	0	2	0	8	0	0	0	0	0	0	-
+rust/crates/keys/src/session_state.rs	rust/crates/unit-store	kernel+test	8	0	0	0	0	1	0	2	5	0	0	0	-
 rust/crates/unit-store/src/crypt/token_keys.rs	rust/crates/unit-store	kernel+test	10	0	0	1	0	7	0	1	1	0	0	0	-
 rust/crates/unit-store/src/crypt/tokens.rs	rust/crates/unit-store	kernel+test	50	0	0	5	0	0	0	30	15	0	0	0	-
 rust/crates/unit-store/src/crypt/tokens/tokens_step.rs	rust/crates/unit-store	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w15_c10_steps

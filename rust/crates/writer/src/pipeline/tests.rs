@@ -5,7 +5,7 @@ use futures::TryStreamExt;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
-use rtdb_unit_store::keyrings::UnitKeyrings;
+use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{error::AnomalyCategory, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
@@ -4902,7 +4902,8 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 /// later pass punctures and deletes it: a copy taken before either pass no longer opens.
 #[tokio::test]
 async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_punctures_then_deletes() {
-    use rtdb_unit_store::{keyrings::PublicationKeys, unit::UnitHeader};
+    use rtdb_keys::keyrings::PublicationKeys;
+    use rtdb_unit_store::unit::UnitHeader;
     use rtdb_unit_store::unit_name::is_unit;
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
@@ -5611,7 +5612,7 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
 
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
-    use rtdb_unit_store::keyrings::L_KEY;
+    use rtdb_keys::keyrings::L_KEY;
     use rtdb_unit_store::plaintext_cache::{PageLock, PlaintextCacheConfig, PlaintextTier};
     struct Granted;
     impl PageLock for Granted {

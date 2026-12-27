@@ -437,7 +437,8 @@ impl NodePoolDueWork {
     async fn retire_routers_at_writer(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
         use rtdb_erase_ledger::erase_ledger;
-        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
+        use rtdb_keys::keyrings::PublicationKeys;
+        use rtdb_unit_store::publication::UploadTag;
         use rtdb_value::coord::Version;
 
         let opener = self.databases.opener();

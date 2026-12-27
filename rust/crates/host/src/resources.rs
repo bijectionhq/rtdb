@@ -234,7 +234,7 @@ impl KeyHomeMedia {
         let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
-        let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
+        let keys = rtdb_keys::due_signing::DueSigningKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
             self.buckets.runtime.clone(),
         );
@@ -242,23 +242,23 @@ impl KeyHomeMedia {
     }
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.
-    pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::session_state::SessionStateKeys> {
+    pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_keys::session_state::SessionStateKeys> {
         let domain = rtdb_domain::names::DomainName::try_from(self.domain().as_str().to_owned())?;
         let cell = rtdb_domain::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_domain::names::PoolName::try_from(pool.to_owned())?;
-        Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
+        Ok(rtdb_keys::session_state::SessionStateKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.buckets.primary), self.buckets.secondary(), Arc::clone(&self.kms),
             self.buckets.runtime.clone(),
         ))
     }
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
-    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
+    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
         let clock = self.buckets.runtime.lease_clock();
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
             Arc::clone(self.buckets.home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
         ).map_err(key_home_error)?;
-        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::with_clock(lineages, clock)))
+        Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock)))
     }
 }
 

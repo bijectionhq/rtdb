@@ -95,7 +95,7 @@ USES = {
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob',
     'delivery': 'blob',
-    'unit-store': 'blob keys read-tiers reclaim scratch store trust',
+    'unit-store': 'blob keys read-tiers reclaim scratch store',
     'lineage': 'blob keys reclaim store unit-store',
     'reclaim-ledger': 'blob keys lineage log log-release reclaim store unit-store',
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.

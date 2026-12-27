@@ -20,7 +20,8 @@ use rtdb_store::{ObjectRead, ExpectedObject, sha256};
 use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers};
 use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
-use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
+use rtdb_keys::keyrings::UnitKeyrings;
+use rtdb_unit_store::unit::UnitHeader;
 
 const LINEAGE: rtdb_keys::names::LineageId = rtdb_keys::names::LineageId([6; 16]);
 

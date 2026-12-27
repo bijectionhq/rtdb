@@ -254,7 +254,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/crypt/pool_keys.rs"
+        "rust/crates/keys/src/pool_keys.rs"
       ],
       "require": {
         "a pool key is wrapped for its purpose and its path": "\\[self\\.purpose\\.context, path\\.as_bytes\\(\\)\\]\\.concat\\(\\)",

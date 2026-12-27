@@ -359,7 +359,7 @@ fn open_domain(
     configuration: &NodeConfiguration,
     domain: &rtdb_keys::StorageDomain,
     opened: rtdb_blob::OpenedProvider,
-    keyrings: Arc<rtdb_unit_store::keyrings::UnitKeyrings>,
+    keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>,
     memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>,
     effects: &rtdb_effects::Effects,
@@ -922,7 +922,7 @@ const SESSION_STATE_KEY: u32 = 1;
 /// The pool's session-state keyring (Pass N §3.4): its key staged in the domain's key home, so every node of the pool
 /// seals and opens portable session state under the same key.
 pub(crate) async fn session_state_keyring(
-    keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
+    keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
     let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
@@ -934,7 +934,7 @@ pub(crate) async fn session_state_keyring(
 /// follower writes nothing to the key home. A follower that starts before any node of its pool fails to start and is
 /// restarted.
 pub(crate) async fn staged_session_state_keyring(
-    keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
+    keys: &rtdb_keys::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
     let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(

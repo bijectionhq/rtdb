@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-trust/verus", "rtdb-value/verus"]
+verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -29,7 +29,6 @@ rtdb-history.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
-rtdb-trust.workspace = true
 rtdb-value.workspace = true
 rtdb-keys.workspace = true
 tracing.workspace = true
@@ -46,8 +45,6 @@ zeroize.workspace = true
 sha2.workspace = true
 bytes.workspace = true
 lz4_flex.workspace = true
-keyhome.workspace = true
-logkeeper-proto.workspace = true
 parking_lot.workspace = true
 uuid.workspace = true
 
@@ -55,6 +52,8 @@ uuid.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+keyhome.workspace = true
+logkeeper-proto.workspace = true
 tempfile.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-unit-store = { path = ".", features = ["test-support"] }
