@@ -21,17 +21,13 @@ mod carried {
 
     pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
     pub fn imported_catalog() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unsigned_cut() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unsigned_cap() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unopened_filter() -> Anomaly { Anomaly(Vec::new()) }
     }
 }
 use carried::{
-    imported_catalog, own_history, unfit_import, unknown_lineage_policy,
-    unopened_filter, unset_statement, unsigned_cap, unsigned_cut,
+    imported_catalog, own_history, unfit_import, unsigned_cap, unsigned_cut,
 };
 pub mod error {
     pub use crate::carried::Anomaly;

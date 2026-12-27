@@ -1,5 +1,5 @@
 {
-  "summary": "Which catalog a child may start on. The parent signed a cut, and the genesis entry of the child names a catalog and shows a filter: a cap at another time, a filter that was not signed, a signed filter that is not shown and a catalog of an import are each refused. That a digest names one filter is the hash's promise, not this area's.",
+  "summary": "A child opens its catalog at a signed cut on a line covering the selected version. Imports, unsigned cuts and caps at any other time are refused.",
   "caller_sources": [
     "rust/crates/history/src/lineage.rs"
   ],
@@ -13,9 +13,10 @@
     "proof::fork_genesis::ForkGenesis::selected_version": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::fork_genesis::ForkGenesis::check": "rust/crates/history/src/lineage/fork_genesis.rs",
     "proof::laws::no_other_time_is_read": "verification/verus/fork_genesis/laws.rs",
-    "proof::laws::a_filter_is_shown_where_one_was_signed": "verification/verus/fork_genesis/laws.rs",
     "proof::laws::no_catalog_without_a_signed_cut": "verification/verus/fork_genesis/laws.rs",
-    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs"
+    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs",
+    "proof::laws::an_open_line_covers_the_signed_version": "verification/verus/fork_genesis/laws.rs",
+    "proof::birth::ForkedBirth::opens_line": "rust/crates/history/src/lineage/birth.rs"
   },
   "controls": {
     "another_cap_passes": {
@@ -184,6 +185,40 @@
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_opens_at_the_second_position": {
+      "defect": "A fork starts after the first frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "self.import_cut().is_some() || position != 1",
+          "replace": "self.import_cut().is_some() || position != 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "opens_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_line_below_the_signed_version_passes": {
+      "defect": "An accepted catalog alone authorizes a line below the inherited version.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_genesis/laws.rs",
+          "find": "if !origin.opens_line(position, place) { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_genesis/laws.rs",
+          "function": "an_open_line_covers_the_signed_version",
           "category": "postcondition not satisfied"
         }
       ]

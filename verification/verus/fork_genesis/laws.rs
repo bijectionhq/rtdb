@@ -6,8 +6,8 @@ use vstd::prelude::*;
 verus! {
 
 // LAW: an accepted genesis reads the catalog at the time that the parent signed, or leaves the time to the signature.
-fn no_other_time_is_read(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) {
-    let accepted = ForkGenesis::check(origin, catalog, shown);
+fn no_other_time_is_read(origin: ForkedBirth, catalog: ForkCatalog) {
+    let accepted = ForkGenesis::check(origin, catalog);
     let from = origin.origin();
     proof {
         if accepted is Ok && catalog.cap_time is Some {
@@ -17,24 +17,22 @@ fn no_other_time_is_read(origin: ForkedBirth, catalog: ForkCatalog, shown: Optio
     }
 }
 
-// LAW: a filter is shown exactly where one was signed, and it is the signed one. So a child never starts on rows that its
-// parent held back without saying so.
-fn a_filter_is_shown_where_one_was_signed(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) {
-    let accepted = ForkGenesis::check(origin, catalog, shown);
-    let Some(point) = origin.point() else { return; };
+// LAW: the opening frame stands on a line covering every version through the signed cut.
+fn an_open_line_covers_the_signed_version(
+    origin: ForkedBirth, catalog: ForkCatalog, position: u64, place: LinePlace,
+) -> (out: Option<u64>)
+    ensures out matches Some(version) ==> position == 1 && place.one_line() && version as int <= place.offset as int,
+{
+    let Ok(genesis) = ForkGenesis::check(origin, catalog) else { return None; };
+    if !origin.opens_line(position, place) { return None; }
     let from = origin.origin();
-    proof {
-        if accepted is Ok {
-            assert(from.cut_at() == Some(point));
-            assert((shown is Some) == (point.filter is Some));
-            assert(shown is Some ==> (shown->0).0@ == (point.filter->0).0@);
-        }
-    }
+    assert(from.cut_at() == Some(genesis.starts_at()));
+    Some(genesis.selected_version().0)
 }
 
 // LAW: a child of a parent without any commit and an import have no catalog to start on.
-fn no_catalog_without_a_signed_cut(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) {
-    let accepted = ForkGenesis::check(origin, catalog, shown);
+fn no_catalog_without_a_signed_cut(origin: ForkedBirth, catalog: ForkCatalog) {
+    let accepted = ForkGenesis::check(origin, catalog);
     let unsigned = origin.point().is_none();
     let imported = origin.import_cut().is_some();
     let from = origin.origin();
@@ -42,9 +40,9 @@ fn no_catalog_without_a_signed_cut(origin: ForkedBirth, catalog: ForkCatalog, sh
 }
 
 // LAW: the genesis names the parent and the version of the signed cut.
-fn the_genesis_names_the_signed_cut(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) {
+fn the_genesis_names_the_signed_cut(origin: ForkedBirth, catalog: ForkCatalog) {
     let from = origin.origin();
-    if let Ok(genesis) = ForkGenesis::check(origin, catalog, shown) {
+    if let Ok(genesis) = ForkGenesis::check(origin, catalog) {
         let parent: DatabaseId = genesis.parent();
         let version = genesis.selected_version();
         assert(from.cut_at() matches Some(point) && point.cut.basis.database == parent && point.cut.basis.version == version);

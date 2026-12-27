@@ -28,13 +28,12 @@ mod carried {
 
     pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(Vec::new()) }
     }
 }
 use carried::{
-    own_history, unfit_import, unknown_lineage_policy,
+    own_history, unfit_import,
     unread_birth, unset_statement,
 };
 pub mod error {

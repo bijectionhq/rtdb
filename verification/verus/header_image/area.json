@@ -18,7 +18,6 @@
   "required_functions": {
     "proof::carried::own_history": "verification/verus/header_image/proof.rs",
     "proof::carried::unfit_import": "verification/verus/header_image/proof.rs",
-    "proof::carried::unknown_lineage_policy": "verification/verus/header_image/proof.rs",
     "proof::carried::unset_statement": "verification/verus/header_image/proof.rs",
     "proof::carried::unread_birth": "verification/verus/header_image/proof.rs",
     "proof::carried::ClockBounds::is_valid": "verification/verus/header_image/proof.rs",
@@ -728,23 +727,6 @@
         {
           "file": "verification/verus/header_image/proof.rs",
           "function": "unfit_import",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unknown_lineage_policy_as_header_error": {
-      "defect": "Reports a malformed header instead of an invalid birth for an unknown lineage policy.",
-      "mutate": [
-        {
-          "file": "verification/verus/header_image/proof.rs",
-          "find": "    pub fn unknown_lineage_policy() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::InvalidBirth)\n    }",
-          "replace": "    pub fn unknown_lineage_policy() -> (out: Anomaly)\n        ensures out.raised_by(Code::InvalidBirth),\n    {\n        Anomaly(Code::Header)\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/header_image/proof.rs",
-          "function": "unknown_lineage_policy",
           "category": "postcondition not satisfied"
         }
       ]

@@ -123,12 +123,6 @@ mod carried {
         Anomaly(Code::InvalidBirth)
     }
 
-    pub fn unknown_lineage_policy() -> (out: Anomaly)
-        ensures out.raised_by(Code::InvalidBirth),
-    {
-        Anomaly(Code::InvalidBirth)
-    }
-
     pub fn unset_statement() -> (out: Anomaly)
         ensures out.raised_by(Code::InvalidBirth),
     {
@@ -150,7 +144,7 @@ mod carried {
 }
 pub use carried::{ClusterId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
-    CONTINUING_FRAME_HEADER_MAX_BYTES, own_history, unfit_import, unknown_lineage_policy, unread_birth, unset_statement,
+    CONTINUING_FRAME_HEADER_MAX_BYTES, own_history, unfit_import, unread_birth, unset_statement,
 };
 pub mod error {
     pub use crate::carried::Anomaly;
