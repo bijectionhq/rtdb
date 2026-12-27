@@ -18,7 +18,7 @@ use vstd::prelude::*;
 verus! {
 
 /// A duty due at `a` fires no later than one due at `b`.
-// lean-link: due_report
+// lean-link: due_report = RTDB.Due.Report.keepsLeft
 pub open spec fn no_later(a: Option<i64>, b: Option<i64>) -> bool {
     match a {
         None => true,

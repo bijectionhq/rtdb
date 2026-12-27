@@ -4261,7 +4261,7 @@ class ControlPlaneShellTests(ShellCase):
              "ReportStep::Keep => ReportApplied::Ignored,",
              "ReportStep::Keep => ReportApplied::Updated { position: incoming_pos, set: normalized, superseded: Vec::new() },"),
             ("a higher seal replaces, covers join at the stored rank, and a lower seal joins a first cover",
-             "position: current_pos,", "position: incoming_pos,"),
+             "report_step::joined_update(current_pos, merged, unchanged)", "report_step::joined_update(incoming_pos, merged, unchanged)"),
             (derive, "if disposition == Disposition::Parked &&", "if disposition != Disposition::Ended(EndDisposition::Moved) &&"),
             (derive, "Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),", "Disposition::Ended(EndDisposition::Moved) => {}"),
             ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",

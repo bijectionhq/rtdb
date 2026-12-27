@@ -27,7 +27,9 @@
     "proof::purpose::DuePurpose::is_pool_level": "rust/crates/attachment/src/due/purpose.rs",
     "proof::purpose::DuePurpose::key": "rust/crates/attachment/src/due/purpose.rs",
     "proof::purpose::DuePurpose::due_at": "rust/crates/attachment/src/due/purpose.rs",
-    "proof::purpose::DuePurpose::join": "rust/crates/attachment/src/due/purpose.rs"
+    "proof::purpose::DuePurpose::join": "rust/crates/attachment/src/due/purpose.rs",
+    "proof::report_step::joined_update": "rust/crates/attachment/src/due/report_step.rs",
+    "proof::report_step::superseded_key": "rust/crates/attachment/src/due/report_step.rs"
   },
   "controls": {
     "a_cover_outranks_its_seal": {
@@ -281,6 +283,40 @@
         {
           "file": "rust/crates/attachment/src/due/purpose.rs",
           "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_joined_update": {
+      "defect": "A changed cover is discarded and an unchanged cover is published.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "find": "if unchanged { None } else { Some((held, merged)) }",
+          "replace": "if unchanged { Some((held, merged)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "function": "joined_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_superseded_key": {
+      "defect": "A retained key is superseded instead of a removed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "find": "if retained { None } else { Some(key) }",
+          "replace": "if retained { Some(key) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "function": "superseded_key",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8649,7 +8649,9 @@
         "rtdb_attachment::due::purpose::DuePurpose::key": "rust/crates/attachment/src/due/purpose.rs",
         "rtdb_attachment::due::purpose::invitation": "rust/crates/attachment/src/due/purpose.rs",
         "rtdb_attachment::due::report_step::is_below": "rust/crates/attachment/src/due/report_step.rs",
+        "rtdb_attachment::due::report_step::joined_update": "rust/crates/attachment/src/due/report_step.rs",
         "rtdb_attachment::due::report_step::report_step": "rust/crates/attachment/src/due/report_step.rs",
+        "rtdb_attachment::due::report_step::superseded_key": "rust/crates/attachment/src/due/report_step.rs",
         "rtdb_attachment::placement::AttachmentGeneration::continues": "rust/crates/attachment/src/placement.rs",
         "rtdb_attachment::read_bound::ReadConsistency::of": "rust/crates/attachment/src/read_bound.rs",
         "rtdb_attachment::read_bound::ReplicaRead::applied_through": "rust/crates/attachment/src/read_bound.rs",
@@ -8722,6 +8724,12 @@
           "find": "if fires_no_later(self.due_at(), other.due_at()) { self } else { other }",
           "replace": "if fires_no_later(other.due_at(), self.due_at()) { other } else { self }"
         },
+        "attachment_joined_update": {
+          "function": "rtdb_attachment::due::report_step::joined_update",
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "find": "if unchanged { None } else { Some((held, merged)) }",
+          "replace": "if unchanged { Some((held, merged)) } else { None }"
+        },
         "attachment_key": {
           "function": "rtdb_attachment::due::purpose::DuePurpose::key",
           "file": "rust/crates/attachment/src/due/purpose.rs",
@@ -8745,6 +8753,12 @@
           "file": "rust/crates/attachment/src/due/purpose.rs",
           "find": "Self { position, database, purpose: AfterErasePurpose::RouterRetirement }",
           "replace": "Self { position, database, purpose: AfterErasePurpose::ReviewArchive { turn: 0 } }"
+        },
+        "attachment_superseded_key": {
+          "function": "rtdb_attachment::due::report_step::superseded_key",
+          "file": "rust/crates/attachment/src/due/report_step.rs",
+          "find": "if retained { None } else { Some(key) }",
+          "replace": "if retained { Some(key) } else { None }"
         },
         "due_first_step_fires_no_later_strict": {
           "function": "rtdb_attachment::due::first_step::fires_no_later",

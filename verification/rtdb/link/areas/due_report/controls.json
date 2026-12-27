@@ -40,5 +40,26 @@
     "find": "Some(due) => Invited::At(due),",
     "replace": "Some(due) => Invited::Never,",
     "theorem": "link_after_fire_spec"
+  },
+  {
+    "name": "ties_drop_the_stored_payload",
+    "file": "rust/crates/attachment/src/due/first_step.rs",
+    "find": "Some(other) => at <= other,",
+    "replace": "Some(other) => at < other,",
+    "theorem": "link_no_later"
+  },
+  {
+    "name": "a_changed_hedge_is_ignored",
+    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "find": "    !unchanged\n}",
+    "replace": "    unchanged\n}",
+    "theorem": "link_write_join"
+  },
+  {
+    "name": "a_retained_key_is_lost",
+    "file": "rust/crates/attachment/src/due/report_step.rs",
+    "find": "    !retained\n}",
+    "replace": "    retained\n}",
+    "theorem": "link_loses_key"
   }
 ]

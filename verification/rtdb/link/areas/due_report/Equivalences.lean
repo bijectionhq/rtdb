@@ -71,6 +71,31 @@ theorem link_applied (held incoming : Report.Position) :
   cases order : incoming.cmp held <;> cases h : held.stage <;> cases i : incoming.stage <;>
     simp [sealOf, Report.Stage.isCover, stepOf]
 
+theorem link_no_later (a b : Option Int) : no_later a b ↔ Report.keepsLeft a b := by
+  cases a with
+  | none => cases b <;> simp [no_later, Report.keepsLeft, Report.minOpt]
+  | some x =>
+    cases b with
+    | none => simp [no_later, Report.keepsLeft, Report.minOpt]
+    | some y =>
+      by_cases earlier : x ≤ y
+      · simp [no_later, Report.keepsLeft, Report.minOpt, earlier]
+      · have different : y ≠ x := by omega
+        simp [no_later, Report.keepsLeft, Report.minOpt, earlier, different]
+
+theorem link_write_join (unchanged : Bool) : write_join unchanged ↔ Report.writeJoin unchanged := by
+  cases unchanged <;> simp [write_join, Report.writeJoin]
+
+theorem link_loses_key (retained : Bool) : loses_key retained ↔ Report.losesKey retained := by
+  cases retained <;> simp [loses_key, Report.losesKey]
+
+#print axioms link_no_later
+#print axioms link_write_join
+#print axioms link_loses_key
+#print axioms Report.equal_instants_keep_the_stored_payload
+#print axioms Report.skipping_an_unchanged_join_preserves_the_report
+#print axioms Report.only_removed_keys_end_on_replacement
+
 theorem link_first (a b : Option Int) : first a b = Report.minOpt a b := by
   cases a with
   | none => cases b <;> simp [first, no_later, Report.minOpt]

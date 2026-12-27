@@ -1089,7 +1089,7 @@ The table says what is registered. A run record says what passed.
 | [`due_pacing`](../verus/due_pacing/area.json) | 6 | 4 | `rust/crates/cell-due/src/pacing.rs` |
 | [`due_page`](../verus/due_page/area.json) | 2 | 2 | `rust/crates/cell/src/head_access/due_page.rs` |
 | [`due_pass`](../verus/due_pass/area.json) | 4 | 3 | `rust/crates/cell-due/src/pass_step.rs` |
-| [`due_report`](../verus/due_report/area.json) | 21 | 15 | `rust/crates/attachment/src/due/first_step.rs`, `rust/crates/attachment/src/due/purpose.rs`, `rust/crates/attachment/src/due/report_step.rs`, `rust/crates/attachment/src/timer.rs` |
+| [`due_report`](../verus/due_report/area.json) | 23 | 17 | `rust/crates/attachment/src/due/first_step.rs`, `rust/crates/attachment/src/due/purpose.rs`, `rust/crates/attachment/src/due/report_step.rs`, `rust/crates/attachment/src/timer.rs` |
 | [`due_room`](../verus/due_room/area.json) | 8 | 11 | `rust/crates/tx/src/index_derive/due_room.rs` |
 | [`due_route`](../verus/due_route/area.json) | 6 | 4 | `rust/crates/cell-due/src/route_step.rs` |
 | [`due_row`](../verus/due_row/area.json) | 11 | 6 | `rust/crates/cell-due/src/due_runner/row_step.rs` |

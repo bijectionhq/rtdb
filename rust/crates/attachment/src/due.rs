@@ -291,14 +291,10 @@ impl DueSet {
             // duties are lost before a confirmed successor lands.
             ReportStep::Join => {
                 let merged = current_set.join(&normalized);
-                if merged == *current_set {
-                    ReportApplied::Ignored
-                } else {
-                    ReportApplied::Updated {
-                        position: current_pos,
-                        set: merged,
-                        superseded: Vec::new(),
-                    }
+                let unchanged = merged == *current_set;
+                match report_step::joined_update(current_pos, merged, unchanged) {
+                    None => ReportApplied::Ignored,
+                    Some((position, set)) => ReportApplied::Updated { position, set, superseded: Vec::new() },
                 }
             }
             ReportStep::Replace => {
@@ -306,7 +302,10 @@ impl DueSet {
                 let superseded = current_set
                     .by_key()
                     .into_keys()
-                    .filter(|key| !next_keys.contains_key(key))
+                    .filter_map(|key| {
+                        let retained = next_keys.contains_key(&key);
+                        report_step::superseded_key(key, retained)
+                    })
                     .collect();
                 ReportApplied::Updated {
                     position: incoming_pos,

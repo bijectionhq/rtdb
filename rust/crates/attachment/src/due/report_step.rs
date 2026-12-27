@@ -56,6 +56,16 @@ pub open spec fn applied(
     }
 }
 
+// lean-link: due_report = RTDB.Due.Report.writeJoin
+pub open spec fn write_join(unchanged: bool) -> bool {
+    !unchanged
+}
+
+// lean-link: due_report = RTDB.Due.Report.losesKey
+pub open spec fn loses_key(retained: bool) -> bool {
+    !retained
+}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -86,4 +96,22 @@ pub(super) fn report_step(
     } else {
         ReportStep::Keep
     }
+}
+
+/// A changed hedge is published at the stored position, even when it arrived at a higher rank.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> write_join(unchanged),
+    out matches Some(update) ==> update == (held, merged),
+))]
+pub(super) fn joined_update<P, S>(held: P, merged: S, unchanged: bool) -> Option<(P, S)> {
+    if unchanged { None } else { Some((held, merged)) }
+}
+
+/// Only a key of the old set missing from the replacement is superseded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> loses_key(retained),
+    out matches Some(lost) ==> lost == key,
+))]
+pub(super) fn superseded_key<K>(key: K, retained: bool) -> Option<K> {
+    if retained { None } else { Some(key) }
 }

@@ -10,9 +10,10 @@ set_option linter.unusedVariables false
 Pass C2: `SealPlan`, `ReportPosition` and the due set (Pass C §3.3, §5, T11a-P/C/I; DEVIATIONS.md Amendment 7).
 
 Production correspondence (`shells/due-report.json`):
-- `rust/crates/dues/src/lib.rs`: `ReportPosition`/`ReportStage` ordering (`Position.cmp`), `DuePurpose::join` and
-  `Purpose.join`, `DueSet::join` (`joinSets`), `DueSet::apply_report`
-  (`applyReport`), `derive` (`derive`). The link area `due_report` binds `step` to `due/report_step.rs`.
+- `rust/crates/attachment/src/due.rs` orders reports by `Position.cmp` and applies them by `applyReport`.
+  The link area `due_report` binds `step`, `writeJoin` and `losesKey` to `due/report_step.rs`.
+  The per-key join in `due/purpose.rs` uses `due/first_step.rs` to select the first payload on ties.
+- `rust/crates/dues/src/lib.rs` derives a set of purposes (`derive`).
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
 - `rust/crates/cell-due/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
@@ -71,6 +72,12 @@ inductive Purpose where
 def minOpt : Option Int → Option Int → Option Int
   | some a, some b => some (if a ≤ b then a else b)
   | _, _ => none
+
+/-- The stored payload wins whenever the earliest instant is already its own. -/
+def keepsLeft (held incoming : Option Int) : Prop := minOpt held incoming = held
+
+theorem equal_instants_keep_the_stored_payload (at_ : Option Int) : keepsLeft at_ at_ := by
+  cases at_ <;> simp [keepsLeft, minOpt]
 
 /-- A duty due now stays due now, whatever later instant another cover names. -/
 theorem due_now_stays (b : Option Int) : minOpt none b = none ∧ minOpt b none = none := by
@@ -136,6 +143,25 @@ theorem applyReport_step (cp p : Position) (cs s : DueSet) :
       | .replace => (p, s) := by
   simp only [applyReport, step]
   cases p.cmp cp <;> cases cp.stage.isCover <;> cases p.stage.isCover <;> rfl
+
+/-- A joined report is written only if it changes the stored set. -/
+def writeJoin (unchanged : Bool) : Prop := unchanged = false
+
+/-- A key of the old set ends when a replacement no longer names it. -/
+def losesKey (retained : Bool) : Prop := retained = false
+
+theorem skipping_an_unchanged_join_preserves_the_report (cp p : Position) (cs s : DueSet)
+    (joins : step cp p = .join) (same : Bool) (observed : same = true ↔ joinSets cs s = cs)
+    (skip : ¬ writeJoin same) : applyReport (some (cp, cs)) p s = (cp, cs) := by
+  have unchanged : same = true := by cases same <;> simp_all [writeJoin]
+  rw [applyReport_step, joins]
+  simp [observed.mp unchanged]
+
+theorem only_removed_keys_end_on_replacement (cp p : Position) (cs s : DueSet) (k : Key)
+    (replaces : step cp p = .replace) (held : (cs k).isSome = true) :
+    losesKey (s k).isSome ↔ (cs k).isSome = true ∧ (applyReport (some (cp, cs)) p s).2 k = none := by
+  rw [applyReport_step, replaces]
+  cases h : s k <;> simp [losesKey, held, h]
 
 /-- `derive`'s inputs. -/
 structure Input where

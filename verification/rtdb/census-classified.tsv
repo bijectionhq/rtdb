@@ -2604,8 +2604,25 @@ rust/crates/adapter-server/src/verbs/lifecycle.rs	suspension_receipt	shell	asks 
 rust/crates/adapter-server/src/verbs/lifecycle.rs	terminal_sealed	shell	compares each field of the decision asked and hands the cut to sealed_version
 rust/crates/adapter-server/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-server/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
+rust/crates/attachment/src/due.rs	apply_report	shell	normalizes the incoming set and materializes report_step, joined_update and superseded_key over the stored maps
+rust/crates/attachment/src/due.rs	by_key	shell	indexes cloned entries in a BTreeMap using DuePurpose::key, merge_entry and DuePurpose::join
+rust/crates/attachment/src/due.rs	decode_invitation	shell	parses JSON and maps a rejected invitation to absence after purpose::invitation checks the evidence
+rust/crates/attachment/src/due.rs	deserialize	shell	passes the Serde envelope through scope_job and converts its refusal to a Serde error
+rust/crates/attachment/src/due.rs	from	shell	projects erase evidence through evidence_fields or writes the fixed Home hold-close envelope
+rust/crates/attachment/src/due.rs	from_iter	shell	collects entries in key order using DuePurpose::key, merge_entry and DuePurpose::join
+rust/crates/attachment/src/due.rs	is_cover	shell	passes the projected seal number to due_step::cover
+rust/crates/attachment/src/due.rs	join	shell	chains the two entry streams in stored-first order for from_iter
+rust/crates/attachment/src/due.rs	scope_job	shell	converts the hold_close_scope verdict into the hold-close payload or its wire error
+rust/crates/attachment/src/due.rs	seal_number	shell	projects each report stage to the arguments of due_step::seal_position
+rust/crates/attachment/src/due.rs	sealed_lsn	shell	wraps each present seal number in the typed physical LSN
+rust/crates/attachment/src/due.rs	serialize	shell	passes the scope job wire projection to Serde
+rust/crates/attachment/src/due.rs	try_from	shell	projects UUID inequality and cell presence into purpose::invitation and wraps its typed result
+rust/crates/attachment/src/errors.rs	not_held	shell	formats the fixed DATABASE_NOT_HELD refusal and adds the database name as context
 rust/crates/attachment/src/tenancy.rs	explicit_ceilings	shell	projects the stated ceilings; tenancy_w41_step::stated_or_nothing decides
 rust/crates/attachment/src/tenancy.rs	for_local	shell	restricts the access to the one local account that TenantSelectors::for_local names
+rust/crates/attachment/src/timer.rs	first	shell	wraps the nil UUID used as the lower bound of a timer walk
+rust/crates/attachment/src/timer.rs	fmt	shell	forwards to the UUID simple formatter
+rust/crates/attachment/src/timer.rs	of_keyed_name	shell	passes the supplied digest bytes to the UUID custom builder
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
