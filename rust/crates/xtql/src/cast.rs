@@ -3,7 +3,7 @@
 mod cast_step;
 
 use crate::{Edn, EdnKind, error, xtql_step};
-use cast_step::{Fraction, Point, Whole};
+use cast_step::{Fraction, Whole};
 use rtdb_plan::{CastTarget, CastTimezone, IntervalField, IntervalQualifier, SourceSpan};
 use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::{Anomaly, Result}};
 
@@ -484,8 +484,8 @@ fn numeral_text(form: &Edn, readable: bool) -> Result<String> {
     match &form.kind {
         EdnKind::Integer(value) => Ok(value.to_string()),
         EdnKind::Float(value) => Ok(float_text(*value, readable)),
-        EdnKind::BigInteger(value) => Ok(big_integer_text(value)? + suffix(readable, "N")),
-        EdnKind::Decimal(value) => Ok(decimal_field_text(value)? + suffix(readable, "M")),
+        EdnKind::BigInteger(value) => Ok(format!("{value}{}", suffix(readable, "N"))),
+        EdnKind::Decimal(value) => Ok(rtdb_value::decimal_text::canonical_decimal_text(value)? + suffix(readable, "M")),
         _ => Err(invalid_type("Object-valued struct field names require their reader-specific string representation")),
     }
 }
@@ -494,39 +494,6 @@ fn float_text(value: f64, readable: bool) -> String {
     if !readable || value.is_finite() { return rtdb_value::float_text::java_f64_text(value); }
     if value.is_nan() { return "##NaN".into(); }
     if value > 0.0 { "##Inf".into() } else { "##-Inf".into() }
-}
-
-fn big_integer_text(text: &str) -> Result<String> {
-    use std::str::FromStr;
-    Ok(num_bigint::BigInt::from_str(text).map_err(|_| invalid_type("Invalid integer field name"))?.to_string())
-}
-
-fn decimal_field_text(text: &str) -> Result<String> {
-    use std::str::FromStr;
-    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| invalid_type("Invalid decimal field name"))?;
-    let (coefficient, scale) = value.as_bigint_and_exponent();
-    let raw = coefficient.to_string();
-    let (sign, digits) = raw.strip_prefix('-').map_or(("", raw.as_str()), |digits| ("-", digits));
-    let exponent = i64::try_from(digits.len()).map_err(|_| invalid_type("Decimal field name exceeds addressable memory"))? - 1 - scale;
-    if xtql_step::decimal_scientific_notation(scale, exponent) { return scientific_text(sign, digits, exponent); }
-    match cast_step::point(digits.len() as i64 - scale, scale) {
-        Point::Before(zeros) => Ok(format!("{sign}0.{}{digits}", "0".repeat(zeros as usize))),
-        Point::Nowhere => Ok(raw),
-        Point::After(whole) => {
-            let (whole, fraction) = split_digits(digits, whole as usize)?;
-            Ok(format!("{sign}{whole}.{fraction}"))
-        }
-    }
-}
-
-fn split_digits(digits: &str, at: usize) -> Result<(&str, &str)> {
-    digits.split_at_checked(at).ok_or_else(|| invalid_type("Invalid decimal field name"))
-}
-
-fn scientific_text(sign: &str, digits: &str, exponent: i64) -> Result<String> {
-    let (first, rest) = split_digits(digits, 1)?;
-    let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
-    Ok(format!("{sign}{first}{fraction}E{}{exponent}", if exponent >= 0 { "+" } else { "" }))
 }
 
 #[cfg(test)]

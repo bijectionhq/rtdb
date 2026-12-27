@@ -208,9 +208,3 @@ pub(crate) fn interval_arity_valid(multiple: bool, arg_count: usize) -> bool {
 pub(crate) fn time_local_bit_width(is_micro_or_nano: bool) -> i32 {
     if is_micro_or_nano { 64 } else { 32 }
 }
-
-/// Whether a decimal struct field name formats in scientific notation (`scale < 0 || exponent < -6`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (scale < 0 || exponent < -6)))]
-pub(crate) fn decimal_scientific_notation(scale: i64, exponent: i64) -> bool {
-    scale < 0 || exponent < -6
-}

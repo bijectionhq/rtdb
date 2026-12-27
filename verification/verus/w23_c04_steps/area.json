@@ -40,7 +40,6 @@
     "proof::cast_step::whole": "rust/crates/xtql/src/cast_step.rs",
     "proof::cast_step::kept_power": "rust/crates/xtql/src/cast_step.rs",
     "proof::cast_step::exact_product": "rust/crates/xtql/src/cast_step.rs",
-    "proof::cast_step::point": "rust/crates/xtql/src/cast_step.rs",
     "proof::cast_step::escape_letter": "rust/crates/xtql/src/cast_step.rs",
     "proof::laws::headings_agree_either_way": "verification/verus/w23_c04_steps/laws.rs",
     "proof::laws::headings_agree_through_a_third": "verification/verus/w23_c04_steps/laws.rs",
@@ -474,23 +473,6 @@
         {
           "file": "rust/crates/xtql/src/cast_step.rs",
           "function": "exact_product",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c04_cast_point": {
-      "defect": "Splits an integer where it has no point.",
-      "mutate": [
-        {
-          "file": "rust/crates/xtql/src/cast_step.rs",
-          "find": "    } else if scale == 0 {\n",
-          "replace": "    } else if scale != 0 {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/xtql/src/cast_step.rs",
-          "function": "point",
           "category": "postcondition not satisfied"
         }
       ]

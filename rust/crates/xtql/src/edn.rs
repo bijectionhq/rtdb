@@ -15,7 +15,9 @@ pub struct Edn { pub span: SourceSpan, pub kind: EdnKind }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum EdnKind {
-    Nil, Bool(bool), Integer(i64), Float(f64), Decimal(String), BigInteger(String),
+    Nil, Bool(bool), Integer(i64), Float(f64), Decimal(String),
+    /// An integer past `i64`, or one written with `N`, in base ten without leading zeros.
+    BigInteger(String),
     String(String), Keyword(String), Symbol(String), Character(char),
     List(Vec<Edn>), Vector(Vec<Edn>), Set(Vec<Edn>), Map(Vec<(Edn, Edn)>),
     Tagged { tag: String, value: Box<Edn> },

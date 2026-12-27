@@ -101,6 +101,15 @@ pub fn parse_decimal(text: &str) -> Result<bigdecimal::BigDecimal> {
     Ok(value)
 }
 
+/// The text that Java's `BigDecimal` writes for a decimal spelling.
+/// It takes the syntax and the allocation contract of [`parse_decimal`], and the layout of [`decimal_parts_text`].
+pub fn canonical_decimal_text(text: &str) -> Result<String> {
+    let spelling = decimal_spelling(text)?;
+    let value = spelling.ascii().parse::<bigdecimal::BigDecimal>().map_err(|_| invalid())?;
+    let (coefficient, _) = value.as_bigint_and_exponent();
+    Ok(decimal_parts_text(&coefficient, spelling.scale()))
+}
+
 /// Formats the canonical Java BigDecimal representation, including its scale and scientific exponent.
 /// The output length is bounded by coefficient digits plus exponent digits, including at i32 scale limits.
 pub fn decimal_text(value: &DecimalValue) -> String {
@@ -167,5 +176,22 @@ impl DecimalValue {
             return Err(Anomaly::from_code(crate::errors::INVALID_DECIMAL, "Decimal coefficient width does not match its type"));
         }
         Ok(Self { unscaled, precision, scale, bit_width })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_decimal_text;
+
+    #[test]
+    fn a_decimal_spelling_is_written_as_java_writes_it() {
+        for (written, canonical) in [
+            ("1.00", "1.00"), ("+012", "12"), ("-0.50", "-0.50"), ("0.00", "0.00"), ("1E+9", "1E+9"), ("-12e3", "-1.2E+4"),
+            ("0.000001", "0.000001"), ("0.0000001", "1E-7"), ("12.5e-1", "1.25"),
+        ] {
+            assert_eq!(canonical_decimal_text(written).unwrap(), canonical, "{written}");
+        }
+        assert!(canonical_decimal_text("1e").is_err());
+        assert!(canonical_decimal_text("1e-2147483648").is_err());
     }
 }

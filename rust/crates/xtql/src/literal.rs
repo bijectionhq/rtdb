@@ -6,7 +6,7 @@ mod literal_step;
 use crate::{Edn, EdnKind, error, xtql_step::{self, IntervalVariant}};
 use bigdecimal::BigDecimal;
 use literal_step::Operator;
-use num_bigint::{BigInt, Sign};
+use num_bigint::Sign;
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_value::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, period_relation::Period, value::Value};
@@ -28,8 +28,8 @@ pub(crate) fn value(form: &Edn) -> Result<Value> {
 fn extended_value(kind: &EdnKind) -> Result<Value> {
     match kind {
         EdnKind::Decimal(value) => decimal(value),
-        EdnKind::BigInteger(value) => BigInt::from_str(value).ok().and_then(|value| value.to_i64())
-            .map(Value::I64).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Integer exceeds signed 64 bits")),
+        EdnKind::BigInteger(value) => value.parse().map(Value::I64)
+            .map_err(|_| error(crate::errors::INVALID_LITERAL, "Integer exceeds signed 64 bits")),
         EdnKind::Ratio(_) => Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support ratio objects")),
         EdnKind::Character(_) => Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support character objects")),
         _ => Err(error(crate::errors::INVALID_LITERAL, "Form is an expression rather than a literal value")),

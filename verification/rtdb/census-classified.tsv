@@ -39058,6 +39058,7 @@ rust/crates/value/src/decimal_float.rs	decimal_i128_to_f64	shell	Widens the fixe
 rust/crates/value/src/decimal_float.rs	decimal_parts_to_f64	shell	rounding decides over the zero, the scale and the bits; one operation for each answer
 rust/crates/value/src/decimal_float.rs	float_integer	shell	converts an integer, with infinity_bits where it has no binary64
 rust/crates/value/src/decimal_text.rs	ascii_scale	shell	cuts the spelling at sign_width and exponent_at; fraction_digits and decimal_text_step::scale decide
+rust/crates/value/src/decimal_text.rs	canonical_decimal_text	shell	parses the validated spelling and passes its coefficient and scale to decimal_parts_text
 rust/crates/value/src/decimal_text.rs	decimal_digit	shell	holds the zeroes of the BMP digit blocks; digit_at and digit_among decide
 rust/crates/value/src/decimal_text.rs	decimal_parts_text	shell	writes the coefficient in base ten and passes its digits and sign to write_decimal_digits
 rust/crates/value/src/decimal_text.rs	decimal_spelling	shell	borrows ASCII text, or writes each other digit in ASCII, and keeps the scale
@@ -42281,14 +42282,12 @@ rust/crates/xtql/src/bind.rs	xtql	shell	thin XTQL binding shell delegating pipel
 rust/crates/xtql/src/cast.rs	alias_fraction	shell	reads the fraction where alias_reads_fraction says so
 rust/crates/xtql/src/cast.rs	arg	shell	takes one argument
 rust/crates/xtql/src/cast.rs	atom_text	shell	writes each kind of atom
-rust/crates/xtql/src/cast.rs	big_integer_text	shell	writes an integer in base ten
 rust/crates/xtql/src/cast.rs	character_text	shell	names the characters that have a name
 rust/crates/xtql/src/cast.rs	check_leading_precision	shell	refuses what interval_leading_precision_valid refuses
 rust/crates/xtql/src/cast.rs	check_options	shell	reads the kind of the options for options_formed
 rust/crates/xtql/src/cast.rs	checked_precision	shell	reads a precision at once
 rust/crates/xtql/src/cast.rs	data_type	shell	hands each form of a type to its reader
 rust/crates/xtql/src/cast.rs	date	shell	names the two date units
-rust/crates/xtql/src/cast.rs	decimal_field_text	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/cast.rs	decimal_longs	shell	parses a decimal and leaves its integer part to whole
 rust/crates/xtql/src/cast.rs	decimal_precision	shell	reads a decimal by decimal_longs
 rust/crates/xtql/src/cast.rs	decimal_target	shell	reads the precision and then the scale
@@ -42328,10 +42327,8 @@ rust/crates/xtql/src/cast.rs	quoted	shell	writes each character by escape_letter
 rust/crates/xtql/src/cast.rs	raised_longs	shell	multiplies by the power that kept_power and exact_product admit
 rust/crates/xtql/src/cast.rs	scalar	shell	finds a named scalar and validates it
 rust/crates/xtql/src/cast.rs	scalar_target	shell	hands each scalar to its target
-rust/crates/xtql/src/cast.rs	scientific_text	shell	writes digits with an exponent
 rust/crates/xtql/src/cast.rs	session_timestamp	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/cast.rs	sized	shell	reads the arguments of a sized scalar
-rust/crates/xtql/src/cast.rs	split_digits	shell	splits digits at a place
 rust/crates/xtql/src/cast.rs	stated	shell	finds an option that is not null
 rust/crates/xtql/src/cast.rs	structure	shell	reads the fields of a struct
 rust/crates/xtql/src/cast.rs	suffix	shell	keeps what only a readable form writes

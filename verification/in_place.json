@@ -139000,7 +139000,6 @@
         "rtdb_xtql::cast::cast_step::kept_power": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::cast::cast_step::lacks_part": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::cast::cast_step::options_formed": "rust/crates/xtql/src/cast_step.rs",
-        "rtdb_xtql::cast::cast_step::point": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::cast::cast_step::whole": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::cast::cast_step::with_digit": "rust/crates/xtql/src/cast_step.rs",
         "rtdb_xtql::edn::edn_step::char_digits": "rust/crates/xtql/src/edn_step.rs",
@@ -139029,7 +139028,6 @@
         "rtdb_xtql::literal::literal_step::time_scale": "rust/crates/xtql/src/literal_step.rs",
         "rtdb_xtql::literal::literal_step::time_separator": "rust/crates/xtql/src/literal_step.rs",
         "rtdb_xtql::xtql_step::char_literal_in_range": "rust/crates/xtql/src/xtql_step.rs",
-        "rtdb_xtql::xtql_step::decimal_scientific_notation": "rust/crates/xtql/src/xtql_step.rs",
         "rtdb_xtql::xtql_step::decimal_storage_layout": "rust/crates/xtql/src/xtql_step.rs",
         "rtdb_xtql::xtql_step::duration_components_valid": "rust/crates/xtql/src/xtql_step.rs",
         "rtdb_xtql::xtql_step::edn_radix_digit": "rust/crates/xtql/src/xtql_step.rs",
@@ -139347,12 +139345,6 @@
           "find": "        Some((map, nil)) => map || nil,\n",
           "replace": "        Some((map, nil)) => map,\n"
         },
-        "w23_c04_cast_point": {
-          "function": "rtdb_xtql::cast::cast_step::point",
-          "file": "rust/crates/xtql/src/cast_step.rs",
-          "find": "    } else if scale == 0 {\n",
-          "replace": "    } else if scale != 0 {\n"
-        },
         "w23_c04_cast_whole": {
           "function": "rtdb_xtql::cast::cast_step::whole",
           "file": "rust/crates/xtql/src/cast_step.rs",
@@ -139376,12 +139368,6 @@
           "file": "rust/crates/xtql/src/xtql_step.rs",
           "find": "    if digits <= 32 {\n        Some((32, 128))\n    }",
           "replace": "    if digits <= 32 {\n        Some((32, 256))\n    }"
-        },
-        "xtql_decimal_scientific_ignores_scale": {
-          "function": "rtdb_xtql::xtql_step::decimal_scientific_notation",
-          "file": "rust/crates/xtql/src/xtql_step.rs",
-          "find": "    scale < 0 || exponent < -6\n}",
-          "replace": "    exponent < -6\n}"
         },
         "xtql_duration_allows_months": {
           "function": "rtdb_xtql::xtql_step::duration_components_valid",

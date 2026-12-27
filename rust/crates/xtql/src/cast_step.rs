@@ -33,17 +33,6 @@ pub(crate) enum Whole {
     Times(u64),
 }
 
-/// Where the point of a decimal stands in its digits.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum Point {
-    /// Before the digits, with so many zeros between.
-    Before(u64),
-    Nowhere,
-    After(u64),
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -155,24 +144,6 @@ pub(crate) fn exact_product(coefficient: Option<i64>, factor: Option<i64>) -> Op
     match (coefficient, factor) {
         (Some(coefficient), Some(factor)) => coefficient.checked_mul(factor),
         _ => None,
-    }
-}
-
-/// Where the point of a plain decimal stands. `digits` counts the digits before it, and is negative for zeros behind it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Point::Before(zeros) ==> digits <= 0 && zeros == -digits,
-    out is Nowhere <==> (digits > 0 && scale == 0),
-    out matches Point::After(whole) ==> digits > 0 && scale != 0 && whole == digits,
-))]
-pub(crate) fn point(digits: i64, scale: i64) -> Point {
-    if digits == 0 {
-        Point::Before(0)
-    } else if digits < 0 {
-        Point::Before((-(digits + 1)) as u64 + 1)
-    } else if scale == 0 {
-        Point::Nowhere
-    } else {
-        Point::After(digits as u64)
     }
 }
 

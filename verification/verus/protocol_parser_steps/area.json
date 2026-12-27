@@ -74,7 +74,6 @@
     "proof::xtql_step::interval_leading_precision_valid": "rust/crates/xtql/src/xtql_step.rs",
     "proof::xtql_step::interval_arity_valid": "rust/crates/xtql/src/xtql_step.rs",
     "proof::xtql_step::time_local_bit_width": "rust/crates/xtql/src/xtql_step.rs",
-    "proof::xtql_step::decimal_scientific_notation": "rust/crates/xtql/src/xtql_step.rs",
     "proof::codec_step::format_from_code": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::format_to_code": "rust/crates/pg-codec/src/codec_step.rs",
     "proof::codec_step::decode_reservation_bound": "rust/crates/pg-codec/src/codec_step.rs",
@@ -1059,23 +1058,6 @@
         {
           "file": "rust/crates/xtql/src/xtql_step.rs",
           "function": "time_local_bit_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "xtql_decimal_scientific_ignores_scale": {
-      "defect": "Decimal scientific notation check ignores negative scale.",
-      "mutate": [
-        {
-          "file": "rust/crates/xtql/src/xtql_step.rs",
-          "find": "    scale < 0 || exponent < -6\n}",
-          "replace": "    exponent < -6\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/xtql/src/xtql_step.rs",
-          "function": "decimal_scientific_notation",
           "category": "postcondition not satisfied"
         }
       ]
