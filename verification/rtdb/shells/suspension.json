@@ -90,10 +90,10 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage.rs"
+        "rust/crates/unit-store/src/lineage.rs"
       ],
       "require": {
-        "a list of forks reads the edges and the pending link before the children": "pub async fn recorded_forks\\([^{]*\\{\\s*let observed = lineage\\(store, database\\)\\.await\\?;[\\s\\S]*?in indexed\\(store, database, CHILDREN\\)\\.await\\?[\\s\\S]*?observed\\.edges\\.keys\\(\\)[\\s\\S]*?Some\\(edit\\) => \\{ under_way\\.insert\\(edit\\.child\\); \\}"
+        "a fork lookup checks the parent edge and pending link before reading the child": "pub async fn names_fork\\([^{]*\\{\\s*let observed = lineage\\(store, parent\\)\\.await\\?;\\s*if observed\\.edges\\.contains_key\\(&edge_key\\(child\\)\\) \\|\\| observed\\.child_edit\\.is_some_and\\(\\|edit\\| edit\\.child == child\\) \\{ return Ok\\(true\\); \\}\\s*let own = lineage\\(store, child\\)\\.await\\?;\\s*Ok\\(own\\.parent\\(\\)\\.is_some\\(\\) \\|\\| own\\.birth_refused\\(\\)\\)"
       }
     },
     {

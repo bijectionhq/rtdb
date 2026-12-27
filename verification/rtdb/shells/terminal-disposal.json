@@ -147,10 +147,18 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/birth_records.rs"
+        "rust/crates/keys/src/family_secrets.rs"
       ],
       "require": {
-        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(birth\\) = read_birth\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*let founder = birth\\.founder\\(\\);\\s*self\\.0\\.keys\\.retired\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)"
+        "the key home checks retirement of the exact founder lineage": "pub async fn destroyed\\(&self, founder: Uuid\\) -> Result<bool> \\{\\s*self\\.0\\.keys\\.retired\\(lineage\\(founder\\)\\)\\.await\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)\\s*\\}[\\s\\S]*?fn lineage\\(founder: Uuid\\) -> LineageId \\{ LineageId\\(founder\\.into_bytes\\(\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/birth_records.rs"
+      ],
+      "require": {
+        "only the key home's whole-lineage destruction witnesses a database destroy": "pub async fn database_destroyed\\(store: &UnitStore, secrets: &KeyHomeLineageSecrets, database: Uuid\\) -> Result<bool> \\{\\s*let Some\\(birth\\) = read_birth\\(store, database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*secrets\\.destroyed\\(birth\\.founder\\(\\)\\)\\.await\\s*\\}"
       }
     },
     {

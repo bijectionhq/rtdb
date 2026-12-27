@@ -4129,9 +4129,8 @@ class WriterShellTests(ShellCase):
             ("only a committed suspension pauses the forks of a parent",
              "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Serving,",
              "Service::Suspending { .. } | Service::Resuming { .. }, .. } => ParentStands::Suspended,"),
-            ("a list of forks reads the edges and the pending link before the children",
-             "        Some(edit) => { under_way.insert(edit.child); }\n",
-             "        Some(_) => {}\n"),
+            ("a fork lookup checks the parent edge and pending link before reading the child",
+             " || observed.child_edit.is_some_and(|edit| edit.child == child)", ""),
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 

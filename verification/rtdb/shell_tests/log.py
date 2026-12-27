@@ -1622,8 +1622,11 @@ class LogShellTests(ShellCase):
     def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):
         self.check_rejected_replacements(
             "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
-            "self.0.keys.retired(LineageId(founder.into_bytes())).await",
-            ("self.0.keys.retired(LineageId(database.into_bytes())).await",),
+            "secrets.destroyed(birth.founder()).await", ("secrets.destroyed(database).await",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "the key home checks retirement of the exact founder lineage",
+            "self.0.keys.retired(lineage(founder)).await", ("Ok(true)",),
         )
 
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):

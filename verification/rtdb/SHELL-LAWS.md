@@ -103,7 +103,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `restore-plan`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-services`, `domain`, `query`, `resolve`, `session`, `tx`, `typed-engine`, `typed-model` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
-| [`deletion-sites`](shells/deletion-sites.json) | 17 | 11 | - | `cell`, `reclaim-ledger`, `store`, `unit-store`, every crate |
+| [`deletion-sites`](shells/deletion-sites.json) | 8 | 5 | - | `cell`, `reclaim-ledger`, `store`, `unit-store`, every crate |
 | [`derived-read-footprint`](shells/derived-read-footprint.json) | 65 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `index-witness`, `index`, `token-issuer`, `tx`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`diagnostic-forms`](shells/diagnostic-forms.json) | 15 | 0 | - | `value` |
 | [`directory-sections`](shells/directory-sections.json) | 8 | 0 | - | `format` |
@@ -673,6 +673,17 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | Prior law of `top-page-salt` | What enforces it now |
 | --- | --- |
 | `only a cut whose root is published keeps a salt` and `nothing else writes a root under a kept salt` | `rewrite_root` takes the `RootPublish` of the root. It stores nothing where the catalog makes a root of another digest, whoever calls it. `write_salted`, which takes a catalog with its salt, is private to `catalog/roots.rs`. |
+
+## Unit publication and lineage after filtered fork retirement
+
+The filtered fork upload path left in `fed3e8e9556`.
+The unit-store rules of `staging-disposal` now follow claims through publication, renewal and release, and check the collision path for both scratch and in-memory uploads.
+Both uploads send owned ciphertext, so `keyring-lease` checks the scratch readback against the sealed digest and length before the bytes leave the attempt.
+
+The birth records, family register and fork fence now live in `unit-store`.
+`deletion-sites` counts the reviewed calls in the birth and fence modules and checks which lease, record and slot each call removes.
+`reverse-birth` follows a retry from the register to the parent comparison in `lineage`.
+`terminal-disposal` follows the recorded founder to the whole-lineage retirement check in `keys`.
 
 ## Receipt rows after removal of placed handoff
 
