@@ -159,3 +159,31 @@ pub fn quarantine_retry_continues(
 ) -> bool {
     attempt < max_attempts && is_head_moved
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (open && !quarantined),
+))]
+pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {
+    open && !quarantined
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (scoped || fenced),
+))]
+pub(super) fn drop_decided(scoped: bool, fenced: bool) -> bool {
+    scoped || fenced
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (last == end && same_chain),
+))]
+pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {
+    last == end && same_chain
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (database && follows && predecessor == cut && successor),
+))]
+pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: u64, successor: bool) -> bool {
+    database && follows && predecessor == cut && successor
+}

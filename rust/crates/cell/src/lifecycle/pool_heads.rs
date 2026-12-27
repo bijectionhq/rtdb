@@ -459,7 +459,7 @@ fn unread_ledgers(refused: Option<&Anomaly>) -> Ledgers {
 }
 
 async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evidence: &DropEvidence) -> Result<Option<Unparkable>> {
-    if !matches!(&committed.head.value, Head::Open { .. }) || committed.standing.is_quarantined() { return Ok(None); }
+    if !pool_heads_step::resume_open(matches!(&committed.head.value, Head::Open { .. }), committed.standing.is_quarantined()) { return Ok(None); }
     if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
     if ledgers.lost_entry(db, &committed.head.value).await?.is_some() { return Ok(Some(Unparkable::LostEntry)); }
     let unread = ledgers.unread_entry(db, &committed.head.value).await?;
@@ -478,7 +478,7 @@ fn order_may_precede_commits(
     committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence, tail: Option<&BatchSeal>,
 ) -> bool {
     let DropEvidence::Named { record, .. } = evidence else { return false };
-    let decided = record.origin.scope_epoch.is_some() || record.basis.fence_told().is_some();
+    let decided = pool_heads_step::drop_decided(record.origin.scope_epoch.is_some(), record.basis.fence_told().is_some());
     let suspended = matches!(committed.standing.writer_admission(), WriterAdmission::Suspended { .. });
     may_precede_commits(unparkable, suspended, decided, tail.is_some(), committed.sealed_at != committed.writer_epoch)
 }
@@ -514,7 +514,7 @@ async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<
     let (end, chain) = rtdb_log::fenced_end(log.verifier.as_ref(), segment, certificate)?;
     if end == segment.genesis.predecessor_end() { return Ok((end, None)); }
     let batch = log.segments().latest_seal(segment).await.map_err(log_error)?
-        .filter(|batch| batch.last == end && batch.chain == chain)
+        .filter(|batch| pool_heads_step::fenced_batch(batch.last.0, end.0, batch.chain == chain))
         .ok_or_else(|| log_error(Refusal::Busy))?;
     Ok((end, Some(batch)))
 }
@@ -847,8 +847,9 @@ impl PoolHeads {
         else {
             return Err(terminal_unsettled());
         };
-        if database != db || !follows(head.version.0, predecessor)
-            || predecessor != cut.head_version || order.successor.0 != successor.db
+        if !pool_heads_step::loss_header(
+            database == db, follows(head.version.0, predecessor), predecessor, cut.head_version, order.successor.0 == successor.db,
+        )
             || !pool_heads_step::loss_envelope_tail_valid(successor.pool == log_address::pool_id(&head.owner)?, order.evidence.is_complete())
         {
             return Err(terminal_unsettled());

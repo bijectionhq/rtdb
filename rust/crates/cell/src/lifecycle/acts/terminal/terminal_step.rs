@@ -273,3 +273,24 @@ pub fn quarantine_evidence_matches(has_held: bool, seal_eq: bool) -> bool {
 pub fn end_unbound_held_by_import(is_settled: bool, has_import_reservation: bool) -> bool {
     is_settled && has_import_reservation
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (failed && reopened),
+))]
+pub(super) fn release_signer(failed: bool, reopened: bool) -> bool {
+    failed && reopened
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (seconds > 0 && !armed),
+))]
+pub(super) fn arm_retention(seconds: u64, armed: bool) -> bool {
+    seconds > 0 && !armed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> micros <= i64::MAX,
+))]
+pub(super) fn retention_fits(micros: u128) -> bool {
+    micros <= i64::MAX as u128
+}

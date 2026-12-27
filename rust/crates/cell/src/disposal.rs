@@ -203,7 +203,7 @@ impl DisposalRunner {
     /// it asks whether the disposal was admitted, so every attempt that can still write has its timer here.
     async fn keep_late_birth(&self, db: Db) -> Result<()> {
         let armed = self.registers.timers().markers_of(&self.pool, &db.to_string()).await?;
-        if !armed.iter().any(|marker| marker.db() == Some(db) && marker.kind == DueKind::Unbound) { return Ok(()); }
+        if !armed.iter().any(|marker| disposal_step::unbound_timer(marker.db() == Some(db), marker.kind == DueKind::Unbound)) { return Ok(()); }
         crate::lifecycle::seats::arm_late_birth(&self.registers, &self.log, self.databases.opener(), &self.pool, "disposal", db).await
     }
 
@@ -397,7 +397,7 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
     registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
-        if marker.db() == Some(db) && marker.kind != DueKind::Dispose && !marker.kind.outlives_disposal() {
+        if disposal_step::clear_before_disposal(marker.db() == Some(db), marker.kind == DueKind::Dispose, marker.kind.outlives_disposal()) {
             timers.clear_disposed(&marker).await?;
         }
     }
@@ -930,7 +930,7 @@ impl RegisterDisposer<'_> {
     async fn forget_disposed_dues(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.0.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
-            if marker.db() == Some(db) && !marker.kind.outlives_disposal() {
+            if disposal_step::disposed_timer(marker.db() == Some(db), marker.kind.outlives_disposal()) {
                 timers.clear_disposed(&marker).await?;
             }
         }

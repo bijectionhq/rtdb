@@ -83,3 +83,47 @@ pub(super) fn prior_use_unknown(created_fresh: bool, on_its_way: bool, moved: bo
 pub(super) fn refusal_stands(not_applied: bool, given_up: bool) -> bool {
     !not_applied || given_up
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (child && parent),
+))]
+pub(super) fn fork_answer(child: bool, parent: bool) -> bool {
+    child && parent
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (child && pool && fence),
+))]
+pub(super) fn discard_answer(child: bool, pool: bool, fence: bool) -> bool {
+    child && pool && fence
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (planned && admitted),
+))]
+pub(super) fn prepared_child(planned: bool, admitted: bool) -> bool {
+    planned && admitted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owned && local),
+))]
+pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {
+    owned && local
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (fresh && !moving),
+))]
+pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {
+    fresh && !moving
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 <==> (fresh && !continued),
+        out.1 <==> (held && fresh && !continued),
+))]
+pub(super) fn birth_attempt(held: bool, fresh: bool, continued: bool) -> (bool, bool) {
+    let first = fresh && !continued;
+    (first, held && first)
+}

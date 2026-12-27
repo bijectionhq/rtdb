@@ -436,7 +436,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             let opened = self.sign_birth(db, &tenancy, version).await?;
             let prepared = self.heads.prepare_terminal_seal(db, opened, &evidence).await;
-            if prepared.is_err() && opened != version { self.give_up_signer(db, &tenancy).await; }
+            if terminal_step::release_signer(prepared.is_err(), opened != version) { self.give_up_signer(db, &tenancy).await; }
             prepared?
         };
         if predecessor != version {
@@ -456,11 +456,11 @@ impl LifecycleActs {
         decision: &TerminalDecision,
     ) -> Result<LifecycleOutcome> {
         evidence.sealed_batch = self.heads.terminal_cut_seal(db, &evidence).await?;
-        if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
+        if terminal_step::arm_retention(evidence.retain_for, evidence.retain_until_micros.is_some()) {
             let upper = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
             let duration = Duration::from_secs(evidence.retain_for);
             let overflow = || Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range");
-            if duration.as_micros() > i64::MAX as u128 { return Err(overflow()); }
+            if !terminal_step::retention_fits(duration.as_micros()) { return Err(overflow()); }
             let until = rtdb_domain::lapse::arm(Timestamp(upper), duration).ok_or_else(overflow)?;
             evidence.retain_until_micros = Some(until.0);
         }

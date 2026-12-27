@@ -12040,7 +12040,9 @@
         "rtdb_cell::disposal::disposal_step::backoff_factor": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::cap_delay": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::claimed_shard": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::clear_before_disposal": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::clears_family": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::disposed_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::expiry_wait": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::increment_deferrals": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::invited": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -12049,6 +12051,7 @@
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::retention_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::due_signing::due_signing_step::told": "rust/crates/cell/src/due_signing_step.rs",
         "rtdb_cell::edge::front::front_step::admitted": "rust/crates/cell/src/edge/front_step.rs",
@@ -12291,6 +12294,7 @@
         "rtdb_cell::lifecycle::acts::suspension::suspension_step::is_outlived": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
         "rtdb_cell::lifecycle::acts::suspension::suspension_step::is_seated_at": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
         "rtdb_cell::lifecycle::acts::suspension::suspension_step::receipt_tells": "rust/crates/cell/src/lifecycle/acts/suspension/suspension_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::arm_retention": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::asked_decision_is_split": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::declaration_matches_order": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::drop_finished_is_unbound_drop": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -12304,6 +12308,8 @@
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::next_link": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantine_evidence_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::quarantined_drop_scope_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::release_signer": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_step::retention_fits": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::seat_after_clearance_needed": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::terminal_outcome_kind": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::terminal_winner_digest_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -12352,10 +12358,16 @@
         "rtdb_cell::lifecycle::copy_export::copy_export_step::proof_fresh": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
         "rtdb_cell::lifecycle::copy_export::copy_export_step::same_target": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::another_reservation": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::birth_attempt": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::discard_answer": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::expired_through": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::filter_lacks_time": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::fork_answer": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::founder_reserved": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::prepared_child": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::prior_use_unknown": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::refusal_stands": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+        "rtdb_cell::lifecycle::desk::admission::admission_step::remove_unfinished": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_step::reservation_end": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_w29_step::left_unborn": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
         "rtdb_cell::lifecycle::desk::admission::admission_w29_step::receipt_says": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
@@ -12403,9 +12415,14 @@
         "rtdb_cell::lifecycle::desk::move_order::RouteRun::step": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
         "rtdb_cell::lifecycle::desk::move_order::carry": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
         "rtdb_cell::lifecycle::desk::move_order::settle": "rust/crates/cell/src/lifecycle/desk/move_order.rs",
+        "rtdb_cell::lifecycle::desk::operations::operations_step::attach_birth": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+        "rtdb_cell::lifecycle::desk::operations::operations_step::export_matches": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_step::held_placement": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_step::moved_generation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_step::names_local_loss": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+        "rtdb_cell::lifecycle::desk::operations::operations_step::owns_reservation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+        "rtdb_cell::lifecycle::desk::operations::operations_step::published_child": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+        "rtdb_cell::lifecycle::desk::operations::operations_step::same_binding": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_step::storage_described": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_w29_step::closing": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
         "rtdb_cell::lifecycle::desk::operations::operations_w29_step::confirms_move": "rust/crates/cell/src/lifecycle/desk/operations/operations_w29_step.rs",
@@ -12483,13 +12500,17 @@
         "rtdb_cell::lifecycle::pool_heads::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::attach_move_fence_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::disputed_batch_candidate_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::drop_decided": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::fenced_batch": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::hot_drop_empty_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::incident_quarantine_unseated_resume": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::loss_envelope_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::loss_header": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::parked_drop_envelope_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::resume_complete_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::resume_open": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::resume_withdraw_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::retire_unborn_occupied_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -12984,10 +13005,15 @@
         "rtdb_cell::pool_feed::head_read::OwnerWord::is_given": "rust/crates/cell/src/pool_feed/head_read.rs",
         "rtdb_cell::pool_feed::head_read::OwnerWord::new": "rust/crates/cell/src/pool_feed/head_read.rs",
         "rtdb_cell::pool_feed::head_read::covers": "rust/crates/cell/src/pool_feed/head_read.rs",
+        "rtdb_cell::pool_feed::page_step::charge_page": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::gives_seals": "rust/crates/cell/src/pool_feed/page_step.rs",
+        "rtdb_cell::pool_feed::page_step::hot_point": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::page_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::pause_factor": "rust/crates/cell/src/pool_feed/page_step.rs",
+        "rtdb_cell::pool_feed::page_step::queue_successor": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::range_limit": "rust/crates/cell/src/pool_feed/page_step.rs",
+        "rtdb_cell::pool_feed::page_step::settle_before_gap": "rust/crates/cell/src/pool_feed/page_step.rs",
+        "rtdb_cell::pool_feed::page_step::stationary": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::waits_on_range": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::page_step::window_below": "rust/crates/cell/src/pool_feed/page_step.rs",
         "rtdb_cell::pool_feed::position_step::advances_horizon": "rust/crates/cell/src/pool_feed/position_step.rs",
@@ -13419,6 +13445,24 @@
           "find": "if !local_realm { return Err(BirthFault::ForeignRealm); }",
           "replace": "if !local_realm { return Err(BirthFault::MissingStatement); }"
         },
+        "cell_arm_retention": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::arm_retention",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "pub(super) fn arm_retention(seconds: u64, armed: bool) -> bool {\n    seconds > 0 && !armed\n}",
+          "replace": "pub(super) fn arm_retention(seconds: u64, armed: bool) -> bool {\n    seconds > 0\n}"
+        },
+        "cell_attach_birth": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_step::attach_birth",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "pub(super) fn attach_birth(source: bool, feed: bool) -> bool {\n    source && feed\n}",
+          "replace": "pub(super) fn attach_birth(source: bool, feed: bool) -> bool {\n    feed\n}"
+        },
+        "cell_birth_attempt": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::birth_attempt",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn birth_attempt(held: bool, fresh: bool, continued: bool) -> (bool, bool) {\n    let first = fresh && !continued;\n    (first, held && first)\n}",
+          "replace": "pub(super) fn birth_attempt(held: bool, fresh: bool, continued: bool) -> (bool, bool) {\n    let first = fresh && !continued;\n    (first, held)\n}"
+        },
         "cell_birth_ignores_certificate": {
           "function": "rtdb_cell::lifecycle::region_recovery::history::born_step::matches_intent",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
@@ -13443,6 +13487,18 @@
           "find": "rate.saturating_mul(units)",
           "replace": "rate"
         },
+        "cell_charge_page": {
+          "function": "rtdb_cell::pool_feed::page_step::charge_page",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined < entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}",
+          "replace": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined <= entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}"
+        },
+        "cell_clear_before_disposal": {
+          "function": "rtdb_cell::disposal::disposal_step::clear_before_disposal",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "pub(super) fn clear_before_disposal(same: bool, disposal: bool, survives: bool) -> bool {\n    same && !disposal && !survives\n}",
+          "replace": "pub(super) fn clear_before_disposal(same: bool, disposal: bool, survives: bool) -> bool {\n    same && !survives\n}"
+        },
         "cell_complete_load_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::complete_load",
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -13454,6 +13510,12 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "elapsed >= 0 && elapsed < 20_000",
           "replace": "elapsed >= 0 && elapsed <= 20_000"
+        },
+        "cell_discard_answer": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::discard_answer",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn discard_answer(child: bool, pool: bool, fence: bool) -> bool {\n    child && pool && fence\n}",
+          "replace": "pub(super) fn discard_answer(child: bool, pool: bool, fence: bool) -> bool {\n    child && pool\n}"
         },
         "cell_disposal_step_already_forgotten": {
           "function": "rtdb_cell::disposal::disposal_step::already_forgotten",
@@ -13479,6 +13541,18 @@
           "find": "if same_pool && disposal { db }",
           "replace": "if disposal { db }"
         },
+        "cell_disposed_timer": {
+          "function": "rtdb_cell::disposal::disposal_step::disposed_timer",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {\n    same && !survives\n}",
+          "replace": "pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {\n    same\n}"
+        },
+        "cell_drop_decided": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::drop_decided",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "pub(super) fn drop_decided(scoped: bool, fenced: bool) -> bool {\n    scoped || fenced\n}",
+          "replace": "pub(super) fn drop_decided(scoped: bool, fenced: bool) -> bool {\n    scoped && fenced\n}"
+        },
         "cell_due_ties_stop": {
           "function": "rtdb_cell::passes::cadence::Cadence::priority",
           "file": "rust/crates/cell/src/passes/cadence.rs",
@@ -13497,11 +13571,35 @@
           "find": "(Err(_), Some(error)) => Err(error),",
           "replace": "(_, Some(error)) => Err(error),"
         },
+        "cell_export_matches": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_step::export_matches",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {\n    source && parent_key && child_key\n}",
+          "replace": "pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {\n    source && parent_key\n}"
+        },
+        "cell_fenced_batch": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::fenced_batch",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {\n    last == end && same_chain\n}",
+          "replace": "pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {\n    last == end\n}"
+        },
         "cell_fired_databases_step_stopped_at": {
           "function": "rtdb_cell::head_access::fired_databases::fired_databases_step::stopped_at",
           "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
           "find": "if examined < limit { None } else { Some(timer) }",
           "replace": "if examined <= limit { None } else { Some(timer) }"
+        },
+        "cell_fork_answer": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::fork_answer",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn fork_answer(child: bool, parent: bool) -> bool {\n    child && parent\n}",
+          "replace": "pub(super) fn fork_answer(child: bool, parent: bool) -> bool {\n    child\n}"
+        },
+        "cell_founder_reserved": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::founder_reserved",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned && local\n}",
+          "replace": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned\n}"
         },
         "cell_full_pool_admits_another_connection": {
           "function": "rtdb_cell::edge::opening_step::reserve_connection",
@@ -13514,6 +13612,12 @@
           "file": "rust/crates/cell/src/agent/residency_step.rs",
           "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
           "replace": "    seats_serves && occupancy_holds && same_seat\n}"
+        },
+        "cell_hot_point": {
+          "function": "rtdb_cell::pool_feed::page_step::hot_point",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
+          "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
         },
         "cell_ingress_exceeds_permits": {
           "function": "rtdb_cell::edge::opening_step::admissible_limits",
@@ -13539,6 +13643,12 @@
           "find": "observed.saturating_add(incoming)",
           "replace": "incoming"
         },
+        "cell_loss_header": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::loss_header",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: u64, successor: bool) -> bool {\n    database && follows && predecessor == cut && successor\n}",
+          "replace": "pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: u64, successor: bool) -> bool {\n    database && follows && successor\n}"
+        },
         "cell_loss_wait_overflow_admitted": {
           "function": "rtdb_cell::lifecycle::succession::loss_budget_fits",
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -13556,6 +13666,12 @@
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "Some(false) | None => Self::Stale,",
           "replace": "Some(false) => Self::Stale, None => Self::Serves,"
+        },
+        "cell_owns_reservation": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_step::owns_reservation",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "pub(super) fn owns_reservation(owner: bool, request: bool) -> bool {\n    owner && request\n}",
+          "replace": "pub(super) fn owns_reservation(owner: bool, request: bool) -> bool {\n    owner\n}"
         },
         "cell_parking_follows_withdrawal": {
           "function": "rtdb_cell::residency::held_step::AskingNews::unentered",
@@ -13598,6 +13714,24 @@
           "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
           "find": "fn writer_attempts() -> usize { 3 }",
           "replace": "fn writer_attempts() -> usize { 4 }"
+        },
+        "cell_prepared_child": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::prepared_child",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn prepared_child(planned: bool, admitted: bool) -> bool {\n    planned && admitted\n}",
+          "replace": "pub(super) fn prepared_child(planned: bool, admitted: bool) -> bool {\n    planned\n}"
+        },
+        "cell_published_child": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_step::published_child",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "pub(super) fn published_child(child: bool, placement: bool) -> bool {\n    child && placement\n}",
+          "replace": "pub(super) fn published_child(child: bool, placement: bool) -> bool {\n    child\n}"
+        },
+        "cell_queue_successor": {
+          "function": "rtdb_cell::pool_feed::page_step::queue_successor",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live && !pending\n}",
+          "replace": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live || !pending\n}"
         },
         "cell_rate_sample_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::rate_sample",
@@ -13647,17 +13781,65 @@
           "find": "    sent_previous_last <= held_last\n}",
           "replace": "    sent_previous_last < held_last\n}"
         },
+        "cell_release_signer": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::release_signer",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "pub(super) fn release_signer(failed: bool, reopened: bool) -> bool {\n    failed && reopened\n}",
+          "replace": "pub(super) fn release_signer(failed: bool, reopened: bool) -> bool {\n    failed\n}"
+        },
+        "cell_remove_unfinished": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::remove_unfinished",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh && !moving\n}",
+          "replace": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh\n}"
+        },
+        "cell_resume_open": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::resume_open",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {\n    open && !quarantined\n}",
+          "replace": "pub(super) fn resume_open(open: bool, quarantined: bool) -> bool {\n    open\n}"
+        },
+        "cell_retention_fits": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_step::retention_fits",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "pub(super) fn retention_fits(micros: u128) -> bool {\n    micros <= i64::MAX as u128\n}",
+          "replace": "pub(super) fn retention_fits(micros: u128) -> bool {\n    micros < i64::MAX as u128\n}"
+        },
+        "cell_same_binding": {
+          "function": "rtdb_cell::lifecycle::desk::operations::operations_step::same_binding",
+          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
+          "find": "pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {\n    owner && name && audience && export\n}",
+          "replace": "pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {\n    owner && name && export\n}"
+        },
         "cell_scan_after_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::scan_after",
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "{ tip - budget } else { previous }",
           "replace": "{ tip } else { previous }"
         },
+        "cell_settle_before_gap": {
+          "function": "rtdb_cell::pool_feed::page_step::settle_before_gap",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    advanced || changes != 0\n}",
+          "replace": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    changes != 0\n}"
+        },
         "cell_stale_seat_skips_release": {
           "function": "rtdb_cell::residency::held_step::Asking::next_act",
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "Self::Releasing => Some(AskingAct::Release),",
           "replace": "Self::Releasing => Some(AskingAct::Enter),"
+        },
+        "cell_stationary": {
+          "function": "rtdb_cell::pool_feed::page_step::stationary",
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }\n}",
+          "replace": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if replay { Stationary::Expired } else if examined != 0 { Stationary::Examined } else { Stationary::Sample }\n}"
+        },
+        "cell_unbound_timer": {
+          "function": "rtdb_cell::disposal::disposal_step::unbound_timer",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "pub(super) fn unbound_timer(same: bool, unbound: bool) -> bool {\n    same && unbound\n}",
+          "replace": "pub(super) fn unbound_timer(same: bool, unbound: bool) -> bool {\n    unbound\n}"
         },
         "cell_unoffered_grpc_selected": {
           "function": "rtdb_cell::edge::opening_step::select_ingress",

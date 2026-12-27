@@ -327,7 +327,7 @@ fn enqueue_successors(
         }
         let already_live = next.cursors.iter().any(|c| c.range_id == cursor.range_id);
         let already_pending = next.pending_merges.iter().any(|c| c.range_id == cursor.range_id);
-        if !already_live && !already_pending {
+        if page_step::queue_successor(already_live, already_pending) {
             next.pending_merges.push(cursor.clone());
         }
     }
@@ -704,6 +704,11 @@ pub struct PoolFeed {
     source: Arc<dyn KeeperAdvanceSource>,
 }
 
+enum RangeRead {
+    Live(RangePage),
+    Replay(ReplayOutcome),
+}
+
 impl PoolFeed {
     pub fn new(clock: Arc<dyn logkeeper_effects::Monotonic>, source: Arc<dyn KeeperAdvanceSource>) -> Self {
         Self { clock, source }
@@ -751,6 +756,31 @@ impl PoolFeed {
             .map_err(|detail| FeedPollError::MalformedFrame { detail })
     }
 
+    async fn read_range(
+        &self, cursor: &RangeCursor, remaining: usize, selection: &[FeedInterval],
+    ) -> std::result::Result<RangeRead, FeedPollError> {
+        let limit = page_step::range_limit(rtdb_buggify::buggify!("pool_feed::short_range_read"), remaining);
+        let read = self.source.read(cursor, limit).await;
+        if rtdb_buggify::buggify!("pool_feed::delay_range_reply") {
+            rtdb_effects::yield_now().await;
+        }
+        let answer = match read {
+            Ok(page) => return Ok(RangeRead::Live(page)),
+            Err(ReadRangeError::CursorExpired { keeper_floor }) => {
+                let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };
+                self.source.replay(cursor, &span).await
+            }
+            Err(error) => Err(error),
+        };
+        answer.map(RangeRead::Replay).map_err(|error| match error {
+            ReadRangeError::MalformedFrame { detail } => FeedPollError::MalformedFrame { detail },
+            ReadRangeError::KeeperRefused(r) => FeedPollError::KeeperRefused(r),
+            ReadRangeError::CursorExpired { .. } => FeedPollError::MalformedFrame {
+                detail: "Replay returned CursorExpired instead of ReplayRefused".into(),
+            },
+        })
+    }
+
     /// Reads one [`FeedPage`] for `interval` starting at `position` (clients ask only by
     /// feed-key interval, Amendment 11), performing inline lossless replay repair whenever a live
     /// read reports `CursorExpired`.
@@ -787,85 +817,57 @@ impl PoolFeed {
                 return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
             };
 
-            let read_limit = page_step::range_limit(rtdb_buggify::buggify!("pool_feed::short_range_read"), remaining);
-            let read_result = self.source.read(cursor, read_limit).await;
-            if rtdb_buggify::buggify!("pool_feed::delay_range_reply") {
-                rtdb_effects::yield_now().await;
-            }
-            let (page, examined, from_replay) = match read_result {
-                Ok(page) => {
+            let (page, examined, from_replay) = match self.read_range(cursor, remaining, selection).await? {
+                RangeRead::Live(page) => {
                     let examined = page.entries.len();
                     (page, examined, false)
                 }
-                Err(ReadRangeError::CursorExpired { keeper_floor }) => {
-                    let span = ReplaySpan { to: Some(keeper_floor), limit: remaining, selection };
-                    match self.source.replay(cursor, &span).await {
-                        Ok(ReplayOutcome::Page { page, examined }) => (page, examined, true),
-                        Ok(ReplayOutcome::ReplayRefused { gap }) => {
-                            if advanced || !changes.is_empty() {
-                                // Settle the verified prefix, including one with no selected changes;
-                                // do not advance `cursor`, so the next read surfaces `Reset`.
-                                return Ok(FeedPage {
-                                    changes,
-                                    horizons: page_horizons(&pos, &sampled),
-                                    position: pos,
-                                    continuity: Continuity::Continuous,
-                                    end: FeedPageEnd::More,
-                                });
-                            }
-                            return Ok(FeedPage {
-                                changes: Vec::new(),
-                                horizons: FeedHorizons::new(),
-                                position: pos,
-                                continuity: Continuity::Reset {
-                                    reason: ResetReason::Gap {
-                                        range: gap.range,
-                                        from: gap.from,
-                                        to: gap.to,
-                                    },
-                                },
-                                end: FeedPageEnd::More,
-                            });
-                        }
-                        Err(ReadRangeError::MalformedFrame { detail }) => {
-                            return Err(FeedPollError::MalformedFrame { detail });
-                        }
-                        Err(ReadRangeError::KeeperRefused(r)) => {
-                            return Err(FeedPollError::KeeperRefused(r));
-                        }
-                        Err(ReadRangeError::CursorExpired { .. }) => {
-                            return Err(FeedPollError::MalformedFrame {
-                                detail: "Replay returned CursorExpired instead of ReplayRefused".into(),
-                            });
-                        }
+                RangeRead::Replay(ReplayOutcome::Page { page, examined }) => (page, examined, true),
+                RangeRead::Replay(ReplayOutcome::ReplayRefused { gap }) => {
+                    if page_step::settle_before_gap(advanced, changes.len()) {
+                        // Settle the verified prefix, including one with no selected changes;
+                        // do not advance `cursor`, so the next read surfaces `Reset`.
+                        return Ok(FeedPage {
+                            changes,
+                            horizons: page_horizons(&pos, &sampled),
+                            position: pos,
+                            continuity: Continuity::Continuous,
+                            end: FeedPageEnd::More,
+                        });
                     }
-                }
-                Err(ReadRangeError::MalformedFrame { detail }) => {
-                    return Err(FeedPollError::MalformedFrame { detail });
-                }
-                Err(ReadRangeError::KeeperRefused(r)) => {
-                    return Err(FeedPollError::KeeperRefused(r));
+                    return Ok(FeedPage {
+                        changes: Vec::new(),
+                        horizons: FeedHorizons::new(),
+                        position: pos,
+                        continuity: Continuity::Reset {
+                            reason: ResetReason::Gap {
+                                range: gap.range,
+                                from: gap.from,
+                                to: gap.to,
+                            },
+                        },
+                        end: FeedPageEnd::More,
+                    });
                 }
             };
 
-            if examined < page.entries.len() || examined > remaining {
+            let Some(left) = page_step::charge_page(remaining, page.entries.len(), examined) else {
                 return Err(FeedPollError::MalformedFrame { detail: "Keeper page exceeded its examination limit".into() });
-            }
+            };
             decode_advances(selection, page.entries, &mut changes)?;
-            remaining -= examined;
+            remaining = left;
 
             match page.end {
                 RangePageEnd::More { next_cursor } => {
                     if next_cursor == *cursor {
-                        if examined != 0 {
-                            return Err(FeedPollError::MalformedFrame {
+                        match page_step::stationary(examined, from_replay) {
+                            page_step::Stationary::Examined => return Err(FeedPollError::MalformedFrame {
                                 detail: "Keeper page examined advances without advancing its cursor".into(),
-                            });
-                        }
-                        if from_replay {
-                            return Err(FeedPollError::MalformedFrame {
+                            }),
+                            page_step::Stationary::Expired => return Err(FeedPollError::MalformedFrame {
                                 detail: "Replay made no progress on expired cursor".into(),
-                            });
+                            }),
+                            page_step::Stationary::Sample => {}
                         }
                         sampled.insert(cursor.range_id.clone(), OwnerWord::new(page.complete_through_us));
                     } else {
@@ -1379,10 +1381,8 @@ fn check_hot_point(
     through: Lsn,
     chain: [u8; 32],
 ) -> std::result::Result<bool, IncompleteHistory> {
-    let before = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
-    if before.0 < through { return Ok(false); }
-    if before != (through, chain) { return Err(IncompleteHistory); }
-    Ok(true)
+    let (last, held_chain) = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
+    page_step::hot_point(last.0, through.0, held_chain == chain).ok_or(IncompleteHistory)
 }
 
 enum SealInit {
@@ -1436,6 +1436,31 @@ mod tests {
     use rtdb_log::deadline::RowDeadlineRoots;
 
     use super::*;
+
+    #[test]
+    fn replay_charges_filtered_entries_and_rejects_impossible_counts() {
+        assert_eq!(page_step::charge_page(4, 1, 3), Some(1));
+        assert_eq!(page_step::charge_page(4, 4, 4), Some(0));
+        assert_eq!(page_step::charge_page(4, 2, 1), None);
+        assert_eq!(page_step::charge_page(4, 0, 5), None);
+    }
+
+    #[test]
+    fn only_a_stationary_live_read_without_examinations_can_be_sampled() {
+        use page_step::Stationary;
+        assert!(matches!(page_step::stationary(0, false), Stationary::Sample));
+        assert!(matches!(page_step::stationary(0, true), Stationary::Expired));
+        assert!(matches!(page_step::stationary(1, false), Stationary::Examined));
+        assert!(matches!(page_step::stationary(1, true), Stationary::Examined));
+    }
+
+    #[test]
+    fn hot_point_waits_only_while_behind_and_requires_the_chain_at_the_cut() {
+        assert_eq!(page_step::hot_point(3, 4, false), Some(false));
+        assert_eq!(page_step::hot_point(4, 4, true), Some(true));
+        assert_eq!(page_step::hot_point(4, 4, false), None);
+        assert_eq!(page_step::hot_point(5, 4, true), None);
+    }
 
     fn cut_at(through: u64) -> SealedCut { SealedCut { through: Lsn(through), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] } }
 

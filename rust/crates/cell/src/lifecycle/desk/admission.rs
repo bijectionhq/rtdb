@@ -181,7 +181,7 @@ impl LifecycleDesk {
             (Some(receipt), OwnOrder::Request(request)) => receipt.request_fingerprint == request.fingerprint()?,
             (Some(receipt), OwnOrder::Drop(database)) => receipt.drop_plan.is_some_and(|plan| plan.database == database),
             (Some(receipt), OwnOrder::Fork { parent, child }) => matches!(receipt.outcome,
-                Some(LifecycleOutcome::Forked { child: forked, parent: from, .. }) if forked == child && from == parent),
+                Some(LifecycleOutcome::Forked { child: forked, parent: from, .. }) if admission_step::fork_answer(forked == child, from == parent)),
         };
         Ok(outsider_step(held, receipt_key.issued_at_millis, self.expired_through(pool).await?))
     }
@@ -350,7 +350,7 @@ impl LifecycleDesk {
         let Some(held) = self.records.receipts().read(receipt).await? else { return Ok(false) };
         Ok(held.value.issued_at_millis == key.issued_at_millis && held.value.request_fingerprint == discard.fingerprint()?
             && matches!(&held.value.outcome, Some(LifecycleOutcome::ForkDiscarded { child: db, pool: home, fence: retired })
-                if *db == asked.child && home == asked.pool && retired == fence))
+                if admission_step::discard_answer(*db == asked.child, home == asked.pool, retired == fence)))
     }
 
     /// Resolve a reservation without beginning a receipt, preparing a child or claiming an Attach.
@@ -368,8 +368,10 @@ impl LifecycleDesk {
             let fingerprint = request.fingerprint()?;
             let digest = fork_retry_digest(receipt_key, fingerprint)?;
             let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?;
-            let prepared = receipt.as_ref().is_some_and(|held| held.value.planned == Some(*child)
-                && held.value.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(*child)));
+            let prepared = receipt.as_ref().is_some_and(|held| admission_step::prepared_child(
+                held.value.planned == Some(*child),
+                held.value.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(*child)),
+            ));
             let unborn = named.as_ref().is_some_and(|record| record.value.preparation.is_none());
             let own = match named {
                 Some(record) if unborn => !prepared && self.owns_unborn_discard(receipt_key, request, &record.value, &state.value).await?,
@@ -801,7 +803,7 @@ impl LifecycleDesk {
                             _ => provision,
                         }
                     }
-                    FounderProvision::Reserved(provision) if provision.owned_by(&owner) && &provision.pool == pool_ref => {
+                    FounderProvision::Reserved(provision) if admission_step::founder_reserved(provision.owned_by(&owner), &provision.pool == pool_ref) => {
                         continued = provision.owner != owner;
                         provision.clone()
                     }
@@ -820,8 +822,9 @@ impl LifecycleDesk {
                 }
             }
 
-            let own = (held && created_fresh && !continued).then(|| act.clone().retried());
-            let act = if created_fresh && !continued { act } else { act.retried() };
+            let (first, owns_retry) = admission_step::birth_attempt(held, created_fresh, continued);
+            let own = owns_retry.then(|| act.clone().retried());
+            let act = if first { act } else { act.retried() };
             if let LifecycleRequest::Attach { child, source, feed_key, name, placement, reservation_receipt, audience, ceilings, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, *source, feed_key, name.as_ref(), reservation_receipt, audience, ceilings, placement, export).await?;
                 return match self.complete_attach(pool_ref, *child, budget).await? {
@@ -1022,13 +1025,13 @@ impl LifecycleDesk {
             existing_view.as_ref(),
         ) {
             ReceiptAdmissionStep::Expired => {
-                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
+                if admission_step::remove_unfinished(created_fresh, matches!(claim, ReceiptClaim::Move(_))) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(rtdb_cell_records::errors::receipt_expired().into());
             }
             ReceiptAdmissionStep::FutureSkew => {
-                if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
+                if admission_step::remove_unfinished(created_fresh, matches!(claim, ReceiptClaim::Move(_))) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(rtdb_cell_records::errors::receipt_skew().into());

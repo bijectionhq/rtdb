@@ -155,3 +155,24 @@ pub(super) fn claimed_shard<S>(claim: Option<(bool, S)>) -> Option<S> {
 pub(super) fn already_forgotten(ended: bool, terminal_gone: bool, name_gone: bool) -> bool {
     ended && terminal_gone && name_gone
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && unbound),
+))]
+pub(super) fn unbound_timer(same: bool, unbound: bool) -> bool {
+    same && unbound
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && !survives),
+))]
+pub(super) fn disposed_timer(same: bool, survives: bool) -> bool {
+    same && !survives
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same && !disposal && !survives),
+))]
+pub(super) fn clear_before_disposal(same: bool, disposal: bool, survives: bool) -> bool {
+    same && !disposal && !survives
+}

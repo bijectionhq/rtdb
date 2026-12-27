@@ -61,3 +61,38 @@ pub(crate) fn held_placement<P, E>(reply: Result<P, E>, closed: bool) -> Result<
         Err(error) => if closed { Ok(None) } else { Err(error) },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owner && request),
+))]
+pub(super) fn owns_reservation(owner: bool, request: bool) -> bool {
+    owner && request
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (child && placement),
+))]
+pub(super) fn published_child(child: bool, placement: bool) -> bool {
+    child && placement
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (source && feed),
+))]
+pub(super) fn attach_birth(source: bool, feed: bool) -> bool {
+    source && feed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (source && parent_key && child_key),
+))]
+pub(super) fn export_matches(source: bool, parent_key: bool, child_key: bool) -> bool {
+    source && parent_key && child_key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owner && name && audience && export),
+))]
+pub(super) fn same_binding(owner: bool, name: bool, audience: bool, export: bool) -> bool {
+    owner && name && audience && export
+}

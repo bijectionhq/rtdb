@@ -93,7 +93,7 @@ impl LifecycleDesk {
     pub(crate) async fn refuse_ended_unborn(&self, db: Db, owner: &rtdb_cell_records::records::RetryId, request: &str) -> Result<()> {
         // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
         let ended = match self.records.named(&self.cell, db).await?.map(|birth| birth.value.provisioned) {
-            Some(Some(reserved)) if reserved.owned_by(owner) && reserved.request == request =>
+            Some(Some(reserved)) if operations_step::owns_reservation(reserved.owned_by(owner), reserved.request == request) =>
                 self.dispatcher.ended_unborn(&reserved.pool, db).await?,
             Some(_) => false,
             None => self.records.unborn_birth(&self.cell, db).await?.is_some_and(|unborn| unborn.was_ordered_by(db, owner, request)),
@@ -357,7 +357,7 @@ impl LifecycleDesk {
             CarryAct::Adopt => {
                 let act = LifecycleAct::Adopt { name: name.cloned(), db, from_pool: source.clone(), authority };
                 match self.dispatcher.dispatch(to, act, budget).await {
-                    Ok(LifecycleOutcome::Moved { database, to_pool, end_position }) if database == db && to_pool == *to =>
+                    Ok(LifecycleOutcome::Moved { database, to_pool, end_position }) if operations_w29_step::confirms_move(database == db, to_pool == *to) =>
                         CarryTold::Adopted(end_position),
                     Ok(_) => CarryTold::Odd,
                     // The source is fenced by now, so the order had an effect whatever the destination says of its own part.
@@ -421,7 +421,7 @@ impl LifecycleDesk {
                 let authority = MoveAuthority::Route(admission);
                 let act = LifecycleAct::MarkMoved { name: name.cloned(), db, to_pool: to.clone(), authority };
                 match self.dispatcher.dispatch(source, act, budget).await? {
-                    LifecycleOutcome::MoveMarked { database, to_pool } if database == db && to_pool == *to => RouteTold::Marked,
+                    LifecycleOutcome::MoveMarked { database, to_pool } if operations_w29_step::confirms_move(database == db, to_pool == *to) => RouteTold::Marked,
                     _ => RouteTold::Odd,
                 }
             }
@@ -477,7 +477,7 @@ impl LifecycleDesk {
         let start = rtdb_cell_records::records::attach_start(claimed.as_ref(), reservation_receipt, held, child_birth.is_some());
         // A new receipt may also follow an existing claim. Both paths publish only the birth the caller requested.
         if matches!(start, AttachStart::Claim | AttachStart::Follow)
-            && !child_birth.as_ref().is_some_and(|birth| birth.fork_source == Some(expected) && birth.feed_key == feed_key)
+            && !child_birth.as_ref().is_some_and(|birth| operations_step::attach_birth(birth.fork_source == Some(expected), birth.feed_key == feed_key))
         {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_RESERVATION_MISSING, "The reservation holds no matching fork of this child"));
         }
@@ -516,8 +516,10 @@ impl LifecycleDesk {
                 };
                 let export = if let Some(copy) = copy {
                     let export = copy.source(child, name, reservation_receipt, audience, declared)?;
-                    if prepared != export.source || source.birth.feed_key != export.birth_key
-                        || child_birth.feed_key.as_slice() != copy.child_birth_key()
+                    if !operations_step::export_matches(
+                        prepared == export.source, source.birth.feed_key == export.birth_key,
+                        child_birth.feed_key.as_slice() == copy.child_birth_key(),
+                    )
                         || !self.records.read_route(&self.cell, prepared.parent).await?.is_some_and(|route| route.value.pool == export.pool)
                     {
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The requested copy source cannot admit publication"));
@@ -561,9 +563,11 @@ impl LifecycleDesk {
             (AttachStep::Over, _) => Err(fork_ended()),
             (AttachStep::GivenUp, _) => Err(fork_given_up()),
             (AttachStep::Claim | AttachStep::GoOn | AttachStep::Published, Some(prior))
-                if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
-                    && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
-                       == copy_identity.as_ref().map(|(source, key)| (*source, key)) =>
+                if operations_step::same_binding(
+                    prior.owner == *reservation_receipt, prior.name.as_deref() == route_name, prior.audience == *audience,
+                    prior.export.as_ref().map(|record| (record.source, &record.birth_key))
+                        == copy_identity.as_ref().map(|(source, key)| (*source, key)),
+                ) =>
             {
                 Ok(())
             }
@@ -650,7 +654,7 @@ impl LifecycleDesk {
             Act::Publish(at) => {
                 let publish = LifecycleAct::Attach { name: name.cloned(), db: child };
                 match self.dispatcher.dispatch(&at, publish, budget).await? {
-                    LifecycleOutcome::Created { database, writer_epoch, pool, .. } if database == child && pool == at =>
+                    LifecycleOutcome::Created { database, writer_epoch, pool, .. } if operations_step::published_child(database == child, pool == at) =>
                         Told::Published(PublishedFork { pool, writer_epoch }),
                     _ => Told::Misplaced,
                 }

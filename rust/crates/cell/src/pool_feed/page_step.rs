@@ -65,3 +65,53 @@ pub(crate) fn pause_factor(shift: u32) -> u32 {
     }
     1u32 << shift
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!live && !pending),
+))]
+pub(super) fn queue_successor(live: bool, pending: bool) -> bool {
+    !live && !pending
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (advanced || changes != 0),
+))]
+pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {
+    advanced || changes != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.is_some() <==> entries <= examined <= remaining,
+        out.is_some() ==> out.unwrap() + examined == remaining,
+))]
+pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {
+    if examined < entries || examined > remaining {
+        None
+    } else {
+        Some(remaining - examined)
+    }
+}
+
+pub(super) enum Stationary {
+    Sample,
+    Examined,
+    Expired,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Examined) <==> examined > 0,
+        (out is Expired) <==> (examined == 0 && replay),
+        (out is Sample) <==> (examined == 0 && !replay),
+))]
+pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {
+    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out == Some(false)) <==> last < through,
+        (out == Some(true)) <==> (last == through && same_chain),
+        (out == None) <==> (last > through || (last == through && !same_chain)),
+))]
+pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {
+    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }
+}
