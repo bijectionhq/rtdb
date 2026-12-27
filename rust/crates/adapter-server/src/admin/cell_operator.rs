@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use rtdb_adapter_api::{carried::{self, ImportForm}, operator::v1 as proto, cell::v1 as cell, data::v1 as data, status::{field_refused, invalid_request_status}};
-use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read};
+use rtdb_adapter_api::evidence::{recovery_certificate, recovery_certificate_read, recovery_envelope::RecoveryCertificateEnvelope};
 use rtdb_cell::control::ControlPlane;
 use rtdb_keys::family_head::recovery::replaced::RegionHoldDecision;
 use rtdb_cell::lifecycle::region_recovery::installer::ReleaseOrder;
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, ImportRequest, OperatorRecovery, SurvivingCertificateRequest};
-use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::AdmittedLoss};
+use rtdb_keys::family_head::recovery::{CertificateReadRefusal, cell::{AdmittedLoss, CellCertificate}};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::told::holds::{RegionForm, RegionRuling, region_of};
@@ -62,7 +62,7 @@ impl CellOperatorService {
                 return Err(invalid_request_status("A region loss fence names its partner reader expiry"));
             }
             let admitted = AdmittedLoss { loss, reader_expires_at: Timestamp(body.reader_expires_at_micros) };
-            let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
+            let certificate = open_certificate(body.certificate.as_ref())?;
             Ok((port, admitted, certificate))
         })?;
         let grant = port.fence(admitted, certificate).await.map_err(WriteStatus::edited)?;
@@ -73,7 +73,7 @@ impl CellOperatorService {
         let (port, request) = told(|| {
             let port = self.recovery.service().map_err(not_applied)?;
             let fence = recovery_certificate::decode_fence(required(body.fence.as_ref())?).map_err(invalid_evidence)?;
-            let certificate = recovery_certificate::decode(required(body.certificate.as_ref())?).map_err(invalid_evidence)?;
+            let certificate = open_certificate(body.certificate.as_ref())?;
             let ImportForm { source, replacement } = carried::import(&body);
             let source = uuid::Uuid::from_slice(source)
                 .map_err(|_| invalid_request_status("A source database ID is required"))?;
@@ -188,7 +188,7 @@ impl OperatorReads<'_> {
         };
         recovery_certificate::verify_latest_cell_cut(&certificate, &body.source_cell, &view).map_err(not_applied)?;
         Ok(proto::ReadCellRecoveryReply {
-            certificate: Some(recovery_certificate::encode(&certificate)),
+            certificate: Some(RecoveryCertificateEnvelope::hosted_quorum(&certificate).to_wire()),
             view: Some(recovery_certificate::encode_view(&view)),
         })
     }
@@ -275,6 +275,11 @@ fn required<T>(field: Option<&T>) -> Result<&T, Status> {
     field.ok_or_else(|| invalid_request_status("Regional recovery evidence is required"))
 }
 
+/// The Cell certificate of a request. The control plane judges it against the live key home.
+fn open_certificate(wire: Option<&data::RecoveryCertificateEnvelope>) -> Result<CellCertificate, Status> {
+    RecoveryCertificateEnvelope::from_wire(required(wire)?).and_then(|envelope| envelope.open_hosted_quorum()).map_err(invalid_evidence)
+}
+
 fn invalid_evidence(_: Anomaly) -> Status {
     invalid_request_status("Regional recovery evidence is malformed")
 }
@@ -294,7 +299,7 @@ fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
 fn encode_surviving(opened: rtdb_cell::lifecycle::region_recovery::SurvivingCertificate) -> proto::SurvivingRecoveryCertificate {
     proto::SurvivingRecoveryCertificate {
         cell_recovery: Some(proto::ReadCellRecoveryReply {
-            certificate: Some(recovery_certificate::encode(&opened.certificate)),
+            certificate: Some(RecoveryCertificateEnvelope::hosted_quorum(&opened.certificate).to_wire()),
             view: Some(recovery_certificate::encode_view(&opened.view)),
         }),
         checked_root: opened.checked_root.map(|root| root.to_vec()),

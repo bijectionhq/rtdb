@@ -5,6 +5,7 @@ package rtdb.operator.v1;
 import "cell/administration.proto";
 import "cell/lifecycle.proto";
 import "data/erasure_and_retention.proto";
+import "data/evidence.proto";
 import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
@@ -192,8 +193,10 @@ message PrincipalRevoked {
 }
 
 message FenceRegionLossRequest {
+  reserved 2;
   rtdb.cell.v1.RegionLoss loss = 1;
-  rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
+  // As ReadCellRecovery returned it.
+  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 4;
   // Control's admitted decision: the expiry of the partner-region reader grant for this loss operation.
   // The same loss with a later expiry renews the grant, also after its fence has settled.
   int64 reader_expires_at_micros = 3;
@@ -204,7 +207,9 @@ message ReadCellRecoveryRequest {
 }
 
 message ReadCellRecoveryReply {
-  rtdb.cell.v1.CellRecoveryCertificate certificate = 1;
+  reserved 1;
+  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 3;
+  // The trust root for the certificate, on this authenticated connection alone.
   rtdb.cell.v1.CellRecoveryView view = 2;
 }
 
@@ -239,8 +244,10 @@ message ReadSurvivingRecoveryCertificateReply {
 }
 
 message RegionRecoveryImportRequest {
+  reserved 2;
   rtdb.cell.v1.RegionLossWriterFence fence = 1;
-  rtdb.cell.v1.CellRecoveryCertificate certificate = 2;
+  // As ReadCellRecovery returned it.
+  rtdb.data.v1.RecoveryCertificateEnvelope certificate = 5;
   bytes source_database_id = 3;
   bytes replacement_database_id = 4;
 }

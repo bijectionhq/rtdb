@@ -618,3 +618,21 @@ message ClockBoundsEvidence {
   // max_rate_ppm). Empty on configured-principal routes that have no pool signer.
   bytes seal = 4;
 }
+
+// How RecoveryCertificateEnvelope.proof proves what a loss leaves. A changed
+// encoding of the proof takes a new kind.
+enum RecoveryProofKind {
+  RECOVERY_PROOF_KIND_UNSPECIFIED = 0;
+  // The manifest of a whole hosted Cell, on the chain that a key-home quorum witnesses.
+  RECOVERY_PROOF_KIND_HOSTED_QUORUM = 1;
+  // A committed frame in the log of one embedded database.
+  RECOVERY_PROOF_KIND_SINGLE_LOG = 2;
+}
+
+// A recovery certificate. RTDB alone encodes and decodes the proof. A caller
+// keeps the envelope, passes it back verbatim, and verifies it with RTDB's
+// verify_recovery_certificate against trust roots that it obtained separately.
+message RecoveryCertificateEnvelope {
+  RecoveryProofKind kind = 1;
+  bytes proof = 2;
+}

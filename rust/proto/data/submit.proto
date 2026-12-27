@@ -682,6 +682,14 @@ message CommitEvidence {
   bytes held = 4;
 }
 
+// The proof inside a RecoveryCertificateEnvelope of kind SINGLE_LOG.
+message SingleLogRecoveryProof {
+  // The frame with the Exact seal of its batch, which inlines the genesis.
+  OwnerFrame.Sealed frame = 1;
+  // Absent where the batch's own seal shows the commit.
+  CommitEvidence commit = 2;
+}
+
 // The opening of a typed decision's signed commitment. The frame header signs
 // SHA-256 of a salt, the digest of the request, the receipt key and the recorded
 // outcome. The caller supplies the digest of what it sent, its own retry key and

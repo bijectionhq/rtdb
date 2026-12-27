@@ -1,4 +1,5 @@
-//! E2 evidence for a whole-Cell recovery cut and an installed replacement birth.
+//! E2 evidence for a whole-Cell recovery cut and an installed replacement birth, as RTDB's own processes read it.
+//! A caller holds the certificate as an opaque [`super::recovery_envelope::RecoveryCertificateEnvelope`].
 //!
 //! Obtain the key-home view independently through a fresh quorum-confirmed ReadIndex.
 //! A view reconstructed from the Cell response cannot establish freshness or generation liveness.
@@ -585,13 +586,13 @@ fn invalid() -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_crypto::Signer;
     use rtdb_value::error::NotFoundKind;
 
-    fn cut(database: u128) -> DatabaseCut {
+    pub(crate) fn cut(database: u128) -> DatabaseCut {
         let id = Uuid::from_u128(database);
         DatabaseCut {
             open_erase: None,
@@ -620,9 +621,9 @@ mod tests {
         }
     }
 
-    fn observed() -> (CellCertificate, CellRecoveryView) { observed_of(vec![cut(1), cut(2)]) }
+    pub(crate) fn observed() -> (CellCertificate, CellRecoveryView) { observed_of(vec![cut(1), cut(2)]) }
 
-    fn observed_of(databases: Vec<DatabaseCut>) -> (CellCertificate, CellRecoveryView) {
+    pub(crate) fn observed_of(databases: Vec<DatabaseCut>) -> (CellCertificate, CellRecoveryView) {
         let manifest = CellManifest {
             cell: "source".into(),
             source_region: "east".into(),

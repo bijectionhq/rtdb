@@ -35,6 +35,7 @@ pub mod recovery_certificate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod recovery_certificate_step;
 pub mod recovery_certificate_read;
+pub mod recovery_envelope;
 pub mod member_read;
 
 pub mod edep;

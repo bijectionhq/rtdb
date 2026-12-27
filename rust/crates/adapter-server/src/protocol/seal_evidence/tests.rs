@@ -1765,3 +1765,65 @@ mod audited_page {
             "the same page under a certified writer");
     }
 }
+
+#[cfg(test)]
+mod single_log_recovery {
+    use rtdb_adapter_api::evidence::recovery_envelope::{
+        RecoveryCertificateEnvelope, RecoveryPoint, RecoveryTrustRoots, verify_recovery_certificate,
+    };
+    use rtdb_history::frame_header::{DecisionKind, FrameHeader, FrameOpening, LOCAL_CELL, LocalHeader, LocalPlace};
+    use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// The first frame of the log of database 7 in `cell`, sealed by a writer that knows the commit of `commit`.
+    fn envelope(cell: &str, kind: DecisionKind, ordinal: u32, commit: u64) -> RecoveryCertificateEnvelope {
+        let signer = Signer::generate().unwrap();
+        let mut segment = genesis(&signer, 1, Predecessor::Empty);
+        segment.db.cell = CellId::new(cell).unwrap();
+        let segment = logkeeper_testkit::bind_writer(segment);
+        let header = LocalHeader::new(
+            segment.id(), Lsn(1), rtdb_value::coord::Version(1), ordinal, LocalPlace::Decision(kind), [8; 32],
+        ).unwrap();
+        let opening = FrameOpening { header: FrameHeader::Local(header), record_leaf: [1; 32] };
+        let root = logkeeper_contract::plain_root(Lsn(1), std::iter::once(opening.commitment().unwrap())).unwrap();
+        let chain = chain_base(segment.id());
+        let batch = BatchSeal::sign_batch(&signer, segment.id(), Lsn(1), Lsn(0), chain, chain, root, Lsn(commit));
+        let sealed = SealedFrames::open(
+            WriterSeal { genesis: segment, seal: Some(batch) }, vec![opening], logkeeper_contract::Replication::Standard,
+        ).unwrap().take(Lsn(1)).unwrap();
+        let frame = proto::owner_frame::Sealed {
+            sealed: Some(exact_evidence(&sealed.witness).unwrap()), frame: Some(frame_evidence(&sealed.frame).unwrap()),
+            ..Default::default()
+        };
+        RecoveryCertificateEnvelope::single_log(&proto::SingleLogRecoveryProof { frame: Some(frame), commit: None })
+    }
+
+    #[test]
+    fn a_single_log_certifies_the_version_of_its_committed_frame() {
+        let trust = TestIdentities::new();
+        let roots = |database| RecoveryTrustRoots::SingleLog { database: Uuid::from_u128(database), writers: &trust };
+        let certified = envelope(LOCAL_CELL, DecisionKind::Submit, 0, 1);
+        let recovered = verify_recovery_certificate(&certified, roots(7)).unwrap();
+        assert_eq!(recovered.digest(), [8; 32]);
+        assert_eq!(recovered.points(), [RecoveryPoint { database: Uuid::from_u128(7), position: 1, version: 1, time: None }]);
+
+        assert!(verify_recovery_certificate(&certified, roots(8)).is_err(), "the log of another database");
+        let hosted = envelope("cell", DecisionKind::Submit, 0, 1);
+        assert!(verify_recovery_certificate(&hosted, roots(7)).is_err(), "a hosted Cell answers with its quorum");
+        let stationary = envelope(LOCAL_CELL, DecisionKind::Register, 1, 1);
+        assert!(verify_recovery_certificate(&stationary, roots(7)).is_err(), "a stationary decision made no version");
+        let signed_only = envelope(LOCAL_CELL, DecisionKind::Submit, 0, 0);
+        assert!(verify_recovery_certificate(&signed_only, roots(7)).is_err(), "a signature shows no commit");
+    }
+
+    #[test]
+    fn a_single_log_never_stands_in_for_a_quorum() {
+        let single = envelope(LOCAL_CELL, DecisionKind::Submit, 0, 1);
+        let view = rtdb_adapter_api::cell::v1::CellRecoveryView::default();
+        let refused = verify_recovery_certificate(&single, RecoveryTrustRoots::HostedQuorum { cell: LOCAL_CELL, view: &view }).unwrap_err();
+        assert!(refused.to_string().contains("Downgrade"));
+        assert!(single.open_hosted_quorum().is_err());
+    }
+}
