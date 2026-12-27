@@ -23146,8 +23146,11 @@ verification/verus/w47_a01_steps/laws.rs	-	verus	keep	r-w1-core	W47-A01: Provide
 verification/verus/w47_a01_steps/laws.rs	w47_a01_steps	verus	keep	r-w1-core	W47-A01: Provider listing boundaries, upload capacity, abort and receipt decisions, and outbound failure classification. (w47_a01_steps)	design	active
 verification/verus/w47_a01_steps/proof.rs	-	verus	keep	r-w1-core	W47-A01: Provider listing boundaries, upload capacity, abort and receipt decisions, and outbound failure classification. (w47_a01_steps)	design	active
 verification/verus/w47_a01_steps/proof.rs	w47_a01_steps	verus	keep	r-w1-core	W47-A01: Provider listing boundaries, upload capacity, abort and receipt decisions, and outbound failure classification. (w47_a01_steps)	design	active
+verification/verus/w47_a03_steps/area.json	-	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
 verification/verus/w47_a03_steps/area.json	w47_a03_steps	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
+verification/verus/w47_a03_steps/laws.rs	-	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
 verification/verus/w47_a03_steps/laws.rs	w47_a03_steps	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
+verification/verus/w47_a03_steps/proof.rs	-	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
 verification/verus/w47_a03_steps/proof.rs	w47_a03_steps	verus	keep	r-w1-core	W47-A03: PostgreSQL text column layouts and direct string decoding. (w47_a03_steps)	design	active
 verification/verus/w47_a04_steps/area.json	-	verus	keep	r-w1-core	W47-A04: S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags. (w47_a04_steps)	design	active
 verification/verus/w47_a04_steps/area.json	w47_a04_steps	verus	keep	r-w1-core	W47-A04: S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags. (w47_a04_steps)	design	active
@@ -23155,8 +23158,11 @@ verification/verus/w47_a04_steps/laws.rs	-	verus	keep	r-w1-core	W47-A04: S3 endp
 verification/verus/w47_a04_steps/laws.rs	w47_a04_steps	verus	keep	r-w1-core	W47-A04: S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags. (w47_a04_steps)	design	active
 verification/verus/w47_a04_steps/proof.rs	-	verus	keep	r-w1-core	W47-A04: S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags. (w47_a04_steps)	design	active
 verification/verus/w47_a04_steps/proof.rs	w47_a04_steps	verus	keep	r-w1-core	W47-A04: S3 endpoint and credential handling, the maximum enabled multipart lifetime and single strong ETags. (w47_a04_steps)	design	active
+verification/verus/w47_a06_steps/area.json	-	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
 verification/verus/w47_a06_steps/area.json	w47_a06_steps	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
+verification/verus/w47_a06_steps/laws.rs	-	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
 verification/verus/w47_a06_steps/laws.rs	w47_a06_steps	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
+verification/verus/w47_a06_steps/proof.rs	-	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
 verification/verus/w47_a06_steps/proof.rs	w47_a06_steps	verus	keep	r-w1-core	W47-A06: PostgreSQL array cardinality and binary NULL admission from the validated header. (w47_a06_steps)	design	active
 verification/verus/w47_a09_steps/area.json	-	verus	keep	r-w1-core	W47-A09: Fork positions, system and valid time cuts, and the evidence required for a birth retry. (w47_a09_steps)	design	active
 verification/verus/w47_a09_steps/area.json	w47_a09_steps	verus	keep	r-w1-core	W47-A09: Fork positions, system and valid time cuts, and the evidence required for a birth retry. (w47_a09_steps)	design	active
@@ -23182,8 +23188,11 @@ verification/verus/w47_a13_steps/laws.rs	-	verus	keep	r-w1-core	W47-A13: An expl
 verification/verus/w47_a13_steps/laws.rs	w47_a13_steps	verus	keep	r-w1-core	W47-A13: An explicit TLS server name must match the full admitted HTTP host under ASCII case folding. (w47_a13_steps)	design	active
 verification/verus/w47_a13_steps/proof.rs	-	verus	keep	r-w1-core	W47-A13: An explicit TLS server name must match the full admitted HTTP host under ASCII case folding. (w47_a13_steps)	design	active
 verification/verus/w47_a13_steps/proof.rs	w47_a13_steps	verus	keep	r-w1-core	W47-A13: An explicit TLS server name must match the full admitted HTTP host under ASCII case folding. (w47_a13_steps)	design	active
+verification/verus/w47_a14_steps/area.json	-	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
 verification/verus/w47_a14_steps/area.json	w47_a14_steps	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
+verification/verus/w47_a14_steps/laws.rs	-	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
 verification/verus/w47_a14_steps/laws.rs	w47_a14_steps	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
+verification/verus/w47_a14_steps/proof.rs	-	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
 verification/verus/w47_a14_steps/proof.rs	w47_a14_steps	verus	keep	r-w1-core	W47-A14: Erase patch suffixes and the history and block cuts of a series checkpoint. (w47_a14_steps)	design	active
 verification/verus/w47_a19_steps/area.json	-	verus	keep	r-w1-core	W47-A19: Embedded checkpoint images respect both allocation limits and only a proven purge ends physical erase work. (w47_a19_steps)	design	active
 verification/verus/w47_a19_steps/area.json	w47_a19_steps	verus	keep	r-w1-core	W47-A19: Embedded checkpoint images respect both allocation limits and only a proven purge ends physical erase work. (w47_a19_steps)	design	active
