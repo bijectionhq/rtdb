@@ -5,6 +5,8 @@
         "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
+        "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::v1::tables::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::is_claim": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::part_word": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -3393,6 +3395,20 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "11 => Some(Access::Total),",
           "replace": "11 => Some(Access::Ordered),"
+        },
+        "fork_spent_confuses_key": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "matches!(cause, Cause::ForkIdSpent)",
+          "replace": "matches!(cause, Cause::KeyConflict)",
+          "defect": "Marks an occupied key as a spent fork id."
+        },
+        "refusal_ignores_class": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::consistent",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Some(agrees) => same_effect && agrees,",
+          "replace": "Some(_) => same_effect,",
+          "defect": "A conflicting witness overrides the public class."
         },
         "zero_retirement_opener": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::opener",

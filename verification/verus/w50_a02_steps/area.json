@@ -14,6 +14,8 @@
   ],
   "required_functions": {
     "proof::causes_w50_step::classify": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::changes_w50_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_w50_step.rs",
     "proof::submit_refusal_w50_step::unnamed": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs",
@@ -36,6 +38,40 @@
         {
           "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
           "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_spent_confuses_key": {
+      "defect": "Marks an occupied key as a spent fork id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "matches!(cause, Cause::ForkIdSpent)",
+          "replace": "matches!(cause, Cause::KeyConflict)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "fork_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusal_ignores_class": {
+      "defect": "A conflicting witness overrides the public class.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Some(agrees) => same_effect && agrees,",
+          "replace": "Some(_) => same_effect,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "consistent",
           "category": "postcondition not satisfied"
         }
       ]

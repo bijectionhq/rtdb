@@ -61,6 +61,15 @@ theorem link_order_settled_spec (known : OrderKnowledge) (decided used : Bool) :
     order_settled_spec known decided used ↔ WriteTold.orderSettled (knowledgeOf known) decided used = true := by
   cases known <;> cases decided <;> cases used <;> simp [knowledgeOf, order_settled_spec, WriteTold.orderSettled]
 
+theorem link_consistent (sameEffect : Bool) (witness : Option Bool) :
+    consistent sameEffect witness ↔ WriteTold.refusalConsistent sameEffect witness := by
+  cases witness with
+  | none => simp [consistent, WriteTold.refusalConsistent]
+  | some agrees => cases agrees <;> simp [consistent, WriteTold.refusalConsistent]
+
+#print axioms link_consistent
+#print axioms WriteTold.inconsistent_refusal_rejected
+
 theorem link_may_have_applied (recorded uncertain : Bool) :
     may_have_applied recorded uncertain ↔ WriteTold.refusalOpen recorded uncertain = true := by
   cases recorded <;> cases uncertain <;> simp [may_have_applied, WriteTold.refusalOpen]

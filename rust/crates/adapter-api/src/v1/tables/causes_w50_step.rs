@@ -68,40 +68,119 @@ verus! {
 
 pub(super) open spec fn public_class(cause: Cause) -> Class {
     match cause {
-        Cause::AssertFailed | Cause::InvalidReadWitness | Cause::VersionMismatch => Class::GuardFailed,
+        Cause::AppendEnvelopeExceeded => Class::LimitExceeded,
+        Cause::AssertFailed => Class::GuardFailed,
+        Cause::BackupErased => Class::Erased,
+        Cause::BasisAfterPredecessor => Class::Conflict,
+        Cause::BasisRetired => Class::RetainedFloorViolated,
+        Cause::BirthEndedUnborn => Class::Conflict,
+        Cause::BirthPoolUncovered => Class::Unauthorized,
+        Cause::Busy => Class::Overloaded,
+        Cause::Cancelled => Class::Unavailable,
+        Cause::CapacityExceeded => Class::CounterBound,
+        Cause::CertificateRequired => Class::Unavailable,
+        Cause::ClockExhausted => Class::Conflict,
+        Cause::ConfigurationDrift => Class::Unauthorized,
+        Cause::Conflict => Class::Conflict,
+        Cause::ConstraintAboveWriter => Class::Unauthorized,
+        Cause::CounterBound => Class::CounterBound,
+        Cause::CounterType => Class::InvalidRequest,
+        Cause::CursorExpired => Class::CursorExpired,
+        Cause::CutRetired => Class::RetainedFloorViolated,
+        Cause::CutUnsealable => Class::RetainedFloorViolated,
+        Cause::DatabaseIdTaken => Class::AlreadyExists,
         Cause::Duplicate => Class::UniqueViolation,
-        Cause::CounterBound | Cause::CapacityExceeded => Class::CounterBound,
-        Cause::CursorExpired | Cause::FeedPinLapsed | Cause::RankedContinuationStale => Class::CursorExpired,
-        Cause::Unauthorized | Cause::Forbidden | Cause::BirthPoolUncovered | Cause::ProtectedRowUnreadable
-        | Cause::ConstraintAboveWriter | Cause::LifecycleCapabilityRequired
-        | Cause::GrantRootRotationNotAuthorized | Cause::NoStableActor | Cause::ConfigurationDrift
-        | Cause::FenceEnrolledCellMove => Class::Unauthorized,
-        Cause::Gone | Cause::Terminal | Cause::UnknownTable | Cause::FounderUndeclared => Class::NotFound,
-        Cause::NameTaken | Cause::DatabaseIdTaken => Class::AlreadyExists,
-        Cause::AppendEnvelopeExceeded | Cause::LimitExceeded | Cause::VectorWork | Cause::RowPageUnbounded => Class::LimitExceeded,
-        Cause::InvalidRequest | Cause::InvalidMutation | Cause::InvalidPredicate | Cause::CounterType
-        | Cause::ZeroVector | Cause::Unsupported | Cause::NotErasable | Cause::ErasedAggregateField
-        | Cause::IncompatibleDefinition | Cause::Unindexed | Cause::MemberIpv4
-        | Cause::FounderAuthorityIntegrity | Cause::NotAFounder | Cause::ReservationDisabled
-        | Cause::PublicationWrongDatabase | Cause::OutOfWindow => Class::InvalidRequest,
-        Cause::BasisRetired | Cause::HistoryTruncated | Cause::CutRetired | Cause::CutUnsealable
-        | Cause::IncompleteHistory | Cause::GenerationBelowFloor | Cause::EraseRetired => Class::RetainedFloorViolated,
-        Cause::Erased | Cause::UnitErasedSinceDecision | Cause::ReadOvertaken | Cause::BackupErased => Class::Erased,
-        Cause::Overloaded | Cause::SpanBusy | Cause::Busy | Cause::StagingExhausted | Cause::NoBirthPool
-        | Cause::ErasureBehind | Cause::EraseStagingHeld | Cause::ErasureFenced => Class::Overloaded,
-        Cause::NotWriter | Cause::NotSeat | Cause::Redirect | Cause::NotResident | Cause::Moved
-        | Cause::WriterEpochStale | Cause::Fenced | Cause::Unavailable | Cause::ReplicationDiffers
-        | Cause::Suspended | Cause::SealUnavailable | Cause::Internal | Cause::Cancelled | Cause::KeyMissing
-        | Cause::WriterQuarantined | Cause::Withheld | Cause::VectorUncalibrated | Cause::CertificateRequired
-        | Cause::UnrecordableDecision | Cause::LogRegressed => Class::Unavailable,
-        Cause::KeyExpired | Cause::RetryUnverifiable | Cause::RetryHistoryLost | Cause::RetryAnotherPlace
-        | Cause::GenerationEnded => Class::UnknownOutcome,
-        Cause::Conflict | Cause::IncarnationChanged | Cause::NotAfterPredecessor | Cause::LeadsTooFar
-        | Cause::ClockExhausted | Cause::BasisAfterPredecessor | Cause::KeyConflict | Cause::OutsideWindow
-        | Cause::Expired | Cause::PinConflict | Cause::HeadMoved | Cause::IndexBuilding | Cause::Undone
-        | Cause::NoDecision | Cause::NotForkedAt | Cause::PoolNotEmpty | Cause::PoolClosed
-        | Cause::ErasureIssuedByAncestor | Cause::FusionImageConflict | Cause::RetryBirthRebound
-        | Cause::ForkIdSpent | Cause::RestoreGivenUp | Cause::BirthEndedUnborn | Cause::Withdrawn => Class::Conflict,
+        Cause::EraseRetired => Class::RetainedFloorViolated,
+        Cause::EraseStagingHeld => Class::Overloaded,
+        Cause::Erased => Class::Erased,
+        Cause::ErasedAggregateField => Class::InvalidRequest,
+        Cause::ErasureBehind => Class::Overloaded,
+        Cause::ErasureFenced => Class::Overloaded,
+        Cause::ErasureIssuedByAncestor => Class::Conflict,
+        Cause::Expired => Class::Conflict,
+        Cause::FeedPinLapsed => Class::CursorExpired,
+        Cause::FenceEnrolledCellMove => Class::Unauthorized,
+        Cause::Fenced => Class::Unavailable,
+        Cause::Forbidden => Class::Unauthorized,
+        Cause::ForkIdSpent => Class::Conflict,
+        Cause::FounderAuthorityIntegrity => Class::InvalidRequest,
+        Cause::FounderUndeclared => Class::NotFound,
+        Cause::FusionImageConflict => Class::Conflict,
+        Cause::GenerationBelowFloor => Class::RetainedFloorViolated,
+        Cause::GenerationEnded => Class::UnknownOutcome,
+        Cause::Gone => Class::NotFound,
+        Cause::GrantRootRotationNotAuthorized => Class::Unauthorized,
+        Cause::HeadMoved => Class::Conflict,
+        Cause::HistoryTruncated => Class::RetainedFloorViolated,
+        Cause::IncarnationChanged => Class::Conflict,
+        Cause::IncompatibleDefinition => Class::InvalidRequest,
+        Cause::IncompleteHistory => Class::RetainedFloorViolated,
+        Cause::IndexBuilding => Class::Conflict,
+        Cause::Internal => Class::Unavailable,
+        Cause::InvalidMutation => Class::InvalidRequest,
+        Cause::InvalidPredicate => Class::InvalidRequest,
+        Cause::InvalidReadWitness => Class::GuardFailed,
+        Cause::InvalidRequest => Class::InvalidRequest,
+        Cause::KeyConflict => Class::Conflict,
+        Cause::KeyExpired => Class::UnknownOutcome,
+        Cause::KeyMissing => Class::Unavailable,
+        Cause::LeadsTooFar => Class::Conflict,
+        Cause::LifecycleCapabilityRequired => Class::Unauthorized,
+        Cause::LimitExceeded => Class::LimitExceeded,
+        Cause::LogRegressed => Class::Unavailable,
+        Cause::MemberIpv4 => Class::InvalidRequest,
+        Cause::Moved => Class::Unavailable,
+        Cause::NameTaken => Class::AlreadyExists,
+        Cause::NoBirthPool => Class::Overloaded,
+        Cause::NoDecision => Class::Conflict,
+        Cause::NoStableActor => Class::Unauthorized,
+        Cause::NotAFounder => Class::InvalidRequest,
+        Cause::NotAfterPredecessor => Class::Conflict,
+        Cause::NotErasable => Class::InvalidRequest,
+        Cause::NotForkedAt => Class::Conflict,
+        Cause::NotResident => Class::Unavailable,
+        Cause::NotSeat => Class::Unavailable,
+        Cause::NotWriter => Class::Unavailable,
+        Cause::OutOfWindow => Class::InvalidRequest,
+        Cause::OutsideWindow => Class::Conflict,
+        Cause::Overloaded => Class::Overloaded,
+        Cause::PinConflict => Class::Conflict,
+        Cause::PoolClosed => Class::Conflict,
+        Cause::PoolNotEmpty => Class::Conflict,
+        Cause::ProtectedRowUnreadable => Class::Unauthorized,
+        Cause::PublicationWrongDatabase => Class::InvalidRequest,
+        Cause::RankedContinuationStale => Class::CursorExpired,
+        Cause::ReadOvertaken => Class::Erased,
+        Cause::Redirect => Class::Unavailable,
+        Cause::ReplicationDiffers => Class::Unavailable,
+        Cause::ReservationDisabled => Class::InvalidRequest,
+        Cause::RestoreGivenUp => Class::Conflict,
+        Cause::RetryAnotherPlace => Class::UnknownOutcome,
+        Cause::RetryBirthRebound => Class::Conflict,
+        Cause::RetryHistoryLost => Class::UnknownOutcome,
+        Cause::RetryUnverifiable => Class::UnknownOutcome,
+        Cause::RowPageUnbounded => Class::LimitExceeded,
+        Cause::SealUnavailable => Class::Unavailable,
+        Cause::SpanBusy => Class::Overloaded,
+        Cause::StagingExhausted => Class::Overloaded,
+        Cause::Suspended => Class::Unavailable,
+        Cause::Terminal => Class::NotFound,
+        Cause::Unauthorized => Class::Unauthorized,
+        Cause::Unavailable => Class::Unavailable,
+        Cause::Undone => Class::Conflict,
+        Cause::Unindexed => Class::InvalidRequest,
+        Cause::UnitErasedSinceDecision => Class::Erased,
+        Cause::UnknownTable => Class::NotFound,
+        Cause::UnrecordableDecision => Class::Unavailable,
+        Cause::Unsupported => Class::InvalidRequest,
+        Cause::VectorUncalibrated => Class::Unavailable,
+        Cause::VectorWork => Class::LimitExceeded,
+        Cause::VersionMismatch => Class::GuardFailed,
+        Cause::Withdrawn => Class::Conflict,
+        Cause::Withheld => Class::Unavailable,
+        Cause::WriterEpochStale => Class::Unavailable,
+        Cause::WriterQuarantined => Class::Unavailable,
+        Cause::ZeroVector => Class::InvalidRequest,
     }
 }
 
@@ -211,5 +290,21 @@ pub(super) fn fallback(
         Class::CursorExpired => Some(Fallback::Request(Request::RankedContinuationStale)),
         Class::RetainedFloorViolated => Some(Fallback::Request(Request::IncompleteHistory)),
         Class::InvalidRequest => Some(Fallback::Request(if feature { Request::Unsupported } else { Request::InvalidRequest })),
+    }
+}
+
+/// Only this conflict exhausts a fork id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (*cause) is ForkIdSpent))]
+pub(super) fn fork_spent(cause: &Cause) -> bool {
+    matches!(cause, Cause::ForkIdSpent)
+}
+
+/// Evidence, when supplied, must agree with the reported class, even when the class alone would suffice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_effect && witness != Some(false))))]
+// lean-link: write_told = RTDB.Core.WriteTold.refusalConsistent
+pub(super) fn consistent(same_effect: bool, witness: Option<bool>) -> bool {
+    match witness {
+        Some(agrees) => same_effect && agrees,
+        None => same_effect,
     }
 }

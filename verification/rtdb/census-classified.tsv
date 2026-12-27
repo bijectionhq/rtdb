@@ -1,15 +1,14 @@
 path	item	status	reason
-rust/crates/adapter-api/src/causes.rs	class	shell	Projects the reason tag to classify and translates the resulting public class by name.
 rust/crates/adapter-api/src/causes.rs	evidence	shell	Projects only evidence-bearing reasons and the exhausted clock, omitting service-local facts.
 rust/crates/adapter-api/src/causes.rs	from_reason	shell	Encodes the anomaly and its public class, fork marker, effect and projected evidence.
 rust/crates/adapter-api/src/causes.rs	mark_effect	shell	Writes one effect to the refusal and any attached diagnostics.
-rust/crates/adapter-api/src/causes.rs	reason	shell	Checks the diagnostic effect and witnessed class before using the evidence or unwitnessed_reason.
+rust/crates/adapter-api/src/causes.rs	public_fields	shell	Projects the reason tag for classify and fork_spent and translates the public class by name.
+rust/crates/adapter-api/src/causes.rs	reason	shell	Uses consistent to check the diagnostic effect and witnessed class before returning the witness or calling unwitnessed_reason.
 rust/crates/adapter-api/src/causes.rs	request_reason	shell	Renders the selected request report and copies the named feature for unsupported requests.
 rust/crates/adapter-api/src/causes.rs	retry_reason	shell	Renders the selected retry report with its required receipt position.
 rust/crates/adapter-api/src/causes.rs	service_reason	shell	Renders the selected service report with the wire overload dimension or its protobuf default.
 rust/crates/adapter-api/src/causes.rs	unwitnessed_reason	shell	Projects the class and key state and dispatches the fallback decision to its report writer.
 rust/crates/adapter-api/src/causes.rs	witnessed	shell	Copies the evidence payload into the identically named reason.
-rust/crates/adapter-api/src/client.rs	capabilities	shell	Sends the capabilities request after readiness and projects the tables field of the checked reply.
 rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for readiness and projects the tables field of the checked capabilities reply.
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
@@ -26,7 +25,6 @@ rust/crates/adapter-api/src/client.rs	ready	shell	awaits tonic readiness and rep
 rust/crates/adapter-api/src/client.rs	reply_codec	shell	invokes the codec constructor supplied by the client declaration
 rust/crates/adapter-api/src/client.rs	rows	shell	takes the row type of this lookup and refuses every other
 rust/crates/adapter-api/src/client.rs	table	shell	names the system table of each key type from the one list that declares both
-rust/crates/adapter-api/src/client.rs	transact	shell	Waits for readiness, wraps the batch and projects the checked unary receipt through rpc::batch.
 rust/crates/adapter-api/src/client.rs	transact	shell	Wraps the batch in TransactRequest and passes the unary response to the batch projection.
 rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
 rust/crates/adapter-api/src/data_rules.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
@@ -350,22 +348,14 @@ rust/crates/adapter-api/src/proof.rs	new	shell	encodes the id and chain under th
 rust/crates/adapter-api/src/proof.rs	opening	shell	proof::fields opens the kind and start_fits decides on the sizes; a start without a proof opens empty
 rust/crates/adapter-api/src/proof.rs	parked	shell	encodes the chain and point under the parked kind
 rust/crates/adapter-api/src/proof.rs	parked_fields	shell	proof::fields opens the parked kind
-rust/crates/adapter-api/src/rpc.rs	batch	shell	Extracts only the batch decision of a checked receipt.
 rust/crates/adapter-api/src/rpc.rs	batch	shell	Projects only the batch decision of a transaction receipt.
-rust/crates/adapter-api/src/rpc.rs	changes	shell	Extracts only the changes arm of a checked changes frame.
 rust/crates/adapter-api/src/rpc.rs	changes	shell	Projects only the changes variant of a changes frame.
-rust/crates/adapter-api/src/rpc.rs	decode	shell	Decodes the entire frame before projecting it and reports a mismatched reply as data loss.
 rust/crates/adapter-api/src/rpc.rs	decode	shell	Forwards decode errors and end of input, mapping a failed reply projection to tonic data loss.
 rust/crates/adapter-api/src/rpc.rs	decoder	shell	Pairs the checked decoder with the same frame projection.
-rust/crates/adapter-api/src/rpc.rs	encoder	shell	Borrows the checked codec to construct its prost encoder.
 rust/crates/adapter-api/src/rpc.rs	encoder	shell	Forwards encoding to the checked codec.
-rust/crates/adapter-api/src/rpc.rs	interest	shell	Wraps a tables command in the interest arm of ChangesRequest.
 rust/crates/adapter-api/src/rpc.rs	interest	shell	Wraps the command as an interest request.
-rust/crates/adapter-api/src/rpc.rs	new	shell	Constructs the projection with the unrestricted affordability callback.
 rust/crates/adapter-api/src/rpc.rs	new	shell	Delegates to within with no additional affordability restriction.
-rust/crates/adapter-api/src/rpc.rs	rows	shell	Extracts only the rows arm of a checked query frame.
 rust/crates/adapter-api/src/rpc.rs	rows	shell	Projects only the rows variant of a query frame.
-rust/crates/adapter-api/src/rpc.rs	within	shell	Pairs the caller's frame projection with the supplied checked reply codec budget.
 rust/crates/adapter-api/src/rpc.rs	within	shell	Pairs the checked reply codec with the projection supplied by the caller.
 rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
@@ -683,10 +673,8 @@ rust/crates/adapter-api/src/typed/append.rs	unique_tuples	shell	append_w41_step:
 rust/crates/adapter-api/src/typed/append.rs	upkeep_shape	shell	exhaustive table of what ends rows or waits for them; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	refuses a mutation without an operation and runs the four tables of shapes
-rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Checks action delivery and passes the address and three statement shapes to event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Projects the row action and wire claims for admit_delivery and changes_step::event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_invalidation	shell	Requires the registered witness, explicit row obligation and decoded cut before passing told_through coverage to notice_admitted.
-rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Passes ordered group deliveries to Window::admit, checks completeness marks and charges both encoded fields through within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Streams each group into Window::admit, checks each range with range_agrees and passes the encoded size to within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	check_group	shell	may_be_split decides; asks the three shapes of each event
 rust/crates/adapter-api/src/typed/changes.rs	check_layout	shell	columns_complete decides; compares the type of each column
@@ -715,7 +703,6 @@ rust/crates/adapter-api/src/typed/changes.rs	fill_columns	shell	states a null fo
 rust/crates/adapter-api/src/typed/changes.rs	fits	shell	compares an image with the demand and the address
 rust/crates/adapter-api/src/typed/changes.rs	from_wire	shell	checks each group, counts the references and decodes each group
 rust/crates/adapter-api/src/typed/changes.rs	from_wire_untyped	shell	passes the page on without its tables
-rust/crates/adapter-api/src/typed/changes.rs	group_deliveries	shell	Keeps writer time and prior fragment local to a group and calls fragment_address, receipt_time and page_delivery.
 rust/crates/adapter-api/src/typed/changes.rs	group_entries	shell	Carries the prior event and group time between calls to fragment_address, receipt_time and writer_delivery.
 rust/crates/adapter-api/src/typed/changes.rs	intern	shell	gives each image one place, by its address and then by its value; an interest reads one stream
 rust/crates/adapter-api/src/typed/changes.rs	invalid	shell	gives the refusal
@@ -724,7 +711,6 @@ rust/crates/adapter-api/src/typed/changes.rs	left_out	shell	maps each statement;
 rust/crates/adapter-api/src/typed/changes.rs	left_out_to_wire	shell	maps each statement to its wire form
 rust/crates/adapter-api/src/typed/changes.rs	matches_projection	shell	compares the columns with the demand
 rust/crates/adapter-api/src/typed/changes.rs	named_later_shape	shell	naming_stands decides
-rust/crates/adapter-api/src/typed/changes.rs	page_order	shell	Checks the echoed cursor and may_name_events before decoding the two ordered positions.
 rust/crates/adapter-api/src/typed/changes.rs	page_order	shell	Compares the echoed cursor and decodes fixed-width positions under the may_name_events rule.
 rust/crates/adapter-api/src/typed/changes.rs	place_images	shell	moves each reference; image_place decides
 rust/crates/adapter-api/src/typed/changes.rs	precedes	shell	Passes the compared writer keys and both interests to the certificate event_follows decision.
@@ -998,7 +984,6 @@ rust/crates/adapter-api/src/typed/submit_stream.rs	is_definite	shell	reads the t
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_own	shell	compares the bytes of a database id
 rust/crates/adapter-api/src/typed/submit_stream.rs	new	shell	reads the database, the generation and the window of a request, and refuses the database zero
 rust/crates/adapter-api/src/typed/submit_stream.rs	notice	shell	reads the generation; progress_decision decides
-rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Checks the database, fields_fit and terminal evidence before publishing progress and returning the terminal reply.
 rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Feeds the publication to notice and the database and outcome to is_own, fields_fit and terminal before delivering progress.
 rust/crates/adapter-api/src/typed/submit_stream.rs	refusal	shell	follows_notice, recorded_cut and is_bound decide over the parts of a refusal
 rust/crates/adapter-api/src/typed/submit_stream.rs	settled_cut	shell	can_validate and applied_fits decide which answer has a cut; hands an erased one on

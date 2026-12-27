@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_mismatched_refusal_witness_is_accepted",
+    "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "find": "out == (same_effect && witness != Some(false))",
+    "replace": "out == same_effect",
+    "theorem": "link_consistent"
+  },
+  {
     "name": "accept_an_orphan_status",
     "file": "rust/crates/adapter-api/src/status/admission/step.rs",
     "find": "if metadata { count == 1 } else { count == 0 }",

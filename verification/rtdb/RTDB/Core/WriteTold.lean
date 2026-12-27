@@ -101,6 +101,16 @@ theorem order_answer_excludes_prior_use (known : OrderKnowledge) (used unknown :
   revert definite
   cases known <;> cases used <;> cases unknown <;> decide
 
+/-- The two effect fields must agree. A present witness must also explain the public class. -/
+def refusalConsistent (sameEffect : Bool) (witness : Option Bool) : Prop :=
+  sameEffect = true ∧ ∀ agrees, witness = some agrees → agrees = true
+
+theorem inconsistent_refusal_rejected (sameEffect : Bool) (witness : Option Bool) :
+    ¬ refusalConsistent false witness ∧ ¬ refusalConsistent sameEffect (some false) := by
+  simp [refusalConsistent]
+
+#print axioms inconsistent_refusal_rejected
+
 /-- A durable refusal settles the key even when an earlier send had an unknown outcome. -/
 def refusalOpen (recorded uncertain : Bool) : Bool :=
   if recorded then false else uncertain

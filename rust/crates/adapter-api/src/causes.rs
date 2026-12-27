@@ -99,7 +99,7 @@ macro_rules! causes {
         }
 
         impl Reason {
-            fn class(&self) -> ErrorKind {
+            fn public_fields(&self) -> (ErrorKind, bool) {
                 use causes_w50_step::{Cause, Class};
                 let cause = match self {
                     $(Self::$fact(_) => Cause::$fact,)*
@@ -107,7 +107,8 @@ macro_rules! causes {
                     $(Self::$plain(_) => Cause::$plain,)*
                     Self::ClockExhausted(_) => Cause::ClockExhausted,
                 };
-                refusal_class!(causes_w50_step::classify(cause), Class => ErrorKind)
+                let spent = causes_w50_step::fork_spent(&cause);
+                (refusal_class!(causes_w50_step::classify(cause), Class => ErrorKind), spent)
             }
 
             fn evidence(self) -> Option<Evidence> {
@@ -223,8 +224,9 @@ fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> 
 impl Refusal {
     pub fn from_reason(reason: Reason, effect: i32) -> Self {
         let mut error = encode_anomaly(&crate::status::anomaly_of_reason(&reason));
-        error.kind = reason.class().into();
-        error.fork_id_spent = matches!(reason, Reason::ForkIdSpent(_));
+        let (class, spent) = reason.public_fields();
+        error.kind = class.into();
+        error.fork_id_spent = spent;
         if let Some(diagnostics) = &mut error.diagnostics { diagnostics.effect = effect; }
         Self { error: Some(error), evidence: reason.evidence(), effect, ..Default::default() }
     }
@@ -238,12 +240,12 @@ impl Refusal {
 
     pub fn reason(&self) -> Option<Reason> {
         let error = self.error.as_ref()?;
-        if error.diagnostics.as_ref()?.effect != self.effect { return None; }
+        let same_effect = error.diagnostics.as_ref()?.effect == self.effect;
         let class = ErrorKind::try_from(error.kind).ok()?;
-        if let Some(evidence) = &self.evidence {
-            let reason = Reason::witnessed(evidence.clone());
-            return (reason.class() == class).then_some(reason);
-        }
+        let witness = self.evidence.clone().map(Reason::witnessed);
+        let agrees = witness.as_ref().map(|reason| reason.public_fields().0 == class);
+        if !causes_w50_step::consistent(same_effect, agrees) { return None; }
+        if witness.is_some() { return witness; }
         unwitnessed_reason(class, error)
     }
 }
@@ -252,6 +254,26 @@ impl Refusal {
 mod semantic_error_tests {
     use super::{Empty, Moved, Reason, Refusal, RefusalEffect, WriterEpochStale};
     use rtdb_wire::error::v1::{ErrorKind, KeyState};
+
+    #[test]
+    fn conflicting_evidence_never_falls_back_to_the_bare_class() {
+        let mut reply = Refusal::new(Reason::Duplicate(Default::default()), RefusalEffect::NotApplied);
+        assert!(matches!(reply.reason(), Some(Reason::Duplicate(_))));
+        reply.error.as_mut().unwrap().kind = ErrorKind::Unavailable.into();
+        assert!(reply.reason().is_none());
+        reply.evidence = None;
+        assert!(matches!(reply.reason(), Some(Reason::Unavailable(_))));
+        reply.error.as_mut().unwrap().kind = ErrorKind::UniqueViolation.into();
+        assert!(reply.reason().is_none());
+    }
+
+    #[test]
+    fn occupied_precedes_spent() {
+        let mut reply = Refusal::new(Reason::ForkIdSpent(Empty {}), RefusalEffect::NotApplied);
+        assert!(matches!(reply.reason(), Some(Reason::ForkIdSpent(_))));
+        reply.error.as_mut().unwrap().key_state = KeyState::Occupied.into();
+        assert!(matches!(reply.reason(), Some(Reason::KeyConflict(_))));
+    }
 
     #[test]
     fn placement_is_not_part_of_the_public_decision() {
