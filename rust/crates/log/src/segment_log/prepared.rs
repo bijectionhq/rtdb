@@ -124,30 +124,7 @@ pub(super) open spec fn binds_model<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> boo
 /// Reconstruct the entire partition before comparing any replies.
 /// After count and adjacency agree, stop at the first incompatible group.
 /// Only a complete match yields the last receipt position.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    requires
-        forall |row: &T| #[trigger] size.requires((row,)),
-        forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
-        forall |p: &P| #[trigger] read.requires((p,)),
-        forall |s: SegmentId, group: &[(Lsn, T)], c: Option<i64>|
-            group@.len() > 0 ==> #[trigger] caller.requires((s, group, c)),
-        ordered.requires((packets,)),
-    ensures
-        forall|width: Width<T>, model: Evidence<T, P>|
-            #[trigger] binds_model(packets, size, ordered, read, caller, step, width, model) ==>
-            if records@.len() == 0 || !admitted(records@, width, records@.len() as int) {
-                out is None
-            } else {
-                exists|gs: Seq<Range<usize>>| {
-                    let ready = packets@.len() == gs.len() && (model.ordered)(packets@);
-                    &&& greedy(records@, width, gs, records@.len() as int)
-                    &&& (out is Some) == (ready && prefix(model, records@, gs, packets@, seed, ceiling, gs.len() as int))
-                    &&& out matches Some(end) ==> gs.len() > 0
-                        && end == (model.packet)(packets@.last()).1.request().last
-                }
-            },
-))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall |row: &T| #[trigger] size.requires((row,)),
         forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
@@ -180,21 +157,21 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
     S: Fn(&Digest32, &T) -> Digest32>(
     records: &[(Lsn, T)], packets: &[P], seed: Digest32, ceiling: Option<i64>,
     size: F, ordered: A, read: R, caller: C, step: S,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] ranges: &mut Ghost<Seq<Range<usize>>>,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] matched: &mut Ghost<nat>,
+    #[cfg(verus_keep_ghost)] ranges: &mut Ghost<Seq<Range<usize>>>,
+    #[cfg(verus_keep_ghost)] matched: &mut Ghost<nat>,
 ) -> Option<Lsn> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         *matched = Ghost(0nat);
         *ranges = Ghost(Seq::empty());
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let mut inspected = verus_exec_expr! { Ghost(0nat) };
     let Ok(groups) = groups::split(
         records, size, (), (),
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected,
+        #[cfg(verus_keep_ghost)] &mut inspected,
     ) else { return None; };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { *ranges = Ghost(groups@); }
     if packets.len() != groups.len() { return None; }
     let adjacent = ordered(packets);
@@ -203,29 +180,7 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
     if !adjacent { return None; }
     let mut i = 0;
     let mut through = None;
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
-        invariant
-            i <= groups.len(), packets.len() == groups.len(),
-            groups@.len() > 0,
-            forall|k: int| 0 <= k < groups@.len() ==> (#[trigger] groups@[k]).start < groups@[k].end <= records@.len(),
-            forall |row: &T| #[trigger] size.requires((row,)),
-            forall |prior: &Digest32, row: &T| #[trigger] step.requires((prior, row)),
-            forall |p: &P| #[trigger] read.requires((p,)),
-            forall |s: SegmentId, group: &[(Lsn, T)], c: Option<i64>|
-                group@.len() > 0 ==> #[trigger] caller.requires((s, group, c)),
-            ordered.requires((packets,)),
-            ordered.ensures((packets,), true),
-            forall|width: Width<T>, model: Evidence<T, P>|
-                #[trigger] binds_model(packets, size, ordered, read, caller, step, width, model) ==> {
-                &&& through == if i == 0 { None } else { Some((model.packet)(packets@[i - 1]).1.request().last) }
-                &&& (model.ordered)(packets@)
-                &&& records@.len() > 0 && admitted(records@, width, records@.len() as int)
-                &&& greedy(records@, width, groups@, records@.len() as int)
-                &&& prefix(model, records@, groups@, packets@, seed, ceiling, i as int)
-            },
-        decreases groups.len() - i,
-    ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= groups.len(), matched@ == i, packets.len() == groups.len(),
             ranges@ == groups@,
@@ -283,7 +238,7 @@ pub(super) fn bind<T, P, F: Fn(&T) -> usize, A: Fn(&[P]) -> bool,
         }
         if !agrees { return None; }
         through = Some(receipt.last());
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { *matched = Ghost(matched@ + 1); }
         i += 1;
     }

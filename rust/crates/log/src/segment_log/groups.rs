@@ -165,20 +165,7 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
 
 /// Return every boundary before the first send. A failure identifies the
 /// first invalid record, checking its position before opening its size.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
-    requires forall |row: &T| #[trigger] size.requires((row,)),
-    ensures
-        out matches Ok(groups) ==> {
-            &&& groups@.len() > 0
-            &&& forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= records@.len()
-        },
-        out matches Err(e) && records@.len() == 0 ==> e == malformed,
-        forall|width: Width<T>| #[trigger] readable(size, width) ==> {
-            &&& (out is Ok) == (records@.len() > 0 && admitted(records@, width, records@.len() as int))
-            &&& out matches Ok(groups) ==> greedy(records@, width, groups@, records@.len() as int)
-        },
-))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall |row: &T| #[trigger] size.requires((row,)),
     ensures
         out matches Ok(groups) ==> {
@@ -201,9 +188,9 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
 ))]
 pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     records: &[(Lsn, T)], size: F, malformed: E, large: E,
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))] inspected: &mut Ghost<nat>,
+    #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
 ) -> Result<Vec<Range<usize>>, E> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { *inspected = Ghost(0nat); }
     #[cfg(verus_keep_ghost)]
     proof! { logkeeper_contract::append_claim::plain_batch_fits(); }
@@ -213,25 +200,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     let mut start = 0;
     let mut bytes = 0;
     let mut index = 0;
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
-        invariant
-            forall |row: &T| #[trigger] size.requires((row,)),
-            MAX_APPEND_RECORDS > 0,
-            records@.len() > 0, first == records@[0].0.0,
-            index <= records@.len(),
-            start <= index, index > 0 ==> start < index,
-            index == 0 ==> bytes == 0,
-            index - start <= MAX_APPEND_RECORDS,
-            bytes <= APPEND_BYTES,
-            forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= start,
-            forall|width: Width<T>| #[trigger] readable(size, width) ==> {
-                &&& admitted(records@, width, index as int)
-                &&& greedy(records@, width, groups@, start as int)
-                &&& bytes == weight(records@, width, start as int, index as int)
-            },
-        decreases records@.len() - index,
-    ))]
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall |row: &T| #[trigger] size.requires((row,)),
             MAX_APPEND_RECORDS > 0,
@@ -250,7 +219,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
         decreases records@.len() - index,
     ))]
     while index < records.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { *inspected = Ghost(inspected@ + 1); }
         let at = records[index].0.0;
         if at == 0 || at == u64::MAX || first.checked_add(index as u64) != Some(at) {

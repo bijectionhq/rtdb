@@ -19,6 +19,8 @@ use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameC
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::{Ghost, Seq, verus_exec_expr};
 
 use crate::append_capacity::AppendKind;
 use crate::served::ServedStanding;
@@ -2002,12 +2004,18 @@ impl PacketSettlement {
     /// The final end alone cannot distinguish a missing interior reply.
     /// Only the complete partition yields the end it settles.
     pub fn settled_end(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> Option<Lsn> {
+        #[cfg(verus_keep_ghost)]
+        let mut ranges = verus_exec_expr! { Ghost(Seq::empty()) };
+        #[cfg(verus_keep_ghost)]
+        let mut matched = verus_exec_expr! { Ghost(0nat) };
         prepared::bind(
             records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,
             |packets| Self::remaining(packets).is_some(),
             |packet| (packet.stand.segment.id, packet.receipt.expectation(), packet.sent_digest),
             AppendExpectation::for_positioned_records,
             logkeeper_contract::chain_step,
+            #[cfg(verus_keep_ghost)] &mut ranges,
+            #[cfg(verus_keep_ghost)] &mut matched,
         )
     }
 }
@@ -2485,9 +2493,12 @@ fn payload_size(record: &KeeperRecord) -> usize { record.bytes.len() }
 
 /// The exact atomic keeper appends of an ordered set of prepared records, split at the keeper limits.
 pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<Vec<std::ops::Range<usize>>> {
+    #[cfg(verus_keep_ghost)]
+    let mut inspected = verus_exec_expr! { Ghost(0nat) };
     groups::split(
         records, payload_size,
         SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },
+        #[cfg(verus_keep_ghost)] &mut inspected,
     )
 }
 
