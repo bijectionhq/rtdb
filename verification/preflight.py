@@ -27,7 +27,7 @@ a proof holds.
     ...          and the rules of this repository, in `preflight_estate.py`
 
 This file, `preflight_selftest.py` and `preflight_deprecated.tsv` are the same in
-Logkeeper, RTDB and Bijection. `preflight_estate.py` is each repository's own.
+Logkeeper and RTDB. `preflight_estate.py` is each repository's own.
 """
 
 from __future__ import annotations

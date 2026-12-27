@@ -24,7 +24,7 @@ follows that core through each commit that changed the file. A step is accepted 
   - each name that `replace` puts in still exists.
 
 Anything else is MANUAL_REVIEW, with the commit and the reason. The tool never guesses. It runs no compiler, prover
-or test, so a repaired control is still owed its run. The copies in Bijection, RTDB and Logkeeper are identical.
+or test, so a repaired control is still owed its run. The copies in RTDB and Logkeeper are identical.
 
 Exit code: 0 when no drift is left, 1 when some is, 2 when the registers cannot be read.
 """

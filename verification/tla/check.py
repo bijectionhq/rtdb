@@ -24,7 +24,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "rtdb"))
 from proof_cache import CaseRecord, compute_key, find_java, shared_tool  # noqa: E402
 
-# TLA+ Tools v1.8.0, TLC 2026.12.16.022133, as in Bijection.
+# TLA+ Tools v1.8.0, TLC 2026.12.16.022133.
 JAR_SHA256 = "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7"
 
 

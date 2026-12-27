@@ -2,7 +2,7 @@
 """Each rule of `vacuity_audit.py` on a contract that breaks it and on ones it must accept.
 
 The sources are texts in this file. Nothing is compiled and nothing is read from the tree.
-The file is the same in Bijection, RTDB and Logkeeper."""
+The file is the same in RTDB and Logkeeper."""
 
 import json
 from pathlib import Path

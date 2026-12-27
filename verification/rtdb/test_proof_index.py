@@ -1,4 +1,4 @@
-"""Cases for the readers of RTDB's proof index. Bijection's test_proof_index.py covers index_regions.py."""
+"""Cases for the readers of RTDB's proof index."""
 
 import json
 from pathlib import Path

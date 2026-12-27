@@ -2,7 +2,7 @@
 """Fixtures for `heal_controls.py`: what it repairs, what it refuses, and what it leaves alone in a register.
 
 Each case commits a source with a control that matches, commits a change of the source and asks for the repair. This
-file is the same in Bijection, RTDB and Logkeeper. It runs git in temporary directories, and no compiler or prover.
+file is the same in RTDB and Logkeeper. It runs git in temporary directories, and no compiler or prover.
 """
 
 import contextlib

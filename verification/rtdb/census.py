@@ -48,7 +48,7 @@ kind. A second line under census-units.tsv counts the trust that stands in no ro
 a shipped file: each axiom, and each `external_body` and `assume_specification` in the files of the proofs.
 
 The scan is a pure source inventory: it reads files and runs no compiler,
-prover or test. The same engine serves Bijection, RTDB and Logkeeper; each
+prover or test. The same engine serves RTDB and Logkeeper; each
 repository supplies its own scope file (`census-scope.json`) and manual
 classifications (`census-classified.tsv`) beside this script.
 

@@ -11,8 +11,6 @@ lock file is the product's plus Verus: the run stops if anything else in it move
 A crate that the product takes from Git may opt in as well. Cargo Verus then compiles it under the ghost cfg, and Cargo gives
 it no `vstd`. So the checkout that Cargo made of it is copied beside the workspace in the same way, and the workspace takes
 every crate of that repository from there. Its lock file names them without a source, and that alone may differ.
-
-This file and `verus_workspace_selftest.py` are the same in RTDB and Bijection.
 """
 
 from __future__ import annotations

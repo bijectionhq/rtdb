@@ -12,7 +12,7 @@ should be. An audit compares the row names of a hand-written table with the
 source, where only the prose of the rows needs a person. `--lemmas` lists the
 shared lemmas that the repository's `proof_index.py` names.
 
-This file is the same in Bijection, RTDB and Logkeeper.
+This file is the same in RTDB and Logkeeper.
 """
 
 from __future__ import annotations

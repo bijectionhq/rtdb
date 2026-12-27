@@ -3,7 +3,7 @@
 An area's negative controls show that its contracts refuse wrong code.
 `mutants.py` derives those controls from the shipped functions, so an edit to a
 function changes its mutants and no find/replace text has to follow it.
-Bijection and Logkeeper carry the same `mutants.py` and `mutants_selftest.py`. Keep
+RTDB and Logkeeper carry the same `mutants.py` and `mutants_selftest.py`. Keep
 the copies identical.
 
 ## What runs
@@ -99,7 +99,7 @@ Some controls edit a Logkeeper source.
 The tool reads it at the commit that RTDB pins, from a clone of Logkeeper beside this repository.
 `--logkeeper DIR` names another clone.
 
-Bijection, RTDB and Logkeeper carry the same `heal_controls.py` and `heal_controls_selftest.py`.
+RTDB and Logkeeper carry the same `heal_controls.py` and `heal_controls_selftest.py`.
 Keep the copies identical.
 `python3 -B verification/heal_controls_selftest.py` tests the tool and needs only git and Python.
 

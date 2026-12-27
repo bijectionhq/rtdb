@@ -28,7 +28,7 @@ what `--full-controls` asks for.
 The verified-function floor of a control counts the whole area, so it applies
 to the crate scope only.
 
-This file is the same in Bijection, RTDB and Logkeeper. Change all three.
+This file is the same in RTDB and Logkeeper. Change both.
 """
 
 from __future__ import annotations

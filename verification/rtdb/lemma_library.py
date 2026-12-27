@@ -12,10 +12,9 @@ The list is read from source each time, so it has no stored copy that can fall b
 not say that a proof ran. A quantifier whose trigger is left to Verus is marked, because a caller
 cannot see from the statement what instantiates it.
 
-`lemmas.py` in Bijection searches every statement of the three repositories. This is the short
-list to read first.
+This is the short list to read before writing a lemma.
 
-This file is the same in Bijection, RTDB and Logkeeper.
+This file is the same in RTDB and Logkeeper.
 """
 
 from __future__ import annotations

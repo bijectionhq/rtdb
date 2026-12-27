@@ -27,7 +27,7 @@ Tests, benchmarks, examples, build scripts, `vendor/` and items that only Verus
 compiles are not read. The check reads text: an `unsafe` that a macro of another
 crate writes is not seen.
 
-The file is the same in Bijection, RTDB and Logkeeper, and each has its own
+The file is the same in RTDB and Logkeeper, and each has its own
 register beside it. `--list` prints the sites, `--self-test` runs the controls.
 """
 

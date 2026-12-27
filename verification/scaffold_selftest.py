@@ -1,6 +1,6 @@
 """Cases of the scaffolder's reader, renderers and edits. `python3 -B scaffold_selftest.py` runs them; they compile nothing.
 
-This file is the same in Bijection, RTDB and Logkeeper. `test_scaffold_estate.py` has the cases of the repository's own files.
+This file is the same in RTDB and Logkeeper. `test_scaffold_estate.py` has the cases of the repository's own files.
 """
 
 from pathlib import Path

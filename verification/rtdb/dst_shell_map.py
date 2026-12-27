@@ -41,7 +41,7 @@ a note asks for its entry: only an entry gives its command and the injectors of 
                                       simulations then count for the shells of this one. Repeatable
   --path PREFIX                       only targets below PREFIX. Third-party code (the tier `trusted`) is told only so
 
-The file is the same in Bijection, RTDB and Logkeeper. Each has its own `dst-shell-map.json`.
+The file is the same in RTDB and Logkeeper. Each has its own `dst-shell-map.json`.
 It reads files only: no compiler, prover or test runs. It keeps what it read in ~/.cache/dst-shell-map.
 """
 

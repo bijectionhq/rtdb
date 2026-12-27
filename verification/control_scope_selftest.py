@@ -1,6 +1,6 @@
 """Check how a control's scope is chosen and judged. Nothing here runs Verus.
 
-This file is the same in Bijection, RTDB and Logkeeper. Change all three.
+This file is the same in RTDB and Logkeeper. Change both.
 """
 
 from __future__ import annotations

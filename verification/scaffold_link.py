@@ -15,7 +15,7 @@ a Lean definition and its theorem are `sorry`, a seeded specification is `arbitr
 and a text that only its author can write begins with `TODO`. Nothing it writes is a
 proof, and it runs no compiler, prover or test.
 
-This file is the same in Bijection, RTDB and Logkeeper. `scaffold_estate.py` beside it
+This file is the same in RTDB and Logkeeper. `scaffold_estate.py` beside it
 says which files a repository keeps and how it names things.
 """
 

@@ -24,7 +24,7 @@ Machines that share that directory also see the failures of each other.
 A proof that a proof cache record of any machine shows as passed leaves the queue after the split, so an old record can
 not move a check from one shard to another. Crates, gates and the preflight leave no record.
 
-This tool runs no build, test or proof. It is the same file in Bijection, RTDB and Logkeeper, like
+This tool runs no build, test or proof. It is the same file in RTDB and Logkeeper, like
 `verify_queue_selftest.py`. `queue_estate.py`, beside `debt.py`, is each repository's own.
 
 What it can not see: a crate that reads a file outside its folder through a path made at run time, and a Cargo workspace

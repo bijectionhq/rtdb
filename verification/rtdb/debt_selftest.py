@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixtures for `debt.py` and the pass records it reads: ledger text, ranking, draining and Lean digests.
 
-This file is the same in Bijection, RTDB and Logkeeper. It runs no prover and asks S3 nothing.
+This file is the same in RTDB and Logkeeper. It runs no prover and asks S3 nothing.
 """
 
 import contextlib

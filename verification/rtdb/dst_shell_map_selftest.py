@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cases for dst_shell_map.py: the reader of Rust text, and the states over two small repositories.
 
-The same file in Bijection, RTDB and Logkeeper. It compiles nothing.
+The same file in RTDB and Logkeeper. It compiles nothing.
 
     python3 -B dst_shell_map_selftest.py
 """

@@ -4,7 +4,7 @@ Verus compiles shipped Rust with `verus_keep_ghost` set, and rustc does not.
 Under that option a file may add contracts, proofs, ghost state and imports. If
 it changes an executable statement, Verus proves a program that nobody runs.
 `ghost_cfg.py` compares the executable text of each build and refuses that.
-Bijection, RTDB and Logkeeper carry the same `ghost_cfg.py` and
+RTDB and Logkeeper carry the same `ghost_cfg.py` and
 `ghost_cfg_selftest.py`. Keep the copies identical. Each has its own
 `ghost_cfg.tsv`.
 

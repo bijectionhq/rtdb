@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixtures for `verify_queue.py`: what a change affects, the order, the split and the script.
 
-This file is the same in Bijection, RTDB and Logkeeper. The script runs a stand-in for every command, so nothing here
+This file is the same in RTDB and Logkeeper. The script runs a stand-in for every command, so nothing here
 builds, tests or proves, and nothing asks S3.
 """
 

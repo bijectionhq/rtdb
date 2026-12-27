@@ -17,7 +17,7 @@ owed checks need, then the one that the most checks of the estate need.
 - An entry of which only some checks passed gets a line that names them.
 - Every other entry stays as it is. No crate, test or script leaves a record.
 
-It runs no build, test or proof. This file is the same in Bijection, RTDB and
+It runs no build, test or proof. This file is the same in RTDB and
 Logkeeper. `debt_estate.py` beside it says what each repository can check.
 """
 

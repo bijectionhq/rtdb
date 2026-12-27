@@ -34,7 +34,7 @@ another one has its own row in the census and does not count in the outer one.
 `shell-budget.tsv` holds the shells that were above the ceiling when the gate came, and is burned
 down. Nothing here adds a row to it. To add one by hand, state in its reason why the function
 cannot leave its decisions to a proved rule. Functions of one address share one row, and the worst
-of them counts. This script is the same in Bijection, RTDB and Logkeeper, and each has its own budgets.
+of them counts. This script is the same in RTDB and Logkeeper, and each has its own budgets.
 
 A row whose budget is at or below the ceiling is a cap: its shell may not grow even to the ceiling.
 A cap leaves the lines out of the score, so that no shorter text makes room for a branch. It stays until it is taken out by hand, and is refused when its shell is gone.

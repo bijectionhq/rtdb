@@ -37,7 +37,7 @@ reason of arithmetic or of a definition in another file passes. Whether an
 area mounts a file is the binding checker's question. A function that Verus
 verifies without `verus!`, `verus_spec` or `verus_verify` is not read.
 
-The file is the same in Bijection, RTDB and Logkeeper, as is
+The file is the same in RTDB and Logkeeper, as is
 `vacuity_audit_selftest.py`. Each has its own register.
 """
 
