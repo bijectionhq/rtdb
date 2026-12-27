@@ -9,6 +9,10 @@ use sha2::{Digest as _, Sha256};
 
 use super::{Standing, State, Writer};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_step;
+use recovery_step::{self as step, Restored};
+
 type Key = [u8; 32];
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -34,7 +38,7 @@ impl Journal {
     /// The map must contain exactly the indexed receipts. A missing, extra,
     /// duplicated, reordered or rebound decision invalidates the image.
     pub fn ordered<T>(&self, mut records: BTreeMap<Key, T>, evidence: impl Fn(&T) -> Option<Vec<u8>>) -> Option<Vec<T>> {
-        if records.len() != self.order.len() { return None; }
+        if !step::is_complete(records.len(), self.order.len()) { return None; }
         let mut commitment = [0; 32];
         let mut ordered = Vec::with_capacity(records.len());
         for key in &self.order {
@@ -42,7 +46,7 @@ impl Journal {
             commitment = extend(commitment, *key, &evidence(&record)?);
             ordered.push(record);
         }
-        (commitment == self.commitment).then_some(ordered)
+        step::is_committed(&commitment, &self.commitment).then_some(ordered)
     }
 }
 
@@ -61,8 +65,19 @@ impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
 
     pub fn held(&self) -> Option<&S> { self.register.held() }
 
+    /// Whether an order names the writer and the fence that stand.
+    fn is_bound(&self, writer: W, fence: &S) -> bool {
+        self.register.writer == writer && self.register.held() == Some(fence)
+    }
+
+    fn succeeds(&self, next: W) -> bool { self.register.successor() == Ok(next) }
+
+    fn has_lifted(&self, writer: W, fence: &S) -> bool {
+        self.lifted.as_ref().is_some_and(|(w, s)| *w == writer && s == fence)
+    }
+
     pub fn suspend(&mut self, writer: W, at: u64, fence: S) -> bool {
-        if at < self.through || self.register.suspend(writer, fence).is_err() { return false; }
+        if !step::has_reached(self.through, at) || self.register.suspend(writer, fence).is_err() { return false; }
         self.through = at;
         self.lifted = None;
         true
@@ -75,13 +90,10 @@ impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
         same_lift: impl FnOnce(&R, &R) -> bool,
     ) -> bool {
         if let State::Resumed(original) = &self.register.state {
-            return self.through == at && self.register.writer == next
-                && self.lifted.as_ref().is_some_and(|(w, s)| *w == writer && s == fence)
+            return step::repeats_lift(self.through, at, self.register.writer == next, self.has_lifted(writer, fence))
                 && same_lift(original, &receipt);
         }
-        if self.register.writer != writer || self.register.held() != Some(fence)
-            || at < self.through || self.register.successor() != Ok(next)
-        { return false; }
+        if !step::lifts_fence(self.is_bound(writer, fence), self.through, at, self.succeeds(next)) { return false; }
         self.lifted = Some((writer, fence.clone()));
         self.register = Standing { writer: next, state: State::Resumed(receipt) };
         self.through = at;
@@ -93,28 +105,24 @@ impl<W: Writer, S: Clone + Eq, R: Eq> Recovery<W, S, R> {
     /// The journal binds the pre-restore head. Only inherited erases can
     /// advance it under the fence. A rewind appends exactly one marker.
     pub fn restore(&mut self, writer: W, fence: &S, cap: u64, source: u64, rewind: Option<(W, u64)>) -> bool {
-        if self.register.writer != writer || self.register.held() != Some(fence)
-            || cap > self.through || source < self.through
-        {
-            return false;
+        if !step::may_restore(self.is_bound(writer, fence), self.through, cap, source) { return false; }
+        match (step::restored(cap, source, rewind.map(|(next, marker)| (marker, self.succeeds(next)))), rewind) {
+            (Restored::Unchanged, _) => true,
+            (Restored::Rewound(marker), Some((next, _))) => {
+                self.register = Standing::serving(next);
+                self.through = marker;
+                true
+            }
+            (Restored::Refused, _) | (Restored::Rewound(_), None) => false,
         }
-        if let Some((next, marker)) = rewind {
-            if cap == source || source.checked_add(1) != Some(marker) || self.register.successor() != Ok(next) { return false; }
-            self.register = Standing::serving(next);
-            self.through = marker;
-        } else if source != cap {
-            // Custody authorized at most the fence, so a later head cannot be unchanged.
-            return false;
-        }
-        true
     }
 
     pub fn matches(&self, claimed: &Standing<W, S, R>, head: u64) -> bool {
-        self.through <= head && &self.register == claimed
+        step::has_reached(self.through, head) && &self.register == claimed
     }
 
     pub fn ended(&self, last: W, end: u64) -> bool {
-        self.through <= end && self.register.writer == last
+        step::has_reached(self.through, end) && self.register.writer == last
     }
 }
 

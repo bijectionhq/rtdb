@@ -12,6 +12,8 @@ mod decision_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -613,7 +615,9 @@ impl Writes<'_> {
         let mut admission = self.database.write_view().admit(request)?;
         let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
         if reaction_edits {
-            if self.database.options.row_deadline_store.is_none() || self.database.db_log.seat().is_none() {
+            if !decisions_w30_step::may_store_deadlines(
+                self.database.options.row_deadline_store.is_some(), self.database.db_log.seat().is_some(),
+            ) {
                 return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
             }
             rtdb_typed::submit::reaction::require_read_scope(request.read_scope())?;
@@ -674,9 +678,9 @@ impl Writes<'_> {
             .with_answer_replays(&answer_replays).with_firing_refusal(firing);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.require_live_seat()?;
-        if opening.is_none_or(|stand| !seat.stand().same_opening(&stand))
-            || !witnessed.policy_floor().covers(seat.log.policy_floor())
-        {
+        if !decisions_w30_step::opening_stands(
+            opening.map(|stand| seat.stand().same_opening(&stand)), witnessed.policy_floor().covers(seat.log.policy_floor()),
+        ) {
             return Err(no_writer());
         }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
@@ -838,7 +842,7 @@ impl Writes<'_> {
                 };
                 let write = rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                     .with_counter_epoch(writer_epoch.epoch);
-                if checked.is_none() && kernel.is_none()
+                if decisions_w30_step::takes_prepared(checked.is_some(), kernel.is_some())
                     && let Some(candidate) = try_resolve_preresolved(
                         &writer.pipeline,
                         prefetched,
@@ -976,7 +980,7 @@ impl Writes<'_> {
             if !decisions_w29_step::wave_takes(candidates.len(), room, eligible(input)) { break; }
             let request = input.request;
             let Some(prepared) = input.prefetched.as_ref() else { break; };
-            if prepared.mark.generation != generation || prepared.durable.cut() != durable_cut {
+            if !decisions_w30_step::shares_basis(prepared.mark.generation == generation, prepared.durable.cut() == durable_cut) {
                 break;
             }
             let authority = input.order.authority();
@@ -986,10 +990,9 @@ impl Writes<'_> {
             );
             if !prepared.durable.contains(&receipt_key) { break; }
             let Some(resolved) = prepared.resolved.as_ref() else { break; };
-            if resolved.mark != prepared.mark || !resolved.is_parallel_adapter_eligible() { break; }
-            if needs_erasure_admit(request)
-                || request.fence_premises().is_some_and(|premises| !premises.claims.is_empty())
-            {
+            if !decisions_w30_step::joins_wave(resolved.mark == prepared.mark, resolved.is_parallel_adapter_eligible()) { break; }
+            let fenced = request.fence_premises().is_some_and(|premises| !premises.claims.is_empty());
+            if decisions_w30_step::needs_rewrite(needs_erasure_admit(request), fenced) {
                 break;
             }
             if !matches!(
@@ -1010,7 +1013,7 @@ impl Writes<'_> {
             let charge = evidence_charge(
                 prepared.reads.bytes() as u64, prepared.admission.charged(), prepared.reads.cut() == initial_predecessor,
             );
-            let staging_room = admission.staging_room().saturating_sub(charge);
+            let staging_room = decisions_w30_step::room_after(admission.staging_room(), charge);
             let features = if authority.and_then(|scope| scope.labels).is_some() { SCOPED_FEATURES } else { base_features };
             let write_ctx = rtdb_tx::decide::WriteContext::new(features, input.claims, authority)
                 .with_visibility(input.order.visibility())
@@ -1200,7 +1203,7 @@ fn try_resolve_preresolved(
         request_matched,
         context,
         epoch,
-        admission.staging_room().saturating_sub(charge),
+        decisions_w30_step::room_after(admission.staging_room(), charge),
     )? else {
         return Ok(None);
     };
@@ -1471,7 +1474,7 @@ impl WriterCore {
             resolved.receipt = self.write_view().project_answer(resolved.receipt, order.authority()).await
                 .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?;
         }
-        if !request.validates_only() && !resolved.receipt.replayed {
+        if decisions_w30_step::needs_live_seat(request.validates_only(), resolved.receipt.replayed) {
             self.require_live_seat().map_err(interrupted)?;
         }
         Ok(resolved)

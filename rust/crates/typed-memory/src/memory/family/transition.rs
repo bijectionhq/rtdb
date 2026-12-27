@@ -1,7 +1,7 @@
 //! One exclusive owner lends the engines for the duration of a transition.
 //! The directory checks admission before issuing a turn. A failed descendant
 //! resolution remains in the same erase ledger that masks it on every read.
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, MutexGuard}};
 
 use rtdb_history::{
     basis::RestoreLink,
@@ -14,12 +14,16 @@ use super::register::{WriterRegister, WritePermit};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
 use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
-use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
+use super::super::{family_step::{self, RestoreTarget, Settlement, SplitChild}, purge::Family};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transition_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transition_w30_step;
+
 use transition_step::{BornDiscard, Control, UnbornSlot};
+use transition_w30_step::{self as step, HoldState, ReplaySlot};
 pub(super) use transition_step::key_conflict;
 
 /// Genesis carries no stamp. A later selection binds the exact reading.
@@ -107,15 +111,11 @@ impl Terminal {
     }
 
     pub(in crate::memory) fn observe(&mut self, now: Timestamp) -> TerminalAccess {
-        let state = match self.retention() {
-            None => HoldState::Frozen,
-            Some(hold) if self.expired || hold.until().is_none() => HoldState::Closed,
-            Some(hold) if hold.held(now) => HoldState::Held,
-            Some(_) => {
-                self.expired = true;
-                HoldState::JustExpired
-            }
-        };
+        let hold = self.retention();
+        let state = step::hold_state(
+            hold.is_some(), self.expired, hold.is_some_and(|hold| hold.until().is_some()), hold.is_some_and(|hold| hold.held(now)),
+        );
+        if step::ends_hold(state) { self.expired = true; }
         TerminalAccess { position: self.cut.basis.position(), state }
     }
 
@@ -139,30 +139,38 @@ impl Terminal {
         let Some((opened, nanos, expired, source, targets)) = terms else {
             return Ok(Self { cut, route: TerminalRoute::Frozen, expired: false });
         };
-        let duration = std::time::Duration::new(
-            u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid())?, (nanos % 1_000_000_000) as u32,
-        );
-        let retention = TerminalRetention::new(opened, duration, u64::MAX).map_err(|_| invalid())?;
+        let (seconds, rest) = step::duration_parts(nanos).ok_or_else(invalid)?;
+        let retention = TerminalRetention::new(opened, std::time::Duration::new(seconds, rest), u64::MAX).map_err(|_| invalid())?;
+        if !Self::names_targets(id, &targets) { return Err(invalid()); }
+        let route = Self::load_route(cut, source, targets, retention)?;
+        if !step::lapse_stands(expired, retention.until().is_some()) { return Err(invalid()); }
+        Ok(Self { cut, route, expired })
+    }
+
+    /// Whether each target is a database of its own, other than the sealed one.
+    fn names_targets(id: Id, targets: &[(Id, Option<[u8; 32]>)]) -> bool {
         let mut seen = BTreeSet::new();
-        if targets.iter().any(|(child, _)| *child == id || *child == [0; 16] || !seen.insert(*child)) {
+        targets.iter().all(|(child, _)| transition_step::splits_into(child, *child == id, seen.insert(*child)))
+    }
+
+    /// One target without a filter or a source is a successor. Any other shape is a split.
+    fn load_route(
+        cut: TimedCut, source: Option<StoredSource>, targets: StoredTargets, retention: TerminalRetention,
+    ) -> Result<TerminalRoute, Anomaly> {
+        use crate::memory::snapshot::invalid;
+        if let (None, [(child, None)]) = (source, targets.as_slice()) {
+            return Ok(TerminalRoute::Successor { child: *child, retention });
+        }
+        let source = source.map(|(database, position, time)| FamilyCut { database, position, time });
+        let position = cut.basis.position();
+        if !family_step::split_shape(source.is_some(), targets.len(), position, position > 0,
+            source.map_or(position, |s| s.position), source.is_none_or(|s| s.time.is_some())) {
             return Err(invalid());
         }
-        let route = if let (None, [(child, None)]) = (source, targets.as_slice()) {
-            TerminalRoute::Successor { child: *child, retention }
-        } else {
-            let source = source.map(|(database, position, time)| FamilyCut { database, position, time });
-            let position = cut.basis.position();
-            if !family_step::split_shape(source.is_some(), targets.len(), position, position > 0,
-                source.map_or(position, |s| s.position), source.is_none_or(|s| s.time.is_some())) {
-                return Err(invalid());
-            }
-            let children = targets.into_iter().map(|(child, filter)| Ok(SplitTarget {
-                child, filter: filter.ok_or_else(invalid)?,
-            })).collect::<Result<Vec<_>, Anomaly>>()?;
-            TerminalRoute::Split { source, children, retention }
-        };
-        if expired && retention.until().is_none() { return Err(invalid()); }
-        Ok(Self { cut, route, expired })
+        let children = targets.into_iter().map(|(child, filter)| Ok(SplitTarget {
+            child, filter: filter.ok_or_else(invalid)?,
+        })).collect::<Result<Vec<_>, Anomaly>>()?;
+        Ok(TerminalRoute::Split { source, children, retention })
     }
 }
 
@@ -174,14 +182,11 @@ pub struct TerminalAccess {
     state: HoldState,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum HoldState { Frozen, Held, JustExpired, Closed }
-
 impl TerminalAccess {
-    pub fn newly_expired(self) -> bool { self.state == HoldState::JustExpired }
-    pub fn readable(self) -> bool { matches!(self.state, HoldState::Frozen | HoldState::Held) }
-    pub fn admits(self, position: u64) -> bool { self.readable() && position <= self.position }
-    pub fn forkable(self) -> bool { self.state == HoldState::Held }
+    pub fn newly_expired(self) -> bool { step::ends_hold(self.state) }
+    pub fn readable(self) -> bool { step::is_readable(self.state) }
+    pub fn admits(self, position: u64) -> bool { step::admits_read(self.state, position, self.position) }
+    pub fn forkable(self) -> bool { step::is_forkable(self.state) }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -296,6 +301,16 @@ pub struct ControlBirth {
     began_millis: i64,
 }
 
+impl ControlBirth {
+    /// The window of the preparation that this birth answers, if its frames and its clock can be of one birth.
+    fn window(self, key: Option<[u8; 32]>) -> Option<rtdb_value::lapse::ForkWindow> {
+        let began_millis = self.began_millis;
+        let frames = step::frames_stand(self.source.position, self.source.time.is_some(), self.first_frame, self.end);
+        (frames && super::Preparation { key, began_millis }.valid())
+            .then_some(rtdb_value::lapse::ForkWindow::Prepared { began_millis })
+    }
+}
+
 fn claim_parent(claim: ForkClaim) -> FamilyCut {
     FamilyCut {
         database: claim.source.parent, position: claim.source.cut.position,
@@ -304,9 +319,11 @@ fn claim_parent(claim: ForkClaim) -> FamilyCut {
 }
 
 fn matches_live(claim: ForkClaim, directory: &FamilySet<impl FamilyWriters>, id: Id) -> bool {
-    directory.fork_source(id) == Some(claim_parent(claim))
-        && directory.feed_key(id) == claim.feed_key
-        && directory.filter_digest(id).is_some() == claim.source.filtered
+    step::claims_birth(
+        directory.fork_source(id) == Some(claim_parent(claim)),
+        directory.feed_key(id) == claim.feed_key,
+        directory.filter_digest(id).is_some() == claim.source.filtered,
+    )
 }
 
 type VacantTarget = (ForkSource, Option<[u8; 32]>);
@@ -324,7 +341,7 @@ pub struct ForkClosure {
 impl ForkClosure {
     pub fn expired_at(self) -> Option<Timestamp> { self.expired_at }
 
-    pub fn never_admitted(self) -> bool { self.birth.is_none() && self.expired_at.is_some() }
+    pub fn never_admitted(self) -> bool { step::is_unadmitted(self.birth.is_some(), self.expired_at.is_some()) }
 
     /// Only a keyed, explicitly retired vacancy produces local discard evidence.
     pub fn unborn_discard(self) -> Option<ForkClaim> {
@@ -337,30 +354,24 @@ impl ForkClosure {
         if self.never_admitted() { ForkDisposition::NeverAdmitted } else { ForkDisposition::Discarded }
     }
 
+    /// Whether the target of a vacancy is there exactly when a keyed order found one, and can be forked from.
+    fn names_vacancy(self, id: Id) -> bool {
+        step::vacancy_stands(self.vacancy.is_some(), self.birth.is_some(), self.key.is_some())
+            && self.vacancy.is_none_or(|(source, _)| step::target_stands(
+                source.parent == [0; 16], source.parent == id, source.cut.position, source.cut.time_micros.is_some(),
+            ))
+    }
+
     fn valid(self, id: Id) -> bool {
         use rtdb_value::lapse::{ForkWindow, WitnessedLower};
-        if self.vacancy.is_some() != (self.birth.is_none() && self.key.is_some()) { return false; }
-        if let Some((source, _)) = self.vacancy {
-            if source.parent == [0; 16] || source.parent == id
-                || (source.cut.position == 0) != source.cut.time_micros.is_none()
-            { return false; }
-        }
-        let window = match self.birth {
-            Some(birth) => {
-                let began = birth.began_millis;
-                if (birth.source.position == 0) != birth.source.time.is_none()
-                    || birth.first_frame <= birth.source.position || birth.end < birth.first_frame
-                    || !(super::Preparation { key: self.key, began_millis: began }).valid()
-                { return false; }
-                ForkWindow::Prepared { began_millis: began }
-            }
-            None => {
-                let Some(key) = self.key else { return self.expired_at.is_none(); };
-                let Some(issued_millis) = super::fork_issue(&key) else { return false; };
-                ForkWindow::Unseen { issued_millis }
-            }
+        if !self.names_vacancy(id) { return false; }
+        let window = match (self.birth, self.key) {
+            (Some(birth), key) => birth.window(key),
+            (None, Some(key)) => super::fork_issue(&key).map(|issued_millis| ForkWindow::Unseen { issued_millis }),
+            (None, None) => return self.expired_at.is_none(),
         };
-        self.expired_at.is_none_or(|stamp| window.expired(Some(WitnessedLower::from_persisted_widened(stamp))))
+        window.is_some_and(|window| self.expired_at.is_none_or(|stamp|
+            window.expired(Some(WitnessedLower::from_persisted_widened(stamp)))))
     }
 }
 
@@ -414,27 +425,35 @@ impl Retirement {
             Some((root, birth)) => Some((root, Birth::reopen(id, root, birth)?)),
             None => None,
         };
-        if let Some((key, filtered)) = dropped {
-            let (root, Birth::Fork { source, feed_key }) = member? else { return None };
-            if id == [0; 16] || stored.is_some() || super::fork_issue(&key).is_none() { return None; }
-            return Some(Self::DroppedFork { root, source, feed_key, key, filtered });
-        }
+        if let Some(order) = dropped { return Self::load_dropped(id, member?, order, stored.is_some()); }
         let Some((key, control, expired_at, vacancy)) = stored else {
             let (root, birth) = member?;
             return Some(Self::Member { root, birth, closure: None });
         };
-        let birth = match (member, control) {
-            (Some((_, Birth::Fork { source, .. })), Some((first_frame, end, filtered, began_millis))) =>
-                Some(ControlBirth { source, first_frame, end, filtered, began_millis }),
-            (None, None) => None,
-            _ => return None,
-        };
+        let birth = Self::load_control(member, control)?;
         let closed = ForkClosure { key, birth, expired_at, vacancy };
         if id == [0; 16] || !closed.valid(id) { return None; }
         Some(match member {
             Some((root, birth)) => Self::Member { root, birth, closure: Some(closed) },
             None => Self::Unborn(closed),
         })
+    }
+
+    /// Only an attached fork leaves its order behind, and it has no closure.
+    fn load_dropped(id: Id, member: (Id, Birth), (key, filtered): ([u8; 32], bool), closed: bool) -> Option<Self> {
+        let (root, Birth::Fork { source, feed_key }) = member else { return None };
+        if id == [0; 16] || closed || super::fork_issue(&key).is_none() { return None; }
+        Some(Self::DroppedFork { root, source, feed_key, key, filtered })
+    }
+
+    /// The control frames of a closure belong to a fork, and a fork that is closed has them.
+    fn load_control(member: Option<(Id, Birth)>, control: Option<StoredControl>) -> Option<Option<ControlBirth>> {
+        match (member, control) {
+            (Some((_, Birth::Fork { source, .. })), Some((first_frame, end, filtered, began_millis))) =>
+                Some(Some(ControlBirth { source, first_frame, end, filtered, began_millis })),
+            (None, None) => Some(None),
+            _ => None,
+        }
     }
 }
 
@@ -482,24 +501,41 @@ impl<A: FamilyWriters> FamilySet<A> {
     pub fn replay_fork<T>(
         &self, id: Id, child: Option<&MemoryDatabase>, claim: Option<ForkClaim>, birth: Option<T>,
     ) -> Result<ForkReplay<T>, Anomaly> {
-        let key = claim.map(|q| q.key);
-        if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
+        self.check_claimed_key(id, claim)?;
+        match step::replay_slot(self.retired.contains_key(&id), child.is_some(), birth.is_some(), self.fresh(id)) {
+            ReplaySlot::Contradicted => Err(invalid("Retired fork still has a live member")),
+            ReplaySlot::Retired => Ok(self.fork_closure(id, claim).map_or(ForkReplay::Spent, ForkReplay::Closed)),
+            ReplaySlot::Vacant => Ok(ForkReplay::Vacant),
+            ReplaySlot::Missing => Err(invalid("Missing family member for fork replay")),
+            ReplaySlot::Live => {
+                let child = child.ok_or_else(|| invalid("Missing family member for fork replay"))?;
+                self.replay_live(id, child, claim, birth)
+            }
+        }
+    }
+
+    fn check_claimed_key(&self, id: Id, claim: Option<ForkClaim>) -> Result<(), Anomaly> {
+        if claim.is_some_and(|q| self.fork_key_conflicts(id, q.key)) {
             return Err(invalid("Retry key belongs to a different fork"));
         }
-        if self.retired.contains_key(&id) {
-            if child.is_some() { return Err(invalid("Retired fork still has a live member")); }
-            return Ok(self.fork_closure(id, claim).map_or(ForkReplay::Spent, ForkReplay::Closed));
-        }
-        let Some(child) = child else {
-            if birth.is_none() && self.fresh(id) { return Ok(ForkReplay::Vacant); }
-            return Err(invalid("Missing family member for fork replay"));
-        };
+        Ok(())
+    }
+
+    /// Whether the live member was prepared under this key.
+    fn prepared_under(&self, id: Id, key: Option<[u8; 32]>) -> bool {
+        self.fork_admission(id).is_some_and(|admission| admission.preparation.key == key)
+    }
+
+    fn replay_live<T>(
+        &self, id: Id, child: &MemoryDatabase, claim: Option<ForkClaim>, birth: Option<T>,
+    ) -> Result<ForkReplay<T>, Anomaly> {
         if child.id != id { return Err(invalid("Wrong child for fork replay")); }
         self.check_member(child)?;
-        if birth.is_some() && (self.route(id) == Some(MemberRoute::Direct)
-            || self.fork_admission(id).is_none_or(|a| a.preparation.key != key)
-            || claim.is_some_and(|q| !matches_live(q, self, id)))
-        { return Err(invalid("Wrong reservation for fork replay")); }
+        let direct = self.route(id) == Some(MemberRoute::Direct);
+        let claimed = claim.is_none_or(|q| matches_live(q, self, id));
+        if !step::receipt_stands(birth.is_some(), direct, self.prepared_under(id, claim.map(|q| q.key)), claimed) {
+            return Err(invalid("Wrong reservation for fork replay"));
+        }
         if child.is_terminal() { return Ok(ForkReplay::Spent); }
         Ok(birth.map_or(ForkReplay::Occupied, ForkReplay::Born))
     }
@@ -521,57 +557,73 @@ impl<A: FamilyWriters> FamilySet<A> {
     fn close_fork(
         &mut self, id: Id, claim: Option<ForkClaim>, reservation: ForkReservation<'_>, expired_at: Option<Timestamp>,
     ) -> Result<Discard, Anomaly> {
-        let key = claim.map(|q| q.key);
-        if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
-            return Err(invalid("Retry key belongs to a different fork"));
-        }
+        self.check_claimed_key(id, claim)?;
         if !transition_step::names_reservation(u128::from_be_bytes(id)) {
             return Err(invalid("Missing reserved child identity"));
         }
-        let child = match reservation {
-            ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
-                UnbornSlot::Vacant => {
-                    let vacancy = claim.map(|q| (q.source, q.feed_key));
-                    let closed = ForkClosure { key, birth: None, expired_at, vacancy };
-                    if !closed.valid(id) { return Err(invalid("Invalid fork key or expiry witness")); }
-                    if let Some(key) = key { self.orders.insert(key, id); }
-                    self.retired.insert(id, Retirement::Unborn(closed));
-                    return Ok(Discard::Closed(closed));
-                }
-                UnbornSlot::Spent => return Ok(Discard::Spent),
-                UnbornSlot::Occupied => return Ok(Discard::Occupied),
-            },
-            ForkReservation::Born(child) => child,
-        };
-        self.check_member(child)?;
-        if claim.is_some_and(|q| !matches_live(q, self, id) || self.fork_admission(id).is_none_or(|a| a.preparation.key != Some(q.key))) {
-            return Err(invalid("Wrong fork retirement target"));
+        match reservation {
+            ForkReservation::Unborn => self.close_unborn(id, claim, expired_at),
+            ForkReservation::Born(child) => self.discard_born(id, claim, child, expired_at),
         }
-        let attached = match self.route(id) {
+    }
+
+    /// An order without a birth fences a slot only while nothing has used it.
+    fn close_unborn(&mut self, id: Id, claim: Option<ForkClaim>, expired_at: Option<Timestamp>) -> Result<Discard, Anomaly> {
+        match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
+            UnbornSlot::Vacant => {
+                let key = claim.map(|q| q.key);
+                let closed = ForkClosure { key, birth: None, expired_at, vacancy: claim.map(|q| (q.source, q.feed_key)) };
+                if !closed.valid(id) { return Err(invalid("Invalid fork key or expiry witness")); }
+                if let Some(key) = key { self.orders.insert(key, id); }
+                self.retired.insert(id, Retirement::Unborn(closed));
+                Ok(Discard::Closed(closed))
+            }
+            UnbornSlot::Spent => Ok(Discard::Spent),
+            UnbornSlot::Occupied => Ok(Discard::Occupied),
+        }
+    }
+
+    /// Whether the reservation of a live fork has been attached. A member without one has no answer.
+    fn attach_decision(&self, id: Id) -> Option<bool> {
+        match self.route(id) {
             Some(MemberRoute::Reserved) => Some(false),
             Some(MemberRoute::Attached) => Some(true),
             Some(MemberRoute::Direct) | None => None,
-        };
+        }
+    }
+
+    fn discard_born(
+        &mut self, id: Id, claim: Option<ForkClaim>, child: &mut MemoryDatabase, expired_at: Option<Timestamp>,
+    ) -> Result<Discard, Anomaly> {
+        self.check_member(child)?;
+        if claim.is_some_and(|q| !matches_live(q, self, id) || !self.prepared_under(id, Some(q.key))) {
+            return Err(invalid("Wrong fork retirement target"));
+        }
         match transition_step::born_discard(
-            u128::from_be_bytes(id), u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes), attached,
+            u128::from_be_bytes(id), u128::from_be_bytes(child.id), self.root(id).map(u128::from_be_bytes), self.attach_decision(id),
         ) {
             BornDiscard::WrongChild => Err(invalid("Expected the reserved fork child for discard")),
             BornDiscard::NoReservation => Err(invalid("Expected a fork reservation")),
             BornDiscard::KeepAttached => Ok(Discard::AttachSelected),
-            BornDiscard::End => {
-                let prepared = self.preparation(id).ok_or_else(|| invalid("Missing preparation"))?;
-                if prepared.key != key { return Err(invalid("Wrong reservation key")); }
-                let birth = ControlBirth {
-                    source: self.fork_source(id).ok_or_else(|| invalid("Missing fork source"))?,
-                    first_frame: child.first_frame_position().ok_or_else(|| invalid("Missing birth control frame"))?,
-                    end: child.head, filtered: self.filter_digest(id).is_some(), began_millis: prepared.began_millis,
-                };
-                let closed = ForkClosure { key, birth: Some(birth), expired_at, vacancy: None };
-                if !closed.valid(id) { return Err(invalid("Invalid fork retirement")); }
-                self.retire_member(child, Some(closed))?;
-                Ok(Discard::Closed(closed))
-            }
+            BornDiscard::End => self.end_born(id, claim.map(|q| q.key), child, expired_at),
         }
+    }
+
+    /// Retire the reserved child with the coordinates of its birth.
+    fn end_born(
+        &mut self, id: Id, key: Option<[u8; 32]>, child: &mut MemoryDatabase, expired_at: Option<Timestamp>,
+    ) -> Result<Discard, Anomaly> {
+        let prepared = self.preparation(id).ok_or_else(|| invalid("Missing preparation"))?;
+        if prepared.key != key { return Err(invalid("Wrong reservation key")); }
+        let birth = ControlBirth {
+            source: self.fork_source(id).ok_or_else(|| invalid("Missing fork source"))?,
+            first_frame: child.first_frame_position().ok_or_else(|| invalid("Missing birth control frame"))?,
+            end: child.head, filtered: self.filter_digest(id).is_some(), began_millis: prepared.began_millis,
+        };
+        let closed = ForkClosure { key, birth: Some(birth), expired_at, vacancy: None };
+        if !closed.valid(id) { return Err(invalid("Invalid fork retirement")); }
+        self.retire_member(child, Some(closed))?;
+        Ok(Discard::Closed(closed))
     }
 
     /// The host has matched the exact order. Publish its route in the same
@@ -687,6 +739,19 @@ impl<A: FamilyWriters> FamilySet<A> {
         Ok(db)
     }
 
+    /// The stamp of the rewind, or none for a selection that leaves the head where it is.
+    fn rewind_stamp(target: RestoreTarget, source: FamilyCut) -> Result<Option<Timestamp>, Anomaly> {
+        match target {
+            RestoreTarget::Invalid => Err(invalid("Restore selection changed")),
+            RestoreTarget::Retired => Err(Anomaly::from_code(
+                rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(), "Retired restore cut",
+            )),
+            RestoreTarget::Exhausted => Err(invalid("Restore position exhausted")),
+            RestoreTarget::Unchanged => Ok(None),
+            RestoreTarget::Rewind(_) => source.rewind_time().map(Some).ok_or_else(|| invalid("Restore time exhausted")),
+        }
+    }
+
     /// A head-only selection consumes no position, clock interval or intake epoch.
     /// A retained copy uses the same turn as a rewind, and is born at the old head.
     fn restore_turn<W>(
@@ -696,16 +761,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         self.require_published(db.id)?;
         self.check_member(db)?;
         let source = db.family_cut();
-        let time = match db.restore_target(selected) {
-            RestoreTarget::Invalid => return Err(invalid("Restore selection changed")),
-            RestoreTarget::Retired => return Err(Anomaly::from_code(
-                rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(), "Retired restore cut",
-            )),
-            RestoreTarget::Exhausted => return Err(invalid("Restore position exhausted")),
-            RestoreTarget::Unchanged => None,
-            RestoreTarget::Rewind(_) => Some(source.rewind_time()
-                .ok_or_else(|| invalid("Restore time exhausted"))?),
-        };
+        let time = Self::rewind_stamp(db.restore_target(selected), source)?;
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
         let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
@@ -917,7 +973,7 @@ impl FamilySet<Registered> {
         let current = standing.writer();
         let (restored, successor) = self.restore_turn(database, selected, keep, || {
             let next = standing.successor().map_err(|_| invalid("The writer epoch is exhausted"))?;
-            if next.database() != current.database() || current.epoch().checked_add(1) != Some(next.epoch()) {
+            if !step::succeeds(next.database() == current.database(), current.epoch(), next.epoch()) {
                 return Err(invalid("Invalid restore successor"));
             }
             let value = Standing::<W, S, R>::serving(next);
@@ -938,7 +994,7 @@ impl FamilySet<Registered> {
         statement.require_dropped(uuid::Uuid::from_bytes(database.id))?;
         if statement.listed != statement.dropped { return Err(invalid("Local families have no loss successors")); }
         let held = standing.held().map(position);
-        if fence.is_some() && fence != held {
+        if !step::fence_stands(fence.map(|at| at.0), held.map(|at| at.0)) {
             return Err(invalid("The hold decision was not taken over the suspension that stands"));
         }
         let parent = self.parent_cut(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
@@ -1075,6 +1131,55 @@ impl<A: FamilyWriters> FamilySet<A> {
             && self.feed_key(child.id) == feed_key)
     }
 
+    /// Take the ledger of a parent that is published, live and neither sealed nor suspended.
+    fn open_seal<'a, F>(&self, writer: SealWriter<'a, A, F>) -> Result<(&'a MemoryDatabase, MutexGuard<'a, Family>), SealError<F>> {
+        writer.require_opening()?;
+        let SealWriter { database: parent, suspended, .. } = writer;
+        self.require_published(parent.id)?;
+        self.check_member(parent)?;
+        let family = parent.erasures.lock().expect("memory erase ledger");
+        if !family.open(DatabaseId(parent.id)) { return Err(Anomaly::gone("The memory database is sealed").into()); }
+        if let Some(fence) = suspended { return Err(SealError::Suspended(fence)); }
+        Ok((parent, family))
+    }
+
+    fn check_candidate<F>(&self, candidate: Option<&SealWriter<'_, A, F>>) -> Result<(), Anomaly> {
+        let Some(writer) = candidate else { return Ok(()) };
+        writer.require_opening()?;
+        self.check_member(writer.database)
+    }
+
+    /// The cut at which the child left this parent, and nothing of any other parent.
+    fn source_from(&self, parent: Id, child: Option<&MemoryDatabase>) -> Option<FamilyCut> {
+        child.and_then(|db| self.fork_source(db.id)).filter(|cut| cut.database == parent)
+    }
+
+    fn descends(&self, family: &Family, parent: &MemoryDatabase, expected: FamilyCut, child: &MemoryDatabase) -> bool {
+        step::is_direct(
+            self.root(child.id) == self.root(parent.id),
+            self.source_from(parent.id, Some(child)).is_some_and(|cut| cut.agrees(expected)),
+            family.live_child_of(DatabaseId(child.id), DatabaseId(parent.id), Version(parent.head)),
+            family.terminal(DatabaseId(child.id)).is_some(),
+        )
+    }
+
+    fn judge_successor(
+        &self, family: &Family, parent: &MemoryDatabase, expected: FamilyCut, child: Option<&MemoryDatabase>, suspended: bool,
+    ) -> family_step::Seal {
+        let kind = child.and_then(|db| self.fork_kind(db.id));
+        // At its birth frame Continue has rebound ordinary deadlines and
+        // reactions. Keyed lanes can instead reopen at the cut, which needs
+        // a rebuild agreement this operation cannot convey.
+        let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
+        let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
+        family_step::seal(
+            expected.agrees(parent.family_cut()), child.is_some_and(|db| self.descends(family, parent, expected, db)),
+            child.is_some_and(|db| self.published(db.id)), matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
+            suspended, child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
+            kind == Some(ForkKind::Continue), ordinary, keyed,
+        )
+    }
+
     /// The directory owns the transition. Borrow both live members so that
     /// a stale copy, an advanced child or a restore copy cannot stand in for
     /// the attached birth. Only the shared ledger changes at the seal.
@@ -1085,54 +1190,52 @@ impl<A: FamilyWriters> FamilySet<A> {
         &mut self, parent: SealWriter<'a, A, F>, expected: FamilyCut,
         child: impl Into<Option<SealWriter<'a, A, F>>>, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
-        parent.require_opening()?;
-        let SealWriter { database: parent, suspended, .. } = parent;
-        self.require_published(parent.id)?;
-        self.check_member(parent)?;
+        let (parent, mut family) = self.open_seal(parent)?;
         let candidate = child.into();
-        let child = candidate.as_ref().map(|writer| writer.database);
-        let mut family = parent.erasures.lock().expect("memory erase ledger");
-        let id = DatabaseId(parent.id);
-        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        if let Some(fence) = suspended { return Err(SealError::Suspended(fence)); }
-
         let head = parent.family_cut();
-        let same_head = expected.agrees(head);
-        if same_head && let Some(writer) = &candidate {
-            writer.require_opening()?;
-            self.check_member(writer.database)?;
-        }
-        let source = child.and_then(|db| self.fork_source(db.id)).filter(|cut| cut.database == parent.id);
-        let direct = child.is_some_and(|db| self.root(db.id) == self.root(parent.id)
-            && source.is_some_and(|cut| cut.agrees(expected))
-            && family.live_child_of(DatabaseId(db.id), id, Version(parent.head))
-            && family.terminal(DatabaseId(db.id)).is_none());
+        if expected.agrees(head) { self.check_candidate(candidate.as_ref())?; }
+        let child = candidate.as_ref().map(|writer| writer.database);
         let child_fence = candidate.and_then(|writer| writer.suspended);
-        let kind = child.and_then(|db| self.fork_kind(db.id));
-        // At its birth frame Continue has rebound ordinary deadlines and
-        // reactions. Keyed lanes can instead reopen at the cut, which needs
-        // a rebuild agreement this operation cannot convey.
-        let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
-        let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
-        match family_step::seal(
-            same_head, direct, child.is_some_and(|db| self.published(db.id)),
-            matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),
-            child_fence.is_some(), child.is_some_and(|db| db.first_frame_position() == Some(db.head)),
-            kind == Some(ForkKind::Continue), ordinary, keyed,
-        ) {
+        match self.judge_successor(&family, parent, expected, child, child_fence.is_some()) {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved(head)),
-            family_step::Seal::WrongParent => Err(SealError::WrongParent(source)),
+            family_step::Seal::WrongParent => Err(SealError::WrongParent(self.source_from(parent.id, child))),
             family_step::Seal::ChildSuspended => Err(SealError::Suspended(
                 child_fence.ok_or_else(|| invalid("Missing successor suspension"))?,
             )),
             family_step::Seal::ChildAdvanced => Err(SealError::ChildAdvanced),
             family_step::Seal::OutstandingWork => Err(SealError::OutstandingWork),
             family_step::Seal::Admit => {
-                let successor = child.ok_or(SealError::WrongParent(None))?.id;
-                Ok(family.seal(id, Terminal {
-                    cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention },
-                }))
+                let route = TerminalRoute::Successor { child: child.ok_or(SealError::WrongParent(None))?.id, retention };
+                Ok(family.seal(DatabaseId(parent.id), Terminal { cut: parent.cut(), expired: false, route }))
             }
+        }
+    }
+
+    /// Whether the parent holds the source of the split and the arity fits it.
+    fn splits_from(
+        family: &Family, parent: &MemoryDatabase, closing: FamilyCut, source: Option<FamilyCut>, children: usize,
+    ) -> bool {
+        let from = transition_step::named_or(source, closing);
+        let inherited = family.inherits_decision(DatabaseId(parent.id), &LogCut {
+            log: LogId::of(DatabaseId(from.database)), through: Version(from.position),
+        });
+        family_step::split_shape(
+            source.is_some(), children, closing.position, closing.time.is_some(), from.position, from.time.is_some(),
+        ) && family_step::split_lineage(inherited, from.database == parent.id, from.position, parent.head)
+    }
+
+    fn admit_split_child<F>(&self, family: &Family, child: &SplitTarget, from: FamilyCut) -> Result<(), SealError<F>> {
+        let key = child.child;
+        let attached = self.fork_source(key).filter(|_| self.published(key) && family.terminal(DatabaseId(key)).is_none());
+        let direct = family.live_child_of(DatabaseId(key), DatabaseId(from.database), Version(from.position));
+        let decision = transition_step::admits_child(
+            attached.is_some(), direct, attached.is_some_and(|actual| actual.agrees(from)), self.filter_digest(key) == Some(child.filter),
+        );
+        match decision {
+            SplitChild::Admit => Ok(()),
+            SplitChild::NotReserved => Err(SealError::NotReserved(key)),
+            SplitChild::WrongCut => Err(SealError::WrongCut(key)),
+            SplitChild::WrongFilter => Err(SealError::WrongFilter(key)),
         }
     }
 
@@ -1144,53 +1247,20 @@ impl<A: FamilyWriters> FamilySet<A> {
         &mut self, writer: SealWriter<'_, A, F>, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
         retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
-        writer.require_opening()?;
-        let SealWriter { database: parent, suspended, .. } = writer;
-        self.require_published(parent.id)?;
-        self.check_member(parent)?;
-        let mut family = parent.erasures.lock().expect("memory erase ledger");
-        let id = DatabaseId(parent.id);
-        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
-        if let Some(fence) = suspended { return Err(SealError::Suspended(fence)); }
+        let (parent, mut family) = self.open_seal(writer)?;
         let head = parent.family_cut();
         if !closing.agrees(head) { return Err(SealError::HeadMoved(head)); }
-        let explicit_source = source.is_some();
-        let source = transition_step::named_or(source, closing);
-        if !family_step::split_shape(
-            explicit_source, children.len(), closing.position, closing.time.is_some(), source.position, source.time.is_some(),
-        ) {
-            return Err(invalid("Invalid split source or arity").into());
-        }
-        let inherited = family.inherits_decision(id, &LogCut {
-            log: LogId::of(DatabaseId(source.database)), through: Version(source.position),
-        });
-        if !family_step::split_lineage(inherited, source.database == parent.id, source.position, parent.head) {
+        if !Self::splits_from(&family, parent, closing, source, children.len()) {
             return Err(invalid("Invalid split source or arity").into());
         }
         let mut seen = BTreeSet::new();
         for child in children {
-            let key = child.child;
-            if !transition_step::splits_into(&key, key == parent.id, seen.insert(key)) {
+            if !transition_step::splits_into(&child.child, child.child == parent.id, seen.insert(child.child)) {
                 return Err(invalid("Invalid split child identity").into());
             }
-            let attached = self.fork_source(key).filter(|_| self.published(key) && family.terminal(DatabaseId(key)).is_none());
-            let direct = family.live_child_of(DatabaseId(key), DatabaseId(source.database), Version(source.position));
-            let decision = transition_step::admits_child(
-                attached.is_some(),
-                direct,
-                attached.is_some_and(|actual| actual.agrees(source)),
-                self.filter_digest(key) == Some(child.filter),
-            );
-            match decision {
-                SplitChild::Admit => {},
-                SplitChild::NotReserved => return Err(SealError::NotReserved(key)),
-                SplitChild::WrongCut => return Err(SealError::WrongCut(key)),
-                SplitChild::WrongFilter => return Err(SealError::WrongFilter(key)),
-            }
+            self.admit_split_child::<F>(&family, child, transition_step::named_or(source, closing))?;
         }
-        Ok(family.seal(id, Terminal {
-            cut: parent.cut(), expired: false,
-            route: TerminalRoute::Split { source: explicit_source.then_some(source), children: children.to_vec(), retention },
-        }))
+        let route = TerminalRoute::Split { source, children: children.to_vec(), retention };
+        Ok(family.seal(DatabaseId(parent.id), Terminal { cut: parent.cut(), expired: false, route }))
     }
 }

@@ -7,6 +7,8 @@ use thiserror::Error;
 
 use crate::slab::{BufferLease, BufferSlice, FixedBufferSlab, SlabError};
 
+mod ring_step;
+
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum IoErr {
     #[error(transparent)]
@@ -103,7 +105,7 @@ impl SqeOp {
             Self::Fsync { fd_slot } => return Ok((Request::Fsync { fd_slot }, None)),
             Self::Nop => return Ok((Request::Nop, None)),
         };
-        if offset > i64::MAX as u64 || len as u64 > i64::MAX as u64 - offset {
+        if !ring_step::fits_file(offset, len as u64) {
             return Err(IoErr::Invalid);
         }
         let bytes = buffers.begin(buf, len)?;
@@ -142,7 +144,7 @@ pub struct IoRing {
 
 impl IoRing {
     pub fn new(buffers: FixedBufferSlab, depth: usize) -> Result<Self, IoErr> {
-        if depth == 0 {
+        if !ring_step::is_depth(depth) {
             return Err(IoErr::Invalid);
         }
         let mut pending = VecDeque::new();
@@ -182,19 +184,19 @@ impl IoRing {
         mut delay: impl FnMut() -> u32,
         reverse_ties: bool,
     ) -> usize {
-        let count = sqes.len().min(self.depth - self.pending.len());
+        let count = ring_step::accepted(sqes.len(), self.depth, self.pending.len());
         for &SubmissionEntry { user_data, op } in sqes.iter().take(count) {
             let (result, lease) = match op.resolve(&mut self.buffers) {
                 Ok((request, lease)) => (execute(request), lease),
                 Err(error) => (Err(error), None),
             };
-            let ready = self.tick.saturating_add(u64::from(delay()));
+            let ready = ring_step::ready_at(self.tick, delay());
             let entry = Pending {
                 ready,
                 lease,
                 completion: CompletionEntry { user_data, result },
             };
-            let precedes = |p: &Pending| p.ready < ready || (!reverse_ties && p.ready == ready);
+            let precedes = |p: &Pending| ring_step::goes_before(p.ready, ready, reverse_ties);
             if self.pending.back().is_none_or(precedes) {
                 self.pending.push_back(entry);
             } else {
@@ -210,18 +212,19 @@ impl IoRing {
         out: &mut Vec<CompletionEntry>,
         min_complete: usize,
     ) -> usize {
-        let limit = (out.capacity() - out.len()).min(self.pending.len());
-        let target = min_complete.min(limit);
-        self.tick = self.tick.saturating_add(1);
+        let limit = ring_step::completion_limit(out.capacity(), out.len(), self.pending.len());
+        let target = ring_step::completion_target(min_complete, limit);
+        self.tick = ring_step::next_tick(self.tick);
         let mut count = 0;
         while count < limit {
-            if count >= target && self.pending.front().is_some_and(|p| p.ready > self.tick) {
+            let next = self.pending.front().map(|p| p.ready);
+            if ring_step::stops_waiting(count, target, next, self.tick) {
                 break;
             }
             let Some(entry) = self.pending.pop_front() else {
                 break;
             };
-            self.tick = self.tick.max(entry.ready);
+            self.tick = ring_step::tick_after(self.tick, entry.ready);
             if let Some(lease) = entry.lease {
                 self.buffers.complete(lease);
             }

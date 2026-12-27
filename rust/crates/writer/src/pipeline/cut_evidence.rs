@@ -27,6 +27,8 @@ mod births_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_evidence_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_evidence_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
@@ -66,6 +68,7 @@ pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
 use link_step::{Link, Shown, shown_by};
 use shown_run::{By, Found};
 use cut_evidence_w29_step::{self as step, BirthAt};
+use cut_evidence_w30_step::{self as port_step, BySuccessor};
 use holder_step::{Behind, Named};
 use own_birth::{Before, BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
@@ -256,7 +259,7 @@ impl WriteView<'_> {
         let port = BirthsPort { view: self, first: birth_position(meta.birth_edge())?, births: Vec::new() };
         let (own, ancestor) = (self.database.options.database.as_u128(), u128::from_be_bytes(issuer.0));
         let Ok((led, port)) = drive(lent(births_run::begin(own, ancestor, meta.ancestors().len()), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(births_run::Told::Failed);
+            let told = port.tell_birth(ask).await.unwrap_or_else(births_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         let led = led.map_err(|refusal| match refusal {
@@ -383,15 +386,7 @@ impl WriteView<'_> {
             return Ok(frame);
         }
         let port = ShownPort { view: self, genesis: &frame.witness.genesis, sealed, again: None, proof: Default::default(), end: sealed };
-        let Ok((shown, port)) = drive(lent(shown_run::begin(at.0), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(shown_run::Told::Failed);
-            Ok::<_, Infallible>((told, port))
-        }).await;
-        let ShownPort { again, proof, .. } = port;
-        let shown = shown.map_err(|refusal| match refusal {
-            shown_run::Refusal::Failed(error) => error,
-            shown_run::Refusal::Broken | shown_run::Refusal::Stray => invalid_evidence(),
-        })?;
+        let (shown, again, proof) = search_shown(port, at).await?;
         match shown {
             Found::Nowhere | Found::NotKnown | Found::By(By::Own) => {}
             Found::By(By::Again) => frame.witness.seal = Some(again.ok_or_else(invalid_evidence)?),
@@ -847,7 +842,7 @@ impl WriteView<'_> {
         let span = puncture_run::Span { base: segment.genesis.base.0, through: through.0 };
         let port = PuncturePort { view: self, log, segment, through, basis, unheld, kept: None, sealed: None, page: None };
         let Ok((end, port)) = drive(lent(puncture_run::begin(span), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(puncture_run::Told::Failed);
+            let told = port.tell_puncture(ask).await.unwrap_or_else(puncture_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end.map_err(|refusal| match refusal {
@@ -885,7 +880,7 @@ struct PuncturePort<'r> {
 }
 
 impl PuncturePort<'_> {
-    async fn answer(&mut self, ask: puncture_run::Ask) -> Result<puncture_run::Told<Anomaly>> {
+    async fn tell_puncture(&mut self, ask: puncture_run::Ask) -> Result<puncture_run::Told<Anomaly>> {
         use puncture_run::{Ask, Told};
 
         let Self { view, log, segment, through, basis, .. } = *self;
@@ -1008,27 +1003,8 @@ impl EvidencePort<'_> {
                 Some(writer) => writer.recent_frame(at).await?,
                 None => None,
             },
-            Ask::Segment => {
-                self.holding = match self.seat {
-                    Some(seat) => seat_segment(seat, at).await?,
-                    None => None,
-                };
-                let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
-                if self.seat.is_none() && parked.is_none() { return Ok(Told::Unlooked); }
-                if self.holding.is_none() && let Some(log) = parked {
-                    self.holding = log.segment_holding(at).await.map_err(log_error)?.into_segment_or_loss()?
-                        .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
-                        .map(|(segment, end)| (log, segment, end));
-                }
-                return Ok(Told::Holds(self.holding.is_some()));
-            }
-            Ask::Read => match (&self.holding, &self.lookup) {
-                (Some((log, segment, segment_end)), HomeFrameLookup::Acknowledged) =>
-                    log.acknowledged_frame(segment, at, *segment_end).await?.into_option_or_loss()?,
-                (Some((log, segment, segment_end)), HomeFrameLookup::Retained | HomeFrameLookup::Parked(_)) =>
-                    segment_frame(log, segment, at, *segment_end).await?,
-                (None, _) => return Err(invalid_evidence()),
-            },
+            Ask::Segment => return self.hold_segment().await,
+            Ask::Read => self.held_frame().await?,
         };
         Ok(match frame {
             Some(frame) => {
@@ -1036,6 +1012,36 @@ impl EvidencePort<'_> {
                 Told::Frame { frame, fits }
             }
             None => Told::Nothing,
+        })
+    }
+
+    /// Finds the segment that holds the position, by the seat first and by a parked log after it.
+    async fn hold_segment(&mut self) -> Result<evidence_run::Told<SealedFrame, Anomaly>> {
+        use evidence_run::Told;
+
+        self.holding = match self.seat {
+            Some(seat) => seat_segment(seat, self.at).await?,
+            None => None,
+        };
+        let parked = if let HomeFrameLookup::Parked(log) = self.lookup { Some(log) } else { None };
+        if self.seat.is_none() && parked.is_none() { return Ok(Told::Unlooked); }
+        let asked = port_step::asks_parked_log(self.holding.is_some(), parked.is_some());
+        let Some(log) = parked.filter(|_| asked) else { return Ok(Told::Holds(self.holding.is_some())); };
+        self.holding = log.segment_holding(self.at).await.map_err(log_error)?.into_segment_or_loss()?
+            .filter(|(segment, _)| segment.genesis.db.same_database(&log.db))
+            .map(|(segment, end)| (log, segment, end));
+        Ok(Told::Holds(self.holding.is_some()))
+    }
+
+    /// Reads the record from the segment that was found.
+    async fn held_frame(&self) -> Result<Option<SealedFrame>> {
+        let at = self.at;
+        Ok(match (&self.holding, &self.lookup) {
+            (Some((log, segment, segment_end)), HomeFrameLookup::Acknowledged) =>
+                log.acknowledged_frame(segment, at, *segment_end).await?.into_option_or_loss()?,
+            (Some((log, segment, segment_end)), HomeFrameLookup::Retained | HomeFrameLookup::Parked(_)) =>
+                segment_frame(log, segment, at, *segment_end).await?,
+            (None, _) => return Err(invalid_evidence()),
         })
     }
 }
@@ -1198,7 +1204,7 @@ impl ArchiveFeed {
     ) -> Result<ArchivedPacks> {
         let port = PacksPort { feed: self, log, segment, span: self.span(segment, through, closed), birth, kept: None, stored: None };
         let Ok((end, port)) = drive(lent(keep_run::begin(segment.genesis.base.0, through.0), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(keep_run::Told::Failed);
+            let told = port.tell_packs(ask).await.unwrap_or_else(keep_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end.map_err(|refusal| match refusal {
@@ -1218,9 +1224,9 @@ struct BirthsPort<'r, 'a> {
 }
 
 impl BirthsPort<'_, '_> {
-    async fn answer(&mut self, ask: births_run::Ask) -> Result<births_run::Told<Anomaly>> {
+    async fn tell_birth(&mut self, ask: births_run::Ask) -> Result<births_run::Told<Anomaly>> {
         let database = self.view.database;
-        let found = if ask.of == database.options.database.as_u128() {
+        let found = if port_step::is_own_birth(ask.of, database.options.database.as_u128()) {
             self.view.own_birth(self.first, HomeFrameLookup::Acknowledged).await?
         } else {
             self.view.ancestor_birth(Uuid::from_u128(ask.of)).await?
@@ -1259,87 +1265,121 @@ fn signs_no_more(refusal: &Refusal) -> bool {
     )
 }
 
+/// Runs [`shown_run`] for the record at `at`. Returns the way that shows its commit, with the evidence that was found on it.
+async fn search_shown(
+    port: ShownPort<'_, '_>, at: Lsn,
+) -> Result<(Found, Option<BatchSeal>, rtdb_history::commit_proof::CommitProof)> {
+    let Ok((shown, port)) = drive(lent(shown_run::begin(at.0), port), |(ask, mut port)| async move {
+        let told = port.tell_shown(ask).await.unwrap_or_else(shown_run::Told::Failed);
+        Ok::<_, Infallible>((told, port))
+    }).await;
+    let shown = shown.map_err(|refusal| match refusal {
+        shown_run::Refusal::Failed(error) => error,
+        shown_run::Refusal::Broken | shown_run::Refusal::Stray => invalid_evidence(),
+    })?;
+    Ok((shown, port.again, port.proof))
+}
+
 impl ShownPort<'_, '_> {
-    async fn answer(&mut self, ask: shown_run::Ask) -> Result<shown_run::Told<Anomaly>> {
+    async fn tell_shown(&mut self, ask: shown_run::Ask) -> Result<shown_run::Told<Anomaly>> {
+        match ask.by {
+            By::Own => Ok(shown_run::Told::Commit(Some(self.sealed.commit.0))),
+            By::Again => Ok(self.sign_again(ask.at).await),
+            By::Links => self.follow_links(ask.at).await,
+            By::Successor => self.follow_successor().await,
+            By::Votes => Ok(self.take_votes(ask.at).await),
+        }
+    }
+
+    /// Asks this writer to sign the batch again, under a commit that may reach further.
+    async fn sign_again(&mut self, at: u64) -> shown_run::Told<Anomaly> {
+        self.again = match self.view.database.db_log.seat() {
+            Some(seat) => match seat.writer.committed_seal_holding(Lsn(at)).await {
+                Ok(fresh) => Some(fresh).filter(|fresh| fresh.reseals(&self.sealed)),
+                Err(refusal) if signs_no_more(&refusal) => None,
+                Err(refusal) => {
+                    tracing::debug!(at, ?refusal, "The writer was not asked for a fresh seal of a batch");
+                    return shown_run::Told::Unread;
+                }
+            },
+            None => None,
+        };
+        shown_run::Told::Commit(self.again.as_ref().map(|fresh| fresh.commit.0))
+    }
+
+    /// Follows the later seals of the same segment.
+    async fn follow_links(&mut self, at: u64) -> Result<shown_run::Told<Anomaly>> {
+        use rtdb_history::commit_proof::MAX_LINKS;
+        use shown_run::Told;
+
+        let mut links = Vec::new();
+        for later in self.view.seals_past(self.end.last, MAX_LINKS).await? {
+            let Some(seal) = later.seal.filter(|_| later.genesis == *self.genesis) else { break };
+            links.push(Link { follows: seal.links_onto(&self.end), commit: seal.commit.0 });
+            self.proof.links.push(seal);
+            self.end = seal;
+        }
+        Ok(match shown_by(&links, at) {
+            Shown::By(count) => {
+                self.proof.links.truncate(count);
+                Told::Reaches(true)
+            }
+            Shown::Short => Told::Reaches(false),
+            Shown::Broken => Told::Broken,
+        })
+    }
+
+    /// Looks for a seal of the segment that continues the end of this one, from this writer first.
+    async fn follow_successor(&mut self) -> Result<shown_run::Told<Anomaly>> {
         use rtdb_history::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
         use shown_run::Told;
 
-        let seat = self.view.database.db_log.seat();
-        Ok(match ask.by {
-            By::Own => Told::Commit(Some(self.sealed.commit.0)),
-            By::Again => {
-                self.again = match seat {
-                    Some(seat) => match seat.writer.committed_seal_holding(Lsn(ask.at)).await {
-                        Ok(fresh) => Some(fresh).filter(|fresh| fresh.reseals(&self.sealed)),
-                        Err(refusal) if signs_no_more(&refusal) => None,
-                        Err(refusal) => {
-                            tracing::debug!(at = ask.at, ?refusal, "The writer was not asked for a fresh seal of a batch");
-                            return Ok(Told::Unread);
-                        }
-                    },
-                    None => None,
-                };
-                Told::Commit(self.again.as_ref().map(|fresh| fresh.commit.0))
-            }
-            By::Links => {
-                let mut links = Vec::new();
-                for later in self.view.seals_past(self.end.last, MAX_LINKS).await? {
-                    let Some(seal) = later.seal.filter(|_| later.genesis == *self.genesis) else { break };
-                    links.push(Link { follows: seal.links_onto(&self.end), commit: seal.commit.0 });
-                    self.proof.links.push(seal);
-                    self.end = seal;
+        let first = next(self.end.last)?;
+        let mut unread = false;
+        let live = match self.view.database.db_log.seat() {
+            Some(seat) => match seat.writer.committed_seal_holding(first).await {
+                Ok(seal) => seat.stand().segment_holding(first)
+                    .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
+                Err(refusal) => {
+                    unread = !signs_no_more(&refusal);
+                    None
                 }
-                match shown_by(&links, ask.at) {
-                    Shown::By(count) => {
-                        self.proof.links.truncate(count);
-                        Told::Reaches(true)
-                    }
-                    Shown::Short => Told::Reaches(false),
-                    Shown::Broken => Told::Broken,
-                }
-            }
-            By::Successor => {
-                let first = next(self.end.last)?;
-                let mut unread = false;
-                let live = match seat {
-                    Some(seat) => match seat.writer.committed_seal_holding(first).await {
-                        Ok(seal) => seat.stand().segment_holding(first)
-                            .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
-                        Err(refusal) => {
-                            unread = !signs_no_more(&refusal);
-                            None
-                        }
-                    },
-                    None => None,
-                };
-                let later = match live {
-                    Some(live) => vec![live],
-                    None => self.view.seals_past(self.end.last, MAX_LINKS).await?,
-                };
-                let end = BatchEnd { segment: self.genesis.id(), last: self.end.last, chain: self.end.chain };
-                self.proof.successor = later.into_iter().find_map(|later| {
-                    let seal = later.seal?;
-                    let onto = predecessor_end(&later.genesis) == Some(end);
-                    shown_run::fixes_the_end(seal.commit.0, later.genesis.base.0, onto).then(|| Box::new((later.genesis, seal)))
-                });
-                if unread && self.proof.successor.is_none() { Told::Unread } else { Told::Reaches(self.proof.successor.is_some()) }
-            }
-            By::Votes => {
-                // Without a seat nobody here reads the stored votes.
-                let Some(seat) = seat else { return Ok(Told::Unread) };
-                let (between, votes) = match WriteView::held_votes(&seat.log, self.genesis, &self.sealed, &self.proof.links).await {
-                    Ok(Some(held)) => held,
-                    Ok(None) => return Ok(Told::Reaches(false)),
-                    Err(refusal) => {
-                        tracing::debug!(at = ask.at, ?refusal, "The stored votes of a segment were not read");
-                        return Ok(Told::Unread);
-                    }
-                };
-                self.proof.links.truncate(between);
-                self.proof.held = Some(votes);
-                Told::Reaches(true)
-            }
+            },
+            None => None,
+        };
+        let later = match live {
+            Some(live) => vec![live],
+            None => self.view.seals_past(self.end.last, MAX_LINKS).await?,
+        };
+        let end = BatchEnd { segment: self.genesis.id(), last: self.end.last, chain: self.end.chain };
+        self.proof.successor = later.into_iter().find_map(|later| {
+            let seal = later.seal?;
+            let onto = predecessor_end(&later.genesis) == Some(end);
+            shown_run::fixes_the_end(seal.commit.0, later.genesis.base.0, onto).then(|| Box::new((later.genesis, seal)))
+        });
+        Ok(match port_step::by_successor(unread, self.proof.successor.is_some()) {
+            BySuccessor::Unread => Told::Unread,
+            BySuccessor::Reaches(found) => Told::Reaches(found),
         })
+    }
+
+    /// Takes the stored votes that hold the batch, or a batch that the links lead to.
+    async fn take_votes(&mut self, at: u64) -> shown_run::Told<Anomaly> {
+        use shown_run::Told;
+
+        // Without a seat nobody here reads the stored votes.
+        let Some(seat) = self.view.database.db_log.seat() else { return Told::Unread };
+        let (between, votes) = match WriteView::held_votes(&seat.log, self.genesis, &self.sealed, &self.proof.links).await {
+            Ok(Some(held)) => held,
+            Ok(None) => return Told::Reaches(false),
+            Err(refusal) => {
+                tracing::debug!(at, ?refusal, "The stored votes of a segment were not read");
+                return Told::Unread;
+            }
+        };
+        self.proof.links.truncate(between);
+        self.proof.held = Some(votes);
+        Told::Reaches(true)
     }
 }
 
@@ -1357,10 +1397,21 @@ struct PacksPort<'r> {
 }
 
 impl PacksPort<'_> {
-    async fn answer(&mut self, ask: keep_run::Ask) -> Result<keep_run::Told<Anomaly>> {
+    /// Seals the pack that begins at `first` and stores it. The answer is its last record.
+    async fn store_pack(&mut self, first: Lsn, archive: &Archive<'_>) -> Result<Lsn> {
+        let Self { feed, log, segment, span, birth, .. } = *self;
+        let (last, bytes) = sealed_pack(log, segment, first, span.through, birth).await?;
+        let publication = super::flush::Publications::sealed(feed.source.units.clone(), feed.tag.clone()).publication();
+        let range = SegmentRange { first, last, segment: segment.id.0 };
+        let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
+        self.stored = Some((publication, pack));
+        Ok(last)
+    }
+
+    async fn tell_packs(&mut self, ask: keep_run::Ask) -> Result<keep_run::Told<Anomaly>> {
         use keep_run::{Ask, Told};
 
-        let Self { feed, log, segment, span, birth, .. } = *self;
+        let Self { feed, log, segment, span, .. } = *self;
         let archive = Archive::new(feed.source.store.as_ref(), &feed.source.domain, feed.database, log.verifier.now().replication());
         Ok(match ask {
             Ask::Owes { missing } => match packs::archived(span, missing.map(Lsn)) {
@@ -1368,18 +1419,10 @@ impl PacksPort<'_> {
                     self.kept = Some(kept);
                     Told::Owes(false)
                 }
-                Err(_) => Told::Owes(true),
+                Err(PacksOwed { .. }) => Told::Owes(true),
             },
             Ask::Find { .. } => Told::Missing(archive.first_unarchived(archive_range(segment, span.through)).await?.map(|at| at.0)),
-            Ask::Store { first } => {
-                let first = Lsn(first);
-                let (last, bytes) = sealed_pack(log, segment, first, span.through, birth).await?;
-                let publication = super::flush::Publications::sealed(feed.source.units.clone(), feed.tag.clone()).publication();
-                let range = SegmentRange { first, last, segment: segment.id.0 };
-                let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
-                self.stored = Some((publication, pack));
-                Told::Stored(last.0)
-            }
+            Ask::Store { first } => Told::Stored(self.store_pack(Lsn(first), &archive).await?.0),
             Ask::Keys { .. } => {
                 let (publication, _) = self.stored.as_ref().ok_or_else(invalid_evidence)?;
                 publication.keys.publish().await?;
@@ -1460,7 +1503,7 @@ impl super::WriterCore {
         let stand = seat.stand();
         let port = PrefixPort { core: self, seat: &seat, stand: &stand, opened };
         let Ok((end, _)) = drive(lent(prefix_run::begin(stand.tail.len() as u64), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(prefix_run::Told::Failed);
+            let told = port.tell_prefix(ask).await.unwrap_or_else(prefix_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end.map_err(|refusal| match refusal {
@@ -1479,7 +1522,7 @@ struct PrefixPort<'r> {
 }
 
 impl PrefixPort<'_> {
-    async fn answer(&mut self, ask: prefix_run::Ask) -> Result<prefix_run::Told<Anomaly>> {
+    async fn tell_prefix(&mut self, ask: prefix_run::Ask) -> Result<prefix_run::Told<Anomaly>> {
         use prefix_run::{Ask, Told};
 
         let Self { seat, stand, opened, .. } = *self;
@@ -1489,7 +1532,8 @@ impl PrefixPort<'_> {
         };
         let place = usize::try_from(place).map_err(|_| rtdb_log::no_writer())?;
         let segment = stand.tail.get(place).ok_or_else(rtdb_log::no_writer)?;
-        let next_segment = stand.tail.get(place.saturating_add(1)).unwrap_or(&stand.segment);
+        let next_segment = port_step::fenced_after(place, stand.tail.len())
+            .and_then(|after| stand.tail.get(after)).unwrap_or(&stand.segment);
         let end = next_segment.genesis.predecessor_end();
         let Some(through) = prefix_run::covered_through(segment.genesis.base.0, end.0, opened.0).map(Lsn) else {
             return Ok(Told::From(None));

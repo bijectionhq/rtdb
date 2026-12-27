@@ -1,0 +1,365 @@
+{
+  "summary": "Pure decisions for installed keeper trees and pages, media scrubs, live nominations and costed seeks.",
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head/installed_keepers/pages.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/bitrot-scrubber/src/scrubber.rs",
+    "rust/crates/log/src/scoped_head/installed_keepers/pages/tree.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pages_step::slot_after": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+    "proof::pages_step::publication": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+    "proof::read_w30_step::turn": "rust/crates/typed/src/read/read_w30_step.rs",
+    "proof::read_w30_step::charged_since": "rust/crates/typed/src/read/read_w30_step.rs",
+    "proof::reader_w30_step::directory_answers": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+    "proof::reader_w30_step::is_nominated": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+    "proof::reader_w30_step::with_candidate": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+    "proof::reader_w30_step::bounds_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+    "proof::scrubber_step::length_is_valid": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::required_budget": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::admission": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::inventory_bytes": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::clock_regressed": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::next_tick": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::lifetime_repairs": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::oldest_read": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::is_covered": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::scrubber_step::is_sound": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+    "proof::tree_step::origin_fits": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::slot_stands": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::ids_fit": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::edge_is_shaped": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::added": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::one_taken": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::list_agrees": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::underfull": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::page_age": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::child_at": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::pool_change": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::root_after": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::tree_step::batch_after": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_step.rs",
+    "proof::laws::repairs_count_in_any_order": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::a_covered_inventory_certifies_soundly": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::a_standing_slot_stays": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::one_page_is_a_leaf": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::a_release_keeps_the_list": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::an_id_is_nominated_once": "verification/verus/w30_c01_steps/laws.rs",
+    "proof::laws::charges_add_up": "verification/verus/w30_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w30_c01_scrubber_length_is_valid": {
+      "defect": "Registers a segment without bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "    byte_len != 0 && byte_len <= u64::MAX / 4\n",
+          "replace": "    byte_len <= u64::MAX / 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "length_is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_required_budget": {
+      "defect": "Reserves the read alone and no repair.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "{ byte_len * 4 } else",
+          "replace": "{ byte_len } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "required_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_admission": {
+      "defect": "Passes over a segment that the next tick could hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "        Admission::Deferred\n",
+          "replace": "        Admission::Oversized\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_inventory_bytes": {
+      "defect": "Leaves the new segment out of the inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "{ Some(total + byte_len) }",
+          "replace": "{ Some(total) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "inventory_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_clock_regressed": {
+      "defect": "Refuses a tick at the time of the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "    now_us < last_tick_at_us\n",
+          "replace": "    now_us <= last_tick_at_us\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "clock_regressed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_next_tick": {
+      "defect": "Gives the visited segments the tick of the latest one again.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "{ tick + 1 } else",
+          "replace": "{ tick } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "next_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_lifetime_repairs": {
+      "defect": "Forgets the repairs of the last tick.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "{ held + more } else",
+          "replace": "{ held } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "lifetime_repairs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_oldest_read": {
+      "defect": "Keeps the newer of two reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "if at_us < held { at_us }",
+          "replace": "if at_us < held { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "oldest_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_is_covered": {
+      "defect": "Certifies an inventory with a lost segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "    unchecked == 0 && lost == 0\n",
+          "replace": "    unchecked == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "is_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_scrubber_is_sound": {
+      "defect": "Takes a certificate that states a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "find": "bytes >= segments && lost == 0 && oldest",
+          "replace": "bytes >= segments && oldest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/bitrot-scrubber/src/scrubber/scrubber_step.rs",
+          "function": "is_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_pages_slot_after": {
+      "defect": "Takes the page of a later edit for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "find": "        Slot::Taken\n",
+          "replace": "        Slot::Installed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "function": "slot_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_pages_publication": {
+      "defect": "Leaves the changed pages of a publication to others.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "find": "        Published::Owing\n",
+          "replace": "        Published::Complete\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_reader_directory_answers": {
+      "defect": "Lists every key for a place without a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "    binary_keys && !unbounded\n",
+          "replace": "    binary_keys\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "function": "directory_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_reader_is_nominated": {
+      "defect": "Nominates an id twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "    selected && !held\n",
+          "replace": "    selected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "function": "is_nominated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_reader_with_candidate": {
+      "defect": "Puts the next candidate over the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "{ Some(count + 1) }",
+          "replace": "{ Some(count) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "function": "with_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_reader_bounds_bytes": {
+      "defect": "Leaves the cursor of a range out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "{ lo + hi + 64 } else",
+          "replace": "{ lo + hi } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "function": "bounds_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_read_turn": {
+      "defect": "Ends the seek at a window that is too wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "find": "        Turn::Pass\n",
+          "replace": "        Turn::Stop\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c01_read_charged_since": {
+      "defect": "Counts what the read charged before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "find": "-> u64 {\n    if after >= before { after - before }",
+          "replace": "-> u64 {\n    if after >= before { after }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "function": "charged_since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

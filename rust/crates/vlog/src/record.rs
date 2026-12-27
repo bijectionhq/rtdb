@@ -1,14 +1,16 @@
 use std::io::{Read, Write};
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 
 use crate::{manifest::Segment, ValueKey, ValuePtr};
 
+mod record_step;
+
 const HEADER_BYTES: u64 = 4 + 4 + 32 + 32;
 
 pub(crate) fn encoded_len(key_len: u32, value_len: u32) -> u64 {
-    HEADER_BYTES + u64::from(key_len) + u64::from(value_len)
+    record_step::record_size(HEADER_BYTES, key_len, value_len)
 }
 
 // Bind the lookup key and location as well as both lengths. GC can validate
@@ -58,7 +60,7 @@ fn field<const N: usize>(input: &mut impl Read) -> Result<[u8; N]> {
 fn bytes(input: &mut impl Read, len: u32) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     let count = input.take(u64::from(len)).read_to_end(&mut buf)?;
-    ensure!(count == usize::try_from(len)?, "short value log record");
+    ensure!(record_step::is_whole(count, len), "short value log record");
     Ok(buf)
 }
 
@@ -79,11 +81,8 @@ impl Record {
             value_sha256: field(input)?,
         };
         let stored = field::<32>(input)?;
-        let size = encoded_len(key_len, len);
-        ensure!(
-            offset <= segment.len && size <= segment.len - offset,
-            "invalid record extent"
-        );
+        let end = record_step::record_end(offset, encoded_len(key_len, len), segment.len)
+            .context("invalid record extent")?;
         let key = ValueKey {
             unit: segment.unit,
             key: bytes(input, key_len)?,
@@ -92,11 +91,7 @@ impl Record {
             stored == checksum(&key, key_len, ptr),
             "damaged record header"
         );
-        Ok(Self {
-            key,
-            ptr,
-            end: offset + size,
-        })
+        Ok(Self { key, ptr, end })
     }
 
     pub fn read_value(&self, input: &mut impl Read) -> Result<Vec<u8>> {

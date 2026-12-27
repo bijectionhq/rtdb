@@ -13,6 +13,9 @@ mod change_page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_evidence_step;
 use page_evidence_step::Claim;
+#[path = "page_admit_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_admit_step;
 
 pub use super::cursor_order::complete_through;
 pub use super::delivery::{may_name_events, partly_shown, within_limits};
@@ -123,9 +126,10 @@ impl Window {
         let mut deliveries = 0;
         for (index, group) in groups.into_iter().enumerate() {
             let (at, entries) = group?;
-            if index >= group_limit(self.groups) || !delivery::within(at, after, through, resume.is_some())
-                || !delivery::group_advances(previous, at, through, entries.len())
-            {
+            if !page_admit_step::group_admitted(
+                index, group_limit(self.groups), delivery::within(at, after, through, resume.is_some()),
+                delivery::group_advances(previous, at, through, entries.len()),
+            ) {
                 return Err(InvalidPage::Group);
             }
             previous = Some(at);
@@ -147,7 +151,8 @@ impl Window {
                 }
             }
         }
-        if end.is_some() && !delivery::stops_within(limit.is_some(), previous, through, last == end) {
+        let stops = delivery::stops_within(limit.is_some(), previous, through, last == end);
+        if !page_admit_step::end_admitted(end.is_some(), stops) {
             return Err(InvalidPage::Continuation);
         }
         let complete_through = complete_through(through, end.is_some())
@@ -205,28 +210,41 @@ impl NativeBudget {
     }
 }
 
+/// The ordinal of a native fragment, once it agrees with the one before it and with the commit `at` of its group.
+fn admit_fragment(
+    prior: Option<&ReceiptedChange>, entry: &ReceiptedChange, database: [u8; 16], at: u64, partial: bool,
+) -> Result<Option<std::num::NonZeroU64>, InvalidPage> {
+    let follows = prior.is_none_or(|prior| page_admit_step::fragments_agree(
+        prior.receipt == entry.receipt, prior.change.table == entry.change.table,
+        prior.change.place == entry.change.place, prior.change.id == entry.change.id,
+    ));
+    if !page_admit_step::fragment_admitted(follows, entry.receipt.commit.is_at(database, at)) {
+        return Err(InvalidPage::Receipt);
+    }
+    admit_evidence(entry, partial)?;
+    Ok(Some(entry.receipt.ordinal))
+}
+
+fn ranges_admitted(ranges: &[RangeCompleteness], complete_through: u64) -> Result<(), InvalidPage> {
+    evidence(ranges.iter().all(|range| page_admit_step::range_agrees(range.complete_through.0, complete_through)))
+}
+
 /// Check the native answer before a host discards images, receipts or a
 /// partial end. The caller supplies the visible ceiling of this particular read.
 pub fn native(
     database: [u8; 16], after: ChangeCursor, ceiling: u64, limits: ChangeLimits,
     cut: Cut, cursor: ChangeCursor, groups: &[ChangeGroup<ReceiptedChange>], ranges: &[RangeCompleteness],
 ) -> Result<Admitted, InvalidPage> {
-    if cut.database_id() != database || cut.version() != cursor.version() { return Err(InvalidPage::Window); }
+    if !page_admit_step::is_of_cut(cut.database_id() == database, cut.version() == cursor.version()) {
+        return Err(InvalidPage::Window);
+    }
     let window = Window { after: after.version().0, through: Some(ceiling), groups: limits.groups };
     let order = Order::Positioned { after: after.ordinal(), end: cursor.ordinal(), events: limits.events };
     let admitted = window.admit(window.after, cut.position(), order, groups.iter().map(|group| {
         let partial = partly_shown(after.ordinal().is_some(), window.after, cursor.ordinal().is_some(), cut.position(), group.at.0);
         let mut previous = None::<&ReceiptedChange>;
         Ok((group.at.0, group.events.iter().map(move |entry| {
-            if previous.replace(entry).is_some_and(|prior|
-                prior.receipt == entry.receipt && (prior.change.table != entry.change.table
-                    || prior.change.place != entry.change.place || prior.change.id != entry.change.id))
-            {
-                return Err(InvalidPage::Receipt);
-            }
-            if !entry.receipt.commit.is_at(database, group.at.0) { return Err(InvalidPage::Receipt); }
-            admit_evidence(entry, partial)?;
-            Ok(Some(entry.receipt.ordinal))
+            admit_fragment(previous.replace(entry), entry, database, group.at.0, partial)
         })))
     }))?;
     let bytes = groups.iter().flat_map(|group| &group.events)
@@ -234,9 +252,7 @@ pub fn native(
     if bytes > super::MAX_BYTES || !within_limits(admitted.deliveries, limits.event_limit(), bytes, limits.byte_limit()) {
         return Err(InvalidPage::ByteLimit);
     }
-    if ranges.iter().any(|range| range.complete_through.0 != admitted.complete_through) {
-        return Err(InvalidPage::PartialEvidence);
-    }
+    ranges_admitted(ranges, admitted.complete_through)?;
     Ok(admitted)
 }
 

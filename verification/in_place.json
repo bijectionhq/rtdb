@@ -28442,6 +28442,19 @@
         "rtdb_database::feeds::adapter_read::adapter_read_w29_step::needs_evaluator": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
         "rtdb_database::feeds::adapter_read::adapter_read_w29_step::obliges_entries": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
         "rtdb_database::feeds::adapter_read::adapter_read_w29_step::splits_places": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::is_counted": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::leaves_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_cover": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_move": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_share_buffers": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::needs_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::one_less_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::one_more_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::opens_source": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::ranges_decide": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::reads_backfill": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::told_sections": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+        "rtdb_database::feeds::adapter_read::adapter_read_w30_step::walks_columns": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::batch_size": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::distinct_keys": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_database::feeds::adapter_read::plan_page_step::ends_before": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -30489,6 +30502,97 @@
           "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
           "find": "    cap < at && at <= record\n}",
           "replace": "    cap <= at && at <= record\n}"
+        },
+        "w30_c07_read_is_counted": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::is_counted",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed || asked\n}",
+          "replace": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed\n}",
+          "defect": "Keeps the statistics from a caller that asked."
+        },
+        "w30_c07_read_leaves_column": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::leaves_column",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    !needed || kept\n}",
+          "replace": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    kept\n}",
+          "defect": "Projects rows for a column that was never decoded."
+        },
+        "w30_c07_read_may_cover": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_cover",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (!resumed || rows) && !(staged || unit || hidden)\n}",
+          "replace": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (resumed || rows) && !(staged || unit || hidden)\n}",
+          "defect": "Lets a count resume at the cursor of a row."
+        },
+        "w30_c07_read_may_move": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_move",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_move(left: u32) -> bool {\n    left == 0\n}",
+          "replace": "pub(super) fn may_move(left: u32) -> bool {\n    left <= 1\n}",
+          "defect": "Moves a row that another candidate still reads."
+        },
+        "w30_c07_read_may_share_buffers": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::may_share_buffers",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain && !backfilled\n}",
+          "replace": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain\n}",
+          "defect": "Shares buffers that miss a backfill."
+        },
+        "w30_c07_read_needs_column": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::needs_column",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered || indexed\n}",
+          "replace": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered\n}",
+          "defect": "Leaves a column of the index undecoded."
+        },
+        "w30_c07_read_one_less_use": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::one_less_use",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses - 1 } else { 0 }\n}",
+          "replace": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses } else { 0 }\n}",
+          "defect": "Does not release a reader."
+        },
+        "w30_c07_read_one_more_use": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::one_more_use",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses + 1 } else { uses }\n}",
+          "replace": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses } else { uses }\n}",
+          "defect": "Does not count a reader."
+        },
+        "w30_c07_read_opens_source": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::opens_source",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => !same,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => same,\n        None => true,\n    }\n}",
+          "defect": "Reads a row from the array of another slice."
+        },
+        "w30_c07_read_ranges_decide": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::ranges_decide",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && (!valid_time || every_time)\n}",
+          "replace": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && true\n}",
+          "defect": "Skips the test of the valid time."
+        },
+        "w30_c07_read_reads_backfill": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::reads_backfill",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    backfilled && predates\n}",
+          "replace": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    predates\n}",
+          "defect": "Gives a backfill to a column without one."
+        },
+        "w30_c07_read_told_sections": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::told_sections",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 1 } else { 0 }\n}",
+          "replace": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 0 } else { 1 }\n}",
+          "defect": "Reports a section where nothing was read."
+        },
+        "w30_c07_read_walks_columns": {
+          "function": "rtdb_database::feeds::adapter_read::adapter_read_w30_step::walks_columns",
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed || hidden)\n}",
+          "replace": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed)\n}",
+          "defect": "Walks the columns of a hidden table."
         },
         "write_defaults_a_bound_visibility": {
           "function": "rtdb_database::transaction::transaction_step::local_admission",
@@ -40691,6 +40795,10 @@
         "rtdb_fold_persisted::persisted::read_set::read_set_step::role_of": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
         "rtdb_fold_persisted::persisted::read_set::read_set_step::spans_table": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader::reader_w29_step::add_versions": "rust/crates/fold-persisted/src/persisted/read_set/reader_w29_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::bounds_bytes": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::directory_answers": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::is_nominated": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::with_candidate": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
         "rtdb_fold_persisted::persisted::read_set::reader_step::effective_seek_query_mode": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -47637,6 +47745,30 @@
           "find": "{ total + page } else { u64::MAX }",
           "replace": "{ total + page } else { 0 }",
           "defect": "A full count starts again from nothing."
+        },
+        "w30_c01_reader_bounds_bytes": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::bounds_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "{ lo + hi + 64 } else",
+          "replace": "{ lo + hi } else"
+        },
+        "w30_c01_reader_directory_answers": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::directory_answers",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "    binary_keys && !unbounded\n",
+          "replace": "    binary_keys\n"
+        },
+        "w30_c01_reader_is_nominated": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::is_nominated",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "    selected && !held\n",
+          "replace": "    selected\n"
+        },
+        "w30_c01_reader_with_candidate": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader::reader_w30_step::with_candidate",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_w30_step.rs",
+          "find": "{ Some(count + 1) }",
+          "replace": "{ Some(count) }"
         },
         "w8_head_birth_census_ignores_deferred": {
           "function": "rtdb_fold_persisted::head::head_step::birth_census_matches",
@@ -73525,6 +73657,8 @@
         "rtdb_log::scoped_head::installed_keepers::keepers_step::names_keepers": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::open_genesis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::preserve": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::pages::pages_step::publication": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::pages::pages_step::slot_after": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
         "rtdb_log::scoped_head::marks::advance": "rust/crates/log/src/scoped_head/marks.rs",
         "rtdb_log::scoped_head::marks::append_image": "rust/crates/log/src/scoped_head/marks.rs",
         "rtdb_log::scoped_head::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
@@ -73623,6 +73757,10 @@
         "rtdb_log::scoped_head::revision::room": "rust/crates/log/src/scoped_head/revision.rs",
         "rtdb_log::scoped_head::revision::stamp": "rust/crates/log/src/scoped_head/revision.rs",
         "rtdb_log::scoped_head::revision::successor": "rust/crates/log/src/scoped_head/revision.rs",
+        "rtdb_log::scoped_head::scoped_head_w30_step::lies_in_segment": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w30_step::page_rows": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w30_step::serves_pool": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+        "rtdb_log::scoped_head::scoped_head_w30_step::standing_pending": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
         "rtdb_log::seal_pack::cuts::Cuts::append": "rust/crates/log/src/seal_pack/cuts.rs",
         "rtdb_log::seal_pack::cuts::Cuts::bytes": "rust/crates/log/src/seal_pack/cuts.rs",
         "rtdb_log::seal_pack::cuts::Cuts::cut": "rust/crates/log/src/seal_pack/cuts.rs",
@@ -76222,6 +76360,42 @@
           "file": "rust/crates/log/src/segment_log/segment_log_w29_step.rs",
           "find": "-> bool {\n    writer && witness && database\n}",
           "replace": "-> bool {\n    writer && database\n}"
+        },
+        "w30_c01_pages_publication": {
+          "function": "rtdb_log::scoped_head::installed_keepers::pages::pages_step::publication",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "find": "        Published::Owing\n",
+          "replace": "        Published::Complete\n"
+        },
+        "w30_c01_pages_slot_after": {
+          "function": "rtdb_log::scoped_head::installed_keepers::pages::pages_step::slot_after",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/pages_step.rs",
+          "find": "        Slot::Taken\n",
+          "replace": "        Slot::Installed\n"
+        },
+        "w30_c09_scoped_head_lies_in_segment": {
+          "function": "rtdb_log::scoped_head::scoped_head_w30_step::lies_in_segment",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+          "find": "    at >= base\n",
+          "replace": "    at > base\n"
+        },
+        "w30_c09_scoped_head_page_rows": {
+          "function": "rtdb_log::scoped_head::scoped_head_w30_step::page_rows",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+          "find": "    through - from + 1\n",
+          "replace": "    through - from\n"
+        },
+        "w30_c09_scoped_head_serves_pool": {
+          "function": "rtdb_log::scoped_head::scoped_head_w30_step::serves_pool",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+          "find": "        Some(same) => same,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w30_c09_scoped_head_standing_pending": {
+          "function": "rtdb_log::scoped_head::scoped_head_w30_step::standing_pending",
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
+          "find": "        Some(time) => Some(time),\n",
+          "replace": "        Some(_) => carried,\n"
         },
         "wall_lag_counts_the_boundary": {
           "function": "rtdb_log::signed_time::witness_step::lag",
@@ -92751,41 +92925,17 @@
           "find": "{ trim_cut::held(self.checkpoint, opened) }",
           "replace": "{ let _ = (self, opened); None }"
         },
-        "a_recorded_log_skips_a_new_lease": {
-          "function": "rtdb_reclaim_ledger::collection::key_sweep::needs_sweep",
-          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
-          "find": "!(recorded && empty)",
-          "replace": "!recorded"
+        "a_birth_is_listed_as_an_own_object": {
+          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "if entry.is_birth() { None } else { Some(Self(entry)) }",
+          "replace": "Some(Self(entry))"
         },
-        "a_key_listing_forgets_prior_work": {
-          "function": "rtdb_reclaim_ledger::collection::key_sweep::after_page",
-          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
-          "find": "let saw_work = prior || work;",
-          "replace": "let saw_work = work;"
-        },
-        "a_terminal_listing_skips_the_lease_read": {
-          "function": "rtdb_reclaim_ledger::collection::key_sweep::check_leases",
-          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
-          "find": "    !more && complete\n",
-          "replace": "    more && complete\n"
-        },
-        "a_terminal_confirmation_ignores_a_successor": {
-          "function": "rtdb_reclaim_ledger::collection::key_sweep::clean",
-          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
-          "find": "{ complete && !more && !saw_work }",
-          "replace": "{ complete && !saw_work }"
-        },
-        "a_failed_read_forgets_the_earlier_creates": {
-          "function": "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::unknown_on_read_error",
-          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
-          "find": "self.is_open() || awaiting",
-          "replace": "awaiting"
-        },
-        "a_root_retry_ignores_the_create_limit": {
-          "function": "rtdb_reclaim_ledger::collection::readback::resume",
-          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
-          "find": "Next::Unknown => Resume::Exhausted,",
-          "replace": "Next::Unknown => Resume::Decide,"
+        "a_birth_substitutes_another_catalog": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "let birth = CoveredRoot { root: (0, catalog),",
+          "replace": "let birth = CoveredRoot { root: (0, [0u8; 32]),"
         },
         "a_competing_drop_can_withdraw": {
           "function": "rtdb_reclaim_ledger::collection::send_drop_run::admission",
@@ -92793,29 +92943,35 @@
           "find": "Some(Shared) => Told::Admitted { only: None },",
           "replace": "Some(Shared) => Told::Admitted { only: Some(0) },"
         },
-        "a_one_record_segment_skips_takeover": {
-          "function": "rtdb_reclaim_ledger::collection::send_drop_run::keep_genesis",
-          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
-          "find": "extent.base > extent.end",
-          "replace": "extent.base >= extent.end"
-        },
         "a_competing_registration_loses_its_hint": {
           "function": "rtdb_reclaim_ledger::collection::demand_run::fence_result",
           "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
           "find": "if !installed { Told::Moved }",
           "replace": "if installed { Told::Moved }"
         },
-        "a_single_pending_segment_looks_empty": {
-          "function": "rtdb_reclaim_ledger::collection::demand_run::open_row",
-          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
-          "find": "if count > 0 { Told::Pending }",
-          "replace": "if count > 1 { Told::Pending }"
-        },
         "a_dense_image_holds_no_basis": {
           "function": "rtdb_reclaim_ledger::root_history::projection::dense",
           "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
           "find": "        i += 1;\n    }\n    out\n",
           "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n"
+        },
+        "a_failed_read_forgets_the_earlier_creates": {
+          "function": "rtdb_reclaim_ledger::collection::create_doubt::CreateDoubt::unknown_on_read_error",
+          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+          "find": "self.is_open() || awaiting",
+          "replace": "awaiting"
+        },
+        "a_key_listing_forgets_prior_work": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::after_page",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "let saw_work = prior || work;",
+          "replace": "let saw_work = work;"
+        },
+        "a_one_record_segment_skips_takeover": {
+          "function": "rtdb_reclaim_ledger::collection::send_drop_run::keep_genesis",
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "extent.base > extent.end",
+          "replace": "extent.base >= extent.end"
         },
         "a_park_registers_another_epochs_object": {
           "function": "rtdb_reclaim_ledger::collection::parked::identity::ParkedObject::registration",
@@ -92835,11 +92991,11 @@
           "find": "    pub fn root(self) -> RegisteredRoot { self.0.root }",
           "replace": "    pub fn root(self) -> RegisteredRoot { (0, self.0.root.1) }"
         },
-        "a_birth_is_listed_as_an_own_object": {
-          "function": "rtdb_reclaim_ledger::collection::register::PublishedRoot::own_object",
-          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "if entry.is_birth() { None } else { Some(Self(entry)) }",
-          "replace": "Some(Self(entry))"
+        "a_recorded_log_skips_a_new_lease": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::needs_sweep",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "!(recorded && empty)",
+          "replace": "!recorded"
         },
         "a_root_comes_before_itself": {
           "function": "rtdb_reclaim_ledger::collection::validation::before",
@@ -92847,35 +93003,35 @@
           "find": "    let y = words(b);\n    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2\n        && (x.3 < y.3 || (x.3 == y.3 && x.4 < y.4",
           "replace": "    let y = words(b);\n    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2\n        && (x.3 < y.3 || (x.3 == y.3 && x.4 <= y.4"
         },
+        "a_root_retry_ignores_the_create_limit": {
+          "function": "rtdb_reclaim_ledger::collection::readback::resume",
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "Next::Unknown => Resume::Exhausted,",
+          "replace": "Next::Unknown => Resume::Decide,"
+        },
+        "a_single_pending_segment_looks_empty": {
+          "function": "rtdb_reclaim_ledger::collection::demand_run::open_row",
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "if count > 0 { Told::Pending }",
+          "replace": "if count > 1 { Told::Pending }"
+        },
         "a_staged_root_names_another_root": {
           "function": "rtdb_reclaim_ledger::collection::edit::StagedRoot::root",
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "find": "{ self.root }",
           "replace": "{ (0, self.root.1) }"
         },
-        "opening_ignores_the_applied_cut": {
-          "function": "rtdb_reclaim_ledger::root_history::coverage::stage_root",
-          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "if root.0 > head { None } else { Some(root) }",
-          "replace": "Some(root)"
+        "a_terminal_confirmation_ignores_a_successor": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::clean",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "{ complete && !more && !saw_work }",
+          "replace": "{ complete && !saw_work }"
         },
-        "a_birth_substitutes_another_catalog": {
-          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth",
-          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "let birth = CoveredRoot { root: (0, catalog),",
-          "replace": "let birth = CoveredRoot { root: (0, [0u8; 32]),"
-        },
-        "the_writer_ignores_a_conflicting_catalog": {
-          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken",
-          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "held.0 != root.0 || !digest_eq(&held.1, &root.1)",
-          "replace": "held.0 != root.0"
-        },
-        "the_writer_drops_its_uncovered_root": {
-          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::uncovered_root",
-          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
-          "find": "if contains(&self.covered, root) { None } else { Some(root) }",
-          "replace": "None"
+        "a_terminal_listing_skips_the_lease_read": {
+          "function": "rtdb_reclaim_ledger::collection::key_sweep::check_leases",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    !more && complete\n",
+          "replace": "    more && complete\n"
         },
         "a_trim_removes_nothing": {
           "function": "rtdb_reclaim_ledger::root_history::coverage::trim",
@@ -92925,17 +93081,17 @@
           "find": "        if link.begins_log {",
           "replace": "        if false && link.begins_log {"
         },
-        "held_answers_wrong_address": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::addressed",
+        "held_answers_a_lease_ends_at_its_own_cut": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::lease_times",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "if same_handle { Some(Addressed(body)) } else { None }",
-          "replace": "if !same_handle { Some(Addressed(body)) } else { None }"
+          "find": "Some((at, at + 1, lower))",
+          "replace": "Some((at, at, lower))"
         },
-        "held_answers_wrong_fence_provider": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::authorize_purge",
+        "held_answers_crosses_purge": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "    if same_provider && covered { Some(judge) } else { None }",
-          "replace": "    if covered { Some(judge) } else { None }"
+          "find": "else if before != after || !usable",
+          "replace": "else if !usable"
         },
         "held_answers_displaced_purge_cut": {
           "function": "rtdb_reclaim_ledger::held_answers::ended::fate",
@@ -92943,23 +93099,29 @@
           "find": "Some(judge) => Fate::Ask(at, judge),",
           "replace": "Some(judge) => Fate::Ask(floor, judge),"
         },
-        "held_answers_ended_fate_always_leave": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::fate",
-          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "Some(at) if at < floor => Fate::Retire,",
-          "replace": "Some(at) if at < floor => Fate::Leave,"
-        },
         "held_answers_ended_at_equality": {
           "function": "rtdb_reclaim_ledger::held_answers::ended::ended_at",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
           "find": "if position < floor { Some(floor) }",
           "replace": "if position <= floor { Some(floor) }"
         },
-        "held_answers_a_lease_ends_at_its_own_cut": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::lease_times",
+        "held_answers_ended_fate_always_leave": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::fate",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "Some((at, at + 1, lower))",
-          "replace": "Some((at, at, lower))"
+          "find": "Some(at) if at < floor => Fate::Retire,",
+          "replace": "Some(at) if at < floor => Fate::Leave,"
+        },
+        "held_answers_lost_body": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "else if before != after || !usable",
+          "replace": "else if before != after"
+        },
+        "held_answers_missing_body_names_a_false_floor": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
+          "find": "None => Redemption::Invalid,",
+          "replace": "None => Redemption::Ended(floor),"
         },
         "held_answers_oversized_fill": {
           "function": "rtdb_reclaim_ledger::held_answers::ended::may_hold",
@@ -92973,23 +93135,17 @@
           "find": "if size > limit as u64 { None } else { Some(size as usize) }",
           "replace": "if size > limit as u64 { Some(limit) } else { Some(size as usize) }"
         },
-        "held_answers_crosses_purge": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+        "held_answers_wrong_address": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::addressed",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "else if before != after || !usable",
-          "replace": "else if !usable"
+          "find": "if same_handle { Some(Addressed(body)) } else { None }",
+          "replace": "if !same_handle { Some(Addressed(body)) } else { None }"
         },
-        "held_answers_lost_body": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
+        "held_answers_wrong_fence_provider": {
+          "function": "rtdb_reclaim_ledger::held_answers::ended::authorize_purge",
           "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "else if before != after || !usable",
-          "replace": "else if before != after"
-        },
-        "held_answers_missing_body_names_a_false_floor": {
-          "function": "rtdb_reclaim_ledger::held_answers::ended::redeem",
-          "file": "rust/crates/reclaim-ledger/src/held_answers/ended.rs",
-          "find": "None => Redemption::Invalid,",
-          "replace": "None => Redemption::Ended(floor),"
+          "find": "    if same_provider && covered { Some(judge) } else { None }",
+          "replace": "    if covered { Some(judge) } else { None }"
         },
         "key_leases_covering_returns_empty": {
           "function": "rtdb_reclaim_ledger::collection::key_leases::LeaseScope::covering",
@@ -93033,17 +93189,17 @@
           "find": "Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),",
           "replace": "None | Some(true) if is_gone(Cut::Family, Regions::Behind) => Ok(()),"
         },
-        "late_key_missing_copy_is_restorable": {
-          "function": "rtdb_reclaim_ledger::collection::late_key::name_step",
-          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
-          "find": "Probe::Missing if opens => NameStep::Lost,",
-          "replace": "Probe::Missing if opens => NameStep::Absent,"
-        },
         "late_key_is_gone_always_false": {
           "function": "rtdb_reclaim_ledger::collection::late_key::is_gone",
           "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
           "find": "(Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => true,",
           "replace": "(Cut::Family, _) | (_, Regions::Retired) | (Cut::Object, Regions::Live) => false,"
+        },
+        "late_key_missing_copy_is_restorable": {
+          "function": "rtdb_reclaim_ledger::collection::late_key::name_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Probe::Missing if opens => NameStep::Lost,",
+          "replace": "Probe::Missing if opens => NameStep::Absent,"
         },
         "late_key_unsettled_as_done": {
           "function": "rtdb_reclaim_ledger::collection::late_key::before_cut",
@@ -93051,23 +93207,23 @@
           "find": "Regions::Absent | Regions::Behind => BeforeCut::Retry,",
           "replace": "Regions::Absent | Regions::Behind => BeforeCut::Done,"
         },
+        "loss_step_empty_before_erase_closure": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::sealed_empty",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(end) => end >= lost_end && writers_closed && erases_closed && empty,",
+          "replace": "Some(end) => end >= lost_end && writers_closed && empty,"
+        },
         "loss_step_empty_sweep_overwrites_the_first_time": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::after_empty",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "find": "if settled(stage) { held } else { empty }",
           "replace": "if decided(stage) { held } else { empty }"
         },
-        "loss_step_read_at_the_successor_boundary": {
-          "function": "rtdb_reclaim_ledger::collection::loss_step::loss_reading",
+        "loss_step_ignores_the_version_line": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::corroborates",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "before_the_successor: successor && version <= end_version",
-          "replace": "before_the_successor: successor && version < end_version"
-        },
-        "loss_step_empty_before_erase_closure": {
-          "function": "rtdb_reclaim_ledger::collection::loss_step::sealed_empty",
-          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "Some(end) => end >= lost_end && writers_closed && erases_closed && empty,",
-          "replace": "Some(end) => end >= lost_end && writers_closed && empty,"
+          "find": "Some(version) => recorded == version,",
+          "replace": "Some(_) => true,"
         },
         "loss_step_judge_ignores_other_loss": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::judge",
@@ -93075,23 +93231,23 @@
           "find": "if !same_loss { return Verdict::OtherLoss; }",
           "replace": "if false && !same_loss { return Verdict::OtherLoss; }"
         },
-        "loss_step_unknown_directory_releases_an_upload": {
-          "function": "rtdb_reclaim_ledger::collection::loss_step::writer_claim",
-          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "Some(true) => Claimed::Root,\n        Some(false) | None => Claimed::Upload(projected),",
-          "replace": "Some(true) | None => Claimed::Root,\n        Some(false) => Claimed::Upload(projected),"
-        },
         "loss_step_missing_seal": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::corroborates",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "find": "if sealed != no_later_ack { return false; }",
           "replace": "if sealed && !no_later_ack { return false; }"
         },
-        "loss_step_ignores_the_version_line": {
-          "function": "rtdb_reclaim_ledger::collection::loss_step::corroborates",
+        "loss_step_read_at_the_successor_boundary": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::loss_reading",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
-          "find": "Some(version) => recorded == version,",
-          "replace": "Some(_) => true,"
+          "find": "before_the_successor: successor && version <= end_version",
+          "replace": "before_the_successor: successor && version < end_version"
+        },
+        "loss_step_unknown_directory_releases_an_upload": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::writer_claim",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(true) => Claimed::Root,\n        Some(false) | None => Claimed::Upload(projected),",
+          "replace": "Some(true) | None => Claimed::Root,\n        Some(false) => Claimed::Upload(projected),"
         },
         "loss_step_wrong_coordinate": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::same_loss_name",
@@ -93147,17 +93303,23 @@
           "find": "expected.1 == recorded.1 && ",
           "replace": ""
         },
-        "payload_without_any_unit": {
-          "function": "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical",
-          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
-          "find": "if units.is_empty() { return false; }",
-          "replace": "if units.is_empty() { return true; }"
+        "opening_ignores_the_applied_cut": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::stage_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if root.0 > head { None } else { Some(root) }",
+          "replace": "Some(root)"
         },
         "payload_accepts_descending_units": {
           "function": "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical",
           "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
           "find": "            return false;\n",
           "replace": "            return matches!(lex::compare(&units[i - 1], &units[i]), Ordering::Greater);\n"
+        },
+        "payload_without_any_unit": {
+          "function": "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical",
+          "file": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
+          "find": "if units.is_empty() { return false; }",
+          "replace": "if units.is_empty() { return true; }"
         },
         "readback_same_bytes_ignores_length": {
           "function": "rtdb_reclaim_ledger::collection::readback::same_bytes",
@@ -93248,6 +93410,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
           "find": "    proof! { finished(items@, count, roots(), rest@); }\n    Some((items, rest))\n}",
           "replace": "    proof! { finished(items@, count, roots(), rest@); }\n    { let _ = items; Some((Vec::new(), rest)) }\n}"
+        },
+        "the_writer_drops_its_uncovered_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::uncovered_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if contains(&self.covered, root) { None } else { Some(root) }",
+          "replace": "None"
+        },
+        "the_writer_ignores_a_conflicting_catalog": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "held.0 != root.0 || !digest_eq(&held.1, &root.1)",
+          "replace": "held.0 != root.0"
         },
         "w13_c01_seal_archive_accumulate_bytes": {
           "function": "rtdb_reclaim_ledger::seal_archive::seal_archive_step::accumulate_bytes",
@@ -107188,6 +107362,12 @@
         "rtdb_typed::changes::page::change_page_step::retain_image": "rust/crates/typed/src/changes/change_page_step.rs",
         "rtdb_typed::changes::page::change_page_step::table_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
         "rtdb_typed::changes::page::change_page_step::whole_entry": "rust/crates/typed/src/changes/change_page_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::end_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::fragment_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::fragments_agree": "rust/crates/typed/src/changes/page_admit_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::group_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::is_of_cut": "rust/crates/typed/src/changes/page_admit_step.rs",
+        "rtdb_typed::changes::page::page_admit_step::range_agrees": "rust/crates/typed/src/changes/page_admit_step.rs",
         "rtdb_typed::changes::page::page_evidence_step::claim_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
         "rtdb_typed::changes::page::page_evidence_step::counts_images": "rust/crates/typed/src/changes/page_evidence_step.rs",
         "rtdb_typed::changes::page::page_evidence_step::erase_names_row": "rust/crates/typed/src/changes/page_evidence_step.rs",
@@ -107726,6 +107906,9 @@
         "rtdb_typed::judge::judge_w29_step::operation_ordinal": "rust/crates/typed/src/judge/judge_w29_step.rs",
         "rtdb_typed::judge::judge_w29_step::place_fits": "rust/crates/typed/src/judge/judge_w29_step.rs",
         "rtdb_typed::judge::judge_w29_step::reads_bindings": "rust/crates/typed/src/judge/judge_w29_step.rs",
+        "rtdb_typed::judge::judge_w30_step::attachment_agrees": "rust/crates/typed/src/judge/judge_w30_step.rs",
+        "rtdb_typed::judge::judge_w30_step::bindings_admitted": "rust/crates/typed/src/judge/judge_w30_step.rs",
+        "rtdb_typed::judge::judge_w30_step::misses_unit_length": "rust/crates/typed/src/judge/judge_w30_step.rs",
         "rtdb_typed::judge::own_write::OwnTable::owner": "rust/crates/typed/src/judge/own_write.rs",
         "rtdb_typed::judge::removals::all_due": "rust/crates/typed/src/judge/removals.rs",
         "rtdb_typed::judge::removals::expired_at": "rust/crates/typed/src/judge/removals.rs",
@@ -108910,6 +109093,8 @@
         "rtdb_typed::read::read_w29_step::seek_total": "rust/crates/typed/src/read/read_w29_step.rs",
         "rtdb_typed::read::read_w29_step::stops_measuring": "rust/crates/typed/src/read/read_w29_step.rs",
         "rtdb_typed::read::read_w29_step::window_is_contradictory": "rust/crates/typed/src/read/read_w29_step.rs",
+        "rtdb_typed::read::read_w30_step::charged_since": "rust/crates/typed/src/read/read_w30_step.rs",
+        "rtdb_typed::read::read_w30_step::turn": "rust/crates/typed/src/read/read_w30_step.rs",
         "rtdb_typed::read::reader_reach::opens": "rust/crates/typed/src/read/reader_reach.rs",
         "rtdb_typed::read::reader_reach::serves_in_order": "rust/crates/typed/src/read/reader_reach.rs",
         "rtdb_typed::read::row_page::RowPage::into_parts": "rust/crates/typed/src/read/row_page.rs",
@@ -109278,6 +109463,13 @@
         "rtdb_typed::summary_witness::witness_step::minimum_moved": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::moves": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::net_count": "rust/crates/typed/src/summary_witness/witness_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::has_reached": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::is_committed": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::is_complete": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::lifts_fence": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::may_restore": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::repeats_lift": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+        "rtdb_typed::suspension::recovery::recovery_step::restored": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
         "rtdb_typed::suspension::suspension_step::admitted": "rust/crates/typed/src/suspension_step.rs",
         "rtdb_typed::suspension::suspension_step::is_borne_out": "rust/crates/typed/src/suspension_step.rs",
         "rtdb_typed::suspension::suspension_step::issued": "rust/crates/typed/src/suspension_step.rs",
@@ -117624,6 +117816,127 @@
           "find": "    if posting { held } else { plain }\n",
           "replace": "    if posting { plain } else { plain }\n"
         },
+        "w30_c01_read_charged_since": {
+          "function": "rtdb_typed::read::read_w30_step::charged_since",
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "find": "-> u64 {\n    if after >= before { after - before }",
+          "replace": "-> u64 {\n    if after >= before { after }"
+        },
+        "w30_c01_read_turn": {
+          "function": "rtdb_typed::read::read_w30_step::turn",
+          "file": "rust/crates/typed/src/read/read_w30_step.rs",
+          "find": "        Turn::Pass\n",
+          "replace": "        Turn::Stop\n"
+        },
+        "w30_c04_recovery_has_reached": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::has_reached",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    through <= at\n",
+          "replace": "    through < at\n",
+          "defect": "Refuses a second decision at one position."
+        },
+        "w30_c04_recovery_is_committed": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::is_committed",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    same\n",
+          "replace": "    !same\n",
+          "defect": "Accepts exactly the receipts of another history."
+        },
+        "w30_c04_recovery_is_complete": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::is_complete",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    records == indexed\n",
+          "replace": "    records <= indexed\n",
+          "defect": "Accepts an image that lacks a receipt."
+        },
+        "w30_c04_recovery_lifts_fence": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::lifts_fence",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    bound && has_reached(through, at) && successor\n",
+          "replace": "    bound && (has_reached(through, at) || successor)\n",
+          "defect": "Lets a resume skip an epoch."
+        },
+        "w30_c04_recovery_may_restore": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::may_restore",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    bound && cap <= through && through <= source\n",
+          "replace": "    bound && cap <= through && cap <= source\n",
+          "defect": "Restores over a head that lies before the last decision."
+        },
+        "w30_c04_recovery_repeats_lift": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::repeats_lift",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    through == at && stands && lifted\n",
+          "replace": "    through <= at && stands && lifted\n",
+          "defect": "Takes a resume at a later position for a repeat."
+        },
+        "w30_c04_recovery_restored": {
+          "function": "rtdb_typed::suspension::recovery::recovery_step::restored",
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "if cap != source && source < u64::MAX &&",
+          "replace": "if source < u64::MAX &&",
+          "defect": "Rewinds a history to its own head."
+        },
+        "w30_c07_page_end_admitted": {
+          "function": "rtdb_typed::changes::page::page_admit_step::end_admitted",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    !partial || stops\n}",
+          "replace": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    partial || stops\n}",
+          "defect": "Takes a partial end that names no delivery."
+        },
+        "w30_c07_page_fragment_admitted": {
+          "function": "rtdb_typed::changes::page::page_admit_step::fragment_admitted",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows && placed\n}",
+          "replace": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows\n}",
+          "defect": "Takes a receipt of another commit."
+        },
+        "w30_c07_page_fragments_agree": {
+          "function": "rtdb_typed::changes::page::page_admit_step::fragments_agree",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place && id)\n}",
+          "replace": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place)\n}",
+          "defect": "Lets one receipt name two rows."
+        },
+        "w30_c07_page_group_admitted": {
+          "function": "rtdb_typed::changes::page::page_admit_step::group_admitted",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index < limit && within && advances\n}",
+          "replace": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index <= limit && within && advances\n}",
+          "defect": "Admits one group past the limit."
+        },
+        "w30_c07_page_is_of_cut": {
+          "function": "rtdb_typed::changes::page::page_admit_step::is_of_cut",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    database && version\n}",
+          "replace": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    version\n}",
+          "defect": "Takes the cursor of another database."
+        },
+        "w30_c07_page_range_agrees": {
+          "function": "rtdb_typed::changes::page::page_admit_step::range_agrees",
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated == admitted\n}",
+          "replace": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated >= admitted\n}",
+          "defect": "Lets a range claim more than the page completes."
+        },
+        "w30_c08_judge_attachment_agrees": {
+          "function": "rtdb_typed::judge::judge_w30_step::attachment_agrees",
+          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "find": "same_unit && same_subject && bytes == 16",
+          "replace": "same_unit && bytes == 16"
+        },
+        "w30_c08_judge_bindings_admitted": {
+          "function": "rtdb_typed::judge::judge_w30_step::bindings_admitted",
+          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "find": "bindings != 0 && bindings <= most",
+          "replace": "bindings <= most"
+        },
+        "w30_c08_judge_misses_unit_length": {
+          "function": "rtdb_typed::judge::judge_w30_step::misses_unit_length",
+          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "find": "bytes == 0 || bytes > most",
+          "replace": "bytes > most"
+        },
         "w7_bound_credit_limit_off_by_one": {
           "function": "rtdb_typed::bound::bound_step::parent_credit_within_limit",
           "file": "rust/crates/typed/src/bound/bound_step.rs",
@@ -118689,6 +119002,18 @@
         "rtdb_typed_memory::memory::epochs::epochs_step::removed_row": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
         "rtdb_typed_memory::memory::epochs::epochs_step::shown_value": "rust/crates/typed-memory/src/memory/epochs/epochs_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::copies_roster": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::cut_is_whole": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::displaces": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::has_parent": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::known_ancestor": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::listed": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::shape": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::shown": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::standing": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+        "rtdb_typed_memory::memory::family::family_w30_step::unkeyed_attach": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::birth_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::birth_position": "rust/crates/typed-memory/src/memory/family/image_step.rs",
         "rtdb_typed_memory::memory::family::image::image_step::body_length": "rust/crates/typed-memory/src/memory/family/image_step.rs",
@@ -118712,6 +119037,10 @@
         "rtdb_typed_memory::memory::family::transaction::transaction_step::owes_progress": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::prepare": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
         "rtdb_typed_memory::memory::family::transaction::transaction_step::settled_any": "rust/crates/typed-memory/src/memory/family/transaction/transaction_step.rs",
+        "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::binds_attempt": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::owed_change": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::rank": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::will_decide": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::born_at_source": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -118729,6 +119058,24 @@
         "rtdb_typed_memory::memory::family::transition::transition_step::splits_into": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::admits_read": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::claims_birth": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::cut_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::duration_parts": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::ends_hold": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::fence_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::frames_stand": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::hold_state": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_direct": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_forkable": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_readable": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_unadmitted": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::lapse_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::receipt_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::replay_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::succeeds": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::target_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+        "rtdb_typed_memory::memory::family::transition::transition_w30_step::vacancy_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
         "rtdb_typed_memory::memory::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -119450,6 +119797,12 @@
           "find": "Some(child) => child != asked",
           "replace": "Some(child) => child == asked"
         },
+        "family_receipt_spends_no_ordinal": {
+          "function": "rtdb_typed_memory::durable::local::family::family_step::next_ordinal",
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
+          "find": "turns.checked_add(if dated { 3 } else { 2 })",
+          "replace": "turns.checked_add(2)"
+        },
         "family_record_substitution": {
           "function": "rtdb_typed_memory::memory::family::image::image_step::record_named",
           "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
@@ -119521,12 +119874,6 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
           "find": "length >= committed && limit >= length",
           "replace": "limit >= length"
-        },
-        "family_receipt_spends_no_ordinal": {
-          "function": "rtdb_typed_memory::durable::local::family::family_step::next_ordinal",
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_step.rs",
-          "find": "turns.checked_add(if dated { 3 } else { 2 })",
-          "replace": "turns.checked_add(2)"
         },
         "family_short_sealed_record": {
           "function": "rtdb_typed_memory::durable::local::family::family_step::append_extent",
@@ -121619,6 +121966,228 @@
           "find": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(head) => Ok(Some(head)),\n",
           "replace": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(_) => Ok(None),\n",
           "defect": "Tells an applied page as one that changed nothing."
+        },
+        "w30_c05_family_began_in_range": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::began_in_range",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "-9_223_372_036_854_776 <= began && began <= 9_223_372_036_854_775\n}",
+          "replace": "-9_223_372_036_854_776 <= began\n}"
+        },
+        "w30_c05_family_bore": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::bore",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "!own_parent && same_root && !reserved && !closed",
+          "replace": "!own_parent && same_root && !reserved"
+        },
+        "w30_c05_family_copies_roster": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::copies_roster",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "Some(members) => members == copied,",
+          "replace": "Some(_) => true,"
+        },
+        "w30_c05_family_cut_is_whole": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::cut_is_whole",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "(position == 0) != timed",
+          "replace": "timed || position == 0"
+        },
+        "w30_c05_family_displaces": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::displaces",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": ") -> bool {\n    same_database && (same_cut || (later_position && later_time))",
+          "replace": ") -> bool {\n    same_database && (same_cut || later_position)"
+        },
+        "w30_c05_family_has_parent": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::has_parent",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "!is_root && !own_parent && cut_is_whole(position, timed)",
+          "replace": "!is_root && cut_is_whole(position, timed)"
+        },
+        "w30_c05_family_known_ancestor": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::known_ancestor",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || (same_root && !closed)\n}\n",
+          "replace": "pub(super) fn known_ancestor(live: bool, same_root: bool, closed: bool) -> bool {\n    live || same_root\n}\n"
+        },
+        "w30_c05_family_listed": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::listed",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": ") -> bool {\n    direct || (orphaned && descends)",
+          "replace": ") -> bool {\n    direct || descends"
+        },
+        "w30_c05_family_shape": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::shape",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "(true, true) => None,",
+          "replace": "(true, true) => Some(Shape::Filtered),"
+        },
+        "w30_c05_family_shown": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::shown",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "Standing::Direct | Standing::Attached => true,\n        Standing::Reserved => false,",
+          "replace": "Standing::Direct | Standing::Attached | Standing::Reserved => true,"
+        },
+        "w30_c05_family_standing": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::standing",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "Some(true) => Standing::Attached,",
+          "replace": "Some(true) => Standing::Reserved,"
+        },
+        "w30_c05_family_unkeyed_attach": {
+          "function": "rtdb_typed_memory::memory::family::family_w30_step::unkeyed_attach",
+          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
+          "find": "lower >= began && !lapsed",
+          "replace": "lower >= began"
+        },
+        "w30_c06_transition_admits_read": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::admits_read",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    is_readable(state) && position <= seal\n",
+          "replace": "    is_readable(state)\n",
+          "defect": "Reads past the seal."
+        },
+        "w30_c06_transition_claims_birth": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::claims_birth",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ source && feed && filter }",
+          "replace": "{ source && filter }",
+          "defect": "Matches a claim with another feed."
+        },
+        "w30_c06_transition_cut_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::cut_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ (position == 0) != timed }",
+          "replace": "{ position == 0 || timed }",
+          "defect": "Takes a stamped genesis."
+        },
+        "w30_c06_transition_duration_parts": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::duration_parts",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "Some((seconds as u64, (nanos % 1_000_000_000) as u32))",
+          "replace": "Some((seconds as u64, 0))",
+          "defect": "Drops the nanoseconds of a hold."
+        },
+        "w30_c06_transition_ends_hold": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::ends_hold",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ matches!(state, HoldState::JustExpired) }",
+          "replace": "{ matches!(state, HoldState::JustExpired | HoldState::Held) }",
+          "defect": "Ends a hold at every observation."
+        },
+        "w30_c06_transition_fence_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::fence_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "        (Some(_), None) => false,\n",
+          "replace": "        (Some(_), None) => true,\n",
+          "defect": "Takes a fence where none stands."
+        },
+        "w30_c06_transition_frames_stand": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::frames_stand",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    cut_stands(position, timed) && position < first && first <= end\n",
+          "replace": "    cut_stands(position, timed) && position <= first && first <= end\n",
+          "defect": "Puts the first frame at its source."
+        },
+        "w30_c06_transition_hold_state": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::hold_state",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    else if expired || !bounded { HoldState::Closed }\n    else if held { HoldState::Held }\n    else { HoldState::JustExpired }\n}\n",
+          "replace": "    else if !bounded { HoldState::Closed }\n    else if held { HoldState::Held }\n    else { HoldState::JustExpired }\n}\n",
+          "defect": "Opens a hold that has lapsed."
+        },
+        "w30_c06_transition_is_direct": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_direct",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    same_root && same_source && descends && !sealed\n",
+          "replace": "    same_root && same_source && descends\n",
+          "defect": "Seals to a successor that is sealed."
+        },
+        "w30_c06_transition_is_forkable": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_forkable",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ matches!(state, HoldState::Held) }",
+          "replace": "{ matches!(state, HoldState::Held | HoldState::Frozen) }",
+          "defect": "Forks from a freeze."
+        },
+        "w30_c06_transition_is_readable": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_readable",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ matches!(state, HoldState::Frozen | HoldState::Held) }",
+          "replace": "{ matches!(state, HoldState::Frozen | HoldState::Held | HoldState::JustExpired) }",
+          "defect": "Reads through a hold that ends now."
+        },
+        "w30_c06_transition_is_unadmitted": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::is_unadmitted",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ !born && expired }",
+          "replace": "{ expired }",
+          "defect": "Says of an expired birth that it never was."
+        },
+        "w30_c06_transition_lapse_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::lapse_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ !expired || bounded }",
+          "replace": "{ true }",
+          "defect": "Loads a hold that expired without an end."
+        },
+        "w30_c06_transition_receipt_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::receipt_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    !born || (!direct && same_key && claimed)\n",
+          "replace": "    !born || (!direct && claimed)\n",
+          "defect": "Takes the birth of another key."
+        },
+        "w30_c06_transition_replay_slot": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::replay_slot",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "if !born && fresh {",
+          "replace": "if fresh {",
+          "defect": "Tells an order with a birth that its slot is unused."
+        },
+        "w30_c06_transition_succeeds": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::succeeds",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    same_database && epoch < next && next - epoch == 1\n",
+          "replace": "    same_database && epoch < next\n",
+          "defect": "Skips an epoch."
+        },
+        "w30_c06_transition_target_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::target_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "    !nil_parent && !own_parent && cut_stands(position, timed)\n",
+          "replace": "    !nil_parent && cut_stands(position, timed)\n",
+          "defect": "Lets a database be its own parent."
+        },
+        "w30_c06_transition_vacancy_stands": {
+          "function": "rtdb_typed_memory::memory::family::transition::transition_w30_step::vacancy_stands",
+          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
+          "find": "{ vacant == (!born && keyed) }",
+          "replace": "{ vacant == !born }",
+          "defect": "Keeps the target of an order without a key."
+        },
+        "w30_c09_transaction_binds_attempt": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::binds_attempt",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+          "find": "    same_key && same_log\n",
+          "replace": "    same_key\n"
+        },
+        "w30_c09_transaction_owed_change": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::owed_change",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+          "find": "        Some(prior) => if rank(prior) > rank(next) { prior } else { next },\n",
+          "replace": "        Some(_) => next,\n"
+        },
+        "w30_c09_transaction_rank": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::rank",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+          "find": "        FamilyChange::Directory => 2,\n    }\n}\n\n/// A turn",
+          "replace": "        FamilyChange::Directory => 1,\n    }\n}\n\n/// A turn"
+        },
+        "w30_c09_transaction_will_decide": {
+          "function": "rtdb_typed_memory::memory::family::transaction::transaction_w30_step::will_decide",
+          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
+          "find": "    fresh && lowered\n",
+          "replace": "    lowered\n"
         },
         "w7_assigned_stamp_overrides_witness": {
           "function": "rtdb_typed_memory::memory::submissions_step::submission_lower",
@@ -131589,6 +132158,10 @@
         "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::birth_at": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
         "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::is_unread": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
         "rtdb_writer::pipeline::cut_evidence::cut_evidence_w29_step::page_answers": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w29_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::asks_parked_log": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::by_successor": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::fenced_after": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_run::EvidenceRun::step": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_run::begin": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
         "rtdb_writer::pipeline::cut_evidence::evidence_run::beyond_the_archive": "rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs",
@@ -132254,6 +132827,14 @@
         "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_repays": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_takes": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::may_store_deadlines": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_rewrite": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::append_ceiling": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::append_floor": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::append_may_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -136605,6 +137186,86 @@
           "find": "Round::Hot { .. } => Err(Unanswered::Unapplied),",
           "replace": "Round::Hot { .. } => Err(Unanswered::Parked),",
           "defect": "Tells a reader of an awake database that it is parked."
+        },
+        "w30_c07_decisions_joins_wave": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::joins_wave",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn joins_wave(mark: bool, eligible: bool) -> bool {\n    mark && eligible\n}",
+          "replace": "pub(super) fn joins_wave(mark: bool, eligible: bool) -> bool {\n    eligible\n}",
+          "defect": "Takes a resolution that was made at another mark."
+        },
+        "w30_c07_decisions_may_store_deadlines": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::may_store_deadlines",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store && seat\n}",
+          "replace": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store\n}",
+          "defect": "Stores a deadline without a seat."
+        },
+        "w30_c07_decisions_needs_live_seat": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_live_seat",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !(validates || replayed)\n}",
+          "replace": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !validates\n}",
+          "defect": "Asks a replay for a live seat."
+        },
+        "w30_c07_decisions_needs_rewrite": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_rewrite",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases || fenced\n}",
+          "replace": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases\n}",
+          "defect": "Decides a fenced request as it was sent."
+        },
+        "w30_c07_decisions_opening_stands": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::opening_stands",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same && covers,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same,\n        None => false,\n    }\n}",
+          "defect": "Decides on a witness below the policy floor."
+        },
+        "w30_c07_decisions_room_after": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn room_after(room: u64, charge: u64) -> u64 {\n    if charge <= room { room - charge } else { 0 }\n}",
+          "replace": "pub(super) fn room_after(room: u64, charge: u64) -> u64 {\n    if charge <= room { room } else { 0 }\n}",
+          "defect": "Lends the room that the evidence takes."
+        },
+        "w30_c07_decisions_shares_basis": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::shares_basis",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn shares_basis(generation: bool, cut: bool) -> bool {\n    generation && cut\n}",
+          "replace": "pub(super) fn shares_basis(generation: bool, cut: bool) -> bool {\n    generation\n}",
+          "defect": "Takes reads of another durable cut."
+        },
+        "w30_c07_decisions_takes_prepared": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::takes_prepared",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {\n    !(turn || enriched)\n}",
+          "replace": "pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {\n    !turn\n}",
+          "defect": "Takes a decision that was made before the request was enriched."
+        },
+        "w30_c10_cut_asks_parked_log": {
+          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::asks_parked_log",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    !held && parked\n",
+          "replace": "    parked\n"
+        },
+        "w30_c10_cut_by_successor": {
+          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::by_successor",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    if unread && !found {",
+          "replace": "    if unread {"
+        },
+        "w30_c10_cut_fenced_after": {
+          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::fenced_after",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "{ Some(place + 1) } else { None }",
+          "replace": "{ Some(place) } else { None }"
+        },
+        "w30_c10_cut_is_own_birth": {
+          "function": "rtdb_writer::pipeline::cut_evidence::cut_evidence_w30_step::is_own_birth",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    asked == own\n",
+          "replace": "    asked >= own\n"
         },
         "w9_decisions_enrich_group_drops_fences": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::enrich_group_needed",

@@ -796,6 +796,17 @@ fn damage_told(database: Uuid, error: &Anomaly) -> Option<super::erasure::Erasur
 /// How many of the objects that a recovery point misses its refusal names.
 const NAMED_MISSING: usize = 16;
 
+/// What a walk of a recovery point could not name, if anything.
+fn walk_gap(walked: Result<Walked<bool, Anomaly>>) -> Result<Option<Anomaly>> {
+    match walked {
+        Ok(Walked::Whole(_)) => Ok(None),
+        Ok(Walked::Gapped(_, gap)) => Ok(Some(gap)),
+        // What only a page that does not open names stays unknown, so the page stands for it.
+        Err(error) if pass_step::leaves_gap(is_damaged(&error), birth_page_went(&error)) => Ok(Some(error)),
+        Err(error) => Err(error),
+    }
+}
+
 /// The objects that a recovery point misses, each with the code that says why.
 #[derive(Default)]
 struct MissingObjects(BTreeMap<String, &'static str>);
@@ -1878,16 +1889,7 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
-            let lost = match self.read_loss(log.database(), log.surviving(head, lost).await) {
-                Ok(surviving) => surviving,
-                Err(error) => {
-                    // Nothing of the loss is released without the start of its successor. The family's slot depends on the End
-                    // alone, and its other members must not wait for a record that is damaged for good.
-                    if super::owed_erase::start_is_lost(&error) { self.settle_lost_issuer(lost).await?; }
-                    return Err(error);
-                }
-            };
-            self.settle_lost_issuer(lost).await?;
+            let lost = self.settled_loss(log, head, lost).await?;
             let records = CollectionRecords::new(self.storage.store().as_ref());
             // A released loss owns its pending drops and sends them again below.
             if pending_keys != 0 && records.released_loss(lost).await?.is_none() {
@@ -1905,12 +1907,29 @@ impl Reclamation<'_> {
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }
-        if let Some(held) = durable_roots::ColdImage::of_cold_head(&head.value) {
-            // The head of a parked database gives its birth root again, without a wake. A wake is asked for where this fails.
-            if let Err(error) = durable_roots::restore_birth_object(self.storage.store().as_ref(), log.database(), head.version.0, &held).await {
-                tracing::warn!(database = %log.database(), code = %error.code.name, "A damaged birth root got no copy from its parked head");
+        self.collect_standing(log, head, pending_keys).await
+    }
+
+    /// The loss as far as its log survives, with the slot of its issuer settled.
+    async fn settled_loss(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, lost: rtdb_log::lost_end::LostEnd,
+    ) -> Result<rtdb_log::lost_end::LostEnd> {
+        let lost = match self.read_loss(log.database(), log.surviving(head, lost).await) {
+            Ok(surviving) => surviving,
+            Err(error) => {
+                // Nothing of the loss is released without the start of its successor. The family's slot depends on the End
+                // alone, and its other members must not wait for a record that is damaged for good.
+                if super::owed_erase::start_is_lost(&error) { self.settle_lost_issuer(lost).await?; }
+                return Err(error);
             }
-        }
+        };
+        self.settle_lost_issuer(lost).await?;
+        Ok(lost)
+    }
+
+    /// The pass over a database that has no successor of a loss.
+    async fn collect_standing(&self, log: &DatabaseLog, head: &Versioned<Head>, pending_keys: usize) -> Result<Collected> {
+        self.restore_parked_birth(log, head).await;
         if matches!(head.value, Head::Hot { .. } | Head::Cold(_)) {
             match self.ship_recovery_checkpoint(log).await {
                 Ok(true) => {}
@@ -1928,12 +1947,28 @@ impl Reclamation<'_> {
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
+        self.certify_collected(log, head, lost, pending_keys, &mut collected).await?;
+        Ok(collected)
+    }
+
+    async fn restore_parked_birth(&self, log: &DatabaseLog, head: &Versioned<Head>) {
+        if let Some(held) = durable_roots::ColdImage::of_cold_head(&head.value) {
+            // The head of a parked database gives its birth root again, without a wake. A wake is asked for where this fails.
+            if let Err(error) = durable_roots::restore_birth_object(self.storage.store().as_ref(), log.database(), head.version.0, &held).await {
+                tracing::warn!(database = %log.database(), code = %error.code.name, "A damaged birth root got no copy from its parked head");
+            }
+        }
+    }
+
+    async fn certify_collected(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, lost: bool, pending_keys: usize, collected: &mut Collected,
+    ) -> Result<()> {
         if !lost && self.certify_history_collection(log, head, collected.pending + pending_keys).await? {
             collected.pending += 1;
         }
-        self.tend_ledger(log, head, &mut collected).await?;
+        self.tend_ledger(log, head, collected).await?;
         collected.pending += pending_keys;
-        Ok(collected)
+        Ok(())
     }
 
     /// Looks for a lost entry of the erase ledger, and removes the held answers and the erases that are retired.
@@ -1970,8 +2005,9 @@ impl Reclamation<'_> {
         let store = self.storage.store();
         let db = log.database();
         let records = CollectionRecords::new(store);
-        let Some(register) = records.read_root_register(db).await? else { return birth_opens(store, db).await };
-        let Some(newest) = register.root_published().max() else { return birth_opens(store, db).await };
+        let published = records.read_root_register(db).await?
+            .and_then(|register| register.root_published().max().map(|newest| (register, newest)));
+        let Some((register, newest)) = published else { return birth_opens(store, db).await };
         let inventory = RootInventory::read(store, db, &register).await?;
         if inventory.unopened(db, Some(newest)).is_some() { return Ok(false); }
         if !store.has_recovery_history() { return Ok(true) }
@@ -1993,10 +2029,20 @@ impl Reclamation<'_> {
         checkpoint.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())?;
         let cache = crate::storage::page_cache(self.storage.options());
         let held = self.held_by_last_point(db, &cache).await?;
+        self.ship_reached(db, (through, digest), checkpoint, &held, &cache).await?;
+        self.ship_root(db, register, checkpoint, key, bytes, &held).await
+    }
+
+    /// Ships what the pages of the root of `checkpoint` name, apart from what is `held`. Refuses where an object is missing.
+    async fn ship_reached(
+        &self, db: Uuid, (through, digest): RegisteredRoot, checkpoint: &logkeeper_contract::Checkpoint,
+        held: &BTreeMap<ObjectKey, Recorded>, cache: &Arc<PageCache>,
+    ) -> Result<()> {
+        let store = self.storage.store();
         let mut copied = BTreeSet::new();
         let missing = std::sync::Mutex::new(MissingObjects::default());
         let misses = |error: Anomaly| missing.lock().unwrap_or_else(PoisonError::into_inner).add(&error);
-        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, &cache, |object| {
+        let walked = visit_catalog_objects(self.storage, &[db_root(db, through, digest)], Names::Current, cache, |object| {
             let held = held.get(&object.key) == Some(&object.recorded);
             let new = collection_step::needs_copy(held, store.saw_recovery_copy(&object)) && copied.insert(object.key.clone());
             let misses = &misses;
@@ -2005,14 +2051,18 @@ impl Reclamation<'_> {
                 Ok(true)
             }
         }).await;
-        match walked {
-            Ok(Walked::Whole(_)) => {}
-            Ok(Walked::Gapped(_, gap)) => misses(gap),
-            // What only a page that does not open names stays unknown, so the page stands for it.
-            Err(error) if pass_step::leaves_gap(is_damaged(&error), birth_page_went(&error)) => misses(error),
-            Err(error) => return Err(error),
-        }
+        if let Some(gap) = walk_gap(walked)? { misses(gap); }
         missing.into_inner().unwrap_or_else(PoisonError::into_inner).none(db, checkpoint.through)?;
+        Ok(())
+    }
+
+    /// Ships the root object itself, after everything that it names.
+    async fn ship_root(
+        &self, db: Uuid, register: RootRegister, checkpoint: &logkeeper_contract::Checkpoint, key: &ObjectKey, bytes: bytes::Bytes,
+        held: &BTreeMap<ObjectKey, Recorded>,
+    ) -> Result<bool> {
+        let store = self.storage.store();
+        let records = CollectionRecords::new(store);
         // The name of the object covers the bytes that were read and checked above.
         let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
         if held.get(key) == Some(&object.recorded) { return Ok(true); }

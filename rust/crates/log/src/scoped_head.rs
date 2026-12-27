@@ -33,6 +33,8 @@ mod restore_debt;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revision;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scoped_head_w30_step;
 pub use installed_keepers::{DepartingKeeper, DepartureCursor};
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
@@ -60,7 +62,7 @@ use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{
-    BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
+    AcceptedPage, BatchSeal, Birth, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Ending, Head, HeadRecord,
     Heads, HeadSlot, HeadVersion, Lsn, MembersFit, Next, NodeId, Predecessor, ReadResult, Refusal,
     Replication, RetireUnborn, RetireUnbornOutcome, RootBasis, Scope, SealAnnex, Sealed,
     SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
@@ -880,14 +882,20 @@ impl ScopedHeadRegisters {
         Ok(control.digest)
     }
 
-    async fn admit_resume_seal(&self, envelope: &SealEnvelope) -> ReadResult<()> {
-        let db = envelope.db();
+    /// The head that a seal goes over, as its own turn sees it, if these registers serve its pool.
+    async fn read_for_seal(&self, envelope: &SealEnvelope) -> ReadResult<HeadObservation> {
         let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?;
-        let observed = self.read(db, turn.as_ref()).await?;
-        let current = &observed.head;
-        if self.source.get().is_some_and(|bound| current.pool != bound.served.pool) {
+        let observed = self.read(envelope.db(), turn.as_ref()).await?;
+        if !scoped_head_w30_step::serves_pool(self.source.get().map(|bound| observed.head.pool == bound.served.pool)) {
             return Err(Refusal::NotInScope);
         }
+        Ok(observed)
+    }
+
+    async fn admit_resume_seal(&self, envelope: &SealEnvelope) -> ReadResult<()> {
+        let db = envelope.db();
+        let observed = self.read_for_seal(envelope).await?;
+        let current = &observed.head;
         check_seal_predecessor(current, envelope.expected())?;
         if let Some(control) = HeadAnnex::decode(&current.annex)
             .and_then(|annex| annex.selected_control(ControlKind::Resume))
@@ -1537,22 +1545,39 @@ fn private_seal<'a>(
     let writer = restore::staging_epoch(&pending, original, current.version.0, epoch, hot, park)
         .ok_or(RegisterError::Busy)?;
     if !restore::seal_room(prior, park) { return Err(revision_exhausted()); }
-    if let Some(next) = proposed {
-        if next.db != current.db || next.feed_key != current.feed_key { return Err(malformed()); }
-        let installed = match (&next.head, envelope.next()) {
-            (Head::Hot { genesis, .. }, Next::Hot { .. }) => {
-                genesis.db == current.db && genesis.feed_key == current.feed_key
-                    && restore::installed(original, park, true, genesis.base.0, genesis.masking_base.0)
-            }
-            (Head::Cold(image), Next::Park { root, chain, .. }) => {
-                image.root == *root && image.cut.chain == *chain
-                    && restore::installed(original, park, false, image.cut.through.0, image.cut.last_masking.0)
-            }
-            _ => false,
-        };
-        if !installed { return Err(RegisterError::Busy); }
-    }
+    if let Some(next) = proposed { check_installed(next, current, envelope, original, park)?; }
     Ok((pending, base, writer))
+}
+
+fn keeps_owner(next: &HeadRecord, current: &HeadRecord) -> Result<(), RegisterError> {
+    if next.db != current.db || next.feed_key != current.feed_key { return Err(malformed()); }
+    Ok(())
+}
+
+/// Whether `next` holds just what the seal of a private restore puts over the parked base.
+fn is_installed(
+    next: &HeadRecord, current: &HeadRecord, envelope: &SealEnvelope, original: restore::Parked, park: Option<(u64, u64)>,
+) -> bool {
+    match (&next.head, envelope.next()) {
+        (Head::Hot { genesis, .. }, Next::Hot { .. }) => {
+            genesis.db == current.db && genesis.feed_key == current.feed_key
+                && restore::installed(original, park, true, genesis.base.0, genesis.masking_base.0)
+        }
+        (Head::Cold(image), Next::Park { root, chain, .. }) => {
+            image.root == *root && image.cut.chain == *chain
+                && restore::installed(original, park, false, image.cut.through.0, image.cut.last_masking.0)
+        }
+        _ => false,
+    }
+}
+
+fn check_installed(
+    next: &HeadRecord, current: &HeadRecord, envelope: &SealEnvelope, original: restore::Parked, park: Option<(u64, u64)>,
+) -> Result<(), RegisterError> {
+    keeps_owner(next, current)?;
+    let installed = is_installed(next, current, envelope, original, park);
+    if !installed { return Err(RegisterError::Busy); }
+    Ok(())
 }
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
@@ -1807,54 +1832,76 @@ fn record_of(time: FenceTime) -> cut_walk::Record {
     }
 }
 
+fn bad_opening() -> Anomaly {
+    Anomaly::from_code(crate::errors::RECORD_OPENING, "Invalid record in the fenced head cut")
+}
+
+/// The records of the fenced segment from `from` through `through`, or the last of them alone where the keepers gave fewer.
+async fn certified_page(prefix: &FencedPrefix<'_>, from: u64, through: Lsn) -> rtdb_value::error::Result<AcceptedPage> {
+    let rows = scoped_head_w30_step::page_rows(from, through.0) as usize;
+    let page = resume_certification(move || prefix.read(Lsn(from), rows)).await.map_err(crate::log_error)?;
+    match fenced_page(page.from, page.records.len(), from, through).ok_or_else(bad_opening)? {
+        FencedPage::Complete => Ok(page),
+        FencedPage::Short => {
+            let tail = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?;
+            if fenced_page(tail.from, tail.records.len(), through.0, through) != Some(FencedPage::Complete) { return Err(bad_opening()); }
+            Ok(tail)
+        }
+    }
+}
+
+/// Goes down one page of the fenced segment into `cut`, and tells whether the walk ends there.
+#[allow(clippy::too_many_arguments, reason = "The walk owns the cut and lends each page the evidence it is judged by.")]
+async fn cut_in_page(
+    prefix: &FencedPrefix<'_>, segment: &SegmentRef, page: AcceptedPage, at: Lsn, carried: Option<(u64, i64)>,
+    facts: &dyn FrameFacts, replication: Replication, cut: &mut RecordedCut,
+) -> rtdb_value::error::Result<bool> {
+    for &(lsn, _) in page.records.iter().rev() {
+        let verified = verify_opening(segment, &page, lsn, replication)?;
+        if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
+        let time = match cut_walk::read(record_of(facts.fence_time(&verified)?), segment.genesis.base.0, carried) {
+            cut_walk::Reads::On => continue,
+            cut_walk::Reads::Waits(time) => {
+                cut.pending = Some((lsn, time));
+                continue;
+            }
+            cut_walk::Reads::Timed(time) => time,
+            cut_walk::Reads::Original(original) => original_time(prefix, segment, Lsn(original), facts, replication).await?,
+            cut_walk::Reads::Unproven => return Err(bad_opening()),
+        };
+        cut.time_micros = Some(time);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// The time of the record that a terminal one names as its original.
+async fn original_time(
+    prefix: &FencedPrefix<'_>, segment: &SegmentRef, original: Lsn, facts: &dyn FrameFacts, replication: Replication,
+) -> rtdb_value::error::Result<i64> {
+    let malformed = bad_opening;
+    let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
+    let verified = verify_opening(segment, &page, original, replication)?;
+    let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
+    Ok(time)
+}
+
 async fn recovered_cut(
     prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut, facts: &dyn FrameFacts,
     replication: Replication,
 ) -> rtdb_value::error::Result<RecordedCut> {
     const PAGE: u64 = 32;
-    let malformed = || rtdb_value::error::Anomaly::from_code(
-        crate::errors::RECORD_OPENING, "Invalid record in the fenced head cut",
-    );
-    if at < segment.genesis.base { return Err(malformed()); }
+    if !scoped_head_w30_step::lies_in_segment(segment.genesis.base.0, at.0) { return Err(bad_opening()); }
     let carried = previous.pending.map(|(position, time)| (position.0, time));
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut down = cut_walk::Down::begin(segment.genesis.base.0, at.0);
     while let Some((from, through)) = down.asks(PAGE) {
-        let through = Lsn(through);
-        let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
-        let page = match fenced_page(page.from, page.records.len(), from, through).ok_or_else(malformed)? {
-            FencedPage::Complete => page,
-            FencedPage::Short => {
-                let tail = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?;
-                if fenced_page(tail.from, tail.records.len(), through.0, through) != Some(FencedPage::Complete) { return Err(malformed()); }
-                tail
-            }
-        };
-        for &(lsn, _) in page.records.iter().rev() {
-            let verified = verify_opening(segment, &page, lsn, replication)?;
-            if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
-            let time = match cut_walk::read(record_of(facts.fence_time(&verified)?), segment.genesis.base.0, carried) {
-                cut_walk::Reads::On => continue,
-                cut_walk::Reads::Waits(time) => {
-                    cut.pending = Some((lsn, time));
-                    continue;
-                }
-                cut_walk::Reads::Timed(time) => time,
-                cut_walk::Reads::Original(original) => {
-                    let original = Lsn(original);
-                    let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
-                    let verified = verify_opening(segment, &page, original, replication)?;
-                    let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
-                    time
-                }
-                cut_walk::Reads::Unproven => return Err(malformed()),
-            };
-            cut.time_micros = Some(time);
-            return Ok(cut);
-        }
-        down.went(page.from.0);
+        let page = certified_page(prefix, from, Lsn(through)).await?;
+        let first = page.from.0;
+        if cut_in_page(prefix, segment, page, at, carried, facts, replication, &mut cut).await? { return Ok(cut); }
+        down.went(first);
     }
-    cut.pending = cut.pending.or(previous.pending);
+    cut.pending = scoped_head_w30_step::standing_pending(cut.pending, previous.pending);
     Ok(cut)
 }
 

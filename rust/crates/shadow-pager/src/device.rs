@@ -4,12 +4,14 @@ use std::{
     io,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        Mutex, OnceLock,
+        Mutex, MutexGuard, OnceLock,
     },
 };
 
 #[cfg(any(unix, windows))]
 use std::{fs::File, path::Path};
+
+mod device_step;
 
 pub const PAGE_SIZE: usize = 4096;
 
@@ -53,7 +55,7 @@ impl FilePageDevice {
     }
 
     fn offset(id: u64) -> io::Result<u64> {
-        id.checked_mul(PAGE_SIZE as u64)
+        device_step::page_offset(id, PAGE_SIZE as u64)
             .ok_or_else(|| io::ErrorKind::InvalidInput.into())
     }
 }
@@ -61,7 +63,7 @@ impl FilePageDevice {
 #[cfg(any(unix, windows))]
 impl PageDevice for FilePageDevice {
     fn is_empty(&self) -> io::Result<bool> {
-        Ok(self.0.metadata()?.len() == 0)
+        Ok(device_step::is_new_file(self.0.metadata()?.len()))
     }
 
     fn read_page(&self, id: u64) -> io::Result<Box<Page>> {
@@ -157,17 +159,33 @@ impl MemoryPageDevice {
     }
 
     fn slot(&self, id: u64) -> Option<&Slot> {
-        self.pages.get(usize::try_from(id).ok()?)
+        self.pages.get(device_step::slot_of(id, self.pages.len())?)
+    }
+
+    fn queue(&self) -> io::Result<MutexGuard<'_, Vec<(u64, Box<Page>)>>> {
+        self.dirty
+            .lock()
+            .map_err(|_| io::Error::other("write queue poisoned"))
+    }
+
+    /// Persist one queued page, and answer whether the power was lost while its superblock was written.
+    fn persist(&self, id: u64, page: &Page) -> io::Result<bool> {
+        let slot = self.slot(id).ok_or(io::ErrorKind::StorageFull)?;
+        let words = slot.get_or_init(|| Box::new([const { AtomicU64::new(0) }; PAGE_SIZE / 8]));
+        let torn = device_step::is_superblock(id) && self.tear_meta.swap(false, Relaxed);
+        let count = device_step::persisted_words(torn, crate::format::HEADER_SIZE, PAGE_SIZE);
+        for (word, bytes) in words.iter().zip(page.0.as_chunks::<8>().0).take(count) {
+            word.store(u64::from_le_bytes(*bytes), Relaxed);
+        }
+        Ok(torn)
     }
 }
 
 impl PageDevice for MemoryPageDevice {
     fn is_empty(&self) -> io::Result<bool> {
-        let dirty = self
-            .dirty
-            .lock()
-            .map_err(|_| io::Error::other("write queue poisoned"))?;
-        Ok(dirty.is_empty() && self.pages.iter().all(|slot| slot.get().is_none()))
+        let waiting = self.queue()?;
+        let persisted = self.pages.iter().any(|slot| slot.get().is_some());
+        Ok(device_step::holds_nothing(waiting.len(), persisted))
     }
 
     fn read_page(&self, id: u64) -> io::Result<Box<Page>> {
@@ -184,31 +202,13 @@ impl PageDevice for MemoryPageDevice {
 
     fn write_page(&self, id: u64, page: &Page) -> io::Result<()> {
         self.slot(id).ok_or(io::ErrorKind::StorageFull)?;
-        self.dirty
-            .lock()
-            .map_err(|_| io::Error::other("write queue poisoned"))?
-            .push((id, Box::new(page.clone())));
+        self.queue()?.push((id, Box::new(page.clone())));
         Ok(())
     }
 
     fn sync(&self) -> io::Result<()> {
-        let mut dirty = self
-            .dirty
-            .lock()
-            .map_err(|_| io::Error::other("write queue poisoned"))?;
-        for (id, page) in dirty.drain(..) {
-            let slot = self.slot(id).ok_or(io::ErrorKind::StorageFull)?;
-            let words = slot.get_or_init(|| Box::new([const { AtomicU64::new(0) }; PAGE_SIZE / 8]));
-            let torn = id < 2 && self.tear_meta.swap(false, Relaxed);
-            let len = if torn {
-                crate::format::HEADER_SIZE
-            } else {
-                PAGE_SIZE
-            };
-            for (word, bytes) in words.iter().zip(page.0.as_chunks::<8>().0).take(len / 8) {
-                word.store(u64::from_le_bytes(*bytes), Relaxed);
-            }
-            if torn {
+        for (id, page) in self.queue()?.drain(..) {
+            if self.persist(id, &page)? {
                 return Err(io::Error::other("power lost during superblock sync"));
             }
         }

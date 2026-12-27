@@ -14,6 +14,8 @@ use crate::{
     record::{self, Record},
 };
 
+mod vlog_step;
+
 // Keep the writing descriptors through sync so delayed write failures surface.
 // Bound them even for batches spanning many erasure units.
 const MAX_DIRTY_FILES: usize = 64;
@@ -109,7 +111,7 @@ impl ValueLog {
     pub fn append(&mut self, key: &ValueKey, value: &[u8]) -> Result<StoredValue> {
         self.ready()?;
         ensure!(!self.manifest.erased.contains(&key.unit), "erased unit");
-        if value.len() < self.config.value_threshold {
+        if vlog_step::stays_inline(value.len(), self.config.value_threshold) {
             return Ok(StoredValue::Inline(value.to_vec()));
         }
         let digest = Sha256::digest(value).into();
@@ -126,14 +128,14 @@ impl ValueLog {
             .get(&ptr.segment_id)
             .context("unknown segment")?;
         ensure!(
-            segment.unit == key.unit && ptr.offset < segment.len,
+            vlog_step::points_into(segment.unit == key.unit, ptr.offset, segment.len),
             "invalid pointer"
         );
         let mut input = BufReader::new(File::open(self.directory.path(ptr.segment_id))?);
         input.seek(SeekFrom::Start(ptr.offset))?;
         let record = Record::read(&mut input, ptr.segment_id, segment, ptr.offset)?;
         ensure!(
-            &record.key == key && record.ptr == ptr,
+            vlog_step::is_asked(&record.key == key, record.ptr == ptr),
             "key or pointer mismatch"
         );
         record.read_value(&mut input)
@@ -148,17 +150,11 @@ impl ValueLog {
     ) -> Result<ValuePtr> {
         let len = u32::try_from(value.len())?;
         let size = record::encoded_len(u32::try_from(key.key.len())?, len);
-        let head = self.heads.get(&key.unit).and_then(|&id| {
-            let offset = self.manifest.segments.get(&id)?.len;
-            (size <= self.config.segment_bytes.saturating_sub(offset)).then_some((id, offset))
-        });
+        let head = self.open_segment(key.unit, size);
         let (segment_id, offset) = match head {
             Some(position) => position,
             None => (
-                self.manifest
-                    .last_id
-                    .checked_add(1)
-                    .context("segment IDs exhausted")?,
+                vlog_step::next_segment(self.manifest.last_id).context("segment IDs exhausted")?,
                 0,
             ),
         };
@@ -171,39 +167,58 @@ impl ValueLog {
 
         // A short write must never become an interior hole in a later append.
         self.needs_recovery = true;
-        if self.dirty.len() == MAX_DIRTY_FILES
-            && !self.dirty.contains_key(&segment_id)
-            && let Some((_, file)) = self.dirty.pop_first()
-        {
-            file.sync_all()?;
-        }
-        let file = match self.dirty.entry(segment_id) {
-            Entry::Occupied(slot) => slot.into_mut(),
-            Entry::Vacant(slot) => slot.insert(
-                File::options()
-                    .append(true)
-                    .create_new(head.is_none())
-                    .open(self.directory.path(segment_id))?,
-            ),
-        };
-        ensure!(
-            file.metadata()?.len() == offset,
-            "unexpected segment length"
-        );
-        let mut out = BufWriter::new(file);
-        record::write(&mut out, key, ptr, value)?;
-        out.flush()?;
-        self.manifest.last_id = self.manifest.last_id.max(segment_id);
+        self.write_record(key, ptr, value, head.is_none())?;
+        self.manifest.last_id = vlog_step::newest(self.manifest.last_id, segment_id);
         self.manifest.segments.insert(
             segment_id,
             Segment {
                 unit: key.unit,
-                len: offset + size,
+                len: vlog_step::end_after(offset, size),
             },
         );
         self.heads.insert(key.unit, segment_id);
         self.needs_recovery = false;
         Ok(ptr)
+    }
+
+    /// The open segment of `unit` and its end, if a record of `size` bytes still goes into it.
+    fn open_segment(&self, unit: UnitId, size: u64) -> Option<(u32, u64)> {
+        let id = *self.heads.get(&unit)?;
+        let held = self.manifest.segments.get(&id)?.len;
+        vlog_step::continued((id, held), size, self.config.segment_bytes)
+    }
+
+    /// Writes one record at the end that `ptr` names. A `fresh` segment gets its file here.
+    fn write_record(
+        &mut self,
+        key: &ValueKey,
+        ptr: ValuePtr,
+        value: &[u8],
+        fresh: bool,
+    ) -> Result<()> {
+        let held = self.dirty.contains_key(&ptr.segment_id);
+        if vlog_step::makes_place(self.dirty.len(), MAX_DIRTY_FILES, held)
+            && let Some((_, file)) = self.dirty.pop_first()
+        {
+            file.sync_all()?;
+        }
+        let file = match self.dirty.entry(ptr.segment_id) {
+            Entry::Occupied(slot) => slot.into_mut(),
+            Entry::Vacant(slot) => slot.insert(
+                File::options()
+                    .append(true)
+                    .create_new(fresh)
+                    .open(self.directory.path(ptr.segment_id))?,
+            ),
+        };
+        ensure!(
+            file.metadata()?.len() == ptr.offset,
+            "unexpected segment length"
+        );
+        let mut out = BufWriter::new(file);
+        record::write(&mut out, key, ptr, value)?;
+        out.flush()?;
+        Ok(())
     }
 
     /// Make the current append boundaries durable before an LSM write batch.
@@ -235,7 +250,7 @@ impl ValueLog {
                 .remove(&id)
                 .context("unknown retired segment")?;
             self.dirty.remove(&id);
-            if self.heads.get(&removed.unit) == Some(&id) {
+            if vlog_step::loses_head(self.heads.get(&removed.unit).copied(), id) {
                 self.heads.remove(&removed.unit);
             }
         }

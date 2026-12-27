@@ -6,10 +6,18 @@
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages_step;
 mod tree;
 pub(super) use tree::Directory;
 use tree::{Replacement, PAGE, page_key};
 pub(super) use tree::CAPACITY;
+use pages_step::{Published, Slot};
+
+/// What a reader of the installed keepers is told of an error.
+fn reader_refusal(error: RegisterError) -> Refusal {
+    if error == malformed() { Refusal::Corrupted } else { read_error(error) }
+}
 
 impl ScopedHeadRegisters {
     #[cfg(test)]
@@ -30,11 +38,10 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, after: Option<DepartureCursor>, limit: usize, only: Option<Uuid>,
     ) -> ReadResult<(Vec<(Uuid, Installation)>, Option<DepartureCursor>)> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let decode = |error| if error == malformed() { Refusal::Corrupted } else { read_error(error) };
-            let (directory, _) = self.directory(db).await.map_err(decode)?;
+            let (directory, _) = self.directory(db).await.map_err(reader_refusal)?;
             match directory.entries(self, db, after, limit, only).await {
                 Err(RegisterError::Busy) => continue,
-                other => return other.map_err(decode),
+                other => return other.map_err(reader_refusal),
             }
         }
         Err(Refusal::Busy)
@@ -49,10 +56,13 @@ impl ScopedHeadRegisters {
             return Ok(create_idempotent(self.store.as_ref(), &key, bytes).await?.is_none());
         };
         let tag = Tag(prior.clone());
-        match put_if_exact(self.store.as_ref(), &key, bytes.clone(), Condition::Matches(tag)).await {
-            Ok(_) => Ok(true),
-            Err(RegisterError::Lost) => Ok(self.store.get(&key).await?.is_some_and(|(held, _)| held == bytes)),
-            Err(error) => Err(error),
+        let put = put_if_exact(self.store.as_ref(), &key, bytes.clone(), Condition::Matches(tag)).await;
+        let lost = matches!(put, Err(RegisterError::Lost));
+        let same_bytes = lost && self.store.get(&key).await?.is_some_and(|(held, _)| held == bytes);
+        match pages_step::slot_after(put.is_ok(), lost, same_bytes) {
+            Slot::Installed => Ok(true),
+            Slot::Taken => Ok(false),
+            Slot::Failed => put.map(|_| false),
         }
     }
 
@@ -84,10 +94,13 @@ impl ScopedHeadRegisters {
 
     pub(super) async fn save_installed(&self, db: &DbRef, directory: Directory, tag: Tag) -> Result<bool, RegisterError> {
         directory.validate(db)?;
-        let Some(published) = self.write_directory(db, &directory, tag).await? else { return Ok(false) };
-        // The publication stands even if another writer completes its slots
-        // and wins the comparison that clears the redo data.
-        if directory.changed() { let _ = self.finish_pages(db, directory, published).await?; }
-        Ok(true)
+        let published = self.write_directory(db, &directory, tag).await?;
+        match (pages_step::publication(published.is_some(), directory.changed()), published) {
+            // The publication stands even if another writer completes its slots
+            // and wins the comparison that clears the redo data.
+            (Published::Owing, Some(published)) => self.finish_pages(db, directory, published).await.map(|_| true),
+            (Published::Complete, _) => Ok(true),
+            (Published::Superseded | Published::Owing, _) => Ok(false),
+        }
     }
 }

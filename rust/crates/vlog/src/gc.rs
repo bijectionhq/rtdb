@@ -7,8 +7,14 @@ use std::{
 use anyhow::{ensure, Context, Result};
 
 use crate::{
-    manifest::Disposal, record::Record, StoredValue, UnitId, ValueKey, ValueLog, ValuePtr,
+    manifest::{Disposal, Segment},
+    record::Record,
+    StoredValue, UnitId, ValueKey, ValueLog, ValuePtr,
 };
+
+mod gc_step;
+
+use gc_step as step;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Relocation {
@@ -89,44 +95,66 @@ impl ValueLog {
         let mut survivors = Vec::new();
         let mut stats = GcStats::default();
         for (&id, &segment) in &self.manifest.segments {
-            let file = File::open(self.directory.path(id))?;
-            ensure!(
-                file.metadata()?.len() == segment.len,
-                "unexpected segment length"
-            );
-            let mut input = BufReader::new(file);
             let start = survivors.len();
-            let mut live_bytes = 0;
-            let mut offset = 0;
-            while offset < segment.len {
-                let record = Record::read(&mut input, id, segment, offset)?;
-                let end = record.end;
-                Seek::seek_relative(&mut input, i64::from(record.ptr.len))?;
-                if live_checker.lookup(&record.key)? == Some(record.ptr) {
-                    live_bytes += end - offset;
-                    survivors.push(record);
-                }
-                offset = end;
-            }
-            let stale = segment.len - live_bytes;
-            if stale as f64 / segment.len as f64 > self.config.stale_ratio_threshold {
+            let live_bytes = self.scan_segment(id, segment, live_checker, &mut survivors)?;
+            let stale = step::stale_bytes(segment.len, live_bytes);
+            let retires = stale as f64 / segment.len as f64 > self.config.stale_ratio_threshold;
+            if retires {
                 retired.push(id);
-                stats.bytes_rewritten = stats
-                    .bytes_rewritten
-                    .checked_add(live_bytes)
+                stats.bytes_rewritten = step::tallied(stats.bytes_rewritten, live_bytes)
                     .context("rewritten byte count overflow")?;
-                stats.bytes_reclaimed = stats
-                    .bytes_reclaimed
-                    .checked_add(stale)
+                stats.bytes_reclaimed = step::tallied(stats.bytes_reclaimed, stale)
                     .context("reclaimed byte count overflow")?;
-            } else {
-                survivors.truncate(start);
             }
+            survivors.truncate(step::listed_survivors(start, survivors.len(), retires));
         }
-        if retired.is_empty() {
+        if !step::has_work(retired.len()) {
             return Ok(stats);
         }
 
+        let moves = self.rewrite(survivors)?;
+        if step::has_work(moves.len()) {
+            self.sync()?;
+            live_checker.replace_batch(&moves)?;
+        }
+        self.retire(&retired, Disposal::Reclaim)?;
+        stats.retired_segments = retired.len();
+        stats.relocated_records = moves.len();
+        Ok(stats)
+    }
+
+    /// Adds the live records of one segment to `survivors`, and returns their
+    /// bytes with headers and keys.
+    fn scan_segment(
+        &self,
+        id: u32,
+        segment: Segment,
+        live_checker: &impl LiveChecker,
+        survivors: &mut Vec<Record>,
+    ) -> Result<u64> {
+        let file = File::open(self.directory.path(id))?;
+        ensure!(
+            step::has_stated_length(file.metadata()?.len(), segment.len),
+            "unexpected segment length"
+        );
+        let mut input = BufReader::new(file);
+        let mut live_bytes = 0;
+        let mut offset = 0;
+        while step::reads_on(offset, segment.len) {
+            let record = Record::read(&mut input, id, segment, offset)?;
+            let end = record.end;
+            Seek::seek_relative(&mut input, i64::from(record.ptr.len))?;
+            if live_checker.lookup(&record.key)? == Some(record.ptr) {
+                live_bytes = step::with_live(live_bytes, offset, end);
+                survivors.push(record);
+            }
+            offset = end;
+        }
+        Ok(live_bytes)
+    }
+
+    /// Appends every survivor to a fresh segment.
+    fn rewrite(&mut self, survivors: Vec<Record>) -> Result<Vec<Relocation>> {
         // Even a partly filled input head must never receive relocated bytes.
         for record in &survivors {
             self.heads.remove(&record.key.unit);
@@ -141,14 +169,6 @@ impl ValueLog {
                 new,
             });
         }
-
-        if !moves.is_empty() {
-            self.sync()?;
-            live_checker.replace_batch(&moves)?;
-        }
-        self.retire(&retired, Disposal::Reclaim)?;
-        stats.retired_segments = retired.len();
-        stats.relocated_records = moves.len();
-        Ok(stats)
+        Ok(moves)
     }
 }

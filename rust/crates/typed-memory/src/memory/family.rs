@@ -21,9 +21,13 @@ use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
 use transition::{FamilyCut, ForkClosure, Retirement, StoredRetirement};
 use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
 use stored::CursorHeader;
+use family_w30_step::{Shape, Standing};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_w30_step;
 
 pub(crate) mod image;
 
@@ -44,7 +48,8 @@ enum ForkKind {
 
 type StoredFork = (bool, Option<[u8; 32]>, Option<[u8; 32]>, i64, Option<Timestamp>);
 type StoredOrigin<Fork> = (Option<[u8; 32]>, Option<(Id, u64, Option<Timestamp>, Option<Fork>)>);
-type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<(Id, Id, u64, Vec<Id>, Heads, StoredOrigin<StoredFork>)>, WriterMode);
+type StoredMember = (Id, Id, u64, Vec<Id>, Heads, StoredOrigin<StoredFork>);
+type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<StoredMember>, WriterMode);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
 /// another member to that root, since the WAL has no family journal.
@@ -241,9 +246,14 @@ pub enum MemberRoute {
 
 impl MemberRoute {
     pub fn published(self) -> bool {
+        family_w30_step::shown(self.standing())
+    }
+
+    fn standing(self) -> Standing {
         match self {
-            Self::Direct | Self::Attached => true,
-            Self::Reserved => false,
+            Self::Direct => Standing::Direct,
+            Self::Reserved => Standing::Reserved,
+            Self::Attached => Standing::Attached,
         }
     }
 }
@@ -278,7 +288,7 @@ impl Preparation {
     pub fn valid(self) -> bool {
         use rtdb_value::lapse::{ForkWindow, WitnessedLower};
         let began = self.began_millis;
-        if !(i64::MIN.div_euclid(1_000)..=i64::MAX.div_euclid(1_000)).contains(&began) { return false; }
+        if !family_w30_step::began_in_range(began) { return false; }
         let Some(key) = self.key else { return true; };
         let at = WitnessedLower::from_persisted_widened(Timestamp(began.saturating_mul(1_000)));
         fork_issue(&key).is_some_and(|issued|
@@ -294,8 +304,9 @@ impl Preparation {
         match self.key {
             Some(key) => fork_issue(&key).is_some_and(|issued|
                 ForkWindow::attachment(issued, self.began_millis, lower) == AttachWindow::Open),
-            None => lower.as_micros().div_euclid(1_000) >= self.began_millis
-                && !rtdb_value::lapse::lapsed(self.deadline(), Some(lower)),
+            None => family_w30_step::unkeyed_attach(
+                lower.as_micros().div_euclid(1_000), self.began_millis, rtdb_value::lapse::lapsed(self.deadline(), Some(lower)),
+            ),
         }
     }
 }
@@ -376,23 +387,23 @@ impl<A: FamilyWriters> FamilySet<A> {
     pub fn due_reservation(
         &mut self, clock: LocalClock, ordered: impl FnOnce(Id, Id) -> Option<Timestamp>,
     ) -> Option<(Id, Preparation, rtdb_value::lapse::WitnessedLower)> {
-        let first = *self.reservations.first()?;
-        let (deadline, id) = match clock {
-            LocalClock::External(_) => first,
-            LocalClock::Logical => {
-                let next = self.logical_cursor.and_then(|cursor|
-                    self.reservations.range((Excluded(cursor), std::ops::Bound::Unbounded)).next().copied())
-                    .unwrap_or(first);
-                self.logical_cursor = Some(next);
-                next
-            }
-        };
+        let (deadline, id) = self.visited_reservation(clock)?;
         let lower = match clock {
             LocalClock::External(lower) => lower,
             LocalClock::Logical => clock.witness(ordered(self.fork_source(id)?.database, id))?,
         };
         if !rtdb_value::lapse::lapsed(Timestamp(deadline), Some(lower)) { return None; }
         Some((id, self.preparation(id)?, lower))
+    }
+
+    fn visited_reservation(&mut self, clock: LocalClock) -> Option<(i64, Id)> {
+        let first = *self.reservations.first()?;
+        if matches!(clock, LocalClock::External(_)) { return Some(first); }
+        let next = self.logical_cursor.and_then(|cursor|
+            self.reservations.range((Excluded(cursor), std::ops::Bound::Unbounded)).next().copied())
+            .unwrap_or(first);
+        self.logical_cursor = Some(next);
+        Some(next)
     }
 }
 
@@ -425,7 +436,7 @@ impl Birth {
         let Some((database, position, time, fork)) = parent else {
             return (root == id).then_some(Self::Root { feed_key });
         };
-        if root == id || database == id || (position == 0) != time.is_none() { return None; }
+        if !family_w30_step::has_parent(root == id, database == id, position, time.is_some()) { return None; }
         let source = FamilyCut { database, position, time };
         match fork {
             Some(()) => Some(Self::Fork { source, feed_key }),
@@ -446,10 +457,14 @@ enum Origin {
 
 impl Origin {
     fn route(self) -> MemberRoute {
-        match self {
-            Self::Root { .. } | Self::Kept(_) => MemberRoute::Direct,
-            Self::Fork { admission: ForkAdmission { attached_at: None, .. }, .. } => MemberRoute::Reserved,
-            Self::Fork { admission: ForkAdmission { attached_at: Some(_), .. }, .. } => MemberRoute::Attached,
+        let attachment = match self {
+            Self::Root { .. } | Self::Kept(_) => None,
+            Self::Fork { admission, .. } => Some(admission.attached_at.is_some()),
+        };
+        match family_w30_step::standing(attachment) {
+            Standing::Direct => MemberRoute::Direct,
+            Standing::Reserved => MemberRoute::Reserved,
+            Standing::Attached => MemberRoute::Attached,
         }
     }
 
@@ -526,6 +541,17 @@ struct Member {
     heads: Heads,
 }
 
+impl Member {
+    /// What the directory keeps of a member that leaves. A keyed fork that no closure ended still spends its order.
+    fn retirement(&self, closure: Option<ForkClosure>) -> Retirement {
+        match (self.origin, closure) {
+            (Origin::Fork { source, kind, feed_key, admission: ForkAdmission { preparation: Preparation { key: Some(key), .. }, .. } }, None) =>
+                Retirement::DroppedFork { root: self.root, source, feed_key, key, filtered: matches!(kind, ForkKind::Filtered(_)) },
+            _ => Retirement::Member { root: self.root, birth: self.origin.birth(), closure },
+        }
+    }
+}
+
 /// Copying directory metadata cannot authorize operations on the original
 /// live engines. Only a paired family copy or authenticated recovery binds it.
 impl Clone for Member {
@@ -535,6 +561,20 @@ impl Clone for Member {
             ancestors: self.ancestors.clone(), heads: self.heads.clone(),
         }
     }
+}
+
+/// The histories of one family, whose engines share the erase ledger of `owner` and are each given once.
+fn member_histories(
+    owner: &MemoryDatabase, group: &[&MemoryDatabase],
+) -> Result<BTreeMap<rtdb_value::coord::DatabaseId, Arc<super::purge::MemberHistory>>, Anomaly> {
+    let mut histories = BTreeMap::new();
+    for db in group {
+        let member = db.member.as_ref().ok_or_else(super::snapshot::invalid)?;
+        if !Arc::ptr_eq(&db.erasures, &owner.erasures)
+            || histories.insert(rtdb_value::coord::DatabaseId(db.id), member.snapshot_clone()).is_some()
+        { return Err(super::snapshot::invalid()); }
+    }
+    Ok(histories)
 }
 
 fn invalid(message: &'static str) -> Anomaly {
@@ -567,9 +607,9 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// An inherited purge can advance the suspended member. Only the exact
     /// head displaced by this decision can have given birth to the copy.
     pub fn matches_restore_source(&self, fence: FamilyCut, source: FamilyCut, copy: Option<Id>) -> bool {
-        source.database == fence.database
-            && (source == fence || (source.position > fence.position && source.time > fence.time))
-            && copy.is_none_or(|id| {
+        family_w30_step::displaces(
+            source.database == fence.database, source == fence, source.position > fence.position, source.time > fence.time,
+        ) && copy.is_none_or(|id| {
                 self.live_birth(id).or_else(|| self.retired_birth(id)) == Some(Birth::Kept(source))
             })
     }
@@ -616,8 +656,9 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Once the direct parent retires, list the child under each ancestor
     /// so a walk of the living family cannot miss the orphaned branch.
     pub fn listed_under(&self, child: Id, parent: Id) -> bool {
-        self.parent_cut(child).is_some_and(|source| source.database == parent
-            || (self.retired_member(source.database) && self.descends_from(child, parent)))
+        self.parent_cut(child).is_some_and(|source| family_w30_step::listed(
+            source.database == parent, self.retired_member(source.database), self.descends_from(child, parent),
+        ))
     }
 
     /// The greatest causal stamp of the current family. Never use it to release
@@ -668,28 +709,21 @@ impl<A: FamilyWriters> FamilySet<A> {
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
         let member = slot.remove();
-        let ordinary = Retirement::Member { root: member.root, birth: member.origin.birth(), closure };
-        let retirement = match member.origin {
-            Origin::Fork { admission, source, feed_key, kind } => {
-                if admission.attached_at.is_none() {
-                    self.reservations.remove(&(admission.preparation.deadline().0, id));
-                }
-                match (admission.preparation.key, closure) {
-                    (Some(key), None) => Retirement::DroppedFork {
-                        root: member.root, source, feed_key, key, filtered: matches!(kind, ForkKind::Filtered(_)),
-                    },
-                    _ => ordinary,
-                }
-            }
-            Origin::Root { .. } | Origin::Kept(_) => ordinary,
-        };
-        self.retired.insert(id, retirement);
         *revision = next;
+        self.retired.insert(id, member.retirement(closure));
+        self.leave_roster(id, &member);
+        true
+    }
+
+    /// Takes a retired member out of its family, and its timer with it where its attach was still open.
+    fn leave_roster(&mut self, id: Id, member: &Member) {
+        if let Origin::Fork { admission: ForkAdmission { preparation, attached_at: None }, .. } = member.origin {
+            self.reservations.remove(&(preparation.deadline().0, id));
+        }
         if let Some(roster) = self.roots.get_mut(&member.root) {
             roster.remove(&member.born);
             if roster.is_empty() { self.roots.remove(&member.root); }
         }
-        true
     }
 
     /// Only a live engine can release its own intake history.
@@ -715,25 +749,12 @@ impl<A: FamilyWriters> FamilySet<A> {
     ) -> Result<(Self, BTreeMap<Id, MemoryDatabase>), Anomaly> {
         use rtdb_value::coord::DatabaseId;
 
-        let mut groups = BTreeMap::<Id, Vec<&MemoryDatabase>>::new();
-        for database in members {
-            self.check_member(database)?;
-            if database.publication.is_journaled() { return Err(invalid("Copy the independent journal through its own opening")); }
-            let root = self.root(database.id).ok_or_else(super::snapshot::invalid)?;
-            groups.entry(root).or_default().push(database);
-        }
         let mut directory = self.clone();
         let mut copies = BTreeMap::new();
-        for (root, group) in groups {
+        for (root, group) in self.families_of(members)? {
             let owner = group.first().ok_or_else(super::snapshot::invalid)?;
-            let mut histories = BTreeMap::new();
-            for db in &group {
-                let member = db.member.as_ref().ok_or_else(super::snapshot::invalid)?;
-                if !Arc::ptr_eq(&db.erasures, &owner.erasures)
-                    || histories.insert(DatabaseId(db.id), member.snapshot_clone()).is_some()
-                { return Err(super::snapshot::invalid()); }
-            }
-            if self.roots.get(&root).is_none_or(|roster| histories.len() != roster.len()) {
+            let mut histories = member_histories(owner, &group)?;
+            if !family_w30_step::copies_roster(histories.len(), self.roots.get(&root).map(BTreeMap::len)) {
                 return Err(super::snapshot::invalid());
             }
             let detached = owner.erasures.lock().expect("memory erase ledger").detach_family(&histories)?;
@@ -747,6 +768,20 @@ impl<A: FamilyWriters> FamilySet<A> {
             image::link_births(&family.lock().expect("detached family ledger"), &mut copies)?;
         }
         Ok((directory, copies))
+    }
+
+    /// The live engines to copy, by the root of their family. An engine with a journal of its own has no family copy.
+    fn families_of<'a>(
+        &self, members: impl IntoIterator<Item = &'a MemoryDatabase>,
+    ) -> Result<BTreeMap<Id, Vec<&'a MemoryDatabase>>, Anomaly> {
+        let mut groups = BTreeMap::<Id, Vec<&MemoryDatabase>>::new();
+        for database in members {
+            self.check_member(database)?;
+            if database.publication.is_journaled() { return Err(invalid("Copy the independent journal through its own opening")); }
+            let root = self.root(database.id).ok_or_else(super::snapshot::invalid)?;
+            groups.entry(root).or_default().push(database);
+        }
+        Ok(groups)
     }
 
     fn bind(&mut self, db: &MemoryDatabase) -> Result<(), Anomaly> {
@@ -780,86 +815,118 @@ impl<A: FamilyWriters> FamilySet<A> {
         let born = retired.iter().filter(|(_, entry)| entry.0.is_some()).count();
         if !family_step::roster_fits(born as u64, members.len() as u64, epoch) { return Err(bad()); }
         let mut index = Self { epoch, ..Self::default() };
-        for (id, stored) in retired {
-            let entry = Retirement::load(id, stored).ok_or_else(bad)?;
-            if entry.retry_key().is_some_and(|key| index.orders.insert(key, id).is_some()) { return Err(bad()); }
-            if index.retired.insert(id, entry).is_some() { return Err(bad()); }
-        }
-        for root in index.retired.values().filter_map(|entry| entry.root()) {
-            if index.retired_unborn(root) { return Err(bad()); }
-            let revision = index.revisions.entry(root).or_default();
-            *revision = family_step::next_revision(*revision, epoch).ok_or_else(bad)?;
-        }
+        for (id, stored) in retired { index.reopen_retired(id, stored).ok_or_else(bad)?; }
+        index.count_revisions().ok_or_else(bad)?;
         let mut births = BTreeSet::new();
-        for (id, root, born, ancestry, heads, (feed_key, parent)) in members {
-            let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
-            let origin = match parent {
-                None if id == root => Origin::Root { feed_key },
-                None => return Err(bad()),
-                Some((database, position, time, fork)) => {
-                    if !ancestors.contains(&database) || (position == 0) != time.is_none()
-                        || heads.front().is_none_or(|(_, head)| *head <= position)
-                    { return Err(bad()); }
-                    let source = FamilyCut { database, position, time };
-                    match fork {
-                        None if feed_key.is_none() => Origin::Kept(source),
-                        None => return Err(bad()),
-                        Some((continues, selection, key, began_millis, attached_at)) => {
-                            let kind = match (continues, selection) {
-                                (true, Some(_)) => return Err(bad()),
-                                (true, None) => ForkKind::Continue,
-                                (false, None) => ForkKind::WholeBranch,
-                                (false, Some(digest)) => ForkKind::Filtered(digest),
-                            };
-                            let preparation = Preparation { key, began_millis };
-                            if !preparation.valid() || key.is_some_and(|k| index.orders.insert(k, id).is_some()) { return Err(bad()); }
-                            if let Some(at) = attached_at {
-                                if !preparation.allows_attach(rtdb_value::lapse::WitnessedLower::from_persisted_widened(at)) {
-                                    return Err(bad());
-                                }
-                            } else {
-                                index.reservations.insert((preparation.deadline().0, id));
-                            }
-                            let admission = ForkAdmission { preparation, attached_at };
-                            Origin::Fork { source, kind, admission, feed_key }
-                        }
-                    }
-                }
-            };
-            if !family_step::birth_slot(born, epoch, births.insert(born)) || !index.fresh(id)
-                || !family_step::ancestry_shape(
-                    ancestors.len(), ancestry.len(), ancestors.contains(&id), id == root, ancestors.contains(&root),
-                )
-                || heads.is_empty() || heads.iter().any(|&(at, _)| !family_step::observed_at(born, at, epoch))
-                || !heads.iter().is_sorted_by(|a, b| family_step::increasing_heads(a.0, a.1, b.0, b.1))
-            {
-                return Err(bad());
-            }
-            index.roots.entry(root).or_default().insert(born, id);
-            index.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
+        for stored in members {
+            let first = births.insert(stored.2);
+            index.reopen_member(stored, first).ok_or_else(bad)?;
         }
-        for (&id, entry) in &index.retired {
-            if let Some(source) = entry.birth().and_then(Birth::parent_cut) {
-                let parent = source.database;
-                if parent == id || index.root(parent).or_else(|| index.retired_root(parent)) != entry.root()
-                    || index.route(parent) == Some(MemberRoute::Reserved)
-                    || index.retired.get(&parent).and_then(|prior| prior.closure()).is_some()
-                { return Err(bad()); }
-            }
-        }
-        for member in index.members.values() {
-            if member.ancestors.iter().any(|id| {
-                !index.members.contains_key(id) && (index.retired_root(*id) != Some(member.root)
-                    || index.retired.get(id).and_then(|prior| prior.closure()).is_some())
-            }) { return Err(bad()); }
-            if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
-                !parent.origin.route().published() || !family_step::live_ancestor(
-                    parent.root == member.root, parent.born, member.born, parent.ancestors.is_subset(&member.ancestors),
-                )
-            }) { return Err(bad()); }
-        }
+        if !index.is_whole() { return Err(bad()); }
         Ok(index)
     }
+
+    /// Takes one stored retirement. Its identity and its fork order are each spent once.
+    fn reopen_retired(&mut self, id: Id, stored: StoredRetirement) -> Option<()> {
+        let entry = Retirement::load(id, stored)?;
+        if entry.retry_key().is_some_and(|key| self.orders.insert(key, id).is_some()) { return None; }
+        self.retired.insert(id, entry).is_none().then_some(())
+    }
+
+    /// `alone` says that no other member was born at the same epoch.
+    fn reopen_member(&mut self, (id, root, born, ancestry, heads, origin): StoredMember, alone: bool) -> Option<()> {
+        if !family_step::birth_slot(born, self.epoch, alone) || !self.fresh(id) { return None; }
+        let ancestors = reopen_ancestors(id, root, &ancestry)?;
+        let first = reopen_heads(born, self.epoch, &heads)?;
+        let origin = self.reopen_origin(id, root, &ancestors, first, origin)?;
+        self.roots.entry(root).or_default().insert(born, id);
+        self.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
+        Some(())
+    }
+
+    /// Each retired member advanced the revision of its root once.
+    fn count_revisions(&mut self) -> Option<()> {
+        let roots: Vec<Id> = self.retired.values().filter_map(|entry| entry.root()).collect();
+        for root in roots {
+            if self.retired_unborn(root) { return None; }
+            let revision = self.revisions.entry(root).or_default();
+            *revision = family_step::next_revision(*revision, self.epoch)?;
+        }
+        Some(())
+    }
+
+    /// `first` is the first head that the member still lists.
+    fn reopen_origin(
+        &mut self, id: Id, root: Id, ancestors: &BTreeSet<Id>, first: u64, (feed_key, parent): StoredOrigin<StoredFork>,
+    ) -> Option<Origin> {
+        let Some((database, position, time, fork)) = parent else {
+            return (id == root).then_some(Origin::Root { feed_key });
+        };
+        if !ancestors.contains(&database) || !family_w30_step::cut_is_whole(position, time.is_some()) || first <= position { return None; }
+        let source = FamilyCut { database, position, time };
+        let Some(fork) = fork else { return feed_key.is_none().then_some(Origin::Kept(source)); };
+        let (kind, admission) = self.reopen_fork(id, fork)?;
+        Some(Origin::Fork { source, kind, admission, feed_key })
+    }
+
+    /// Spends the order of a stored fork again, and arms its timer while its attach is open.
+    fn reopen_fork(&mut self, id: Id, (continues, selection, key, began_millis, attached_at): StoredFork) -> Option<(ForkKind, ForkAdmission)> {
+        let kind = match (family_w30_step::shape(continues, selection.is_some())?, selection) {
+            (Shape::Continue, _) => ForkKind::Continue,
+            (Shape::Whole, _) => ForkKind::WholeBranch,
+            (Shape::Filtered, selection) => ForkKind::Filtered(selection?),
+        };
+        let preparation = Preparation { key, began_millis };
+        if !preparation.valid() || key.is_some_and(|k| self.orders.insert(k, id).is_some()) { return None; }
+        match attached_at {
+            Some(at) => preparation.allows_attach(rtdb_value::lapse::WitnessedLower::from_persisted_widened(at)).then_some(())?,
+            None => { self.reservations.insert((preparation.deadline().0, id)); }
+        }
+        Some((kind, ForkAdmission { preparation, attached_at }))
+    }
+
+    fn closed(&self, id: Id) -> bool { self.retired.get(&id).and_then(|prior| prior.closure()).is_some() }
+
+    /// Whether every parent and ancestor that the directory names is one that it can account for.
+    fn is_whole(&self) -> bool {
+        self.retired.iter().all(|(&id, entry)| self.bore_retired(id, *entry))
+            && self.members.values().all(|member| self.accounts_for(member))
+    }
+
+    /// Whether the parent that a retired birth names can have borne it.
+    fn bore_retired(&self, id: Id, entry: Retirement) -> bool {
+        entry.birth().and_then(Birth::parent_cut).is_none_or(|FamilyCut { database: parent, .. }| family_w30_step::bore(
+            parent == id, self.root(parent).or_else(|| self.retired_root(parent)) == entry.root(),
+            self.route(parent) == Some(MemberRoute::Reserved), self.closed(parent),
+        ))
+    }
+
+    /// Whether every ancestor of a live member is one that this directory knows, and each live one stands above it.
+    fn accounts_for(&self, member: &Member) -> bool {
+        member.ancestors.iter().all(|&id| family_w30_step::known_ancestor(
+            self.members.contains_key(&id), self.retired_root(id) == Some(member.root), self.closed(id),
+        )) && member.ancestors.iter().filter_map(|id| self.members.get(id)).all(|parent| {
+            parent.origin.route().published() && family_step::live_ancestor(
+                parent.root == member.root, parent.born, member.born, parent.ancestors.is_subset(&member.ancestors),
+            )
+        })
+    }
+}
+
+/// The ancestors of a stored member, each listed once.
+fn reopen_ancestors(id: Id, root: Id, ancestry: &[Id]) -> Option<BTreeSet<Id>> {
+    let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
+    family_step::ancestry_shape(
+        ancestors.len(), ancestry.len(), ancestors.contains(&id), id == root, ancestors.contains(&root),
+    ).then_some(ancestors)
+}
+
+/// The first head of a stored member, whose heads rise from its birth on.
+fn reopen_heads(born: u64, epoch: u64, heads: &Heads) -> Option<u64> {
+    let &(_, first) = heads.front()?;
+    let rises = heads.iter().all(|&(at, _)| family_step::observed_at(born, at, epoch))
+        && heads.iter().is_sorted_by(|a, b| family_step::increasing_heads(a.0, a.1, b.0, b.1));
+    rises.then_some(first)
 }
 
 impl<A: FamilyWriters> Turn<'_, A> {
@@ -1080,82 +1147,173 @@ impl<A: FamilyWriters> FamilySet<A> {
         &self, root: &MemoryDatabase, request: SubjectRequest<'_>,
         admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
     ) -> Result<FamilyPage, ScanError<E>> {
-        use ScanError::{Database, InvalidCursor, Member};
         let SubjectRequest { routes, subject, scope, after, grant, member_bytes, cursor_bytes } = request;
-        let (visits, rows_scanned, limit) = (grant.visits(), grant.rows(), grant.hits());
-        let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
-            .ok_or_else(|| Database(invalid("The database is not a family root")))?;
-        if !family_step::scan_budget(visits, rows_scanned, member_bytes, limit) {
-            return Err(Database(invalid("Empty family scan budget")));
-        }
-        let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| InvalidCursor)?;
-        let context: [u8; 32] = Sha256::digest(binding).into();
-        let sealer = TokenSealer::new(root.id);
-        let revision = self.revisions.get(&root.id).copied().unwrap_or_default();
-        let (intake, mut current, mut position) = if let Some(after) = after {
-            if after.len() > cursor_bytes { return Err(InvalidCursor); }
-            let bytes = sealer.open::<SubjectCursor>(0, &root.key, after).map_err(|_| InvalidCursor)?;
-            let (header, position) = SubjectCursor::read_body(bytes.as_slice())?;
-            let issued = u64::from_le_bytes(header.revision);
-            let intake = u64::from_le_bytes(header.intake);
-            let current = u64::from_le_bytes(header.member);
-            match family_step::resume_scan(header.context == context, issued, revision, intake, self.epoch, current, position.is_some()) {
-                Resume::Invalid => return Err(InvalidCursor),
-                Resume::Retired => return Err(ScanError::Retired(root.id)),
-                Resume::Admit => (intake, current, position),
-            }
-        } else { (self.epoch, 0, None) };
-        self.check_member(root).map_err(Database)?;
-        let mut hits = Vec::new();
-        let mut remaining = visits;
-        let allowance = rows_scanned;
-        let mut rows = allowance;
-        let drained = loop {
-            let Some(funded) = std::num::NonZeroU32::new(rows) else { break false };
-            let lower = if position.is_some() { Included(current) } else { Excluded(current) };
-            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break position.is_none() };
-            let ceiling = self.head_at(id, intake).ok_or(ScanError::Retired(id))?;
-            let database = admit(id, ceiling).map_err(Member)?;
-            if database.id != id { return Err(Database(invalid("Family read selected another database"))); }
-            self.check_member(database).map_err(Database)?;
-            let prior = position.take().filter(|_| current == born);
-            let SubjectPage { ceiling: actual, hits: found, next, custody_edep: cover, rows_scanned: scanned } = database
-                .family_subject_member_page(routes, subject, Some(ceiling), limit, prior.clone(), scope, member_bytes, funded)
-                .await.map_err(|error| {
-                    *observed = (*observed).max(error.cover);
-                    Database(error.reason)
-                })?;
-            *observed = (*observed).max(cover);
-            let reply = Reply {
-                of_member: database.id == id, ceiling: actual,
-                hits: found.len(), hits_fit: found.iter().all(|hit| {
-                    hit.member_database_id.0 == id && routes.admits_place(&hit.place)
-                }),
-                next: if next.is_none() { Next::End } else if next == prior { Next::Stuck } else { Next::Further },
-            };
-            if !routed(reply, Some(ceiling), scanned, rows, effective_limit(limit)) {
-                return Err(Database(invalid("Family page did not answer the selected member")));
-            }
-            rows = rows_left(rows, scanned).ok_or_else(|| Database(invalid("Exceeded the family scan allowance")))?;
-            current = born;
-            position = next;
-            hits = found;
-            match family_step::after_visit(remaining, hits.len(), position.is_some()) {
-                ScanStep::Resume => break false,
-                ScanStep::CheckRoster(left) => {
-                    remaining = left;
-                    break roster.range((Excluded(current), Included(intake))).next().is_none();
-                }
-                ScanStep::Visit(left) => remaining = left,
-            }
+        let roster = self.scanned_roster(root.id, grant, member_bytes).map_err(ScanError::Database)?;
+        let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| ScanError::InvalidCursor)?;
+        let seal = CursorSeal {
+            sealer: TokenSealer::new(root.id), key: &root.key, context: Sha256::digest(binding).into(),
+            revision: self.revisions.get(&root.id).copied().unwrap_or_default(), cursor_bytes,
         };
-        let next = if !completes(drained, remaining, rows) {
-            let body = SubjectCursor::write_body(context, revision, intake, current, &position)?;
-            let bytes = sealer.seal::<SubjectCursor>(0, &root.key, &body).map_err(Database)?.into_bytes();
-            if bytes.len() > cursor_bytes { return Err(Database(invalid("Family cursor exceeds its budget"))); }
-            Some(bytes)
-        } else { None };
-        Ok(FamilyPage { rows_scanned: allowance - rows, hits, next, custody_edep: *observed })
+        let read = MemberRead { routes, subject, scope, limit: grant.hits(), member_bytes };
+        let place = match after {
+            Some(after) => seal.resume(root.id, self.epoch, after)?,
+            None => ScanPlace { intake: self.epoch, current: 0, position: None },
+        };
+        self.check_member(root).map_err(ScanError::Database)?;
+        let mut scan = FamilyScan { place, visits: grant.visits(), rows: grant.rows(), hits: Vec::new() };
+        let drained = loop {
+            if let Some(drained) = self.visit_member(&read, roster, &mut scan, admit, observed).await? { break drained; }
+        };
+        let next = if completes(drained, scan.visits, scan.rows) { None } else { Some(seal.seal(&scan.place)?) };
+        Ok(FamilyPage { rows_scanned: grant.rows() - scan.rows, hits: scan.hits, next, custody_edep: *observed })
+    }
+
+    /// The members of a family by birth, for a scan that its grant funds.
+    fn scanned_roster(&self, root: Id, grant: SubjectGrant, member_bytes: usize) -> Result<&BTreeMap<u64, Id>, Anomaly> {
+        let roster = self.roots.get(&root).filter(|_| self.root(root) == Some(root))
+            .ok_or_else(|| invalid("The database is not a family root"))?;
+        if !family_step::scan_budget(grant.visits(), grant.rows(), member_bytes, grant.hits()) {
+            return Err(invalid("Empty family scan budget"));
+        }
+        Ok(roster)
+    }
+
+    /// Reads one page of the next member. The answer says whether the scan ends here, and then whether it drained the family.
+    async fn visit_member<'a, E>(
+        &self, read: &MemberRead<'_>, roster: &BTreeMap<u64, Id>, scan: &mut FamilyScan,
+        admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
+    ) -> Result<Option<bool>, ScanError<E>> {
+        let Some(funded) = std::num::NonZeroU32::new(scan.rows) else { return Ok(Some(false)) };
+        let Some((born, id)) = scan.place.next_in(roster) else { return Ok(Some(scan.place.position.is_none())) };
+        let ceiling = self.head_at(id, scan.place.intake).ok_or(ScanError::Retired(id))?;
+        let database = admit(id, ceiling).map_err(ScanError::Member)?;
+        if database.id != id { return Err(ScanError::Database(invalid("Family read selected another database"))); }
+        self.check_member(database).map_err(ScanError::Database)?;
+        let prior = scan.place.advance(born);
+        let page = read.page(database, ceiling, prior, funded, observed).await.map_err(ScanError::Database)?;
+        scan.rows = rows_left(scan.rows, page.rows_scanned)
+            .ok_or_else(|| ScanError::Database(invalid("Exceeded the family scan allowance")))?;
+        scan.place.position = page.next;
+        scan.hits = page.hits;
+        Ok(scan.settle(roster))
+    }
+}
+
+/// What a scan asks of every member that it visits.
+struct MemberRead<'r> {
+    routes: &'r Predicate,
+    subject: [u8; 32],
+    scope: &'r ReaderScope,
+    limit: u32,
+    member_bytes: usize,
+}
+
+impl MemberRead<'_> {
+    /// One page of a member that answers exactly this read. Its custody bound counts even if the read fails.
+    async fn page(
+        &self, database: &MemoryDatabase, ceiling: u64, prior: Option<MemberSubjectPosition>, funded: std::num::NonZeroU32,
+        observed: &mut Option<u64>,
+    ) -> Result<SubjectPage, Anomaly> {
+        let page = database
+            .family_subject_member_page(self.routes, self.subject, Some(ceiling), self.limit, prior.clone(), self.scope, self.member_bytes, funded)
+            .await.map_err(|error| {
+                *observed = (*observed).max(error.cover);
+                error.reason
+            })?;
+        *observed = (*observed).max(page.custody_edep);
+        if !routed(self.reply(database.id, &page, &prior), Some(ceiling), page.rows_scanned, funded.get(), effective_limit(self.limit)) {
+            return Err(invalid("Family page did not answer the selected member"));
+        }
+        Ok(page)
+    }
+
+    /// The caller selected the member by the identity of the database that it reads.
+    fn reply(&self, id: Id, page: &SubjectPage, prior: &Option<MemberSubjectPosition>) -> Reply {
+        Reply {
+            of_member: true, ceiling: page.ceiling,
+            hits: page.hits.len(), hits_fit: page.hits.iter().all(|hit| {
+                hit.member_database_id.0 == id && self.routes.admits_place(&hit.place)
+            }),
+            next: if page.next.is_none() { Next::End } else if page.next == *prior { Next::Stuck } else { Next::Further },
+        }
+    }
+}
+
+/// The epoch that a scan keeps over all of its pages, and the member and position that it stands at.
+struct ScanPlace {
+    intake: u64,
+    current: u64,
+    position: Option<MemberSubjectPosition>,
+}
+
+impl ScanPlace {
+    /// The next member born no later than the scan. A position stays with its own member.
+    fn next_in(&self, roster: &BTreeMap<u64, Id>) -> Option<(u64, Id)> {
+        let lower = if self.position.is_some() { Included(self.current) } else { Excluded(self.current) };
+        roster.range((lower, Included(self.intake))).next().map(|(&born, &id)| (born, id))
+    }
+
+    /// Moves to the member born at `born`, and gives the position back if the scan already stood there.
+    fn advance(&mut self, born: u64) -> Option<MemberSubjectPosition> {
+        let same = std::mem::replace(&mut self.current, born) == born;
+        self.position.take().filter(|_| same)
+    }
+}
+
+/// One scan under its grant, whose visits and rows only fall.
+struct FamilyScan {
+    place: ScanPlace,
+    visits: u32,
+    rows: u32,
+    hits: Vec<SubjectHit>,
+}
+
+impl FamilyScan {
+    /// Whether the scan ends after a visit, and then whether no member is left.
+    fn settle(&mut self, roster: &BTreeMap<u64, Id>) -> Option<bool> {
+        match family_step::after_visit(self.visits, self.hits.len(), self.place.position.is_some()) {
+            ScanStep::Resume => Some(false),
+            ScanStep::CheckRoster(left) => {
+                self.visits = left;
+                Some(self.place.next_in(roster).is_none())
+            }
+            ScanStep::Visit(left) => {
+                self.visits = left;
+                None
+            }
+        }
+    }
+}
+
+/// What binds a cursor: the request, the revision of the family and the key of its root.
+struct CursorSeal<'r> {
+    sealer: TokenSealer,
+    key: &'r [u8; 32],
+    context: [u8; 32],
+    revision: u64,
+    cursor_bytes: usize,
+}
+
+impl CursorSeal<'_> {
+    fn resume<E>(&self, root: Id, epoch: u64, after: &[u8]) -> Result<ScanPlace, ScanError<E>> {
+        if after.len() > self.cursor_bytes { return Err(ScanError::InvalidCursor); }
+        let bytes = self.sealer.open::<SubjectCursor>(0, self.key, after).map_err(|_| ScanError::InvalidCursor)?;
+        let (header, position) = SubjectCursor::read_body(bytes.as_slice())?;
+        let issued = u64::from_le_bytes(header.revision);
+        let intake = u64::from_le_bytes(header.intake);
+        let current = u64::from_le_bytes(header.member);
+        match family_step::resume_scan(header.context == self.context, issued, self.revision, intake, epoch, current, position.is_some()) {
+            Resume::Invalid => Err(ScanError::InvalidCursor),
+            Resume::Retired => Err(ScanError::Retired(root)),
+            Resume::Admit => Ok(ScanPlace { intake, current, position }),
+        }
+    }
+
+    fn seal<E>(&self, place: &ScanPlace) -> Result<Vec<u8>, ScanError<E>> {
+        let body = SubjectCursor::write_body(self.context, self.revision, place.intake, place.current, &place.position)?;
+        let bytes = self.sealer.seal::<SubjectCursor>(0, self.key, &body).map_err(ScanError::Database)?.into_bytes();
+        if bytes.len() > self.cursor_bytes { return Err(ScanError::Database(invalid("Family cursor exceeds its budget"))); }
+        Ok(bytes)
     }
 }
 

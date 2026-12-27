@@ -75,6 +75,8 @@ pub mod judge_step;
 mod decision_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judge_w30_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -593,7 +595,7 @@ fn required_sum(before: i64, delta: i64, min: i64, max: i64, mutation: usize) ->
 }
 
 fn has_invalid_unit_len(units: &BTreeSet<Vec<u8>>) -> bool {
-    units.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES)
+    units.iter().any(|unit| judge_w30_step::misses_unit_length(unit.len(), crate::model::MAX_KEY_BYTES))
 }
 
 /// An add's checks against its table: an `Int64` column, ordered bounds, and an expiry only in a table with a lifetime.
@@ -1710,7 +1712,7 @@ fn bind_carrier(
         self, AttachmentTable, BindingIntent, BindingRefusal, CarrierBindingVerdict, LineageAttach, PointWrite,
     };
     let invalid = || Refusal::InvalidMutation { mutation };
-    if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
+    if !judge_w30_step::bindings_admitted(bindings.len(), crate::model::MAX_ROW_UNITS) { return Err(invalid()); }
     let table = binding::table();
     if overlay.view.definition(&table)?.is_none_or(|defined| defined.def != binding::definition())
         || overlay.label_column(&table) != Some(crate::model::PLACE)
@@ -1721,7 +1723,7 @@ fn bind_carrier(
     let binding_time = overlay.view.view.binding_time();
     let attachments = binding::attachment_table();
     for (binding_ref_index, binding) in bindings.iter().enumerate() {
-        if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
+        if !judge_w29_step::place_fits(binding.place.len(), crate::model::MAX_KEY_BYTES) {
             return Err(invalid());
         }
         if let BindingIntent::Propose(unit) = binding.intent
@@ -1773,11 +1775,14 @@ fn bind_carrier(
                     _ => None,
                 }).map_or_else(|| overlay.stored(&attachments, &key), Ok)?;
                 if let Some(row) = &row {
-                    if binding::stored_unit(std::slice::from_ref(row), overlay.view.time, None)
-                        .map_err(|_| Refusal::EvidenceUnavailable)? != Some(unit)
-                        || row.columns.get(binding::SUBJECT) != Some(&Value::Binary(binding.subject.to_vec()))
-                        || !matches!(row.columns.get(binding::DESCENDANT), Some(Value::Binary(id)) if id.len() == 16)
-                    {
+                    let same_unit = binding::stored_unit(std::slice::from_ref(row), overlay.view.time, None)
+                        .map_err(|_| Refusal::EvidenceUnavailable)? == Some(unit);
+                    let same_subject = row.columns.get(binding::SUBJECT) == Some(&Value::Binary(binding.subject.to_vec()));
+                    let descendant = match row.columns.get(binding::DESCENDANT) {
+                        Some(Value::Binary(id)) => Some(id.len()),
+                        _ => None,
+                    };
+                    if !judge_w30_step::attachment_agrees(same_unit, same_subject, descendant) {
                         return Err(invalid());
                     }
                 }

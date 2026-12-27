@@ -1528,7 +1528,7 @@ impl Forks<'_> {
         let through = base.value.recorded();
         let cold = ColdImage::of_cold_head(&base.value).ok_or_else(invalid_restore)?.decode()?;
         let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
-        let mut sections = marker.entry(cover.clone())?;
+        let sections = marker.entry(cover.clone())?;
         let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through)?;
         let recovered = attempt.recover(at, gate.as_deref()).await?;
         let (masking, pending_frame, accepted) = if let Some((attempt::ClosedSegment { segment, .. }, page)) = &recovered {
@@ -1537,35 +1537,7 @@ impl Forks<'_> {
             self.drop_parked_restore_segment(log, base).await?;
             (page.records.first().ok_or_else(invalid_restore)?.1.masking, None, accepted)
         } else {
-            let successor = WriterEpoch(scope.successor_epoch);
-            let first = self.database.prepare_birth_append(&cold, parked.is_none()).await?;
-            let stream = self.database.require_prefix()?.stream;
-            self.drop_parked_restore_segment(log, base).await?;
-            let segment = attempt.reserve(at).await?;
-            let frame_log = self.restore_frame_log(log, &segment, successor);
-            let frame = if let Some(first) = first {
-                let mut stored_census = None;
-                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
-                    let mut qualified = sections.sections().to_vec();
-                    if let Some(admission) = self.database.durable_transactions()?.head().meta.inherited_birth_admission()? {
-                        qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
-                    }
-                    if let Some(birth) = self.database.persist_birth_census(epoch, at).await? {
-                        qualified.push(birth.section.clone());
-                        stored_census = Some(birth);
-                    }
-                    sections = rtdb_history::Entry::new(qualified)?;
-                }
-                let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
-                let frame = frame_log.encode_genesis(at, stream, &mut entry, &first).await?;
-                if let Some(birth) = &stored_census {
-                    self.database.claim_birth_census(at, birth).await?;
-                }
-                frame
-            } else {
-                let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
-                self.seal_restore_entry(&frame_log, at, &mut entry).await?
-            };
+            let frame = self.fresh_stamp_frame(log, attempt, base, &placed, (&cold, parked.is_none()), sections).await?;
             (frame.record.masking, Some(frame.record), frame.accepted)
         };
         let DecodedEntry { entry, charge, digest, .. } = self.database.db_log.decode_charged(at, &accepted)?;
@@ -1577,6 +1549,45 @@ impl Forks<'_> {
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
         let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, cut, time, accepted, digest });
         handed(recovered, pending_frame, at, gate, prepared)
+    }
+
+    /// Seals the record of a stamp over `cold` into the segment that `attempt` reserves. A database without a root of its own, which
+    /// is `unwritten`, takes its birth in the same record.
+    async fn fresh_stamp_frame(
+        &mut self, log: &DatabaseLog, attempt: &mut RestoreAttempt<'_>, base: &Versioned<Head>, placed: &Placed,
+        (cold, unwritten): (&ColdRoot, bool), sections: rtdb_history::Entry,
+    ) -> Result<rtdb_log::segment_log::PreparedFrame> {
+        let (epoch, at, successor) = (placed.epoch, placed.at, WriterEpoch(placed.scope.successor_epoch));
+        let first = self.database.prepare_birth_append(cold, unwritten).await?;
+        let stream = self.database.require_prefix()?.stream;
+        self.drop_parked_restore_segment(log, base).await?;
+        let segment = attempt.reserve(at).await?;
+        let frame_log = self.restore_frame_log(log, &segment, successor);
+        let Some(first) = first else {
+            let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
+            return self.seal_restore_entry(&frame_log, at, &mut entry).await;
+        };
+        let (sections, stored_census) = self.stamped_birth_sections(&first, sections, epoch, at).await?;
+        let mut entry = RecordSections::plain(sections)?.into_beacon(successor);
+        let frame = frame_log.encode_genesis(at, stream, &mut entry, &first).await?;
+        if let Some(birth) = &stored_census {
+            self.database.claim_birth_census(at, birth).await?;
+        }
+        Ok(frame)
+    }
+
+    /// The `sections` of a stamp that is the first record of its database. A fork also names its admission and its birth census.
+    async fn stamped_birth_sections(
+        &mut self, first: &rtdb_tx::log_entry::GenesisAppend, sections: rtdb_history::Entry, epoch: AppendAuthority, at: Lsn,
+    ) -> Result<(rtdb_history::Entry, Option<super::StoredBirthCensus>)> {
+        if !matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) { return Ok((sections, None)); }
+        let mut qualified = sections.sections().to_vec();
+        if let Some(admission) = self.database.durable_transactions()?.head().meta.inherited_birth_admission()? {
+            qualified.push(rtdb_value::schema::Framed::encode(&admission)?);
+        }
+        let stored_census = self.database.persist_birth_census(epoch, at).await?;
+        qualified.extend(stored_census.as_ref().map(|birth| birth.section.clone()));
+        Ok((rtdb_history::Entry::new(qualified)?, stored_census))
     }
 
     /// The chain that a stamp goes on from: that of the published root, else that of the imported birth, else a new one.
@@ -1655,6 +1666,30 @@ impl Forks<'_> {
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
+        let Some((index, pre_roots, rewind)) = self.deadlines_to_restore(log, base, position, cap, restore_at).await? else {
+            return Ok(None);
+        };
+        let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
+        let keys = head.snapshot().lineage_keys();
+        let index = index.with_lineage(keys);
+        let taken = self.database.places_consumed_at(&index, pre_roots, restored_cut).await?;
+        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind, taken, keys).await?;
+        if let Some(reporter) = &self.database.options.due_reporter {
+            for timer in &restored.armed {
+                reporter.arm_row_deadline(self.database.options.database, timer).await?;
+            }
+            self.record_refired(reporter.as_ref(), &restored).await?;
+        }
+        self.arm_restored_expiry(index, pre_roots, restored.roots, restored_cut, restore_at).await
+    }
+
+    /// What [`Self::stage_restored_row_deadlines`] starts from, or `None` where the database has no deadline to restore: the
+    /// index, the roots that `base` names and what the restore returns them to.
+    async fn deadlines_to_restore<'s>(
+        &'s self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
+    ) -> Result<Option<(
+        rtdb_row_deadlines::RowDeadlineIndex<'s>, rtdb_log::deadline::RowDeadlineRoots, rtdb_row_deadlines::RestoredDeadlines,
+    )>> {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 
@@ -1666,28 +1701,35 @@ impl Forks<'_> {
         let Some(rewind) = self.restored_deadlines(Version(position), cap, Version(restore_at), witnessed_upper).await? else {
             return Ok(None);
         };
-        let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
+        let head = self.database.require_prefix()?.transactions.head();
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, log.db.cell.as_str(), Db(log.database()));
         if plan_step::restore_deadlines_empty(
             pre_roots == RowDeadlineRoots::default(),
             rewind.folded.rows.is_empty(),
-            super::expiry::has_expiry_indexes(head, restored_cut),
+            super::expiry::has_expiry_indexes(head, rewind.cut),
         ) {
             return Ok(None);
         }
-        let keys = head.snapshot().lineage_keys();
-        let index = index.with_lineage(keys);
-        let taken = self.database.places_consumed_at(&index, pre_roots, restored_cut).await?;
-        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind, taken, keys).await?;
-        if let Some(reporter) = &self.database.options.due_reporter {
-            for timer in &restored.armed {
-                reporter.arm_row_deadline(self.database.options.database, timer).await?;
-            }
-            for fired in &restored.refired {
-                reporter.record_fired_row_deadline(self.database.options.database, fired).await?;
-            }
+        Ok(Some((index, pre_roots, rewind)))
+    }
+
+    /// Records the fires that a parked restore brings back.
+    async fn record_refired(
+        &self, reporter: &dyn crate::due::DueReporter, restored: &super::writer::row_deadlines::RestoredRoots,
+    ) -> Result<()> {
+        for fired in &restored.refired {
+            reporter.record_fired_row_deadline(self.database.options.database, fired).await?;
         }
-        let next = restored.roots;
+        Ok(())
+    }
+
+    /// Seeds the automatic expiry of the restored cut over the roots `next`, and arms the conversions and the first row expiry that
+    /// the result owes. Answers the step from `pre_roots`.
+    async fn arm_restored_expiry(
+        &self, index: rtdb_row_deadlines::RowDeadlineIndex<'_>, pre_roots: rtdb_log::deadline::RowDeadlineRoots,
+        next: rtdb_log::deadline::RowDeadlineRoots, restored_cut: rtdb_value::coord::TimedCut, restore_at: u64,
+    ) -> Result<Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>> {
+        let head = self.database.require_prefix()?.transactions.head();
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
             for (enrollment, generation) in index.reaction_conversions_due(next).await? {

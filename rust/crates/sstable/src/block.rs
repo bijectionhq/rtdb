@@ -6,36 +6,34 @@ use sha2::{Digest, Sha256};
 
 use crate::{verify_checksum, Result, SstError, DIGEST_SIZE};
 
+mod block_step;
+
 pub const BLOCK_SIZE: usize = 4096;
 pub const RESTART_INTERVAL: usize = 16;
 
 // All three lengths are bounded by the block size, so canonical unsigned
 // LEB128 takes at most two bytes per field.
-fn varint_size(n: usize) -> usize {
-    1 + usize::from(n >= 128)
-}
-
 fn put_length(out: &mut Vec<u8>, n: usize) {
-    if n < 128 {
-        out.push(n as u8);
-    } else {
-        out.push((n as u8) | 0x80);
-        out.push((n >> 7) as u8);
-    }
+    let (low, high) = block_step::length_bytes(n);
+    out.push(low);
+    out.extend(high);
 }
 
 fn read_length(input: &mut &[u8]) -> Result<usize> {
     let (&low, rest) = input.split_first().ok_or(SstError::InvalidBlock)?;
-    if low < 128 {
+    if let Some(length) = block_step::short_length(low) {
         *input = rest;
-        return Ok(usize::from(low));
+        return Ok(length);
     }
     let (&high, rest) = rest.split_first().ok_or(SstError::InvalidBlock)?;
-    if !(1..128).contains(&high) {
-        return Err(SstError::InvalidBlock);
-    }
+    let length = block_step::long_length(low, high).ok_or(SstError::InvalidBlock)?;
     *input = rest;
-    Ok(usize::from(low & 0x7f) | (usize::from(high) << 7))
+    Ok(length)
+}
+
+/// How many leading bytes `key` has in common with the key before it.
+fn shared_prefix(key: &[u8], previous: &[u8]) -> usize {
+    key.iter().zip(previous).take_while(|(a, b)| a == b).count()
 }
 
 /// Accumulates one block. Failed additions leave the previous entries intact.
@@ -66,35 +64,32 @@ impl BlockBuilder {
 
     /// Includes the restart offsets, their count and the SHA-256 trailer.
     pub fn encoded_len(&self) -> usize {
-        self.data.len() + (self.restarts.len() + 1) * 4 + DIGEST_SIZE
+        block_step::sealed_size(self.data.len(), self.restarts.len(), DIGEST_SIZE)
     }
 
     pub fn add(&mut self, key: &[u8], value: &[u8]) -> Result<()> {
-        if !self.is_empty() && key <= self.last_key.as_slice() {
+        if !block_step::follows(self.is_empty(), key > self.last_key.as_slice()) {
             return Err(SstError::KeyOrder);
         }
         if key.len() > BLOCK_SIZE || value.len() > BLOCK_SIZE {
             return Err(SstError::BlockFull);
         }
-        let restart = self.count.is_multiple_of(RESTART_INTERVAL);
-        let shared = if restart {
-            0
-        } else {
-            key.iter()
-                .zip(&self.last_key)
-                .take_while(|(a, b)| a == b)
-                .count()
-        };
+        let restart = block_step::starts_run(self.count, RESTART_INTERVAL);
+        let shared = if restart { 0 } else { shared_prefix(key, &self.last_key) };
         let suffix = key.get(shared..).ok_or(SstError::InvalidBlock)?;
-        let header = varint_size(shared) + varint_size(suffix.len()) + varint_size(value.len());
-        let added = 4 * usize::from(restart) + header + suffix.len() + value.len();
-        if self.encoded_len() + added > BLOCK_SIZE {
+        let header = [shared, suffix.len(), value.len()].map(block_step::length_size).iter().sum();
+        let added = block_step::added_bytes(restart, header, suffix.len(), value.len());
+        if !block_step::entry_fits(self.encoded_len(), added, BLOCK_SIZE) {
             return Err(SstError::BlockFull);
         }
-
         if restart {
             self.restarts.push(self.data.len() as u32);
         }
+        self.append(shared, suffix, value);
+        Ok(())
+    }
+
+    fn append(&mut self, shared: usize, suffix: &[u8], value: &[u8]) {
         put_length(&mut self.data, shared);
         put_length(&mut self.data, suffix.len());
         put_length(&mut self.data, value.len());
@@ -103,7 +98,6 @@ impl BlockBuilder {
         self.last_key.truncate(shared);
         self.last_key.extend_from_slice(suffix);
         self.count += 1;
-        Ok(())
     }
 
     pub fn finish(mut self) -> Vec<u8> {
@@ -164,26 +158,11 @@ impl<'a> BlockReader<'a> {
         let (body, count) = verify_checksum(bytes)?
             .split_last_chunk::<4>()
             .ok_or(SstError::InvalidBlock)?;
-        let restart_count = u32::from_le_bytes(*count) as usize;
-        if restart_count > body.len() / 4 {
-            return Err(SstError::InvalidBlock);
-        }
-        let (data, directory) = body.split_at(body.len() - restart_count * 4);
+        let start = block_step::directory_start(body.len(), u32::from_le_bytes(*count) as usize)
+            .ok_or(SstError::InvalidBlock)?;
+        let (data, directory) = body.split_at(start);
         let (restarts, _) = directory.as_chunks::<4>();
-        let mut offsets = restarts.iter();
-        let mut cursor = Cursor::new(data);
-        while !cursor.rest.is_empty() {
-            if cursor.count.is_multiple_of(RESTART_INTERVAL) {
-                let offset = offsets.next().ok_or(SstError::InvalidBlock)?;
-                if u32::from_le_bytes(*offset) as usize != data.len() - cursor.rest.len() {
-                    return Err(SstError::InvalidBlock);
-                }
-            }
-            let _ = cursor.advance()?;
-        }
-        if offsets.next().is_some() {
-            return Err(SstError::InvalidBlock);
-        }
+        let cursor = walk(data, restarts)?;
         Ok((
             Self {
                 data,
@@ -221,19 +200,17 @@ impl<'a> BlockReader<'a> {
     // Find the last restart at or below the target. Each probe reads a full
     // borrowed key, independent of the preceding compression chain.
     pub(crate) fn seek(&self, target: &[u8]) -> Result<Cursor<'a>> {
-        let mut lo = 0;
-        let mut hi = self.restarts.len();
+        let (mut lo, mut hi) = (0, self.restarts.len());
         let mut start = self.data;
         while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+            let mid = block_step::probe(lo, hi);
             let restart = self.restart(mid)?;
             let mut input = restart;
-            if read_entry(&mut input)?.suffix <= target {
+            let reaches = read_entry(&mut input)?.suffix <= target;
+            if reaches {
                 start = restart;
-                lo = mid + 1;
-            } else {
-                hi = mid;
             }
+            (lo, hi) = block_step::narrowed(lo, hi, mid, reaches);
         }
         Ok(Cursor::new(start))
     }
@@ -253,6 +230,25 @@ impl<'a> BlockReader<'a> {
         }
         Ok(None)
     }
+}
+
+/// Reads every entry of a block. Its directory names the start of each run, in order, and nothing else.
+fn walk<'a>(data: &'a [u8], restarts: &[[u8; 4]]) -> Result<Cursor<'a>> {
+    let mut offsets = restarts.iter();
+    let mut cursor = Cursor::new(data);
+    while !cursor.rest.is_empty() {
+        if block_step::starts_run(cursor.count, RESTART_INTERVAL) {
+            let offset = u32::from_le_bytes(*offsets.next().ok_or(SstError::InvalidBlock)?) as usize;
+            if !block_step::restart_agrees(offset, data.len(), cursor.rest.len()) {
+                return Err(SstError::InvalidBlock);
+            }
+        }
+        let _ = cursor.advance()?;
+    }
+    if offsets.next().is_some() {
+        return Err(SstError::InvalidBlock);
+    }
+    Ok(cursor)
 }
 
 pub(crate) struct Cursor<'a> {
@@ -275,12 +271,10 @@ impl<'a> Cursor<'a> {
             return Ok(None);
         }
         let entry = read_entry(&mut self.rest)?;
-        if self.count.is_multiple_of(RESTART_INTERVAL) && entry.shared != 0 {
-            return Err(SstError::InvalidBlock);
-        }
         // Bytes before shared are identical, so only the tails determine order.
         let previous = self.key.get(entry.shared..).ok_or(SstError::InvalidBlock)?;
-        if self.count != 0 && entry.suffix <= previous {
+        let begins = block_step::starts_run(self.count, RESTART_INTERVAL);
+        if !block_step::entry_stands(begins, entry.shared, self.count == 0, entry.suffix > previous) {
             return Err(SstError::InvalidBlock);
         }
         self.key.truncate(entry.shared);

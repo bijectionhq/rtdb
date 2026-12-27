@@ -1,0 +1,496 @@
+{
+  "summary": "Pure decisions for page eviction, table reads, journal ends, value log collection and the evidence of a cut.",
+  "caller_sources": [
+    "rust/crates/buffer-pool/src/pool.rs",
+    "rust/crates/fact-store/src/tables.rs",
+    "rust/crates/fact-store/src/journal.rs",
+    "rust/crates/vlog/src/gc.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pool_step::admits_capacity": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::small_target": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::main_limit": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::guards": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::credited": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::next_slot": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::counted": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::was_asked": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::has_fresh_frame": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::enters_main": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::challenges_main": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::small_turn": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::main_turn": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::pool_step::outranks": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+    "proof::tables_step::prunes_by_clearance": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::has_candidates": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::is_newer": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::just_past": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::writes_table": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::keeps_row": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::tables_step::has_stated_length": "rust/crates/fact-store/src/tables/tables_step.rs",
+    "proof::journal_step::names_page": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::leaves_root": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::data_end": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::data_room": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::is_next": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::unread_tail": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::shows_group": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::chained_onto": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::is_torn": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::journal_step::cuts_tail": "rust/crates/fact-store/src/journal/journal_step.rs",
+    "proof::gc_step::has_stated_length": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::reads_on": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::with_live": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::stale_bytes": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::tallied": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::listed_survivors": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::gc_step::has_work": "rust/crates/vlog/src/gc/gc_step.rs",
+    "proof::cut_evidence_w30_step::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+    "proof::cut_evidence_w30_step::asks_parked_log": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+    "proof::cut_evidence_w30_step::fenced_after": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+    "proof::cut_evidence_w30_step::by_successor": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+    "proof::laws::no_page_outlives_the_sweeps": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::small_has_a_frame_of_every_pool": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::the_ghost_ring_comes_round": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::the_order_of_tables_does_not_choose_the_row": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::a_winner_never_gets_older": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::a_whole_group_is_never_cut_off": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::a_live_segment_gives_nothing_back": "verification/verus/w30_c10_steps/laws.rs",
+    "proof::laws::live_bytes_stay_within_what_was_read": "verification/verus/w30_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w30_c10_pool_admits_capacity": {
+      "defect": "Opens a pool without any frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    capacity > 0 && capacity <= most\n",
+          "replace": "    capacity <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "admits_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_small_target": {
+      "defect": "Gives Small one frame however large the pool is.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    if capacity < 10 { 1 } else { capacity / 10 }\n",
+          "replace": "    if capacity < 10 { 1 } else { 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "small_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_main_limit": {
+      "defect": "Lets Main take the frames of Small as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    capacity - small_target(capacity)\n",
+          "replace": "    capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "main_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_guards": {
+      "defect": "Counts the reference of the directory as a guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "{ references - 1 } else { 0 }",
+          "replace": "{ references } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_credited": {
+      "defect": "Earns a page nothing for a hit.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "{ freq + 1 } else { MAX_FREQ }",
+          "replace": "{ freq } else { MAX_FREQ }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "credited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_next_slot": {
+      "defect": "Remembers every evicted page in one slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "{ at + 1 } else { 0 }",
+          "replace": "{ at } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "next_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_counted": {
+      "defect": "Loses every event.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "{ total + 1 } else { total }",
+          "replace": "{ total } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_was_asked": {
+      "defect": "States no ratio while every lookup missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    hits > 0 || misses > 0\n",
+          "replace": "    hits > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "was_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_has_fresh_frame": {
+      "defect": "Allocates one frame more than the pool may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    resident < capacity\n",
+          "replace": "    resident <= capacity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "has_fresh_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_enters_main": {
+      "defect": "Lets a page into Main on its first touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    returning && held < limit\n",
+          "replace": "    held < limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "enters_main",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_challenges_main": {
+      "defect": "Challenges a page of Main while Main has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    returning && held == limit\n",
+          "replace": "    returning\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "challenges_main",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_small_turn": {
+      "defect": "Promotes a page into a full Main.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    } else if held < limit {\n",
+          "replace": "    } else if held <= limit {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "small_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_main_turn": {
+      "defect": "Spends no credit, so no page of Main ever leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "MainTurn::Spend(freq - 1)",
+          "replace": "MainTurn::Spend(freq)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "main_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_pool_outranks": {
+      "defect": "Replaces a page of Main on a tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "find": "    candidate > resident\n",
+          "replace": "    candidate >= resident\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/pool/pool_step.rs",
+          "function": "outranks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_has_stated_length": {
+      "defect": "Collects a segment that lost its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "    stored == stated\n",
+          "replace": "    stored <= stated\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "has_stated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_reads_on": {
+      "defect": "Reads a record past the end of a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "    offset < len\n",
+          "replace": "    offset <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "reads_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_with_live": {
+      "defect": "Counts a live record as stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "    live + (end - offset)\n",
+          "replace": "    live\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "with_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_stale_bytes": {
+      "defect": "Counts the live bytes as stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "    len - live\n",
+          "replace": "    len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "stale_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_tallied": {
+      "defect": "Drops the bytes of a segment from the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "{ Some(total + more) } else { None }",
+          "replace": "{ Some(total) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "tallied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_listed_survivors": {
+      "defect": "Moves the records of a segment that is kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "{ found } else { before }",
+          "replace": "{ found } else { found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "listed_survivors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_gc_has_work": {
+      "defect": "Leaves a single stale segment in place.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "find": "    listed > 0\n",
+          "replace": "    listed > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/gc/gc_step.rs",
+          "function": "has_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_cut_is_own_birth": {
+      "defect": "Takes the record of an ancestor for the own one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    asked == own\n",
+          "replace": "    asked >= own\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "function": "is_own_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_cut_asks_parked_log": {
+      "defect": "Asks the parked log for a segment that the seat holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    !held && parked\n",
+          "replace": "    parked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "function": "asks_parked_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_cut_fenced_after": {
+      "defect": "Takes a segment for its own successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "{ Some(place + 1) } else { None }",
+          "replace": "{ Some(place) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "function": "fenced_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c10_cut_by_successor": {
+      "defect": "Discards a seal that was found because the writer was not asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "find": "    if unread && !found {",
+          "replace": "    if unread {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w30_step.rs",
+          "function": "by_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

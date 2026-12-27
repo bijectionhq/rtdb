@@ -1,6 +1,9 @@
 //! Completion-driven group commit. No file handles, clocks or blocking loops.
 #![forbid(unsafe_code)]
 
+#[path = "wal_driver_step.rs"]
+mod wal_driver_step;
+
 use std::collections::VecDeque;
 
 use sha2::{Digest, Sha256};
@@ -10,6 +13,7 @@ use crate::{
     ring::{CompletionBackend, CompletionEntry, IoErr, SqeOp, SubmissionEntry},
     slab::{BufferLease, FixedBufferSlab, SlabError, PAGE_SIZE},
 };
+use wal_driver_step::{self as step, Drive, FollowUp, Gate, Phase, Plan, Progress, Transfer};
 
 const MAGIC: &[u8; 4] = b"BW01";
 const HEADER: usize = 12;
@@ -52,15 +56,6 @@ pub enum WalEvent<'a> {
     },
     /// Exactly once per group, after its successful fsync completion.
     Durable { start: u64, end: u64 },
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Phase {
-    Recovering,
-    Ready,
-    Writing,
-    Syncing,
-    Failed,
 }
 
 struct Frame {
@@ -109,7 +104,7 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.phase == Phase::Ready
+        step::is_ready(self.phase)
     }
 
     pub fn valid_bytes(&self) -> u64 {
@@ -142,12 +137,12 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
 
     /// Stage one atomic group. The caller can reuse its payloads on return.
     pub fn append(&mut self, records: &[&[u8]]) -> Result<(), WalError> {
-        match self.phase {
-            Phase::Ready => {},
-            Phase::Failed => return Err(WalError::Failed),
-            Phase::Recovering | Phase::Writing | Phase::Syncing => return Err(WalError::Busy),
+        match step::append_gate(self.phase) {
+            Gate::Open => {},
+            Gate::Failed => return Err(WalError::Failed),
+            Gate::Busy => return Err(WalError::Busy),
         }
-        if records.is_empty() || records.len() > self.backend.as_mut().available() {
+        if !step::batch_fits(records.len(), self.backend.as_mut().available()) {
             return Err(WalError::BatchSize);
         }
         if records.iter().any(|r| r.len() > MAX_PAYLOAD) {
@@ -156,15 +151,18 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         self.offset(records.len())?;
         // Unexpected lease/encoding errors may leave a partially staged group.
         self.phase = Phase::Failed;
+        self.stage(records)?;
+        self.phase = Phase::Writing;
+        (0..records.len()).try_for_each(|index| self.queue_transfer(index))
+    }
+
+    /// Lease and encode one page for each record, chained in order.
+    fn stage(&mut self, records: &[&[u8]]) -> Result<(), WalError> {
         for (index, &payload) in records.iter().enumerate() {
             let lease = self.acquire()?;
             let page = self.backend.as_mut().get_mut(lease)?;
-            let remaining = (records.len() - index) as u32;
+            let remaining = step::pages_left(records.len(), index);
             self.staged_tip = encode(page, &self.staged_tip, payload, remaining)?;
-        }
-        self.phase = Phase::Writing;
-        for index in 0..records.len() {
-            self.queue_transfer(index)?;
         }
         Ok(())
     }
@@ -176,10 +174,10 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         min_complete: usize,
         mut on_event: impl FnMut(WalEvent<'_>),
     ) -> Result<(), WalError> {
-        match self.phase {
-            Phase::Ready => return Ok(()),
-            Phase::Failed => return Err(WalError::Failed),
-            Phase::Recovering | Phase::Writing | Phase::Syncing => {},
+        match step::drive_of(self.phase) {
+            Drive::Idle => return Ok(()),
+            Drive::Failed => return Err(WalError::Failed),
+            Drive::Advance => {},
         }
         let result = self.advance(min_complete, &mut on_event);
         if result.is_err() {
@@ -193,31 +191,46 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         min_complete: usize,
         on_event: &mut impl FnMut(WalEvent<'_>),
     ) -> Result<(), WalError> {
-        if !self.queued.is_empty() {
-            let (batch, _) = self.queued.as_slices();
-            let accepted = self.backend.submit_batch(batch);
-            if accepted > batch.len() {
-                return Err(WalError::Protocol);
-            }
-            self.outstanding += accepted;
-            for entry in self.queued.drain(..accepted) {
-                if entry.user_data != SYNC_TAG {
-                    let frame = self
-                        .frames
-                        .get_mut(entry.user_data as usize)
-                        .ok_or(WalError::Protocol)?;
-                    frame.in_flight = true;
-                }
-            }
-        }
+        self.submit()?;
         if self.outstanding == 0 {
             return Ok(());
         }
+        self.reap(min_complete)?;
+        if !step::is_drained(self.outstanding, self.queued.len()) {
+            return Ok(());
+        }
+        self.follow(on_event)
+    }
+
+    /// Hand the backend what it accepts of the queue. Only an accepted request is in flight.
+    fn submit(&mut self) -> Result<(), WalError> {
+        if self.queued.is_empty() {
+            return Ok(());
+        }
+        let (batch, _) = self.queued.as_slices();
+        let accepted = self.backend.submit_batch(batch);
+        if accepted > batch.len() {
+            return Err(WalError::Protocol);
+        }
+        self.outstanding += accepted;
+        for entry in self.queued.drain(..accepted) {
+            if entry.user_data != SYNC_TAG {
+                let frame = self
+                    .frames
+                    .get_mut(entry.user_data as usize)
+                    .ok_or(WalError::Protocol)?;
+                frame.in_flight = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn reap(&mut self, min_complete: usize) -> Result<(), WalError> {
         self.completions.clear();
         let n = self
             .backend
             .poll_completions(&mut self.completions, min_complete.min(self.outstanding));
-        if n != self.completions.len() || n > self.outstanding {
+        if !step::returned_stands(n, self.completions.len(), self.outstanding) {
             return Err(WalError::Protocol);
         }
         // Even if one CQE reports an error, all n buffers have returned.
@@ -225,38 +238,45 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         while let Some(cqe) = self.completions.pop() {
             self.complete(cqe)?;
         }
-        if self.outstanding != 0 || !self.queued.is_empty() {
-            return Ok(());
+        Ok(())
+    }
+
+    /// Every request of the phase has completed.
+    fn follow(&mut self, on_event: &mut impl FnMut(WalEvent<'_>)) -> Result<(), WalError> {
+        match step::follow_up(self.phase) {
+            FollowUp::Sync => self.queue_sync(),
+            FollowUp::Commit => self.acknowledge(on_event)?,
+            FollowUp::Recover => self.recover_group(on_event)?,
+            FollowUp::Refuse => return Err(WalError::Protocol),
         }
-        match self.phase {
-            Phase::Writing => {
-                self.phase = Phase::Syncing;
-                self.queued.push_back(SubmissionEntry {
-                    user_data: SYNC_TAG,
-                    op: SqeOp::Fsync {
-                        fd_slot: self.fd_slot,
-                    },
-                });
+        Ok(())
+    }
+
+    fn queue_sync(&mut self) {
+        self.phase = Phase::Syncing;
+        self.queued.push_back(SubmissionEntry {
+            user_data: SYNC_TAG,
+            op: SqeOp::Fsync {
+                fd_slot: self.fd_slot,
             },
-            Phase::Syncing => {
-                let start = self.cursor;
-                self.commit_group()?;
-                self.phase = Phase::Ready;
-                on_event(WalEvent::Durable {
-                    start,
-                    end: self.cursor,
-                });
-            },
-            Phase::Recovering => self.recover_group(on_event)?,
-            Phase::Ready | Phase::Failed => return Err(WalError::Protocol),
-        }
+        });
+    }
+
+    fn acknowledge(&mut self, on_event: &mut impl FnMut(WalEvent<'_>)) -> Result<(), WalError> {
+        let start = self.cursor;
+        self.commit_group()?;
+        self.phase = Phase::Ready;
+        on_event(WalEvent::Durable {
+            start,
+            end: self.cursor,
+        });
         Ok(())
     }
 
     fn complete(&mut self, cqe: CompletionEntry) -> Result<(), WalError> {
         let n = cqe.result?;
-        if self.phase == Phase::Syncing {
-            return if cqe.user_data == SYNC_TAG && n == 0 {
+        if matches!(self.phase, Phase::Syncing) {
+            return if step::sync_answers(cqe.user_data, SYNC_TAG, n) {
                 Ok(())
             } else {
                 Err(WalError::Protocol)
@@ -264,27 +284,20 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         }
         let index = usize::try_from(cqe.user_data).map_err(|_| WalError::Protocol)?;
         let frame = self.frames.get_mut(index).ok_or(WalError::Protocol)?;
-        if !frame.in_flight || n > PAGE_SIZE - frame.transferred {
-            return Err(WalError::Protocol);
-        }
+        let transferred = step::moved(frame.in_flight, frame.transferred, n, PAGE_SIZE)
+            .ok_or(WalError::Protocol)?;
         frame.in_flight = false;
-        frame.transferred += n;
-        if n == 0 {
-            if self.phase == Phase::Writing {
-                return Err(WalError::WriteZero);
-            }
-            // EOF. Recovery distinguishes an empty next group from a short page.
-        } else if frame.transferred < PAGE_SIZE {
-            self.queue_transfer(index)?;
+        frame.transferred = transferred;
+        match step::progress(self.phase, n, transferred, PAGE_SIZE) {
+            Progress::Stuck => Err(WalError::WriteZero),
+            Progress::Resume => self.queue_transfer(index),
+            // At EOF, recovery distinguishes an empty next group from a short page.
+            Progress::Rest => Ok(()),
         }
-        Ok(())
     }
 
     fn offset(&self, index: usize) -> Result<u64, WalError> {
-        self.cursor
-            .checked_add(index as u64 * PAGE_SIZE as u64)
-            .filter(|&n| n <= i64::MAX as u64)
-            .ok_or(WalError::Offset)
+        step::page_offset(self.cursor, index as u64, PAGE_SIZE as u64).ok_or(WalError::Offset)
     }
 
     fn acquire(&mut self) -> Result<BufferLease, WalError> {
@@ -310,20 +323,19 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
         let offset = self.offset(index)? + frame.transferred as u64;
         let buf = frame.lease.at(frame.transferred);
         let len = PAGE_SIZE - frame.transferred;
-        let op = match self.phase {
-            Phase::Recovering => SqeOp::ReadAt {
+        let op = match step::transfer_of(self.phase).ok_or(WalError::Protocol)? {
+            Transfer::Read => SqeOp::ReadAt {
                 fd_slot,
                 offset,
                 buf,
                 len,
             },
-            Phase::Writing => SqeOp::WriteAt {
+            Transfer::Write => SqeOp::WriteAt {
                 fd_slot,
                 offset,
                 buf,
                 len,
             },
-            Phase::Ready | Phase::Syncing | Phase::Failed => return Err(WalError::Protocol),
         };
         self.queued.push_back(SubmissionEntry {
             user_data: index as u64,
@@ -368,23 +380,31 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
             let Some(pages) = self.validate_page(0)? else {
                 return self.end_recovery(on_event);
             };
-            if pages as usize > self.backend.as_mut().capacity() {
-                return Err(WalError::BatchSize);
+            match step::recovery_plan(pages, self.backend.as_mut().capacity()) {
+                Plan::TooLarge => return Err(WalError::BatchSize),
+                Plan::ReadRest => return (1..pages).try_for_each(|_| self.queue_read()),
+                Plan::Deliver => {},
             }
-            if pages > 1 {
-                for _ in 1..pages {
-                    self.queue_read()?;
-                }
-                return Ok(());
-            }
-        } else {
-            for index in 1..self.frames.len() {
-                let expected = (self.frames.len() - index) as u32;
-                if self.validate_page(index)? != Some(expected) {
-                    return self.end_recovery(on_event);
-                }
+        } else if !self.rest_follows()? {
+            return self.end_recovery(on_event);
+        }
+        self.deliver_group(on_event)?;
+        self.commit_group()?;
+        self.queue_read()
+    }
+
+    /// Whether each page behind the first counts down to the end of the group.
+    fn rest_follows(&mut self) -> Result<bool, WalError> {
+        for index in 1..self.frames.len() {
+            let expected = step::pages_left(self.frames.len(), index);
+            if self.validate_page(index)? != Some(expected) {
+                return Ok(false);
             }
         }
+        Ok(true)
+    }
+
+    fn deliver_group(&mut self, on_event: &mut impl FnMut(WalEvent<'_>)) -> Result<(), WalError> {
         for (index, frame) in self.frames.iter().enumerate() {
             let offset = self.offset(index)?;
             let payload = self
@@ -395,8 +415,7 @@ impl<B: CompletionBackend + AsMut<FixedBufferSlab>> CompletionWalDriver<B> {
                 .ok_or(WalError::Protocol)?;
             on_event(WalEvent::Recovered { offset, payload });
         }
-        self.commit_group()?;
-        self.queue_read()
+        Ok(())
     }
 
     fn end_recovery(&mut self, on_event: &mut impl FnMut(WalEvent<'_>)) -> Result<(), WalError> {
@@ -466,9 +485,7 @@ fn decode(page: &[u8], previous: &Checksum) -> Option<Decoded> {
     let (count, _) = rest.split_first_chunk::<4>()?;
     let payload_len = u32::from_le_bytes(*size) as usize;
     let remaining = u32::from_le_bytes(*count);
-    if magic != MAGIC
-        || remaining == 0
-        || payload_len > MAX_PAYLOAD
+    if !step::header_stands(magic == MAGIC, remaining, payload_len, MAX_PAYLOAD)
         || checksum(previous, body) != *footer
     {
         return None;

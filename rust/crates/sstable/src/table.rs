@@ -14,6 +14,13 @@ use crate::{
 const MAGIC: &[u8; 8] = b"BIJSST01";
 const FOOTER_SIZE: usize = 64;
 
+mod table_step;
+
+use table_step::Place;
+
+// `table_step::least_bytes` counts with these two.
+const _: () = assert!(DIGEST_SIZE == 32 && RESTART_INTERVAL == 16);
+
 fn read_u32(input: &mut &[u8]) -> Option<u32> {
     let (word, rest) = input.split_first_chunk::<4>()?;
     *input = rest;
@@ -28,16 +35,8 @@ struct BlockHandle {
 
 impl BlockHandle {
     fn new(offset: usize, len: usize) -> Result<Self> {
-        if offset
-            .checked_add(len)
-            .is_none_or(|end| end > u32::MAX as usize)
-        {
-            return Err(SstError::TableTooLarge);
-        }
-        Ok(Self {
-            offset: offset as u32,
-            len: len as u32,
-        })
+        let (offset, len) = table_step::part(offset, len).ok_or(SstError::TableTooLarge)?;
+        Ok(Self { offset, len })
     }
 
     fn write(self, out: &mut Vec<u8>) {
@@ -58,7 +57,7 @@ impl BlockHandle {
         let (prefix, tail) = bytes
             .split_at_checked(self.offset as usize)
             .ok_or(SstError::InvalidFooter)?;
-        if tail.len() != self.len as usize {
+        if !table_step::fills(tail.len(), self.len) {
             return Err(SstError::InvalidFooter);
         }
         Ok((prefix, verify_checksum(tail)?))
@@ -89,7 +88,12 @@ impl SstBuilder {
     pub fn add(&mut self, key: &[u8], value: &[u8]) -> Result<()> {
         match self.block.add(key, value) {
             Ok(()) => {},
-            Err(SstError::BlockFull) if !self.block.is_empty() => {
+            Err(error)
+                if table_step::starts_block(
+                    error == SstError::BlockFull,
+                    self.block.is_empty(),
+                ) =>
+            {
                 // Check the standalone size before committing the old block.
                 let mut next = BlockBuilder::new();
                 next.add(key, value)?;
@@ -142,17 +146,53 @@ impl<'a> IndexEntry<'a> {
     fn block(&self) -> Result<BlockReader<'a>> {
         *self.verified.get_or_init(|| {
             let (block, last) = BlockReader::decode(self.bytes)?;
-            if block.len() != self.count as usize || last.as_slice() != self.last_key {
+            let same_last = last.as_slice() == self.last_key;
+            if !table_step::is_as_indexed(block.len(), self.count, same_last) {
                 return Err(SstError::InvalidIndex);
             }
-            if let Some(lower) = self.previous_last
-                && block.first_key()? <= lower
-            {
+            let above = match self.previous_last {
+                Some(lower) => Some(block.first_key()? > lower),
+                None => None,
+            };
+            if !table_step::keeps_order(above) {
                 return Err(SstError::InvalidIndex);
             }
             Ok(block)
         })
     }
+}
+
+/// Takes the next entry off `index` and its block, which starts at `start` in the data, off `remaining`.
+fn read_entry<'a>(
+    index: &mut &'a [u8],
+    remaining: &mut &'a [u8],
+    start: usize,
+    previous_last: Option<&'a [u8]>,
+) -> Result<IndexEntry<'a>> {
+    let len = read_u32(index).ok_or(SstError::InvalidIndex)?;
+    let (last_key, rest) = index
+        .split_at_checked(len as usize)
+        .ok_or(SstError::InvalidIndex)?;
+    *index = rest;
+    let handle = BlockHandle::read(index).ok_or(SstError::InvalidIndex)?;
+    let count = read_u32(index).ok_or(SstError::InvalidIndex)?;
+    let least = table_step::least_bytes(count, len);
+    if !table_step::names_block(handle.offset, start, handle.len, least, BLOCK_SIZE, count)
+        || !table_step::keeps_order(previous_last.map(|lower| last_key > lower))
+    {
+        return Err(SstError::InvalidIndex);
+    }
+    let (bytes, tail) = remaining
+        .split_at_checked(handle.len as usize)
+        .ok_or(SstError::InvalidIndex)?;
+    *remaining = tail;
+    Ok(IndexEntry {
+        previous_last,
+        last_key,
+        bytes,
+        count,
+        verified: OnceLock::new(),
+    })
 }
 
 fn read_index<'a>(
@@ -162,43 +202,16 @@ fn read_index<'a>(
 ) -> Result<Vec<IndexEntry<'a>>> {
     let mut blocks = Vec::new();
     let mut previous_last = None;
-    let mut total = 0u64;
+    let mut total = 0;
     let mut remaining = data;
     while !index.is_empty() {
-        let len = read_u32(&mut index).ok_or(SstError::InvalidIndex)? as usize;
-        let (last_key, rest) = index.split_at_checked(len).ok_or(SstError::InvalidIndex)?;
-        index = rest;
-        let handle = BlockHandle::read(&mut index).ok_or(SstError::InvalidIndex)?;
-        let count = read_u32(&mut index).ok_or(SstError::InvalidIndex)?;
-        let size = handle.len as usize;
-        // Even with maximal sharing, the last key's bytes must occur among
-        // the suffixes. Each row also needs at least three header bytes.
-        let rows = u64::from(count);
-        let directory = 4 * (1 + rows.div_ceil(RESTART_INTERVAL as u64));
-        let minimum = DIGEST_SIZE as u64 + directory + 3 * rows + len as u64;
-        if handle.offset as usize != data.len() - remaining.len()
-            || size > BLOCK_SIZE
-            || u64::from(handle.len) < minimum
-            || count == 0
-            || previous_last.is_some_and(|lower| lower >= last_key)
-        {
-            return Err(SstError::InvalidIndex);
-        }
-        let (bytes, tail) = remaining
-            .split_at_checked(size)
-            .ok_or(SstError::InvalidIndex)?;
-        remaining = tail;
-        total += rows;
-        blocks.push(IndexEntry {
-            previous_last,
-            last_key,
-            bytes,
-            count,
-            verified: OnceLock::new(),
-        });
-        previous_last = Some(last_key);
+        let start = data.len() - remaining.len();
+        let entry = read_entry(&mut index, &mut remaining, start, previous_last)?;
+        total = table_step::counted(total, entry.count).ok_or(SstError::InvalidIndex)?;
+        previous_last = Some(entry.last_key);
+        blocks.push(entry);
     }
-    if !remaining.is_empty() || total != entries {
+    if !table_step::is_covered(remaining.len(), total, entries) {
         return Err(SstError::InvalidIndex);
     }
     Ok(blocks)
@@ -213,7 +226,7 @@ pub struct SstReader<'a> {
 
 impl<'a> SstReader<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<Self> {
-        if bytes.len() > u32::MAX as usize {
+        if !table_step::is_addressable(bytes.len()) {
             return Err(SstError::TableTooLarge);
         }
         let (body, footer) = bytes
@@ -293,11 +306,11 @@ impl<'a> SstRange<'_, 'a> {
         loop {
             if let Some(cursor) = &mut self.cursor {
                 while let Some(value) = cursor.advance()? {
-                    if cursor.key.as_slice() >= self.bounds.end {
-                        return Ok(None);
-                    }
-                    if cursor.key.as_slice() >= self.bounds.start {
-                        return Ok(Some((cursor.key.clone(), value)));
+                    let key = cursor.key.as_slice();
+                    match table_step::place(key >= self.bounds.start, key >= self.bounds.end) {
+                        Place::Past => return Ok(None),
+                        Place::Within => return Ok(Some((cursor.key.clone(), value))),
+                        Place::Before => {},
                     }
                 }
             }
@@ -323,7 +336,7 @@ impl<'a> Iterator for SstRange<'_, 'a> {
             return None;
         }
         let item = self.step().transpose();
-        self.done = !matches!(item, Some(Ok(_)));
+        self.done = table_step::is_over(item.as_ref().map(Result::is_ok));
         item
     }
 }

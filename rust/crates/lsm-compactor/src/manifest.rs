@@ -11,6 +11,10 @@ use sha2::{Digest, Sha256};
 
 use crate::{Error, Result};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod manifest_step;
+use manifest_step::Standing;
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum Level {
     L0,
@@ -102,75 +106,48 @@ impl Version {
     // Validate the final layout, so a replacement may be listed before its removals.
     // Keep only the delta until sync succeeds. L0 flushes need no scan of live files.
     fn validate(&self, batch: &EditBatch) -> Result<u64> {
-        if batch.base_revision != self.revision {
-            return Err(Error::StaleEdit {
-                base: batch.base_revision,
-                current: self.revision,
-            });
-        }
-        if batch.edits.is_empty() || self.revision == u64::MAX {
-            return Err(Error::InvalidEdit("empty batch or exhausted revision"));
-        }
-        let mut removed = BTreeSet::new();
-        let mut added = BTreeSet::new();
-        let mut pointers = BTreeSet::new();
-        let mut minimum = self.next_file_num;
-        let mut explicit_next = None;
-        let mut additions: BTreeMap<Level, Vec<&FileMeta>> = BTreeMap::new();
+        self.require_current(batch)?;
+        let mut draft = Draft::new(self.next_file_num);
         for edit in &batch.edits {
-            match edit {
-                VersionEdit::AddFile(file) => {
-                    if file.number < self.next_file_num || !added.insert(file.number) {
-                        return Err(Error::InvalidEdit("reused file number"));
-                    }
-                    if file.size_bytes == 0 || file.smallest > file.largest {
-                        return Err(Error::InvalidEdit("invalid file size or key bounds"));
-                    }
-                    let next = file
-                        .number
-                        .checked_add(1)
-                        .ok_or(Error::InvalidEdit("file number exhausted"))?;
-                    minimum = minimum.max(next);
-                    if file.level != Level::L0 {
-                        additions.entry(file.level).or_default().push(file);
-                    }
-                },
-                VersionEdit::RemoveFile { level, number } => {
-                    if self.files.get(number).map(|file| file.level) != Some(*level)
-                        || !removed.insert(*number)
-                    {
-                        return Err(Error::InvalidEdit("missing or repeated input file"));
-                    }
-                },
-                VersionEdit::NextFileNum(number) => {
-                    if explicit_next.replace(*number).is_some() {
-                        return Err(Error::InvalidEdit("repeated next file number"));
-                    }
-                },
-                VersionEdit::CompactionPointer { level, .. } => {
-                    if *level == Level::L2 || !pointers.insert(*level) {
-                        return Err(Error::InvalidEdit("invalid or repeated compaction pointer"));
-                    }
-                },
-            }
+            draft.take(self, edit)?;
         }
-        let next = explicit_next.unwrap_or(minimum);
-        if next < minimum {
-            return Err(Error::InvalidEdit("next file number would allow reuse"));
-        }
-        for (level, mut ranges) in additions {
-            ranges.extend(
-                self.level(level)
-                    .filter(|file| !removed.contains(&file.number)),
-            );
-            ranges.sort_unstable_by(|a, b| a.smallest.cmp(&b.smallest));
-            for (left, right) in ranges.iter().zip(ranges.iter().skip(1)) {
-                if left.largest >= right.smallest {
-                    return Err(Error::InvalidEdit("overlapping files below L0"));
-                }
-            }
+        let next = manifest_step::next_number(draft.stated_next, draft.minimum)
+            .ok_or(Error::InvalidEdit("next file number would allow reuse"))?;
+        for (level, added) in draft.additions {
+            self.require_disjoint(level, added, &draft.removed)?;
         }
         Ok(next)
+    }
+
+    fn require_current(&self, batch: &EditBatch) -> Result<()> {
+        match manifest_step::standing(batch.base_revision, self.revision, batch.edits.len()) {
+            Standing::Current => Ok(()),
+            Standing::Stale => Err(Error::StaleEdit {
+                base: batch.base_revision,
+                current: self.revision,
+            }),
+            Standing::Unusable => Err(Error::InvalidEdit("empty batch or exhausted revision")),
+        }
+    }
+
+    /// Below L0, no two files that stay or come share a key.
+    fn require_disjoint<'a>(
+        &'a self,
+        level: Level,
+        mut ranges: Vec<&'a FileMeta>,
+        removed: &BTreeSet<u64>,
+    ) -> Result<()> {
+        ranges.extend(
+            self.level(level)
+                .filter(|file| !removed.contains(&file.number)),
+        );
+        ranges.sort_unstable_by(|a, b| a.smallest.cmp(&b.smallest));
+        for (left, right) in ranges.iter().zip(ranges.iter().skip(1)) {
+            if left.largest >= right.smallest {
+                return Err(Error::InvalidEdit("overlapping files below L0"));
+            }
+        }
+        Ok(())
     }
 
     fn install(&mut self, batch: EditBatch, next_file_num: u64) {
@@ -190,6 +167,78 @@ impl Version {
         }
         self.next_file_num = next_file_num;
         self.revision += 1;
+    }
+}
+
+/// What the edits of one batch come to, before any of them is installed.
+struct Draft<'a> {
+    first_number: u64,
+    minimum: u64,
+    stated_next: Option<u64>,
+    added: BTreeSet<u64>,
+    removed: BTreeSet<u64>,
+    pointers: BTreeSet<Level>,
+    additions: BTreeMap<Level, Vec<&'a FileMeta>>,
+}
+
+impl<'a> Draft<'a> {
+    fn new(next_file_num: u64) -> Self {
+        Self {
+            first_number: next_file_num,
+            minimum: next_file_num,
+            stated_next: None,
+            added: BTreeSet::new(),
+            removed: BTreeSet::new(),
+            pointers: BTreeSet::new(),
+            additions: BTreeMap::new(),
+        }
+    }
+
+    fn take(&mut self, version: &Version, edit: &'a VersionEdit) -> Result<()> {
+        match edit {
+            VersionEdit::AddFile(file) => self.add(file),
+            VersionEdit::RemoveFile { level, number } => self.remove(version, *level, *number),
+            VersionEdit::NextFileNum(number) => self.state_next(*number),
+            VersionEdit::CompactionPointer { level, .. } => self.point(*level),
+        }
+    }
+
+    fn add(&mut self, file: &'a FileMeta) -> Result<()> {
+        let first = self.added.insert(file.number);
+        if !manifest_step::is_new_number(file.number, self.first_number, first) {
+            return Err(Error::InvalidEdit("reused file number"));
+        }
+        if !manifest_step::is_sound_file(file.size_bytes, file.smallest <= file.largest) {
+            return Err(Error::InvalidEdit("invalid file size or key bounds"));
+        }
+        self.minimum = manifest_step::free_after(self.minimum, file.number)
+            .ok_or(Error::InvalidEdit("file number exhausted"))?;
+        if file.level != Level::L0 {
+            self.additions.entry(file.level).or_default().push(file);
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, version: &Version, level: Level, number: u64) -> Result<()> {
+        let at_level = version.files.get(&number).map(|file| file.level == level);
+        if !manifest_step::is_live_input(at_level, self.removed.insert(number)) {
+            return Err(Error::InvalidEdit("missing or repeated input file"));
+        }
+        Ok(())
+    }
+
+    fn state_next(&mut self, number: u64) -> Result<()> {
+        if self.stated_next.replace(number).is_some() {
+            return Err(Error::InvalidEdit("repeated next file number"));
+        }
+        Ok(())
+    }
+
+    fn point(&mut self, level: Level) -> Result<()> {
+        if !manifest_step::takes_pointer(level == Level::L2, self.pointers.insert(level)) {
+            return Err(Error::InvalidEdit("invalid or repeated compaction pointer"));
+        }
+        Ok(())
     }
 }
 
@@ -243,57 +292,75 @@ fn record_hash(header: &Checksum, payload: &[u8]) -> Checksum {
         .into()
 }
 
+/// Reads a field whose bytes are known and answers how much is left behind it, or `None` where the storage ends inside it.
 /// A missing suffix is recoverable only when the bytes present match the expected prefix.
 fn read_expected<const N: usize>(
     reader: &mut impl Read,
     expected: &[u8; N],
     remaining: u64,
     offset: u64,
-) -> Result<bool> {
+) -> Result<Option<u64>> {
     let mut buffer = [0; N];
-    let len = remaining.min(N as u64) as usize;
-    let bytes = buffer.get_mut(..len).ok_or(Error::CorruptFrame(offset))?;
+    let bytes = buffer
+        .get_mut(..manifest_step::present(remaining, N))
+        .ok_or(Error::CorruptFrame(offset))?;
     reader.read_exact(bytes)?;
-    if !expected.starts_with(bytes) {
+    if !manifest_step::begins_with(expected, bytes) {
         return Err(Error::CorruptFrame(offset));
     }
-    Ok(len == N)
+    Ok(manifest_step::left_behind(remaining, N))
+}
+
+/// The length field as it is stored, with what is left behind it. `None` where the storage ends inside the field.
+fn read_length(reader: &mut impl Read, remaining: u64) -> Result<Option<([u8; 4], u64)>> {
+    let mut length = [0; 4];
+    let Some(left) = manifest_step::left_behind(remaining, length.len()) else {
+        return Ok(None);
+    };
+    reader.read_exact(&mut length)?;
+    Ok(Some((length, left)))
+}
+
+/// The payload, with what is left behind it. `None` where the storage ends inside it.
+fn read_payload(
+    reader: &mut impl Read,
+    len: usize,
+    remaining: u64,
+) -> Result<Option<(Vec<u8>, u64)>> {
+    let Some(left) = manifest_step::left_behind(remaining, len) else {
+        return Ok(None);
+    };
+    let mut payload = vec![0; len];
+    reader.read_exact(&mut payload)?;
+    Ok(Some((payload, left)))
 }
 
 fn read_record(
     reader: &mut impl Read,
     previous: &Checksum,
     offset: u64,
-    mut remaining: u64,
+    remaining: u64,
 ) -> Result<Option<(EditBatch, Checksum)>> {
-    if !read_expected(reader, MAGIC, remaining, offset)? {
+    let Some(remaining) = read_expected(reader, MAGIC, remaining, offset)? else {
         return Ok(None);
-    }
-    remaining -= MAGIC.len() as u64;
-    let mut length = [0; 4];
-    if remaining < length.len() as u64 {
+    };
+    let Some((length, remaining)) = read_length(reader, remaining)? else {
         return Ok(None);
-    }
-    reader.read_exact(&mut length)?;
-    remaining -= length.len() as u64;
+    };
     let len = u32::from_le_bytes(length) as usize;
-    if !(1..=MAX_PAYLOAD).contains(&len) {
+    if !manifest_step::is_payload_length(len, MAX_PAYLOAD) {
         return Err(Error::CorruptFrame(offset));
     }
     // A damaged size must not turn a complete record and its successors into a torn tail.
     let header = header_hash(previous, length);
-    if !read_expected(reader, &header, remaining, offset)? {
+    let Some(remaining) = read_expected(reader, &header, remaining, offset)? else {
         return Ok(None);
-    }
-    remaining -= header.len() as u64;
-    if remaining < len as u64 {
+    };
+    let Some((payload, remaining)) = read_payload(reader, len, remaining)? else {
         return Ok(None);
-    }
-    let mut payload = vec![0; len];
-    reader.read_exact(&mut payload)?;
-    remaining -= len as u64;
+    };
     let digest = record_hash(&header, &payload);
-    if !read_expected(reader, &digest, remaining, offset)? {
+    if read_expected(reader, &digest, remaining, offset)?.is_none() {
         return Ok(None);
     }
     Ok(Some((serde_json::from_slice(&payload)?, digest)))
@@ -352,7 +419,7 @@ impl<S: ManifestStorage> ManifestLog<S> {
         }
         let next = self.version.validate(&batch)?;
         let payload = serde_json::to_vec(&batch)?;
-        if payload.len() > MAX_PAYLOAD {
+        if !manifest_step::is_payload_length(payload.len(), MAX_PAYLOAD) {
             return Err(Error::EditTooLarge);
         }
         let length = (payload.len() as u32).to_le_bytes();

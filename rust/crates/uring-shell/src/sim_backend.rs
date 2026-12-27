@@ -6,7 +6,10 @@ use crate::{
     slab::FixedBufferSlab,
 };
 
+mod sim_step;
+
 pub const SECTOR_SIZE: usize = 512;
+const _: () = assert!(SECTOR_SIZE == 512, "`sim_step::torn_range` states the sector size");
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Faults {
@@ -52,11 +55,9 @@ impl SimFile {
         if bytes.is_empty() {
             return Ok(0);
         }
-        let end = offset
-            .checked_add(bytes.len())
-            .filter(|&n| n <= self.capacity)
-            .ok_or(IoErr::NoSpace)?;
-        self.live.resize(end.max(self.live.len()), 0);
+        let end =
+            sim_step::write_end(offset, bytes.len(), self.capacity).ok_or(IoErr::NoSpace)?;
+        self.live.resize(sim_step::grown(self.live.len(), end), 0);
         self.live
             .get_mut(offset..end)
             .ok_or(IoErr::Invalid)?
@@ -65,18 +66,46 @@ impl SimFile {
     }
 
     fn tear(&mut self, sector: usize, prefix: usize) -> Result<(), IoErr> {
-        if !(1..SECTOR_SIZE).contains(&prefix) {
-            return Err(IoErr::Invalid);
-        }
-        let start = sector.checked_mul(SECTOR_SIZE).ok_or(IoErr::Invalid)?;
-        let end = start.checked_add(prefix).ok_or(IoErr::Invalid)?;
+        let (start, end) = sim_step::torn_range(sector, prefix).ok_or(IoErr::Invalid)?;
         let bytes = self.live.get(start..end).ok_or(IoErr::Invalid)?;
-        self.stable.resize(self.stable.len().max(end), 0);
+        self.stable
+            .resize(sim_step::grown(self.stable.len(), end), 0);
         self.stable
             .get_mut(start..end)
             .ok_or(IoErr::Invalid)?
             .copy_from_slice(bytes);
         Ok(())
+    }
+
+    fn sync(&mut self) {
+        self.stable.clear();
+        self.stable.extend_from_slice(&self.live);
+    }
+
+    fn lose_volatile(&mut self) {
+        self.live.clear();
+        self.live.extend_from_slice(&self.stable);
+    }
+
+    fn read(&self, offset: u64, bytes: &mut [u8], limit: Option<usize>) -> Result<usize, IoErr> {
+        let Ok(start) = usize::try_from(offset) else {
+            return Ok(0);
+        };
+        let Some(src) = self.live.get(start..) else {
+            return Ok(0);
+        };
+        let n = sim_step::read_length(src.len(), bytes.len(), limit);
+        bytes
+            .get_mut(..n)
+            .ok_or(IoErr::Invalid)?
+            .copy_from_slice(src.get(..n).ok_or(IoErr::Invalid)?);
+        Ok(n)
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8], limit: Option<usize>) -> Result<usize, IoErr> {
+        let start = usize::try_from(offset).map_err(|_| IoErr::NoSpace)?;
+        let n = sim_step::limited(bytes.len(), limit);
+        self.write(start, bytes.get(..n).ok_or(IoErr::Invalid)?)
     }
 }
 
@@ -134,10 +163,21 @@ impl SimIoRingBackend {
             file.tear(sector, prefix)?;
         }
         for file in &mut self.files {
-            file.live.clear();
-            file.live.extend_from_slice(&file.stable);
+            file.lose_volatile();
         }
         self.ring.reset();
+        Ok(())
+    }
+}
+
+impl Faults {
+    /// Counts one device operation, and fails it when its turn has come.
+    fn count_operation(&mut self) -> Result<(), IoErr> {
+        let (left, fails) = sim_step::fault_turn(self.eio_after);
+        self.eio_after = left;
+        if fails {
+            return Err(IoErr::Eio);
+        }
         Ok(())
     }
 }
@@ -147,18 +187,14 @@ fn dispatch(
     faults: &mut Faults,
     request: Request<'_>,
 ) -> Result<usize, IoErr> {
-    if let Some(remaining) = faults.eio_after {
-        faults.eio_after = remaining.checked_sub(1);
-        if remaining == 0 {
-            return Err(IoErr::Eio);
-        }
-    }
+    faults.count_operation()?;
     match request {
         Request::Nop => Ok(0),
         Request::Fsync { fd_slot } => {
-            let file = files.get_mut(fd_slot as usize).ok_or(IoErr::BadFile)?;
-            file.stable.clear();
-            file.stable.extend_from_slice(&file.live);
+            files
+                .get_mut(fd_slot as usize)
+                .ok_or(IoErr::BadFile)?
+                .sync();
             Ok(0)
         },
         Request::ReadAt {
@@ -167,21 +203,7 @@ fn dispatch(
             bytes,
         } => {
             let file = files.get(fd_slot as usize).ok_or(IoErr::BadFile)?;
-            let Ok(start) = usize::try_from(offset) else {
-                return Ok(0);
-            };
-            let Some(src) = file.live.get(start..) else {
-                return Ok(0);
-            };
-            let n = src
-                .len()
-                .min(bytes.len())
-                .min(faults.max_read.unwrap_or(usize::MAX));
-            bytes
-                .get_mut(..n)
-                .ok_or(IoErr::Invalid)?
-                .copy_from_slice(src.get(..n).ok_or(IoErr::Invalid)?);
-            Ok(n)
+            file.read(offset, bytes, faults.max_read)
         },
         Request::WriteAt {
             fd_slot,
@@ -189,9 +211,7 @@ fn dispatch(
             bytes,
         } => {
             let file = files.get_mut(fd_slot as usize).ok_or(IoErr::BadFile)?;
-            let start = usize::try_from(offset).map_err(|_| IoErr::NoSpace)?;
-            let n = bytes.len().min(faults.max_write.unwrap_or(usize::MAX));
-            file.write(start, bytes.get(..n).ok_or(IoErr::Invalid)?)
+            file.write_at(offset, bytes, faults.max_write)
         },
     }
 }
@@ -211,13 +231,13 @@ impl CompletionBackend for SimIoRingBackend {
             faults,
         } = self;
         let reverse = faults.reverse_completions;
-        let jitter = u64::from(faults.max_jitter_ticks);
+        let most = faults.max_jitter_ticks;
         ring.submit_scheduled(
             sqes,
             |request| dispatch(files, faults, request),
             || {
                 *random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
-                ((*random >> 32) % (jitter + 1)) as u32
+                sim_step::jitter(*random, most)
             },
             reverse,
         )

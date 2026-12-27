@@ -10,6 +10,9 @@ use super::reader_step;
 #[path = "reader_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_w29_step;
+#[path = "reader_w30_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reader_w30_step;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -442,6 +445,71 @@ impl<'a> Reader<'a> {
         }).await
     }
 
+    /// Notes a row that a read of captured files took from the live index.
+    fn note_live_route(&self, captured: bool, bytes: usize) {
+        if captured { self.storage.record_live_route(bytes); }
+    }
+
+    /// The live directory lists keys, not versions. Probe small unions against the
+    /// segment itself so masks, cut checks and nomination multiplicity still apply.
+    fn visit_segment(
+        &self, segment: &crate::live::LiveTable, selected: EventSelection<'_>, captured: bool,
+        visit: &mut impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()>,
+    ) -> Result<()> {
+        let mut candidates = [Iid::MIN; 8];
+        let nominated = self.nominate(segment, selected, &mut candidates)?;
+        let sparse = nominated.and_then(|count| candidates.get(..count));
+        if let Some(iids) = sparse.or_else(|| selected.small_points()) {
+            for &iid in iids {
+                for located in segment.iid_sources(iid, &self.memory)? {
+                    let (_, row) = located?;
+                    self.note_live_route(captured, size_of::<EventHeader>());
+                    visit(row.batch.view(), row.row, None)?;
+                }
+            }
+            return Ok(());
+        }
+        for row in segment.ordered_events()? {
+            self.note_live_route(captured, size_of::<EventHeader>());
+            if selected.meets(row.header.iid, row.header.iid) {
+                visit(row.source.batch.view(), row.source.row, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the ids of a small union of places into `candidates` and gives their number. `None` where the directory of the
+    /// segment does not answer for them, or where they are too many.
+    fn nominate(
+        &self, segment: &crate::live::LiveTable, selected: EventSelection<'_>, candidates: &mut [Iid; 8],
+    ) -> Result<Option<usize>> {
+        let EventSelection::Intervals { keys, .. } = selected else { return Ok(None) };
+        let unbounded = keys.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty());
+        if !reader_w30_step::directory_answers(segment.has_binary_keys(), unbounded) { return Ok(None); }
+        let mut count = 0;
+        for &(lo, hi) in keys {
+            let Some(next) = self.nominate_range(segment, selected, (lo, hi), candidates, count)? else { return Ok(None) };
+            count = next;
+        }
+        Ok(Some(count))
+    }
+
+    fn nominate_range(
+        &self, segment: &crate::live::LiveTable, selected: EventSelection<'_>, (lo, hi): (&[u8], &[u8]),
+        candidates: &mut [Iid; 8], mut count: usize,
+    ) -> Result<Option<usize>> {
+        let _bounds = self.memory.reserve(reader_w30_step::bounds_bytes(lo.len(), hi.len()))?;
+        for (key, iid) in segment.binary_ids(lo, hi) {
+            self.storage.record_live_route(key.len().saturating_add(size_of::<Iid>()));
+            let held = candidates.iter().take(count).any(|held| *held == iid);
+            if !reader_w30_step::is_nominated(selected.meets(iid, iid), held) { continue; }
+            let Some(next) = reader_w30_step::with_candidate(count, candidates.len()) else { return Ok(None) };
+            if let Some(free) = candidates.get_mut(count) { *free = iid; }
+            count = next;
+        }
+        Ok(Some(count))
+    }
+
     /// Keep the funded source page alive while the caller opens the selected row.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn visit_source_rows(
@@ -453,45 +521,7 @@ impl<'a> Reader<'a> {
     ) -> Result<()> {
         let written_after = written_after.map(Version);
         for segment in self.snapshot.iter_segments(table) {
-            // The live directory lists keys, not versions. Probe small unions against the
-            // segment itself so masks, cut checks and nomination multiplicity still apply.
-            let mut candidates = [Iid::MIN; 8];
-            let mut sparse = None;
-            if let EventSelection::Intervals { keys, .. } = selected
-                && segment.has_binary_keys()
-                && !keys.iter().any(|(lo, hi)| lo.is_empty() && hi.is_empty())
-            {
-                let mut count = 0;
-                'ranges: for &(lo, hi) in keys {
-                    let _bounds = self.memory.reserve(lo.len().saturating_add(hi.len()).saturating_add(64))?;
-                    for (key, iid) in segment.binary_ids(lo, hi) {
-                        self.storage.record_live_route(key.len().saturating_add(size_of::<Iid>()));
-                        if !selected.meets(iid, iid) || candidates.iter().take(count).any(|held| *held == iid) { continue; }
-                        let free = candidates.get_mut(count);
-                        count += 1;
-                        let Some(free) = free else { break 'ranges };
-                        *free = iid;
-                    }
-                }
-                sparse = candidates.get(..count);
-            }
-            if let Some(iids) = sparse.or_else(|| selected.small_points()) {
-                for &iid in iids {
-                    for located in segment.iid_sources(iid, &self.memory)? {
-                        let (_, row) = located?;
-                        if captured_cold.is_some() { self.storage.record_live_route(size_of::<EventHeader>()); }
-                        visit(row.batch.view(), row.row, None)?;
-                    }
-                }
-            } else {
-                for row in segment.ordered_events()? {
-                    if captured_cold.is_some() { self.storage.record_live_route(size_of::<EventHeader>()); }
-                    if selected.meets(row.header.iid, row.header.iid) {
-                        let source = row.source;
-                        visit(source.batch.view(), source.row, None)?;
-                    }
-                }
-            }
+            self.visit_segment(segment, selected, captured_cold.is_some(), &mut visit)?;
         }
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
         use crate::persisted::{page_reader, point_routes::Files};
@@ -501,11 +531,7 @@ impl<'a> Reader<'a> {
         let cold_tries = if let Some(tries) = captured_cold {
             tries
         } else {
-            loaded = crate::persisted::cold_manifests::matching_cold_tries(
-                &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), Version(0),
-                |entry| Ok(selected.small_points().is_none_or(|iids| iids.iter().any(|&iid| entry.matches_iid(iid)))),
-                None,
-            ).await?;
+            loaded = self.load_cold(table, selected).await?;
             &loaded
         };
         let files = self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()).map(|trie| {
@@ -516,24 +542,46 @@ impl<'a> Reader<'a> {
         for SeenFile { trie, files, .. } in kept(files, &wanted) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
-            let mut routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
+            let routed = page_reader::route_pages(self.storage, &self.memory, check, &entry.slug, trie,
                 |first, last| selected.meets(first, last)).await?;
-            if let EventSelection::Intervals { keys, .. } = selected {
-                routed.retain_feed_keys(trie, &self.memory, keys).await?;
-            }
-            // Do not publish negative point-route evidence when a caller-scoped zone-map filter prunes pages.
-            let mut learning = if zone_map_filter.is_none() {
-                learned_route(evidence, pool, selected, files, trie, &routed)
-            } else {
-                None
-            };
-            page_reader::visit_routed_rows(
-                routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(),
-                zone_map_filter, stats.as_deref_mut(), self.prefetch,
-                |batch, row| visit(batch, row, Some(trie)),
-            ).await?;
-            if let Some(route) = learning { evidence.publish(route); }
+            self.visit_routed(trie, files, routed, selected, source_columns, zone_map_filter, stats.as_deref_mut(), &mut visit).await?;
         }
+        Ok(())
+    }
+
+    /// The archived files in the window of the read that can hold one of its points.
+    async fn load_cold(&self, table: &TableRef, selected: EventSelection<'_>) -> Result<Vec<CatalogTrie>> {
+        crate::persisted::cold_manifests::matching_cold_tries(
+            &self.snapshot, self.storage, &self.memory, table, self.effective_cold_window(), Version(0),
+            |entry| Ok(selected.small_points().is_none_or(|iids| iids.iter().any(|&iid| entry.matches_iid(iid)))),
+            None,
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn visit_routed(
+        &self, trie: &CatalogTrie, files: Option<crate::persisted::point_routes::Files>,
+        mut routed: crate::persisted::page_reader::RoutedPages, selected: EventSelection<'_>, source_columns: Option<&[String]>,
+        zone_map_filter: Option<&rtdb_format::zone_map::ZoneMapFilter<'_>>,
+        stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+        visit: &mut (impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send),
+    ) -> Result<()> {
+        if let EventSelection::Intervals { keys, .. } = selected {
+            routed.retain_feed_keys(trie, &self.memory, keys).await?;
+        }
+        let evidence = &self.snapshot.live().point_routes;
+        // Do not publish negative point-route evidence when a caller-scoped zone-map filter prunes pages.
+        let mut learning = if zone_map_filter.is_none() {
+            learned_route(evidence, self.storage.read_memory(), selected, files, trie, &routed)
+        } else {
+            None
+        };
+        crate::persisted::page_reader::visit_routed_rows(
+            routed, &self.memory, &self.cancellation, selected, source_columns, learning.as_mut(),
+            zone_map_filter, stats, self.prefetch,
+            |batch, row| visit(batch, row, Some(trie)),
+        ).await?;
+        if let Some(route) = learning { evidence.publish(route); }
         Ok(())
     }
 

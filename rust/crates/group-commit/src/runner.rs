@@ -14,6 +14,9 @@ use crate::{
     PipelineMetrics, SyncBatchId,
 };
 
+mod runner_step;
+use runner_step as step;
+
 /// Write all records in order in flush, then issue one durability barrier in
 /// sync. The sink owns framing, short writes and recovery after an I/O error.
 pub trait DurableWalSink {
@@ -112,7 +115,7 @@ impl<T> CommitSender<T> {
             .pipeline
             .enqueue_in_batch(item, byte_len, now_micros)
             .ok_or(CommitError::Exhausted)?;
-        if id.first == id.last {
+        if step::opens_batch(id.first.0, id.last.0) {
             queue.completions.push_back(Completion::default());
         }
         let completion = queue.completions.back().ok_or(CommitError::Protocol)?;
@@ -188,8 +191,22 @@ impl<S: DurableWalSink> GroupCommitRunner<S> {
             let outcome = self.write_batch(batch);
             let _ = completion.0.set(outcome.clone());
             outcome?;
-            committed += 1;
+            committed = step::committed_after(committed);
         }
+    }
+
+    /// Frees the write slot and issues the barrier of the batch. False where the
+    /// pipeline holds another batch.
+    fn issue_barrier(&mut self, id: SyncBatchId) -> Result<bool, CommitError> {
+        let mut queue = self.queue()?;
+        if !queue.pipeline.mark_flushed(id) {
+            return Ok(false);
+        }
+        let issued = queue
+            .pipeline
+            .poll_ready_to_sync()
+            .map(|issued| (issued.first.0, issued.last.0));
+        Ok(step::issues_barrier(issued, id.first.0, id.last.0))
     }
 
     fn write_batch(&mut self, batch: FlushBatch<S::Item>) -> Outcome {
@@ -199,11 +216,8 @@ impl<S: DurableWalSink> GroupCommitRunner<S> {
             let failure = self.queue()?.pipeline.mark_flush_failed(id, reason);
             return Err(CommitError::from_failure(failure));
         }
-        {
-            let mut queue = self.queue()?;
-            if !queue.pipeline.mark_flushed(id) || queue.pipeline.poll_ready_to_sync() != Some(id) {
-                return Err(CommitError::Protocol);
-            }
+        if !self.issue_barrier(id)? {
+            return Err(CommitError::Protocol);
         }
 
         if let Err(error) = self.sink.sync(id) {
@@ -265,10 +279,10 @@ impl<T> DurableWalSink for MockWalSink<T> {
     type Item = T;
 
     fn flush(&mut self, batch: FlushBatch<T>) -> io::Result<()> {
-        if self.staged.is_some() {
+        if !step::may_stage(self.staged.is_some()) {
             return Err(io::Error::other("previous group still awaits sync"));
         }
-        self.elapsed_micros = self.elapsed_micros.saturating_add(self.flush_micros);
+        self.elapsed_micros = step::charged(self.elapsed_micros, self.flush_micros);
         self.staged = Some(batch);
         Ok(())
     }
@@ -278,9 +292,9 @@ impl<T> DurableWalSink for MockWalSink<T> {
             .staged
             .take_if(|batch| batch.batch_id == batch_id)
             .ok_or_else(|| io::Error::other("unexpected WAL barrier"))?;
-        self.elapsed_micros = self.elapsed_micros.saturating_add(self.sync_micros);
-        self.sync_calls += 1;
-        if self.fail_on == Some(self.sync_calls) {
+        self.elapsed_micros = step::charged(self.elapsed_micros, self.sync_micros);
+        self.sync_calls = step::calls_after(self.sync_calls);
+        if step::injects_fault(self.fail_on, self.sync_calls) {
             return Err(io::Error::other("injected WAL sync failure"));
         }
         self.durable.extend(batch.items);

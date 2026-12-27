@@ -108,6 +108,8 @@ mod read_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -748,9 +750,15 @@ pub(crate) async fn index_entries<S: SectionSource>(
 ) -> Result<Vec<Vec<u8>>> {
     let held = Held::open(&ServingRanked(source), key, &ranges, reach, budget).await?;
     let reads = held.reads();
-    let temporal = temporal.map(|(valid, now)| (valid.section_window(), now));
+    held_entries(&reads, &ranges, temporal.map(|(valid, now)| (valid.section_window(), now)), budget)
+}
+
+/// The entries of each range in the sections that hold it, in the order of the ranges.
+fn held_entries(
+    reads: &Reads<'_>, ranges: &[KeyRange], temporal: Option<(rtdb_index::section::ValidSlice, i64)>, budget: &mut impl Admission,
+) -> Result<Vec<Vec<u8>>> {
     let mut entries = Vec::new();
-    for range in &ranges {
+    for range in ranges {
         for entry in ordered_keys(reads.at(range)?, range, ScanDirection::Forward, temporal) {
             budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
             entries.push(entry.to_vec());
@@ -3982,6 +3990,113 @@ async fn open_candidate<S: SectionSource>(
     Ok(Opening::Window(held, ranges))
 }
 
+/// What opening the next window of a seek gives: the window, its ranges and the bytes that it charged.
+enum Next<T> {
+    Opened(Held<T>, Vec<KeyRange>, u64),
+    /// The entries of the static window, which was read without a comparison.
+    Direct(Vec<Vec<u8>>),
+    Pass,
+    Stop,
+}
+
+/// Opens the static window of a seek, or an alternative to a window that is `held` under the speculative allowance.
+async fn open_next<S: SectionSource>(
+    captured: &S, key: &EntryKey, places: &BTreeSet<Vec<u8>>, now: i64, held: bool, speculation: &mut Speculation,
+    budget: &mut S::Budget,
+) -> Result<Next<S::Sections>> {
+    let width = select_step::seek_ranges(places.len(), key.window.range_count());
+    let open = held && speculation.open();
+    let fits = open && speculation.admits_ranges(width);
+    match read_w30_step::turn(held, open, fits) {
+        read_w30_step::Turn::Static => {
+            let before = budget.charged();
+            Ok(match open_candidate(captured, key, places, width, now, budget).await? {
+                Opening::Direct(entries) => Next::Direct(entries),
+                Opening::Window(window, ranges) =>
+                    Next::Opened(window, ranges, read_w30_step::charged_since(before, budget.charged())),
+            })
+        }
+        read_w30_step::Turn::Speculative => open_alternative(captured, key, places, width, now, speculation, budget).await,
+        read_w30_step::Turn::Pass => Ok(Next::Pass),
+        read_w30_step::Turn::Stop => Ok(Next::Stop),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn open_alternative<S: SectionSource>(
+    captured: &S, key: &EntryKey, places: &BTreeSet<Vec<u8>>, width: usize, now: i64, speculation: &mut Speculation,
+    budget: &mut S::Budget,
+) -> Result<Next<S::Sections>> {
+    let mark = speculation.begin(budget);
+    let step = open_candidate(captured, key, places, width, now, budget).await;
+    match speculation.end(budget, mark, step)? {
+        Some((Opening::Window(window, ranges), bytes)) => Ok(Next::Opened(window, ranges, bytes)),
+        Some((Opening::Direct(_), _)) => Err(invalid_predicate("An index alternative exceeds the prefix allowance")),
+        None => Ok(Next::Stop),
+    }
+}
+
+/// Whether a window with `count` entries costs no less than the one that the seek holds.
+/// An unrepresentable summary cannot displace an incumbent or justify pruning.
+fn is_dearer<T>(count: Option<u64>, ranges: usize, winner: Option<&Opened<'_, T>>) -> bool {
+    match (count, winner) {
+        (Some(subtotal), Some(Opened { count: Some(best), ranges: previous, .. })) =>
+            Cost::seek(subtotal, ranges) >= Cost::seek(*best, previous.len()),
+        _ => false,
+    }
+}
+
+/// Counts a window range by range, and stops where it already lost against the one that the seek holds.
+fn measure<T>(
+    reads: &Reads<'_>, ranges: &[KeyRange], temporal: Option<(rtdb_index::section::ValidSlice, i64)>, winner: Option<&Opened<'_, T>>,
+) -> Result<(Option<u64>, bool)> {
+    let mut count = Some(0u64);
+    let mut loses = false;
+    for range in ranges {
+        let signed = reads.at(range)?.count(range, temporal).0;
+        count = read_w29_step::seek_total(count, u64::try_from(signed).ok());
+        loses = answer_step::window_loses(count.is_some(), winner.is_some(), is_dearer(count, ranges.len(), winner));
+        if read_w29_step::stops_measuring(loses, count.is_some()) { break; }
+    }
+    Ok((count, loses))
+}
+
+/// Drops the window that lost and gives the bytes that it charged. The seek holds the other one.
+fn keep_cheaper<'k, T>(winner: &mut Option<Opened<'k, T>>, opened: Opened<'k, T>, loses: bool) -> Option<u64> {
+    let dropped = if loses { Some(opened) } else { winner.replace(opened) };
+    dropped.map(|window| window.bytes)
+}
+
+/// How the windows of a seek compare.
+enum Contest<'k, T> {
+    Direct(&'k EntryKey, Vec<Vec<u8>>),
+    Won { winner: Opened<'k, T>, costed: usize, discarded_bytes: u64 },
+}
+
+async fn compare_windows<'k, S: SectionSource>(
+    captured: &S, seek: &'k IndexSeek, places: &BTreeSet<Vec<u8>>, now: i64, budget: &mut S::Budget,
+) -> Result<Contest<'k, S::Sections>> {
+    let (mut speculation, mut winner) = (Speculation::default(), None::<Opened<'k, S::Sections>>);
+    let (mut costed, mut discarded_bytes) = (0usize, 0u64);
+    for key in std::iter::once(&seek.key).chain(&seek.alternatives) {
+        let (held, ranges, bytes) = match open_next(captured, key, places, now, winner.is_some(), &mut speculation, budget).await? {
+            Next::Opened(held, ranges, bytes) => (held, ranges, bytes),
+            Next::Direct(entries) => return Ok(Contest::Direct(key, entries)),
+            Next::Pass => continue,
+            Next::Stop => break,
+        };
+        costed += 1;
+        let (count, loses) = measure(&held.reads(), &ranges, key.section_time(now), winner.as_ref())?;
+        if let Some(bytes) = keep_cheaper(&mut winner, Opened { key, held, ranges, count, bytes }, loses) {
+            budget.release(bytes);
+            discarded_bytes = bound_step::raised_by(discarded_bytes, bytes);
+        }
+        if !loses && read_step::seek_stops_early(count) { break; }
+    }
+    winner.map(|winner| Contest::Won { winner, costed, discarded_bytes })
+        .ok_or_else(|| invalid_predicate("An index seek has no candidate"))
+}
+
 /// Compare complete signed windows at this cut, including erasure and valid time.
 /// The static candidate opens under the read's admission, as a static plan would.
 /// Alternatives open under [`Speculation`]: range slots and bytes are bounded independently of the winner,
@@ -3990,86 +4105,31 @@ async fn open_candidate<S: SectionSource>(
 async fn costed_seek<S: SectionSource>(
     captured: &S, seek: &IndexSeek, places: &BTreeSet<Vec<u8>>, now: i64, budget: &mut S::Budget,
 ) -> Result<(EntryKey, Vec<Vec<u8>>, Choice)> {
-    let candidates = || std::iter::once(&seek.key).chain(&seek.alternatives);
     let total = read_w29_step::seek_candidates(seek.alternatives.len());
     // Prefix emptiness and contradictory bounds are independent of the place.
-    if let Some(empty) = candidates().find(|key| read_w29_step::window_is_contradictory(key.window.range_count())) {
-        return Ok((empty.clone(), Vec::new(), Choice::complete_zero(total)));
-    }
-    let mut speculation = Speculation::default();
-    let mut winner: Option<Opened<'_, S::Sections>> = None;
-    let (mut costed, mut discarded_bytes) = (0usize, 0u64);
-    for key in candidates() {
-        let width = select_step::seek_ranges(places.len(), key.window.range_count());
-        let (held, ranges, bytes) = if winner.is_none() {
-            let before = budget.charged();
-            match open_candidate(captured, key, places, width, now, budget).await? {
-                Opening::Direct(entries) => return Ok((key.clone(), entries, Choice::uncosted(total))),
-                Opening::Window(held, ranges) => (held, ranges, budget.charged().saturating_sub(before)),
-            }
-        } else {
-            if !speculation.open() { break; }
-            if !speculation.admits_ranges(width) { continue; }
-            let mark = speculation.begin(budget);
-            let step = open_candidate(captured, key, places, width, now, budget).await;
-            match speculation.end(budget, mark, step)? {
-                Some((Opening::Window(held, ranges), bytes)) => (held, ranges, bytes),
-                Some((Opening::Direct(_), _)) => return Err(invalid_predicate("An index alternative exceeds the prefix allowance")),
-                None => break,
-            }
-        };
-        costed += 1;
-        let temporal = key.valid.map(|valid| (valid.section_window(), now));
-        let mut count = Some(0u64);
-        let mut loses = false;
-        {
-            let reads = held.reads();
-            for range in &ranges {
-                let signed = reads.at(range)?.count(range, temporal).0;
-                count = read_w29_step::seek_total(count, u64::try_from(signed).ok());
-                // An unrepresentable summary cannot displace an incumbent or justify pruning.
-                let dearer = match (count, &winner) {
-                    (Some(subtotal), Some(Opened { count: Some(best), ranges: previous, .. })) =>
-                        Cost::seek(subtotal, ranges.len()) >= Cost::seek(*best, previous.len()),
-                    _ => false,
-                };
-                loses = answer_step::window_loses(count.is_some(), winner.is_some(), dearer);
-                if read_w29_step::stops_measuring(loses, count.is_some()) { break; }
-            }
-        }
-        if loses {
-            drop((held, ranges));
-            budget.release(bytes);
-            discarded_bytes = bound_step::raised_by(discarded_bytes, bytes);
-            continue;
-        }
-        if let Some(previous) = winner.replace(Opened { key, held, ranges, count, bytes }) {
-            let bytes = previous.bytes;
-            drop(previous);
-            budget.release(bytes);
-            discarded_bytes = bound_step::raised_by(discarded_bytes, bytes);
-        }
-        if read_step::seek_stops_early(count) { break; }
-    }
-    let Opened { key, held, ranges, count, .. } = winner.ok_or_else(|| invalid_predicate("An index seek has no candidate"))?;
-    let reads = held.reads();
-    let temporal = key.valid.map(|valid| (valid.section_window(), now));
-    let mut entries = Vec::new();
-    for range in &ranges {
-        for entry in ordered_keys(reads.at(range)?, range, ScanDirection::Forward, temporal) {
-            budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
-            entries.push(entry.to_vec());
-        }
-    }
-    let (estimate, reason) = match read_step::seek_outcome_kind(count, costed) {
+    let empty = std::iter::once(&seek.key).chain(&seek.alternatives)
+        .find(|key| read_w29_step::window_is_contradictory(key.window.range_count()));
+    if let Some(empty) = empty { return Ok((empty.clone(), Vec::new(), Choice::complete_zero(total))); }
+    let (winner, costed, discarded_bytes) = match compare_windows(captured, seek, places, now, budget).await? {
+        Contest::Direct(key, entries) => return Ok((key.clone(), entries, Choice::uncosted(total))),
+        Contest::Won { winner, costed, discarded_bytes } => (winner, costed, discarded_bytes),
+    };
+    let Opened { key, held, ranges, count, .. } = winner;
+    let entries = held_entries(&held.reads(), &ranges, key.section_time(now), budget)?;
+    let (estimate, reason) = seek_outcome(count, costed);
+    let uncosted = answer_step::reported(select_step::uncounted(total, costed));
+    let costed = answer_step::reported(costed);
+    Ok((key.clone(), entries, Choice { estimate, reason, costed, uncosted, discarded_bytes }))
+}
+
+/// What the read tells of the window that it chose.
+fn seek_outcome(count: Option<u64>, costed: usize) -> (Estimate, Reason) {
+    match read_step::seek_outcome_kind(count, costed) {
         read_step::SeekOutcomeKind::CompleteZero => (Estimate::Exact(0), Reason::CompleteZero),
         read_step::SeekOutcomeKind::LeastCost => (Estimate::Exact(count.unwrap_or(0)), Reason::LeastCost),
         read_step::SeekOutcomeKind::StaticOrder => (Estimate::Exact(count.unwrap_or(0)), Reason::StaticOrder),
         read_step::SeekOutcomeKind::Unrepresentable => (Estimate::Withheld(Withheld::Unrepresentable), Reason::StaticOrder),
-    };
-    let uncosted = answer_step::reported(select_step::uncounted(total, costed));
-    let costed = answer_step::reported(costed);
-    Ok((key.clone(), entries, Choice { estimate, reason, costed, uncosted, discarded_bytes }))
+    }
 }
 
 /// The ordered window on the index over `arity` columns, at each of the query's places.
@@ -4083,6 +4143,11 @@ struct EntryKey {
 }
 
 impl EntryKey {
+    /// The valid times that a count or a scan of the window looks at, and the time of the read.
+    fn section_time(&self, now: i64) -> Option<(rtdb_index::section::ValidSlice, i64)> {
+        self.valid.map(|valid| (valid.section_window(), now))
+    }
+
     fn admits_row(&self, def: &TableDef, row: &Row) -> bool {
         match def.index(&self.name).map(|index| &index.kind) {
             Some(IndexKind::Ordered { columns }) => self.window.admits_row(columns, row),

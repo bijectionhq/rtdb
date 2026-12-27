@@ -9,6 +9,9 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod scrubber_step;
+use scrubber_step::Admission;
+
 /// Opaque identifier of one immutable object version in the caller's inventory.
 pub type SegmentId = u64;
 
@@ -120,10 +123,6 @@ struct Segment {
     health: Health,
 }
 
-// The initial read, replacement fetch, write and independent read-back must
-// all fit before we start. Clean reads consume just one of these transfers.
-const MAX_TRANSFERS: u64 = 4;
-
 impl Segment {
     fn matches(&self, bytes: &[u8]) -> bool {
         if bytes.len() as u64 != self.byte_len {
@@ -131,6 +130,19 @@ impl Segment {
         }
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         digest == self.expected_sha256
+    }
+
+    /// Read the segment afresh, and name what is wrong with it.
+    fn first_read(
+        &self,
+        segment_id: SegmentId,
+        media: &mut (impl ScrubMedia + ?Sized),
+    ) -> Option<ScrubEvent> {
+        match media.read_segment(segment_id, self.byte_len) {
+            Ok(bytes) if self.matches(&bytes) => None,
+            Ok(_) => Some(ScrubEvent::CorruptSegmentDetected { segment_id }),
+            Err(_) => Some(ScrubEvent::SegmentReadFailed { segment_id }),
+        }
     }
 
     fn scrub(
@@ -141,13 +153,20 @@ impl Segment {
         report: &mut ScrubTickReport,
     ) -> Result<(), LossReason> {
         report.bytes_charged += self.byte_len;
-        let problem = match media.read_segment(segment_id, self.byte_len) {
-            Ok(bytes) if self.matches(&bytes) => return Ok(()),
-            Ok(_) => ScrubEvent::CorruptSegmentDetected { segment_id },
-            Err(_) => ScrubEvent::SegmentReadFailed { segment_id },
+        let Some(problem) = self.first_read(segment_id, media) else {
+            return Ok(());
         };
         report.events.push(problem);
+        self.repair(segment_id, media, repair_src, report)
+    }
 
+    fn repair(
+        &self,
+        segment_id: SegmentId,
+        media: &mut (impl ScrubMedia + ?Sized),
+        repair_src: &mut (impl RepairSource + ?Sized),
+        report: &mut ScrubTickReport,
+    ) -> Result<(), LossReason> {
         report.bytes_charged += self.byte_len;
         let replacement = repair_src
             .fetch_verified_replacement(segment_id, self.expected_sha256, self.byte_len)
@@ -174,6 +193,62 @@ impl Segment {
             .events
             .push(ScrubEvent::CorruptionHealed { segment_id });
         Ok(())
+    }
+
+    /// The initial read, replacement fetch, write and independent read-back must
+    /// all fit before we start. Clean reads consume just one of these transfers.
+    fn admission(&self, byte_budget: u64, report: &mut ScrubTickReport) -> Admission {
+        let required = scrubber_step::required_budget(self.byte_len);
+        let admission = scrubber_step::admission(required, byte_budget, report.bytes_charged);
+        if !matches!(admission, Admission::Admitted) {
+            report.deferred_budget.get_or_insert(required);
+        }
+        admission
+    }
+
+    /// Scrub the segment once and count the outcome. It holds no coverage meanwhile.
+    fn visit(
+        &mut self,
+        segment_id: SegmentId,
+        media: &mut (impl ScrubMedia + ?Sized),
+        repair_src: &mut (impl RepairSource + ?Sized),
+        now_us: u64,
+        report: &mut ScrubTickReport,
+    ) {
+        self.health = Health::Lost;
+        match self.scrub(segment_id, media, repair_src, report) {
+            Ok(()) => {
+                self.health = Health::Verified { at_us: now_us };
+                report.segments_verified += 1;
+                report.bytes_verified += self.byte_len;
+            },
+            Err(reason) => {
+                report.unrecoverable_count += 1;
+                report
+                    .events
+                    .push(ScrubEvent::UnrecoverableMediaLoss { segment_id, reason });
+            },
+        }
+    }
+}
+
+/// What the latest reads say of an inventory.
+struct Coverage {
+    unchecked: u64,
+    unrecoverable_count: u64,
+    oldest_verified_at_us: u64,
+}
+
+impl Coverage {
+    fn add(&mut self, health: Health) {
+        match health {
+            Health::Unchecked => self.unchecked += 1,
+            Health::Lost => self.unrecoverable_count += 1,
+            Health::Verified { at_us } => {
+                self.oldest_verified_at_us =
+                    scrubber_step::oldest_read(self.oldest_verified_at_us, at_us);
+            },
+        }
     }
 }
 
@@ -212,12 +287,10 @@ impl BitrotScrubber {
         let Entry::Vacant(slot) = self.segments.entry(segment_id) else {
             return Err(ScrubError::DuplicateSegment(segment_id));
         };
-        if byte_len == 0 || byte_len > u64::MAX / MAX_TRANSFERS {
+        if !scrubber_step::length_is_valid(byte_len) {
             return Err(ScrubError::InvalidLength);
         }
-        self.total_bytes = self
-            .total_bytes
-            .checked_add(byte_len)
+        self.total_bytes = scrubber_step::inventory_bytes(self.total_bytes, byte_len)
             .ok_or(ScrubError::InventoryTooLarge)?;
         slot.insert(Segment {
             expected_sha256,
@@ -243,60 +316,55 @@ impl BitrotScrubber {
         now_us: u64,
     ) -> ScrubTickReport {
         let mut report = ScrubTickReport::default();
-        if now_us < self.last_tick_at_us {
+        if scrubber_step::clock_regressed(now_us, self.last_tick_at_us) {
             report.events.push(ScrubEvent::ClockRegressed);
             return report;
         }
         self.last_tick_at_us = now_us;
-        let mut attempted = Vec::new();
+        let mut visited = Vec::new();
         for &due in &self.schedule {
-            let segment_id = due.segment_id;
-            let Some(segment) = self.segments.get_mut(&segment_id) else {
+            let Some(segment) = self.segments.get_mut(&due.segment_id) else {
                 continue;
             };
-            let required = segment.byte_len * MAX_TRANSFERS;
-            if required > byte_budget - report.bytes_charged {
-                report.deferred_budget.get_or_insert(required);
+            match segment.admission(byte_budget, &mut report) {
+                Admission::Admitted => {
+                    visited.push(due);
+                    segment.visit(due.segment_id, media, repair_src, now_us, &mut report);
+                },
                 // Don't let an oversized object block every other segment.
                 // Otherwise leave the next eligible object first for next tick.
-                if required > byte_budget {
-                    continue;
-                }
-                break;
-            }
-
-            attempted.push(due);
-            segment.health = Health::Lost;
-            match segment.scrub(segment_id, media, repair_src, &mut report) {
-                Ok(()) => {
-                    segment.health = Health::Verified { at_us: now_us };
-                    report.segments_verified += 1;
-                    report.bytes_verified += segment.byte_len;
-                },
-                Err(reason) => {
-                    report.unrecoverable_count += 1;
-                    report
-                        .events
-                        .push(ScrubEvent::UnrecoverableMediaLoss { segment_id, reason });
-                },
+                Admission::Oversized => continue,
+                Admission::Deferred => break,
             }
         }
+        self.rotate(visited);
+        self.corruptions_healed =
+            scrubber_step::lifetime_repairs(self.corruptions_healed, report.corruptions_healed);
+        report
+    }
 
-        let tick = self
-            .schedule
-            .last()
-            .map_or(1, |due| due.last_tick.saturating_add(1));
-        for due in attempted {
+    /// Put the visited segments behind every other one.
+    fn rotate(&mut self, visited: Vec<Due>) {
+        let tick = scrubber_step::next_tick(self.schedule.last().map(|due| due.last_tick));
+        for due in visited {
             self.schedule.remove(&due);
             self.schedule.insert(Due {
                 last_tick: tick,
                 ..due
             });
         }
-        self.corruptions_healed = self
-            .corruptions_healed
-            .saturating_add(report.corruptions_healed);
-        report
+    }
+
+    fn coverage(&self, now_us: u64) -> Coverage {
+        let mut coverage = Coverage {
+            unchecked: 0,
+            unrecoverable_count: 0,
+            oldest_verified_at_us: now_us,
+        };
+        for segment in self.segments.values() {
+            coverage.add(segment.health);
+        }
+        coverage
     }
 
     /// Stable across registration order, scheduling priorities and repairs.
@@ -320,22 +388,15 @@ impl BitrotScrubber {
         if self.segments.is_empty() {
             return Err(ScrubError::EmptyInventory);
         }
-        if now_us < self.last_tick_at_us {
+        if scrubber_step::clock_regressed(now_us, self.last_tick_at_us) {
             return Err(ScrubError::ClockRegressed);
         }
-        let mut oldest_verified_at_us = now_us;
-        let mut unchecked = 0;
-        let mut unrecoverable_count = 0;
-        for segment in self.segments.values() {
-            match segment.health {
-                Health::Unchecked => unchecked += 1,
-                Health::Lost => unrecoverable_count += 1,
-                Health::Verified { at_us } => {
-                    oldest_verified_at_us = oldest_verified_at_us.min(at_us);
-                },
-            }
-        }
-        if unchecked != 0 || unrecoverable_count != 0 {
+        let Coverage {
+            unchecked,
+            unrecoverable_count,
+            oldest_verified_at_us,
+        } = self.coverage(now_us);
+        if !scrubber_step::is_covered(unchecked, unrecoverable_count) {
             return Err(ScrubError::IncompleteCoverage {
                 unchecked,
                 unrecoverable_count,
@@ -390,12 +451,15 @@ impl SignedScrubCertificate {
         trusted_key: &VerifyingKey,
         expected_inventory_sha256: [u8; 32],
     ) -> Result<(), ScrubError> {
-        if self.inventory_sha256 != expected_inventory_sha256
-            || self.segments_verified == 0
-            || self.bytes_verified < self.segments_verified
-            || self.unrecoverable_count != 0
-            || self.oldest_verified_at_us > self.issued_at_us
-        {
+        let sound = scrubber_step::is_sound(
+            self.inventory_sha256 == expected_inventory_sha256,
+            self.segments_verified,
+            self.bytes_verified,
+            self.unrecoverable_count,
+            self.oldest_verified_at_us,
+            self.issued_at_us,
+        );
+        if !sound {
             return Err(ScrubError::InvalidCertificate);
         }
         let signature =

@@ -1,0 +1,1050 @@
+{
+  "summary": "Pure decisions for the frequency sketch, compaction plans, the embedded fact store, change pages, late reads and writer evidence.",
+  "caller_sources": [
+    "rust/crates/buffer-pool/src/cms.rs",
+    "rust/crates/lsm-compactor/src/scheduler.rs",
+    "rust/crates/fact-store/src/lib.rs",
+    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cms_step::width": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::period": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::door_bits": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::place_of": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::is_over": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::next_sample": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::halved": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::seen_bit": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::door_weight": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::opened": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::count_at": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::counted": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::least": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::cms_step::estimated": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+    "proof::scheduler_step::thresholds_agree": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::target_of": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::stall_of": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::with_file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::is_full": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::may_wait": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::is_one_tier": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::sweep": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::descends": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::admits_key": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::is_visible": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::drops_marker": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::kept": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::may_end_in": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::scheduler_step::admits_output": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+    "proof::engine_step::holds_rows": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::fits": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::is_loggable": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::names_subject": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::is_active": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::latest": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::next_sequence": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::is_filled": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::clears": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::is_shown": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::clock_holds": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::may_compact": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::engine_step::replaced_tables": "rust/crates/fact-store/src/engine_step.rs",
+    "proof::page_admit_step::group_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::end_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::is_of_cut": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::fragments_agree": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::fragment_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::range_agrees": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::adapter_read_w30_step::may_cover": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::walks_columns": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::is_counted": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::ranges_decide": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::needs_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::leaves_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::told_sections": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::one_more_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::one_less_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::may_move": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::reads_backfill": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::may_share_buffers": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::opens_source": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::decisions_w30_step::may_store_deadlines": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::joins_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::needs_rewrite": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::room_after": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::decisions_w30_step::needs_live_seat": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+    "proof::laws::a_counter_never_passes_its_half": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::an_aged_counter_has_room": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::an_estimate_grows_with_its_parts": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::a_deeper_level_holds_more": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::a_stall_is_known_by_its_rank": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::a_public_word_is_clear_to_all": "verification/verus/w30_c07_steps/laws.rs",
+    "proof::laws::more_clearance_hides_nothing": "verification/verus/w30_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w30_c07_cms_width": {
+      "defect": "Makes the door of a small pool too narrow.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn width(frames: usize) -> usize {\n    if frames <= 16 {\n        64\n    } else if frames <= usize::MAX / 4 {\n        4 * frames\n    } else {\n        usize::MAX\n    }\n}",
+          "replace": "pub(super) fn width(frames: usize) -> usize {\n    if frames <= 16 {\n        32\n    } else if frames <= usize::MAX / 4 {\n        4 * frames\n    } else {\n        usize::MAX\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_period": {
+      "defect": "Ages the sketch ten times too often.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn period(frames: usize) -> usize {\n    if frames <= usize::MAX / 10 { 10 * frames } else { usize::MAX }\n}",
+          "replace": "pub(super) fn period(frames: usize) -> usize {\n    if frames <= usize::MAX / 10 { frames } else { usize::MAX }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "period",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_door_bits": {
+      "defect": "Reads one bit of the door for each byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn door_bits(bytes: usize) -> usize {\n    if bytes <= usize::MAX / 8 { 8 * bytes } else { usize::MAX }\n}",
+          "replace": "pub(super) fn door_bits(bytes: usize) -> usize {\n    if bytes <= usize::MAX / 8 { bytes } else { usize::MAX }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "door_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_place_of": {
+      "defect": "Gives every key the first place.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn place_of(hash: usize, places: usize) -> usize {\n    if places == 0 { 0 } else { hash % places }\n}",
+          "replace": "pub(super) fn place_of(hash: usize, places: usize) -> usize {\n    if places == 0 { 0 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_is_over": {
+      "defect": "Ages the sketch inside its period.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn is_over(samples: usize, period: usize) -> bool {\n    samples == period\n}",
+          "replace": "pub(super) fn is_over(samples: usize, period: usize) -> bool {\n    samples != period\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_next_sample": {
+      "defect": "Does not count a touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn next_sample(samples: usize, period: usize) -> usize {\n    if samples == period || samples == usize::MAX { 1 } else { samples + 1 }\n}",
+          "replace": "pub(super) fn next_sample(samples: usize, period: usize) -> usize {\n    if samples == period || samples == usize::MAX { 1 } else { samples }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "next_sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_halved": {
+      "defect": "Lets the high counter leak into the low one.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn halved(byte: u8) -> u8 {\n    byte / 32 * 16 + byte % 16 / 2\n}",
+          "replace": "pub(super) fn halved(byte: u8) -> u8 {\n    byte / 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "halved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_seen_bit": {
+      "defect": "Reads the first bit for the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn seen_bit(byte: u8, door: usize) -> u8 {\n    let bit = door % 8;\n    if bit == 0 {\n        byte % 2\n    } else if bit == 1 {\n        byte / 2 % 2\n    } else if bit == 2 {\n        byte / 4 % 2\n    } else if bit == 3 {\n        byte / 8 % 2\n    } else if bit == 4 {\n        byte / 16 % 2\n    } else if bit == 5 {\n        byte / 32 % 2\n    } else if bit == 6 {\n        byte / 64 % 2\n    } else {\n        byte / 128 % 2\n    }\n}",
+          "replace": "pub(super) fn seen_bit(byte: u8, door: usize) -> u8 {\n    let bit = door % 8;\n    if bit == 0 {\n        byte % 2\n    } else if bit == 1 {\n        byte % 2\n    } else if bit == 2 {\n        byte / 4 % 2\n    } else if bit == 3 {\n        byte / 8 % 2\n    } else if bit == 4 {\n        byte / 16 % 2\n    } else if bit == 5 {\n        byte / 32 % 2\n    } else if bit == 6 {\n        byte / 64 % 2\n    } else {\n        byte / 128 % 2\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "seen_bit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_door_weight": {
+      "defect": "Sets the third bit for the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn door_weight(door: usize) -> u8 {\n    let bit = door % 8;\n    if bit == 0 {\n        1\n    } else if bit == 1 {\n        2\n    } else if bit == 2 {\n        4\n    } else if bit == 3 {\n        8\n    } else if bit == 4 {\n        16\n    } else if bit == 5 {\n        32\n    } else if bit == 6 {\n        64\n    } else {\n        128\n    }\n}",
+          "replace": "pub(super) fn door_weight(door: usize) -> u8 {\n    let bit = door % 8;\n    if bit == 0 {\n        1\n    } else if bit == 1 {\n        4\n    } else if bit == 2 {\n        4\n    } else if bit == 3 {\n        8\n    } else if bit == 4 {\n        16\n    } else if bit == 5 {\n        32\n    } else if bit == 6 {\n        64\n    } else {\n        128\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "door_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_opened": {
+      "defect": "Leaves the door closed after its first touch.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn opened(byte: u8, door: usize) -> Option<u8> {\n    let value = door_weight(door);\n    if seen_bit(byte, door) == 1 || byte > 255 - value { None } else { Some(byte + value) }\n}",
+          "replace": "pub(super) fn opened(byte: u8, door: usize) -> Option<u8> {\n    let value = door_weight(door);\n    if seen_bit(byte, door) == 1 || byte > 255 - value { None } else { Some(byte) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_count_at": {
+      "defect": "Reads the low counter for the high one.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn count_at(byte: u8, column: usize) -> u8 {\n    if column % 2 == 1 { byte / 16 } else { byte % 16 }\n}",
+          "replace": "pub(super) fn count_at(byte: u8, column: usize) -> u8 {\n    if column % 2 == 1 { byte % 16 } else { byte % 16 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "count_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_counted": {
+      "defect": "Counts a touch of the high counter in the low one.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn counted(byte: u8, column: usize) -> u8 {\n    if column % 2 == 1 {\n        if byte / 16 < 15 { byte + 16 } else { byte }\n    } else if byte % 16 < 15 {\n        byte + 1\n    } else {\n        byte\n    }\n}",
+          "replace": "pub(super) fn counted(byte: u8, column: usize) -> u8 {\n    if column % 2 == 1 {\n        if byte / 16 < 15 { byte + 1 } else { byte }\n    } else if byte % 16 < 15 {\n        byte + 1\n    } else {\n        byte\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_least": {
+      "defect": "Takes the greater of two counters.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn least(one: u8, other: u8) -> u8 {\n    if other < one { other } else { one }\n}",
+          "replace": "pub(super) fn least(one: u8, other: u8) -> u8 {\n    if other < one { one } else { other }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_cms_estimated": {
+      "defect": "Leaves the door out of the estimate.",
+      "mutate": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "find": "pub(super) fn estimated(first: u8, least: u8) -> u8 {\n    if least >= 15 || first >= 15 - least { 15 } else { first + least }\n}",
+          "replace": "pub(super) fn estimated(first: u8, least: u8) -> u8 {\n    if least >= 15 || first >= 15 - least { 15 } else { least }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/buffer-pool/src/cms/cms_step.rs",
+          "function": "estimated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_thresholds_agree": {
+      "defect": "Lets a merge of one file count as a merge.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn thresholds_agree(target: u64, trigger: usize, slowdown: usize, stop: usize) -> bool {\n    target > 0 && trigger >= 2 && trigger <= slowdown && slowdown < stop\n}",
+          "replace": "pub(super) fn thresholds_agree(target: u64, trigger: usize, slowdown: usize, stop: usize) -> bool {\n    target > 0 && trigger >= 1 && trigger <= slowdown && slowdown < stop\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "thresholds_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_target_of": {
+      "defect": "Gives L2 the size of L1.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn target_of(base: u64, level: u8) -> u128 {\n    let base = base as u128;\n    if level == 0 {\n        base\n    } else if level == 1 {\n        10 * base\n    } else {\n        100 * base\n    }\n}",
+          "replace": "pub(super) fn target_of(base: u64, level: u8) -> u128 {\n    let base = base as u128;\n    if level == 0 {\n        base\n    } else if level == 1 {\n        10 * base\n    } else {\n        10 * base\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "target_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_stall_of": {
+      "defect": "Admits a write at the stop.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn stall_of(count: usize, slowdown: usize, stop: usize) -> WriteStall {\n    if count >= stop {\n        WriteStall::HardStop\n    } else if count >= slowdown {\n        WriteStall::Slowdown\n    } else {\n        WriteStall::Normal\n    }\n}",
+          "replace": "pub(super) fn stall_of(count: usize, slowdown: usize, stop: usize) -> WriteStall {\n    if count > stop {\n        WriteStall::HardStop\n    } else if count >= slowdown {\n        WriteStall::Slowdown\n    } else {\n        WriteStall::Normal\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "stall_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_with_file": {
+      "defect": "Leaves a file out of the sum.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn with_file(total: u128, size: u64) -> u128 {\n    let size = size as u128;\n    if total <= u128::MAX - size { total + size } else { u128::MAX }\n}",
+          "replace": "pub(super) fn with_file(total: u128, size: u64) -> u128 {\n    let size = size as u128;\n    if total <= u128::MAX - size { total } else { u128::MAX }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "with_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_is_full": {
+      "defect": "Leaves a level at its target size.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn is_full(bytes: u128, target: u128) -> bool {\n    bytes >= target\n}",
+          "replace": "pub(super) fn is_full(bytes: u128, target: u128) -> bool {\n    bytes > target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_may_wait": {
+      "defect": "Lets one of the two triggers wait for the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn may_wait(count: usize, trigger: usize, bytes: u128, target: u128) -> bool {\n    count < trigger && bytes < target\n}",
+          "replace": "pub(super) fn may_wait(count: usize, trigger: usize, bytes: u128, target: u128) -> bool {\n    count < trigger || bytes < target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "may_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_is_one_tier": {
+      "defect": "Merges only runs of one size.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn is_one_tier(small: u64, large: u64) -> bool {\n    small > u64::MAX / 2 || large <= 2 * small\n}",
+          "replace": "pub(super) fn is_one_tier(small: u64, large: u64) -> bool {\n    small > u64::MAX / 2 || large <= small\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "is_one_tier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_sweep": {
+      "defect": "Forgets the component that holds the seed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn sweep(gap: bool, selected: bool) -> Sweep {\n    if !gap {\n        Sweep::Extend\n    } else if selected {\n        Sweep::Stop\n    } else {\n        Sweep::Restart\n    }\n}",
+          "replace": "pub(super) fn sweep(gap: bool, selected: bool) -> Sweep {\n    if !gap {\n        Sweep::Extend\n    } else if selected {\n        Sweep::Restart\n    } else {\n        Sweep::Stop\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_descends": {
+      "defect": "Takes two versions of one sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn descends(newer: u64, older: u64) -> bool {\n    newer > older\n}",
+          "replace": "pub(super) fn descends(newer: u64, older: u64) -> bool {\n    newer >= older\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "descends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_admits_key": {
+      "defect": "Takes versions that are out of order.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn admits_key(below: bool, above: bool, held: bool, ordered: bool) -> bool {\n    !(below || above) && held && ordered\n}",
+          "replace": "pub(super) fn admits_key(below: bool, above: bool, held: bool, ordered: bool) -> bool {\n    !(below || above) && held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "admits_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_is_visible": {
+      "defect": "Hides the version at the snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn is_visible(sequence: u64, snapshot: u64) -> bool {\n    sequence <= snapshot\n}",
+          "replace": "pub(super) fn is_visible(sequence: u64, snapshot: u64) -> bool {\n    sequence < snapshot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "is_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_drops_marker": {
+      "defect": "Drops a deletion that still hides an older row.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn drops_marker(deleted: bool, bottom: bool, shadowed: bool) -> bool {\n    deleted && bottom && !shadowed\n}",
+          "replace": "pub(super) fn drops_marker(deleted: bool, bottom: bool, shadowed: bool) -> bool {\n    deleted && bottom\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "drops_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_kept": {
+      "defect": "Drops the version that the snapshot sees.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn kept(index: usize, dropped: bool) -> usize {\n    if dropped || index == usize::MAX { index } else { index + 1 }\n}",
+          "replace": "pub(super) fn kept(index: usize, dropped: bool) -> usize {\n    if dropped || index == usize::MAX { index } else { index }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_may_end_in": {
+      "defect": "Lets a merge above the bottom lose every key.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn may_end_in(outputs: usize, bottom: bool, top: bool) -> bool {\n    if outputs == 0 { bottom && !top } else { !top || outputs == 1 }\n}",
+          "replace": "pub(super) fn may_end_in(outputs: usize, bottom: bool, top: bool) -> bool {\n    if outputs == 0 { !top } else { !top || outputs == 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "may_end_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_scheduler_admits_output": {
+      "defect": "Admits an output past the end of the plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "find": "pub(super) fn admits_output(level: bool, below: bool, above: bool) -> bool {\n    level && !(below || above)\n}",
+          "replace": "pub(super) fn admits_output(level: bool, below: bool, above: bool) -> bool {\n    level && !below\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lsm-compactor/src/scheduler/scheduler_step.rs",
+          "function": "admits_output",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_group_admitted": {
+      "defect": "Admits one group past the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index < limit && within && advances\n}",
+          "replace": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index <= limit && within && advances\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "group_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_end_admitted": {
+      "defect": "Takes a partial end that names no delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    !partial || stops\n}",
+          "replace": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    partial || stops\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "end_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_is_of_cut": {
+      "defect": "Takes the cursor of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    database && version\n}",
+          "replace": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "is_of_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_fragments_agree": {
+      "defect": "Lets one receipt name two rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place && id)\n}",
+          "replace": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "fragments_agree",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_fragment_admitted": {
+      "defect": "Takes a receipt of another commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows && placed\n}",
+          "replace": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "fragment_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_page_range_agrees": {
+      "defect": "Lets a range claim more than the page completes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "find": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated == admitted\n}",
+          "replace": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated >= admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "function": "range_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_may_cover": {
+      "defect": "Lets a count resume at the cursor of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (!resumed || rows) && !(staged || unit || hidden)\n}",
+          "replace": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (resumed || rows) && !(staged || unit || hidden)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "may_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_walks_columns": {
+      "defect": "Walks the columns of a hidden table.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed || hidden)\n}",
+          "replace": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "walks_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_is_counted": {
+      "defect": "Keeps the statistics from a caller that asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed || asked\n}",
+          "replace": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "is_counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_ranges_decide": {
+      "defect": "Skips the test of the valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && (!valid_time || every_time)\n}",
+          "replace": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "ranges_decide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_needs_column": {
+      "defect": "Leaves a column of the index undecoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered || indexed\n}",
+          "replace": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "needs_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_leaves_column": {
+      "defect": "Projects rows for a column that was never decoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    !needed || kept\n}",
+          "replace": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    kept\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "leaves_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_told_sections": {
+      "defect": "Reports a section where nothing was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 1 } else { 0 }\n}",
+          "replace": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 0 } else { 1 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "told_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_one_more_use": {
+      "defect": "Does not count a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses + 1 } else { uses }\n}",
+          "replace": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses } else { uses }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "one_more_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_one_less_use": {
+      "defect": "Does not release a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses - 1 } else { 0 }\n}",
+          "replace": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "one_less_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_may_move": {
+      "defect": "Moves a row that another candidate still reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_move(left: u32) -> bool {\n    left == 0\n}",
+          "replace": "pub(super) fn may_move(left: u32) -> bool {\n    left <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "may_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_reads_backfill": {
+      "defect": "Gives a backfill to a column without one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    backfilled && predates\n}",
+          "replace": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    predates\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "reads_backfill",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_may_share_buffers": {
+      "defect": "Shares buffers that miss a backfill.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain && !backfilled\n}",
+          "replace": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "may_share_buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_read_opens_source": {
+      "defect": "Reads a row from the array of another slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "find": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => !same,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => same,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "function": "opens_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_may_store_deadlines": {
+      "defect": "Stores a deadline without a seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store && seat\n}",
+          "replace": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "may_store_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_opening_stands": {
+      "defect": "Decides on a witness below the policy floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same && covers,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {\n    match same {\n        Some(same) => same,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "opening_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_takes_prepared": {
+      "defect": "Takes a decision that was made before the request was enriched.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {\n    !(turn || enriched)\n}",
+          "replace": "pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {\n    !turn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "takes_prepared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_shares_basis": {
+      "defect": "Takes reads of another durable cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn shares_basis(generation: bool, cut: bool) -> bool {\n    generation && cut\n}",
+          "replace": "pub(super) fn shares_basis(generation: bool, cut: bool) -> bool {\n    generation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "shares_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_joins_wave": {
+      "defect": "Takes a resolution that was made at another mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn joins_wave(mark: bool, eligible: bool) -> bool {\n    mark && eligible\n}",
+          "replace": "pub(super) fn joins_wave(mark: bool, eligible: bool) -> bool {\n    eligible\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "joins_wave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_needs_rewrite": {
+      "defect": "Decides a fenced request as it was sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases || fenced\n}",
+          "replace": "pub(super) fn needs_rewrite(erases: bool, fenced: bool) -> bool {\n    erases\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "needs_rewrite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_room_after": {
+      "defect": "Lends the room that the evidence takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn room_after(room: u64, charge: u64) -> u64 {\n    if charge <= room { room - charge } else { 0 }\n}",
+          "replace": "pub(super) fn room_after(room: u64, charge: u64) -> u64 {\n    if charge <= room { room } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "room_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c07_decisions_needs_live_seat": {
+      "defect": "Asks a replay for a live seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "find": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !(validates || replayed)\n}",
+          "replace": "pub(super) fn needs_live_seat(validates: bool, replayed: bool) -> bool {\n    !validates\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
+          "function": "needs_live_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

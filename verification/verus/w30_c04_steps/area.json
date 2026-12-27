@@ -1,0 +1,359 @@
+{
+  "summary": "Pure decisions for page offsets and barriers, recovered value log segments, local writer reconstruction and withdrawn keeper installations.",
+  "caller_sources": [
+    "rust/crates/shadow-pager/src/device.rs",
+    "rust/crates/typed/src/suspension/recovery.rs",
+    "rust/crates/vlog/src/manifest.rs",
+    "rust/crates/log/src/scoped_head/installed_keepers.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::device_step::page_offset": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::device_step::is_new_file": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::device_step::holds_nothing": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::device_step::slot_of": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::device_step::is_superblock": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::device_step::persisted_words": "rust/crates/shadow-pager/src/device/device_step.rs",
+    "proof::recovery_step::is_complete": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::is_committed": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::has_reached": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::repeats_lift": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::lifts_fence": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::may_restore": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::restored": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::manifest_step::is_of_new_log": "rust/crates/vlog/src/manifest/manifest_step.rs",
+    "proof::manifest_step::is_intact": "rust/crates/vlog/src/manifest/manifest_step.rs",
+    "proof::manifest_step::is_valid_segment": "rust/crates/vlog/src/manifest/manifest_step.rs",
+    "proof::manifest_step::tail_of": "rust/crates/vlog/src/manifest/manifest_step.rs",
+    "proof::manifest_step::is_wiped": "rust/crates/vlog/src/manifest/manifest_step.rs",
+    "proof::keepers_w30_step::registration": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::is_candidate": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::is_basis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::withdrawal": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::closing": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::is_private_row": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::keepers_w30_step::private": "rust/crates/log/src/scoped_head/installed_keepers/keepers_w30_step.rs",
+    "proof::laws::pages_never_overlap": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::a_torn_page_persists_no_more": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::a_named_segment_stays_valid": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::a_recovered_tail_is_exact": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::a_rewind_goes_past_the_displaced_head": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::an_unchanged_history_has_no_rewind": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::an_unmoved_head_proves_nothing": "verification/verus/w30_c04_steps/laws.rs",
+    "proof::laws::a_cancellation_is_of_one_pool": "verification/verus/w30_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w30_c04_device_page_offset": {
+      "defect": "Gives a page the offset of another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    id.checked_mul(page)\n",
+          "replace": "    page.checked_mul(page)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "page_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_device_is_new_file": {
+      "defect": "Takes a file with one byte for a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    len == 0\n",
+          "replace": "    len <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "is_new_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_device_holds_nothing": {
+      "defect": "Forgets the writes that wait for a barrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    waiting == 0 && !persisted\n",
+          "replace": "    waiting == 0 || !persisted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "holds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_device_slot_of": {
+      "defect": "Takes the page past the end for one of the device.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    if id < slots as u64 {",
+          "replace": "    if id <= slots as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "slot_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_device_is_superblock": {
+      "defect": "Never tears the second superblock.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    id < 2\n",
+          "replace": "    id < 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "is_superblock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_device_persisted_words": {
+      "defect": "A torn superblock is persisted whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "find": "    if torn { header / 8 } else { page / 8 }\n",
+          "replace": "    if torn { page / 8 } else { page / 8 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/shadow-pager/src/device/device_step.rs",
+          "function": "persisted_words",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_is_complete": {
+      "defect": "Accepts an image that lacks a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    records == indexed\n",
+          "replace": "    records <= indexed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "is_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_is_committed": {
+      "defect": "Accepts exactly the receipts of another history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    same\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "is_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_has_reached": {
+      "defect": "Refuses a second decision at one position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    through <= at\n",
+          "replace": "    through < at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "has_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_repeats_lift": {
+      "defect": "Takes a resume at a later position for a repeat.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    through == at && stands && lifted\n",
+          "replace": "    through <= at && stands && lifted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "repeats_lift",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_lifts_fence": {
+      "defect": "Lets a resume skip an epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    bound && has_reached(through, at) && successor\n",
+          "replace": "    bound && (has_reached(through, at) || successor)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "lifts_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_may_restore": {
+      "defect": "Restores over a head that lies before the last decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "    bound && cap <= through && through <= source\n",
+          "replace": "    bound && cap <= through && cap <= source\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "may_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_recovery_restored": {
+      "defect": "Rewinds a history to its own head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "find": "if cap != source && source < u64::MAX &&",
+          "replace": "if source < u64::MAX &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_manifest_is_of_new_log": {
+      "defect": "Refuses a directory that holds only its lock.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "find": "    lock || unpublished\n",
+          "replace": "    lock && unpublished\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "function": "is_of_new_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_manifest_is_intact": {
+      "defect": "Accepts exactly the damaged manifests.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "find": "    same\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "function": "is_intact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_manifest_is_valid_segment": {
+      "defect": "Lets a manifest name an empty segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "find": "    id > 0 && id <= last_id && len > 0 && !erased\n",
+          "replace": "    id > 0 && id <= last_id && (len > 0 || !erased)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "function": "is_valid_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_manifest_tail_of": {
+      "defect": "Keeps bytes that no manifest committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "find": "    } else if len == committed {\n",
+          "replace": "    } else if len > committed {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "function": "tail_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w30_c04_manifest_is_wiped": {
+      "defect": "Takes a short erasure for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "find": "    written == len\n",
+          "replace": "    written <= len\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/vlog/src/manifest/manifest_step.rs",
+          "function": "is_wiped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

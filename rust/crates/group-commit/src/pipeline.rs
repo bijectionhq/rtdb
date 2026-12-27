@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 
 use thiserror::Error;
 
+mod pipeline_step;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GroupCommitConfig {
     pub max_batch_items: usize,
@@ -127,12 +129,16 @@ impl<T> GroupCommitPipeline<T> {
         byte_len: usize,
         now_micros: u64,
     ) -> Option<SyncBatchId> {
-        let ticket = CommitTicket(self.last_ticket.0.checked_add(1)?);
+        let ticket = CommitTicket(pipeline_step::next_ticket(self.last_ticket.0)?);
         self.last_ticket = ticket;
         if let Some(tail) = self.collecting.back_mut()
-            && tail.items.len() < self.config.max_batch_items
-            && tail.byte_len < self.config.max_batch_bytes
-            && byte_len <= self.config.max_batch_bytes - tail.byte_len
+            && pipeline_step::joins_tail(
+                tail.items.len(),
+                tail.byte_len,
+                byte_len,
+                self.config.max_batch_items,
+                self.config.max_batch_bytes,
+            )
         {
             tail.items.push(item);
             tail.byte_len += byte_len;
@@ -159,20 +165,22 @@ impl<T> GroupCommitPipeline<T> {
             return None;
         }
         let head = self.collecting.front()?;
-        if self.collecting.len() > 1
-            || head.items.len() >= self.config.max_batch_items
-            || head.byte_len >= self.config.max_batch_bytes
-        {
-            return Some(0);
-        }
-        Some(
-            head.opened_at_micros
-                .saturating_add(self.config.max_wait_micros),
-        )
+        let sealed = pipeline_step::is_sealed(
+            self.collecting.len(),
+            head.items.len(),
+            head.byte_len,
+            self.config.max_batch_items,
+            self.config.max_batch_bytes,
+        );
+        Some(pipeline_step::flush_time(
+            sealed,
+            head.opened_at_micros,
+            self.config.max_wait_micros,
+        ))
     }
 
     pub fn poll_ready_to_flush(&mut self, now_micros: u64) -> Option<FlushBatch<T>> {
-        if now_micros < self.next_flush_micros()? {
+        if !pipeline_step::is_due(now_micros, self.next_flush_micros()?) {
             return None;
         }
         let batch = self.collecting.pop_front()?;
@@ -234,15 +242,18 @@ impl<T> GroupCommitPipeline<T> {
             return false;
         }
         self.syncing = None;
-        if self.durable.0.checked_add(1) == Some(batch_id.first.0) {
-            self.durable = batch_id.last;
-        }
+        self.durable = CommitTicket(pipeline_step::durable_after(
+            self.durable.0,
+            batch_id.first.0,
+            batch_id.last.0,
+        ));
 
         // The range came from one Vec<T>, so its length fits in usize.
-        let size = batch_id.last.0 - batch_id.first.0 + 1;
+        let size = pipeline_step::batch_width(batch_id.first.0, batch_id.last.0);
         self.successful_syncs += 1;
         self.metrics.total_commits += size;
-        self.metrics.max_batch_size = self.metrics.max_batch_size.max(size as usize);
+        self.metrics.max_batch_size =
+            pipeline_step::widest(self.metrics.max_batch_size, size as usize);
         true
     }
 
@@ -274,7 +285,7 @@ impl<T> GroupCommitPipeline<T> {
             metrics.avg_batch_size = metrics.total_commits as f64 / self.successful_syncs as f64;
         }
         metrics.fsync_amplification_saved =
-            metrics.total_commits.saturating_sub(metrics.total_fsyncs);
+            pipeline_step::calls_saved(metrics.total_commits, metrics.total_fsyncs);
         metrics
     }
 }

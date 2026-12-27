@@ -8,6 +8,10 @@ use crate::{
     slab::FixedBufferSlab,
 };
 
+mod os_backend_step;
+
+use os_backend_step::Failed;
+
 /// File slots are fixed for the lifetime of the ring. Open without O_APPEND.
 pub struct PosixRingBackend {
     ring: IoRing,
@@ -37,8 +41,13 @@ fn retry(mut call: impl FnMut() -> io::Result<usize>) -> Result<usize, IoErr> {
     loop {
         match call() {
             Ok(n) => return Ok(n),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(errno(error.raw_os_error().unwrap_or(libc::EIO))),
+            Err(error) => {
+                let interrupted = error.kind() == io::ErrorKind::Interrupted;
+                match os_backend_step::after_failure(interrupted, error.raw_os_error(), libc::EIO) {
+                    Failed::Again => {},
+                    Failed::With(number) => return Err(errno(number)),
+                }
+            },
         }
     }
 }
@@ -51,7 +60,11 @@ impl AsMut<FixedBufferSlab> for PosixRingBackend {
 
 impl CompletionBackend for PosixRingBackend {
     fn submit_batch(&mut self, sqes: &[SubmissionEntry]) -> usize {
-        let file = |slot: u32| self.files.get(slot as usize).ok_or(IoErr::BadFile);
+        let file = |slot: u32| {
+            os_backend_step::file_at(slot, self.files.len())
+                .and_then(|at| self.files.get(at))
+                .ok_or(IoErr::BadFile)
+        };
         self.ring.submit_with(sqes, |request| match request {
             Request::Nop => Ok(0),
             Request::ReadAt {
@@ -95,8 +108,13 @@ pub mod linux {
 
     use crate::{
         ring::{CompletionEntry, IoErr, SqeOp, SubmissionEntry},
-        slab::{FixedBufferSlab, PAGE_SIZE},
+        slab::{BufferSlice, FixedBufferSlab, PAGE_SIZE},
     };
+
+    mod linux_step;
+
+    // `linux_step::is_paged` counts with it.
+    const _: () = assert!(PAGE_SIZE == 4096);
 
     pub fn open_direct(path: &Path) -> io::Result<File> {
         OpenOptions::new()
@@ -110,7 +128,7 @@ pub mod linux {
     pub fn registration_iovecs(
         slab: &mut FixedBufferSlab,
     ) -> Result<impl Iterator<Item = libc::iovec> + '_, IoErr> {
-        if slab.capacity() > usize::from(u16::MAX) + 1 {
+        if !linux_step::is_registrable(slab.capacity()) {
             return Err(IoErr::Invalid);
         }
         Ok(slab.registration_regions()?.map(|bytes| libc::iovec {
@@ -142,8 +160,6 @@ pub mod linux {
 
     const IOSQE_FIXED_FILE: u8 = 1;
     const IORING_OP_FSYNC: u8 = 3;
-    const IORING_OP_READ_FIXED: u8 = 4;
-    const IORING_OP_WRITE_FIXED: u8 = 5;
 
     impl FixedSqe {
         /// Produces a descriptor only. A native submitter must retain the
@@ -165,40 +181,50 @@ pub mod linux {
                     offset,
                     buf,
                     len,
-                }
-                | SqeOp::WriteAt {
+                } => {
+                    sqe.set_transfer(true, offset, (buf, len), slab)?;
+                    fd_slot
+                },
+                SqeOp::WriteAt {
                     fd_slot,
                     offset,
                     buf,
                     len,
                 } => {
-                    let end = buf.offset.checked_add(len).ok_or(IoErr::Invalid)?;
-                    let bytes = slab
-                        .get_mut(buf.lease)?
-                        .get_mut(buf.offset..end)
-                        .ok_or(IoErr::Invalid)?;
-                    if !offset.is_multiple_of(PAGE_SIZE as u64)
-                        || !len.is_multiple_of(PAGE_SIZE)
-                        || !bytes.as_ptr().addr().is_multiple_of(PAGE_SIZE)
-                        || offset > i64::MAX as u64 - len as u64
-                    {
-                        return Err(IoErr::Invalid);
-                    }
-                    sqe.opcode = if matches!(entry.op, SqeOp::ReadAt { .. }) {
-                        IORING_OP_READ_FIXED
-                    } else {
-                        IORING_OP_WRITE_FIXED
-                    };
-                    sqe.off = offset;
-                    sqe.addr = bytes.as_mut_ptr() as u64;
-                    sqe.len = u32::try_from(len).map_err(|_| IoErr::Invalid)?;
-                    sqe.buf_index = u16::try_from(buf.lease.id().0).map_err(|_| IoErr::Invalid)?;
+                    sqe.set_transfer(false, offset, (buf, len), slab)?;
                     fd_slot
                 },
             };
             sqe.flags = IOSQE_FIXED_FILE;
-            sqe.fd = i32::try_from(slot).map_err(|_| IoErr::BadFile)?;
+            sqe.fd = linux_step::file_index(slot).ok_or(IoErr::BadFile)?;
             Ok(sqe)
+        }
+
+        /// Describes a transfer between `offset` of the file and the first `len` bytes of `buf`.
+        fn set_transfer(
+            &mut self,
+            reads: bool,
+            offset: u64,
+            (buf, len): (BufferSlice, usize),
+            slab: &mut FixedBufferSlab,
+        ) -> Result<(), IoErr> {
+            let end = linux_step::transfer_end(buf.offset, len).ok_or(IoErr::Invalid)?;
+            let bytes = slab
+                .get_mut(buf.lease)?
+                .get_mut(buf.offset..end)
+                .ok_or(IoErr::Invalid)?;
+            if !linux_step::is_paged(offset, len, bytes.as_ptr().addr())
+                || !linux_step::is_in_file(offset, len)
+            {
+                return Err(IoErr::Invalid);
+            }
+            self.opcode = linux_step::transfer_opcode(reads);
+            self.off = offset;
+            self.addr = bytes.as_mut_ptr() as u64;
+            self.len = linux_step::stated_len(len).ok_or(IoErr::Invalid)?;
+            self.buf_index =
+                linux_step::buffer_index(buf.lease.id().0).ok_or(IoErr::Invalid)?;
+            Ok(())
         }
     }
 
@@ -215,14 +241,9 @@ pub mod linux {
 
     impl From<Cqe> for CompletionEntry {
         fn from(cqe: Cqe) -> Self {
-            let result = if cqe.res < 0 {
-                Err(super::errno(cqe.res.saturating_neg()))
-            } else {
-                Ok(cqe.res as usize)
-            };
             Self {
                 user_data: cqe.user_data,
-                result,
+                result: linux_step::told(cqe.res).map_err(super::errno),
             }
         }
     }

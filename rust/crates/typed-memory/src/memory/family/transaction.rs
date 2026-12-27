@@ -8,7 +8,7 @@ use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, PreparedSubmission, Refusal, Submit}, generation_floor::GenerationLease};
 use rtdb_value::{
     coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, labels::DecisionVisibility,
-    retry_identity::RetryIdentity, timestamp::Timestamp,
+    lapse::WitnessedLower, retry_identity::RetryIdentity, timestamp::Timestamp,
 };
 
 use crate::durable::LocalSubmission;
@@ -18,7 +18,10 @@ use super::super::{StampRefusal, SubmitOrder, purge};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transaction_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_w30_step;
 pub(super) use transaction_step::names_member;
+pub use transaction_w30_step::FamilyChange;
 
 /// A passive turn over the installation's locked family state. Borrowing
 /// mutable authority incurs a publication obligation before the first edit,
@@ -29,21 +32,11 @@ pub struct FamilyTurn<'a, S> {
     changed: Option<FamilyChange>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum FamilyChange {
-    /// Clock, recording, retention or installation metadata.
-    Stationary,
-    /// Ordering or control, possibly resolving several members.
-    Decision,
-    /// Family topology and lifecycle.
-    Directory,
-}
-
 impl<S> FamilyTurn<'_, S> {
     pub fn view(&self) -> &S { self.state }
 
     pub fn update(&mut self, kind: FamilyChange) -> &mut S {
-        self.changed = Some(self.changed.map_or(kind, |prior| prior.max(kind)));
+        self.changed = Some(transaction_w30_step::owed_change(self.changed, kind));
         self.state
     }
 
@@ -165,6 +158,22 @@ impl FamilyOrder<'_> {
     }
 }
 
+/// Orders one prepared submission, with the ordinals of its own request.
+fn submitted(db: &mut MemoryDatabase, submission: LocalSubmission<'_>) -> SubmitOrder {
+    let prepared = submission.prepared();
+    submission.order(db).ok().and_then(|(answer, _)| answer.submitted(prepared.ordinals()))
+        .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
+}
+
+/// The request that is to be ordered is the one that was admitted, in the log of the database that was asked.
+fn check_request(request: &Submit, key: &RetryIdentity, id: Id) -> Result<(), Anomaly> {
+    let same_log = request.database_id == LogId::of(DatabaseId(id)).bytes();
+    if !transaction_w30_step::binds_attempt(&request.retry_key == key, same_log) {
+        return Err(invalid("The family request does not match the admitted database and retry identity"));
+    }
+    Ok(())
+}
+
 impl<'a> FamilyIssuer<'a> for MemoryDatabase {
     type Context = &'a DecisionVisibility;
     type Reply = Result<SubmitOrder, StampRefusal>;
@@ -173,11 +182,7 @@ impl<'a> FamilyIssuer<'a> for MemoryDatabase {
         if order.authority.require(self).is_err() { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
         if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
         let policy = DecisionPolicy { visibility, lease: None, epochs: None, cover: None };
-        match order.prepare(policy, |submission| {
-            let prepared = submission.prepared();
-            submission.order(self).ok().and_then(|(answer, _)| answer.submitted(prepared.ordinals()))
-                .unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))
-        }) {
+        match order.prepare(policy, |submission| submitted(self, submission)) {
             Ok(answer) => Ok(answer),
             Err(OrderError::Stamp(error)) => Err(error),
             Err(OrderError::Envelope) => Ok(SubmitOrder::Refused(Refusal::Unsupported { feature: "local submission envelope".into() })),
@@ -254,6 +259,21 @@ impl<A: FamilyWriters> FamilySet<A> {
         Ok(member)
     }
 
+    /// A delayed clock reading cannot resurrect an expired attempt.
+    /// On a fresh admission the owner folds time inside the same journal
+    /// turn as the decision. Replay has no such mutable callback.
+    fn fold_witness<K: Ord + From<Id>, T: FamilyMember>(
+        &self, id: Id, members: &mut BTreeMap<K, T>, decides: bool, incoming: Option<WitnessedLower>,
+    ) -> Result<(), Anomaly> {
+        match transaction_step::prepare(decides, incoming) {
+            transaction_step::Preparation::RequireTurn => self.check_turn(),
+            transaction_step::Preparation::Witness(lower) => {
+                members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)
+            }
+            transaction_step::Preparation::Ready => Ok(()),
+        }
+    }
+
     /// A lost reply cannot suppress publication or settlement. A lowering
     /// error cannot mask key expiry. A mismatched body never reaches the host.
     fn transact_authorized<K: Ord + From<Id>, T: FamilyMember, E, R>(
@@ -266,21 +286,8 @@ impl<A: FamilyWriters> FamilySet<A> {
         authority.require(db)?;
         let incoming = clock.witness(None);
         let route = db.retry_route(principal, key, incoming.map(|time| time.as_timestamp()));
-        if let Ok(body) = &request
-            && (&body.retry_key != key || body.database_id != LogId::of(DatabaseId(id)).bytes())
-        {
-            return Err(invalid("The family request does not match the admitted database and retry identity"));
-        }
-        // A delayed clock reading cannot resurrect an expired attempt.
-        // On a fresh admission the owner folds time inside the same journal
-        // turn as the decision. Replay has no such mutable callback.
-        match transaction_step::prepare(route == RetryRoute::Fresh && request.is_ok(), incoming) {
-            transaction_step::Preparation::RequireTurn => self.check_turn()?,
-            transaction_step::Preparation::Witness(lower) => {
-                members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?.witness(lower)?;
-            }
-            transaction_step::Preparation::Ready => {}
-        }
+        if let Ok(body) = &request { check_request(body, key, id)?; }
+        self.fold_witness(id, members, transaction_w30_step::will_decide(route == RetryRoute::Fresh, request.is_ok()), incoming)?;
         let owner = self.participant(id, members)?;
         let db = owner.view();
         let reply = match (route, request) {
