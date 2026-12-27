@@ -296,10 +296,6 @@
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/verbs/tests.rs::adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes"
     },
-    "rust/crates/adapter-server/src/data/service/family.rs::family_scan": {
-      "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/data/service.rs::family_relay_requires_the_target_member_listener"
-    },
     "rust/crates/adapter-server/src/dispatch.rs::poll_ready": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/verbs/tests.rs::adapter_contract_pipelined_submissions_wait_for_previous_outcome"
