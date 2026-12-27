@@ -156,7 +156,7 @@ impl UnopenedHead {
     }
 
     pub async fn feed_time(&self, storage: &DatabaseFiles, position: u64) -> Result<rtdb_value::timestamp::Timestamp> {
-        Ok(storage.recorded_time(&self.0, position).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN))
+        crate::retained_batches::batch_clock(storage.recorded_time(&self.0, position).await, rtdb_value::timestamp::Timestamp::MIN)
     }
 
     pub fn router_rows_changed(&self, after: u64) -> bool {

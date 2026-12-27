@@ -1880,7 +1880,7 @@ async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtd
     let position = applied_position(head);
     Ok(rtdb_value::coord::TimedCut {
         basis: Basis::new(head.cut().basis.database_id(), position),
-        system_time: storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN),
+        system_time: crate::retained_batches::batch_clock(storage.recorded_time(head, position).await, Timestamp::MIN)?,
     })
 }
 

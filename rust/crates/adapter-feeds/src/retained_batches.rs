@@ -2,6 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_step;
+pub(crate) use batch_step::batch_clock;
 
 use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
 use rtdb_typed_engine::changes::Interval;

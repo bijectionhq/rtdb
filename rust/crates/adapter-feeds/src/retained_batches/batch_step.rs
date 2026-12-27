@@ -75,7 +75,7 @@ pub(super) fn position_before(position: u64) -> u64 {
         Ok(Some(time)) => Ok(time),
     },
 ))]
-pub(super) fn batch_clock<T, E>(recorded: Result<Option<T>, E>, minimum: T) -> Result<T, E> {
+pub(crate) fn batch_clock<T, E>(recorded: Result<Option<T>, E>, minimum: T) -> Result<T, E> {
     match recorded {
         Ok(Some(time)) => Ok(time),
         Ok(None) => Ok(minimum),
