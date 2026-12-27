@@ -13,7 +13,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{FundedColumn, copy_funded_column_refs, to_field};
-use rtdb_format::{SystemColumn, event::{EventRef, StoredEvent, StoredOperation}};
+use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_value::{
     coord::Cut as Basis,

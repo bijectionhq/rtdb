@@ -122,6 +122,7 @@ repository = "https://github.com/bijectionhq/rtdb"
 [workspace.dependencies]
 rtdb-reclaim = { path = "rust/crates/reclaim" }
 rtdb-budget = { path = "rust/crates/budget" }
+rtdb-buggify = { path = "rust/crates/buggify" }
 rtdb-crypto = { path = "rust/crates/crypto" }
 rtdb-effects = { path = "rust/crates/effects" }
 allocator-api2 = "=0.2.21"
@@ -156,6 +157,7 @@ rtdb-read-tiers = { path = "rust/crates/read-tiers" }
 rtdb-read-token = { path = "rust/crates/read-token" }
 rtdb-store = { path = "rust/crates/store" }
 rtdb-store-fs = { path = "rust/crates/store-fs" }
+rtdb-schema-vocab = { path = "rust/crates/schema-vocab" }
 rtdb-scratch = { path = "rust/crates/scratch" }
 rtdb-keys = { path = "rust/crates/keys" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }

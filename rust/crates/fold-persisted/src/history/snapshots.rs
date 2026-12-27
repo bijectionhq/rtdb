@@ -796,7 +796,7 @@ fn decode_defined(table: &TableRef, defined: proto::DefinedEntry) -> Result<Defi
 }
 
 pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntry {
-    let encode_index = |(key, declaration): (&String, &rtdb_format::derived::IndexDeclaration)| proto::SideIndexEntry {
+    let encode_index = |(key, declaration): (&String, &rtdb_schema_vocab::index_declaration::IndexDeclaration)| proto::SideIndexEntry {
         key: Some(key.clone()),
         kind: Some(declaration.kind.to_string()),
         columns: declaration.columns.clone(),
@@ -898,14 +898,14 @@ fn decode_table_indexes(entries: Vec<proto::IndexDefinitionEntry>) -> Result<BTr
 fn decode_side_indexes(
     table_ref: &TableRef,
     entries: Vec<proto::SideIndexEntry>,
-) -> Result<BTreeMap<String, rtdb_format::derived::IndexDeclaration>> {
+) -> Result<BTreeMap<String, rtdb_schema_vocab::index_declaration::IndexDeclaration>> {
     let mut indexes = BTreeMap::new();
     for entry in entries {
         let key = SNAPSHOT.required(entry.key, "a side index's key")?;
         let kind = SNAPSHOT.required(entry.kind, "a side index's kind")?
-            .parse::<rtdb_format::derived::KindId>()
+            .parse::<rtdb_schema_vocab::index_declaration::KindId>()
             .map_err(|_| invalid("A side index's kind is invalid"))?;
-        let declaration = rtdb_format::derived::IndexDeclaration {
+        let declaration = rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table_ref.clone(),
             name: key.clone(),
             kind,
@@ -922,7 +922,7 @@ fn decode_side_indexes(
 fn decode_staged_side_indexes(
     table_ref: &TableRef,
     stages: Vec<proto::SideIndexStageEntry>,
-    side_indexes: &BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
+    side_indexes: &BTreeMap<String, rtdb_schema_vocab::index_declaration::IndexDeclaration>,
     indexes: &BTreeMap<String, IndexDefinition>,
 ) -> Result<BTreeMap<String, crate::side_index_stage::SideIndexStage>> {
     let mut staged_side_indexes = BTreeMap::new();
@@ -1516,19 +1516,19 @@ mod tests {
         let table = BranchTable {
             schema: TableSchema::default().declare(&fields)?,
             indexes: [("by_tag".to_owned(), IndexDefinition { name: "by_tag".into(), column: "tags".into(), additional_columns: vec!["at".into()] })].into(),
-            side_indexes: [("search".to_owned(), rtdb_format::derived::IndexDeclaration {
+            side_indexes: [("search".to_owned(), rtdb_schema_vocab::index_declaration::IndexDeclaration {
                 table: TableRef::new("public", "docs"),
                 name: "search".into(),
-                kind: rtdb_format::derived::KindId::literal("vector"),
+                kind: rtdb_schema_vocab::index_declaration::KindId::literal("vector"),
                 columns: vec!["shape".into()],
                 partition_columns: vec![],
                 generation: 2,
                 spec: vec![1, 1, 0, 0, 0, 8],
             })].into(),
-            staged_side_indexes: [("body_search".to_owned(), crate::side_index_stage::SideIndexStage::new(rtdb_format::derived::IndexDeclaration {
+            staged_side_indexes: [("body_search".to_owned(), crate::side_index_stage::SideIndexStage::new(rtdb_schema_vocab::index_declaration::IndexDeclaration {
                 table: TableRef::new("public", "docs"),
                 name: "body_search".into(),
-                kind: rtdb_format::derived::SEARCH_KIND,
+                kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND,
                 columns: vec!["body".into()],
                 partition_columns: vec![],
                 generation: 4,

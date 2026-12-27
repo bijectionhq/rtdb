@@ -125,7 +125,7 @@ impl AdapterChangesRequest {
     fn keeps(&self, name: &str) -> bool {
         use rtdb_typed::model::{EXPIRES, PLACE, UNITS};
         matches!(name, PLACE | UNITS | EXPIRES)
-            || name == rtdb_format::SystemColumn::WrittenBasis.name()
+            || name == rtdb_schema_vocab::SystemColumn::WrittenBasis.name()
             || self.columns.as_ref().is_none_or(|columns| columns.contains(name))
     }
 
@@ -2262,7 +2262,7 @@ mod tests {
             entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
             valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(
-                rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.to_bytes().to_vec()),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.to_bytes().to_vec()),
             )])),
         };
         let current = put(local);
@@ -2305,7 +2305,7 @@ mod tests {
                 let basis = Basis::new(database, version as u64);
                 batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(key.clone())),
-                    (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
+                    (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
                     ("score".into(), Value::I64(version)),
                 ]), Interval::ALL).unwrap();
             }
@@ -2629,7 +2629,7 @@ mod tests {
                 batch.put_byte_key(table.clone(), StructFields::from([
                     ("_id".into(), Value::Binary(row_key(place, b"lamp"))),
                     (KEY_PLACE_COLUMN.into(), Value::Binary(place.to_vec())),
-                    (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
+                    (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
                     ("old_label".into(), Value::Binary(vec![1])),
                     ("new_label".into(), Value::Binary(vec![2])),
                     (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(vec![version as u8])])),

@@ -11,7 +11,8 @@ mod visibility;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
-use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation, written_basis}, relation_types::Backfill};
+use rtdb_format::event::{StoredEvent, StoredOperation, written_basis};
+use rtdb_schema_vocab::{SystemColumn, relation_types::Backfill};
 use rtdb_typed::{client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, PLACE, TableName, UNITS}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{

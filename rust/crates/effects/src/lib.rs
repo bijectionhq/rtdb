@@ -17,7 +17,6 @@
 
 pub mod act;
 pub mod actor;
-pub mod buggify;
 #[cfg(any(test, feature = "deterministic"))]
 pub mod cancel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -50,6 +49,8 @@ use logkeeper_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
+/// The fault sites, which a crate without a runtime takes from `rtdb-buggify` itself.
+pub use rtdb_buggify::{self as buggify, buggify, buggify_pick, planted};
 
 /// How far a host's wall clock may be behind the time (premise X-19): the bound that a keeper's clock keeps (X-7), because
 /// the same service disciplines both. A host that is further behind uses a certificate past its end by the rest.

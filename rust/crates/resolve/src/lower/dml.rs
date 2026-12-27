@@ -8,7 +8,7 @@ use dml_step as step;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rtdb_format::SystemColumn;
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::*;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 

@@ -1274,7 +1274,7 @@ impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cance
 
 fn collect_index_declarations(
     catalog: &crate::CatalogSnapshot,
-) -> std::collections::BTreeMap<rtdb_plan::QualifiedTable, Vec<rtdb_format::derived::IndexDeclaration>> {
+) -> std::collections::BTreeMap<rtdb_plan::QualifiedTable, Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration>> {
     let mut scoped = std::collections::BTreeMap::new();
     for (db, database) in catalog.database_snapshots() {
         let Some((first, rest)) = database.partitions().split_first() else { continue };

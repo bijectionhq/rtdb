@@ -43,7 +43,7 @@ impl Coverage {
         let reservation = self.memory.reserve(bytes)?;
         let mut room = Vec::new();
         room.try_reserve_exact(capacity).map_err(|error| {
-            Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string())
+            Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string())
         })?;
         self.covered.move_into(room);
         self.capacity = capacity;

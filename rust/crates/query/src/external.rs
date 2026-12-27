@@ -153,7 +153,7 @@ impl ExternalTables {
 fn readable_columns(schema: &SchemaRef) -> Result<StructFields<LogicalType>> {
     let mut columns = StructFields::new();
     for field in schema.fields() {
-        if rtdb_format::SystemColumn::is_reserved_name(field.name()) {
+        if rtdb_schema_vocab::SystemColumn::is_reserved_name(field.name()) {
             return Err(invalid(crate::errors::EXTERNAL_TABLE, format!("The external column '{}' has the name of a system column", field.name())));
         }
         if columns.insert(field.name().clone(), rtdb_columnar::from_field(field)?).is_some() {

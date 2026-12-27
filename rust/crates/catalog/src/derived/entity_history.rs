@@ -3,7 +3,8 @@ use std::{io::Write, sync::Arc};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
-use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, IndexDeclaration, KindId, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
+use rtdb_format::{batch::EventBatch, derived::{FormatGeneration, ReadPattern}, entity_history::{HistoryRoot, HistoryWriter}};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents};

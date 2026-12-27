@@ -140,7 +140,7 @@ impl Output {
         let (capacity, reservation) = reserve_growth(&self.reservation, capacity, required)?;
         let additional = capacity - self.len();
         self.data.try_reserve_exact(additional)
-            .map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
         self.reservation = reservation;
         Ok(())
     }
@@ -235,7 +235,7 @@ impl DigestOutput<'_> {
     fn hold<'b>(&mut self, bytes: &'b [u8], end: usize) -> io::Result<&'b [u8]> {
         let count = step::taken(end, self.prefix.len(), bytes.len());
         self.prefix.try_reserve_exact(count).map_err(|error| {
-            io::Error::other(Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))
+            io::Error::other(Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))
         })?;
         let (prefix, rest) = bytes.split_at(count);
         self.prefix.extend_from_slice(prefix);

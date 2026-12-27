@@ -264,7 +264,7 @@ fn require_countable(
 fn counted_index(write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead, key: &SectionKey) -> Result<String> {
     let time = write.tx_key().system_time.0;
     if let Some(definition) = meta.table(&key.table) {
-        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND) {
+        for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) {
             if sql::targets(declaration, definition.generation)?.iter().any(|target| target.key == *key) {
                 return Ok(declaration.name.clone());
             }
@@ -286,10 +286,8 @@ mod tests {
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_index::projection::VersionId;
     use rtdb_text_epochs::epochs::SourceErase;
-    use rtdb_format::{
-        derived::IndexDeclaration,
-        event::{StoredEvent, StoredOperation},
-    };
+    use rtdb_format::event::{StoredEvent, StoredOperation};
+    use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_typed::{
         index_projection::index_targets,
         model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
@@ -368,7 +366,7 @@ mod tests {
         let sql_decl = IndexDeclaration {
             table: sql_table.clone(),
             name: "docs_body".into(),
-            kind: rtdb_format::derived::SEARCH_KIND,
+            kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND,
             columns: vec!["body".into()],
             partition_columns: Vec::new(),
             generation: 1,
@@ -414,7 +412,7 @@ mod tests {
         let sql_cells = StructFields::from([
             ("_id".into(), Stored::I64(1)),
             ("body".into(), Stored::Utf8("gamma delta".into())),
-            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Stored::Binary(now.basis.to_bytes().to_vec())),
+            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Stored::Binary(now.basis.to_bytes().to_vec())),
         ]);
         buffer.put(sql_table, sql_cells, Interval::ALL)?;
         let write = buffer.stage()?;

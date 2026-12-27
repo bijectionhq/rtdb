@@ -12,12 +12,8 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{
-    derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView},
-    table_keys_step,
-    table_name::{self, Owner, Place},
-    trie_place,
-};
+use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration, OwnerView}, table_keys_step, table_name::{self, Owner, Place}, trie_place};
+use rtdb_schema_vocab::index_declaration::KindId;
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
     u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))

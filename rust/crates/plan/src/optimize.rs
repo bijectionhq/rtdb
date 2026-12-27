@@ -280,7 +280,7 @@ fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn Table
     match column_origin(relation, id) {
         Some((table, column)) => {
             let distinct = statistics.distinct_values(table, column)?;
-            Ok(distinct.filter(|_| !rtdb_effects::buggify!("plan::missing_distinct_estimate")))
+            Ok(distinct.filter(|_| !rtdb_buggify::buggify!("plan::missing_distinct_estimate")))
         }
         None => Ok(None),
     }
@@ -303,7 +303,7 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
 
 fn estimate_scan(scan: &Scan, relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
     let table = statistics.row_count(&scan.table.name)?
-        .filter(|_| !rtdb_effects::buggify!("plan::missing_row_estimate"));
+        .filter(|_| !rtdb_buggify::buggify!("plan::missing_row_estimate"));
     let mut rows = table;
     for predicate in &scan.predicates {
         rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);

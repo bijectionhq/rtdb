@@ -3770,6 +3770,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-buggify"
+version = "0.1.0"
+dependencies = [
+ "fault-sites",
+]
+
+[[package]]
 name = "rtdb-catalog"
 version = "0.1.0"
 dependencies = [
@@ -3792,6 +3799,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-layout",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-unit-store",
@@ -4206,6 +4214,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-schema-vocab",
  "rtdb-text-epochs",
  "rtdb-trust",
  "rtdb-tx",
@@ -4349,10 +4358,10 @@ name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
  "bijection-effects",
- "fault-sites",
  "futures-util",
  "libc",
  "logkeeper-law",
+ "rtdb-buggify",
  "rtdb-value",
  "tokio",
 ]
@@ -4398,6 +4407,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-resolve",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-sql-indexes",
@@ -4682,6 +4692,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-text",
@@ -4723,6 +4734,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-layout",
+ "rtdb-schema-vocab",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -4935,6 +4947,7 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-resolve",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-sql-indexes",
@@ -5258,6 +5271,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim-ledger",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-unit-store",
@@ -5298,6 +5312,7 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-principal",
+ "rtdb-schema-vocab",
  "rtdb-session",
  "rtdb-tx",
  "rtdb-value",
@@ -5432,11 +5447,11 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "rtdb-budget",
+ "rtdb-buggify",
  "rtdb-columnar",
- "rtdb-effects",
- "rtdb-format",
  "rtdb-keys",
  "rtdb-lang",
+ "rtdb-schema-vocab",
  "rtdb-text",
  "rtdb-value",
  "serde",
@@ -5514,6 +5529,7 @@ dependencies = [
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-read-tiers",
+ "rtdb-schema-vocab",
  "rtdb-store",
  "rtdb-text",
  "rtdb-text-epochs",
@@ -5551,6 +5567,7 @@ dependencies = [
  "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-value",
  "serde_json",
@@ -5583,6 +5600,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-plan",
+ "rtdb-schema-vocab",
  "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5702,6 +5720,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-schema-vocab",
  "rtdb-sql",
  "rtdb-tx",
  "rtdb-unit-store",
@@ -5774,6 +5793,15 @@ name = "rtdb-scalar"
 version = "0.1.0"
 
 [[package]]
+name = "rtdb-schema-vocab"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
@@ -5832,6 +5860,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-operators",
  "rtdb-query-scan",
+ "rtdb-schema-vocab",
  "rtdb-seal",
  "rtdb-sql",
  "rtdb-trust",
@@ -5898,6 +5927,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-schema",
  "rtdb-budget",
+ "rtdb-buggify",
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-eval",
@@ -5908,6 +5938,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-schema-vocab",
  "rtdb-sql",
  "rtdb-sql-syntax",
  "rtdb-text",
@@ -5940,6 +5971,7 @@ dependencies = [
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
+ "rtdb-schema-vocab",
  "rtdb-text",
  "rtdb-value",
 ]
@@ -6070,6 +6102,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -6282,6 +6315,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-text-epochs",

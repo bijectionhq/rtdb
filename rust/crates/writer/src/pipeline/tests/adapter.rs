@@ -2118,7 +2118,7 @@ fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -
     rows.fold(Totals::default(), |mut total, (key, cells)| {
         let mut document = cells.clone();
         document.remove("_id");
-        document.remove(rtdb_format::SystemColumn::WrittenBasis.name());
+        document.remove(rtdb_schema_vocab::SystemColumn::WrittenBasis.name());
         document.retain(|_, value| !matches!(value, Value::Undefined));
         total.live_keys += 1;
         total.logical_key_bytes += key.len() as u64 + 1;

@@ -38,10 +38,9 @@ use rtdb_fold_core::temporal::time_map::{RECEIPT_ADMISSION, RECEIPT_BODY, RECEIP
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::TransactionKey, value::Value},
-    rtdb_keys::lineage::LineageKeys,
-    rtdb_budget::memory::MemoryBudget,
-    rtdb_format::SystemColumn,
+    rtdb_keys::lineage::LineageKeys, rtdb_budget::memory::MemoryBudget,
 };
+use rtdb_schema_vocab::SystemColumn;
 
 /// Whether `error` says the decision read beyond its prefetched read set.
 pub(crate) fn needs_reads(error: &Anomaly) -> bool {

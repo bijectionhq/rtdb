@@ -6,7 +6,7 @@ mod dispatch_step;
 mod submit_refusal_step;
 #[path = "../../../rust/crates/cell/src/store_admission_step.rs"]
 mod store_admission_step;
-#[path = "../../../rust/crates/format/src/relation_types_step.rs"]
+#[path = "../../../rust/crates/schema-vocab/src/relation_types_step.rs"]
 mod relation_types_step;
 #[path = "../../../rust/crates/adapter-server/src/data/service/call_step.rs"]
 mod call_step;

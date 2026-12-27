@@ -256,7 +256,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
 #[test]
 fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reindex() -> Result<()> {
     use crate::meta::{BranchTable, IndexDefinition};
-    use rtdb_format::derived::{IndexDeclaration, KindId};
+    use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
 

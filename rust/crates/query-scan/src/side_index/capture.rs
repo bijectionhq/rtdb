@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
     index::{IndexSections, sql::{CapturedSections, captured_router_sections, captured_sections, captured_target}},
     read::Partition,
 };
-use rtdb_format::derived::IndexDeclaration;
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_index::{router::CommittedRouter, section::{IndexRead, SectionKey}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, index_key::KeyRange, timestamp::Timestamp};

@@ -30,9 +30,9 @@ impl TransactionBase for TestBase {
     }
     fn placement(&self, _: &TableRef) -> PlacementClass { PlacementClass::Home }
     fn with_transaction_placements(&self, _: &BTreeMap<TableRef, PlacementClass>) -> Result<Self> { Ok(self.clone()) }
-    fn find_index_declaration(&self, _: &str) -> Option<rtdb_format::derived::IndexDeclaration> { None }
+    fn find_index_declaration(&self, _: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> { None }
     fn with_transaction_index_changes(
-        &self, _: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
+        &self, _: &[((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)],
     ) -> Result<Self> { Ok(self.clone()) }
 }
 
@@ -505,7 +505,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
         let (column_types, declarations) = expected.last().unwrap();
         let column_types = merge_column_types(column_types, write.column_types());
         let mut declarations = declarations.clone();
-        rtdb_format::relation_types::add_declarations(&mut declarations, write.declared_columns());
+        rtdb_schema_vocab::relation_types::add_declarations(&mut declarations, write.declared_columns());
         if identical_types(&column_types, previous.column_types()) {
             assert!(std::ptr::eq(next.column_types(), previous.column_types()));
         }

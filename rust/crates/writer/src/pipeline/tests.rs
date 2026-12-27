@@ -4163,7 +4163,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
             prepare: None,
             name: "body_search".into(),
-            kind: rtdb_format::derived::KindId::literal("search"),
+            kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
             columns: vec!["body".into()],
             partition_columns: Vec::new(),
             spec: b"\x01\x00\x06simple".to_vec(),

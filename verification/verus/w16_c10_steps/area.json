@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/timeline_segments.rs",
     "rust/crates/format/src/derived.rs",
+    "rust/crates/schema-vocab/src/index_declaration.rs",
     "rust/crates/keys/src/memory.rs",
     "rust/crates/format/src/parquet/schema.rs",
     "rust/crates/query-operators/src/apply.rs",
@@ -16,12 +17,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::names::kind_byte": "rust/crates/format/src/derived/names.rs",
-    "proof::names::index_byte": "rust/crates/format/src/derived/names.rs",
-    "proof::names::names_kind": "rust/crates/format/src/derived/names.rs",
-    "proof::names::names_index": "rust/crates/format/src/derived/names.rs",
-    "proof::names::patched_by": "rust/crates/format/src/derived/names.rs",
-    "proof::names::a_kind_is_one_component": "rust/crates/format/src/derived/names.rs",
+    "proof::names::kind_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+    "proof::names::index_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+    "proof::names::names_kind": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+    "proof::names::names_index": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+    "proof::derived_step::patched_by": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::names::a_kind_is_one_component": "rust/crates/schema-vocab/src/index_declaration/names.rs",
     "proof::laws::kind_as_index": "verification/verus/w16_c10_steps/laws.rs",
     "proof::segments_step::has_ended": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::starts_before": "rust/crates/format/src/timeline_segments/segments_step.rs",
@@ -40,9 +41,9 @@
     "proof::segments_step::columns_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::is_extent": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::derived_step::covers": "rust/crates/format/src/derived/derived_step.rs",
-    "proof::derived_step::same_address": "rust/crates/format/src/derived/derived_step.rs",
-    "proof::derived_step::same_columns": "rust/crates/format/src/derived/derived_step.rs",
-    "proof::derived_step::same_definition": "rust/crates/format/src/derived/derived_step.rs",
+    "proof::index_declaration_step::same_address": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+    "proof::index_declaration_step::same_columns": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+    "proof::index_declaration_step::same_definition": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
     "proof::derived_step::is_build_length": "rust/crates/format/src/derived/derived_step.rs",
     "proof::derived_step::build_bytes": "rust/crates/format/src/derived/derived_step.rs",
     "proof::memory_step::standing": "rust/crates/keys/src/memory/memory_step.rs",
@@ -97,28 +98,28 @@
   "controls": {
     "kind_accepts_separator": {
       "defect": "A derived kind may escape its storage component.",
-      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "byte == b'-' || byte == b'_'", "replace": "byte == b'-' || byte == b'/'"}],
-      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "kind_byte", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "byte == b'-' || byte == b'_'", "replace": "byte == b'-' || byte == b'/'"}],
+      "expect": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "function": "kind_byte", "category": "postcondition not satisfied"}]
     },
     "index_refuses_dot": {
       "defect": "An index containing a dot fails its alphabet check.",
-      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": " || byte == b'.' }", "replace": " }"}],
-      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "index_byte", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": " || byte == b'.' }", "replace": " }"}],
+      "expect": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "function": "index_byte", "category": "postcondition not satisfied"}]
     },
     "kind_rejects_last_letter": {
       "defect": "A kind beginning with z is refused.",
-      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "b'z' < first", "replace": "b'z' <= first"}],
-      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "names_kind", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "b'z' < first", "replace": "b'z' <= first"}],
+      "expect": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "function": "names_kind", "category": "postcondition not satisfied"}]
     },
     "index_refuses_limit": {
       "defect": "A 256-byte index name is refused.",
-      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "name.len() > LONGEST_INDEX", "replace": "name.len() >= LONGEST_INDEX"}],
-      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "names_index", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "find": "name.len() > LONGEST_INDEX", "replace": "name.len() >= LONGEST_INDEX"}],
+      "expect": [{"file": "rust/crates/schema-vocab/src/index_declaration/names.rs", "function": "names_index", "category": "postcondition not satisfied"}]
     },
     "empty_patch_is_present": {
       "defect": "An empty key selects patched metadata.",
-      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "if key.is_empty() { None } else { Some(key) }", "replace": "Some(key)"}],
-      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "patched_by", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/derived/derived_step.rs", "find": "if key.is_empty() { None } else { Some(key) }", "replace": "Some(key)"}],
+      "expect": [{"file": "rust/crates/format/src/derived/derived_step.rs", "function": "patched_by", "category": "postcondition not satisfied"}]
     },
     "w16_c10_segments_has_ended": {
       "defect": "A segment still holds the instant at which it ends.",
@@ -413,14 +414,14 @@
       "defect": "Two indexes of one table stand at one address.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "find": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table && name",
           "replace": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "function": "same_address",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +431,14 @@
       "defect": "Rows divided by other partitions count as divided alike.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "find": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns && partitions",
           "replace": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns || partitions"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "function": "same_columns",
           "category": "postcondition not satisfied"
         }
@@ -447,14 +448,14 @@
       "defect": "Two indexes that differ in their settings are one definition.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "find": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns && spec",
           "replace": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
           "function": "same_definition",
           "category": "postcondition not satisfied"
         }

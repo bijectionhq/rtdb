@@ -581,7 +581,7 @@ async fn resolved_system_end_selects_a_persisted_put_closed_by_a_live_correction
 
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
-    let end = rtdb_format::SystemColumn::SystemTo;
+    let end = rtdb_schema_vocab::SystemColumn::SystemTo;
     scan.columns.push(Field { id: ColumnId(1), name: end.name().into(), data_type: end.logical_type().unwrap(),
         ..scan.columns[0].clone() });
     scan.predicates.push(Expr::binary(BinaryOp::Eq, scan.columns[1].expression(),

@@ -90,7 +90,7 @@ impl Docs {
 
     fn index(prepare: Option<StageLease>) -> Declaration {
         Declaration::SideIndex(SideIndexDeclaration {
-            name: "by_body".into(), kind: rtdb_format::derived::SEARCH_KIND, columns: vec!["body".into()],
+            name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: Vec::new(), spec: b"\x01\x01\x06simple".to_vec(), prepare,
         })
     }

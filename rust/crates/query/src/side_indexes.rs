@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
-use rtdb_format::{derived::{IndexSpec, KindId}, spatial_index_spec::SPATIAL_KIND};
+use rtdb_format::spatial_index_spec::SPATIAL_KIND;
+use rtdb_schema_vocab::index_declaration::{IndexSpec, KindId};
 use rtdb_lang::FunctionCatalog;
 use rtdb_plan::ClaimProvider;
 use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
@@ -115,7 +116,7 @@ fn require_registrable(plugin: &SideIndexPlugin, id: &KindId, registered: bool) 
 mod tests {
     use super::*;
     use async_trait::async_trait;
-    use rtdb_format::derived::IndexDeclaration;
+    use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_plan::{AccessClaim, ClaimContext};
     use rtdb_query_scan::side_index::{IndexAnswer, PartitionReadContext};
     use rtdb_value::{id::TableRef, value::Value};

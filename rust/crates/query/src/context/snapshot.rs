@@ -199,7 +199,7 @@ impl DatabaseSnapshot {
     /// Each admitted read with the share of rows it serves.
     pub fn partitions(&self) -> &[Partition] { &self.partitions }
 
-    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = rtdb_format::derived::IndexDeclaration> + '_ {
+    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = rtdb_schema_vocab::index_declaration::IndexDeclaration> + '_ {
         self.partitions().iter().flat_map(Partition::index_declarations)
     }
 
@@ -569,10 +569,10 @@ fn merged_snapshot_columns(database: &DatabaseSnapshot, table: &TableRef, declar
     let mut columns: Option<StructFields<LogicalType>> = None;
     for snapshot in database.snapshots().filter(|snapshot| snapshot.contains_table(table)) {
         if declarations_only {
-            rtdb_format::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
+            rtdb_schema_vocab::relation_types::add_declarations(columns.get_or_insert_with(StructFields::new), &snapshot.declared_columns(table));
         } else {
             let next = snapshot.column_types(table);
-            columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
+            columns = Some(match columns { Some(previous) => rtdb_schema_vocab::relation_types::merge_column_types(&previous, &next), None => next });
         }
     }
     columns.unwrap_or_default()
@@ -584,7 +584,7 @@ fn merged_snapshot_columns(database: &DatabaseSnapshot, table: &TableRef, declar
 /// table stored with another type keeps both types. A table without a definition has the columns that were stored.
 fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<LogicalType>) -> StructFields<LogicalType> {
     if defined.is_empty() { return stored; }
-    stored.retain(|name, _| snapshot_step::column_retained_at_cut(defined.contains_key(name), rtdb_format::SystemColumn::from_name(name).is_some()));
+    stored.retain(|name, _| snapshot_step::column_retained_at_cut(defined.contains_key(name), rtdb_schema_vocab::SystemColumn::from_name(name).is_some()));
     for (name, ty) in defined {
         let held = stored.get(name).map_or_else(|| ty.clone(), |held| ty.join(held));
         let ty = if ty.nullable() { held } else { rtdb_lang::types::coalesce_type([held, ty.clone()]) };

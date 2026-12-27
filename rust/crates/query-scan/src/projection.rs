@@ -13,7 +13,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_format::SystemColumn;
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }

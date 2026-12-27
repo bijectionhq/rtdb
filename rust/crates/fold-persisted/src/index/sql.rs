@@ -9,12 +9,11 @@ use rtdb_catalog::Admission;
 use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
-    derived::{IndexDeclaration, KindId, SEARCH_KIND},
-    event::{StoredEvent, StoredOperation, written_basis},
-    ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
-    spatial_index_spec::{SPATIAL_KIND, SpatialSpec},
-    vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
+    event::{StoredEvent, StoredOperation, written_basis}, ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
+    spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
 };
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId, SEARCH_KIND};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_text::spec::SearchSpec;
 use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RouterScheme, RowImage, SpatialEncoding, SqlVector, VectorEncoding, VersionId}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::SpatialImage};
 use rtdb_typed::read::OwnerSectionSource;
@@ -617,7 +616,7 @@ mod tests {
         first.put(table.clone(), StructFields::from([
             ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(21)),
             ("body".into(), Value::Utf8("fox".into())),
-            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec())),
+            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec())),
         ]), Interval::ALL).unwrap();
         let snapshot = head.snapshot().with_applied(&first.stage().unwrap()).unwrap();
         let definition = BranchTable {

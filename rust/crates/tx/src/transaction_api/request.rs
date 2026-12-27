@@ -133,7 +133,7 @@ pub enum Declaration {
     Index { name: String, column: String, additional_columns: Vec<String> },
     SideIndex {
         name: String,
-        kind: rtdb_format::derived::KindId,
+        kind: rtdb_schema_vocab::index_declaration::KindId,
         columns: Vec<String>,
         partition_columns: Vec<String>,
         spec: Vec<u8>,

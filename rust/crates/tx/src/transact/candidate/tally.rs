@@ -75,7 +75,7 @@ impl Candidate<'_> {
         let lacks = std::iter::repeat_n(BTreeSet::new(), own).chain(aside.into_iter().map(|(_, lacks)| lacks));
         let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
         let (versions, aside) = versions.into_iter().zip(lacks)
-            .filter(|(version, lacks)| step::keep_version(lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name()), version.in_generation(generation))).unzip();
+            .filter(|(version, lacks)| step::keep_version(lacks.contains(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()), version.in_generation(generation))).unzip();
         Ok(Before { versions, aside })
     }
 

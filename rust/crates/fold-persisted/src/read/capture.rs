@@ -111,17 +111,17 @@ impl Partition {
     }
 
     /// The SQL declarations in force at the filtered read's cut.
-    pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_format::derived::IndexDeclaration> {
+    pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.definition(table).map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default()
     }
 
     /// Ordered and active side-index declarations in this partition's catalog at its cut.
-    pub fn index_declarations(&self) -> Vec<rtdb_format::derived::IndexDeclaration> {
+    pub fn index_declarations(&self) -> Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.read.meta().definitions().index_declarations(self.index_basis())
     }
 
     /// The ordered or active side-index declaration in force at the admitted cut.
-    pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+    pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.read.meta().definitions().index_declaration(table, name, self.index_basis())
     }
 
@@ -540,7 +540,7 @@ mod tests {
             tx.put_byte_key(definitions(), StructFields::from([
                 ("_id".into(), Value::Binary(definition_id(&name))),
                 (DEFINITION_CELL.into(), encode_definition(&defined)?),
-                (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(at(version).basis.to_bytes().to_vec())),
+                (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(at(version).basis.to_bytes().to_vec())),
             ]), rtdb_value::time::Interval::ALL)?;
             tx.stage()
         };

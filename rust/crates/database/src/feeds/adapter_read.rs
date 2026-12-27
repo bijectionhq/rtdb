@@ -1845,7 +1845,7 @@ pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
 pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<Basis> {
-    match cells.get(rtdb_format::SystemColumn::WrittenBasis.name())? {
+    match cells.get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
@@ -3918,7 +3918,7 @@ fn late_materialize_put_columns(
     cols.insert(ID.to_owned());
     cols.insert(rtdb_typed::model::PLACE.to_owned());
     cols.insert(rtdb_typed::model::UNITS.to_owned());
-    cols.insert(rtdb_format::SystemColumn::WrittenBasis.name().to_owned());
+    cols.insert(rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned());
     if defined.def.expires {
         cols.insert(rtdb_typed::model::EXPIRES.to_owned());
     }
@@ -4750,9 +4750,9 @@ mod columnar_read_tests {
             let mut doc = cells::cells(row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key.clone()));
             let basis = Basis::new(origin_db.unwrap_or(own_db), *pos);
-            doc.insert(rtdb_format::SystemColumn::WrittenBasis.name().to_owned(), Value::Binary(basis.to_bytes().to_vec()));
+            doc.insert(rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(), Value::Binary(basis.to_bytes().to_vec()));
             let doc_types = doc.iter().map(|(k, v)| (k.clone(), v.logical_type())).collect();
-            put_fields = rtdb_format::relation_types::merge_column_types(&put_fields, &doc_types);
+            put_fields = rtdb_schema_vocab::relation_types::merge_column_types(&put_fields, &doc_types);
             let valid = cells::interval(&defined.def, row.valid).unwrap();
             stored.push(StoredEvent {
                 iid: Iid([(idx as u8) + 1; 16]),
@@ -5093,7 +5093,7 @@ mod columnar_read_tests {
             ("_id".into(), Value::Binary(Vec::new()).logical_type()),
             ("_place".into(), Value::Binary(Vec::new()).logical_type()),
             ("amount".into(), Value::I64(0).logical_type()),
-            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(Vec::new()).logical_type()),
+            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(Vec::new()).logical_type()),
         ]);
         let db_id = [1u8; 16];
         let written_basis = Basis::new(db_id, 2).to_bytes().to_vec();
@@ -5128,7 +5128,7 @@ mod columnar_read_tests {
                             ("_id".into(), Value::Binary(key)),
                             ("_place".into(), Value::Binary(place.to_vec())),
                             ("amount".into(), Value::I64((p as i64) * 100 + item as i64)),
-                            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(written_basis.clone())),
+                            (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(written_basis.clone())),
                         ])),
                         recency: None,
                     });
@@ -5570,7 +5570,7 @@ mod covering_scan_tests {
             let mut doc = cells::cells(row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key));
             doc.insert(
-                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
                 Value::Binary(Basis::new(db_id, tx).to_bytes().to_vec()),
             );
             let valid = cells::interval(&def, row.valid).unwrap();
@@ -5623,7 +5623,7 @@ mod covering_scan_tests {
         for ev in &persisted_events {
             if let StoredOperation::Put(doc) = &ev.operation {
                 let doc_types = doc.iter().map(|(k, v)| (k.clone(), v.logical_type())).collect();
-                persisted_fields = rtdb_format::relation_types::merge_column_types(&persisted_fields, &doc_types);
+                persisted_fields = rtdb_schema_vocab::relation_types::merge_column_types(&persisted_fields, &doc_types);
             }
         }
         persisted_events.sort_by_key(|e| e.iid);
@@ -5747,7 +5747,7 @@ mod covering_scan_tests {
         for ev in &live_events {
             if let StoredOperation::Put(doc) = &ev.operation {
                 let doc_types = doc.iter().map(|(k, v)| (k.clone(), v.logical_type())).collect();
-                live_fields = rtdb_format::relation_types::merge_column_types(&live_fields, &doc_types);
+                live_fields = rtdb_schema_vocab::relation_types::merge_column_types(&live_fields, &doc_types);
             }
         }
         live_events.sort_by_key(|e| e.iid);
@@ -6604,7 +6604,7 @@ mod covering_scan_tests {
             let mut doc = cells::cells(&row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key));
             doc.insert(
-                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
                 Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
             );
             if i == 0 {
@@ -6919,7 +6919,7 @@ mod covering_scan_tests {
             let mut doc = cells::cells(&row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key));
             doc.insert(
-                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
                 Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
             );
             if i == 0 {
@@ -7535,7 +7535,7 @@ mod covering_scan_tests {
                 let mut doc = cells::cells(&row).unwrap();
                 doc.insert(ID.to_owned(), Value::Binary(key));
                 doc.insert(
-                    rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                    rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
                     Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
                 );
                 if ordinal == 0 {
@@ -7940,7 +7940,7 @@ mod covering_scan_tests {
         let mut ow_doc = cells::cells(&overwritten_row).unwrap();
         ow_doc.insert(ID.to_owned(), Value::Binary(ow_key));
         ow_doc.insert(
-            rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+            rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
             Value::Binary(Basis::new(db_id, 4).to_bytes().to_vec()),
         );
         let ow_ev = StoredEvent {
@@ -8191,7 +8191,7 @@ mod covering_scan_tests {
             let mut doc = cells::cells(&row).unwrap();
             doc.insert(ID.to_owned(), Value::Binary(key));
             doc.insert(
-                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().to_owned(),
                 Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
             );
             if i == 0 {

@@ -1415,7 +1415,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         };
         let mut seen = BTreeSet::new();
         visible.retain(|name| {
-            !rtdb_format::SystemColumn::from_name(name).is_some_and(|col| col.addressability() == rtdb_format::Addressability::Internal)
+            !rtdb_schema_vocab::SystemColumn::from_name(name).is_some_and(|col| col.addressability() == rtdb_schema_vocab::Addressability::Internal)
                 && seen.insert(name.clone())
         });
         (qualifier, visible)
@@ -1432,11 +1432,11 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut requested = visible.to_vec();
         // An external row has no identity and no history here, so a system column of it is an unknown name.
         if binding.source().is_external() { return requested; }
-        for col in rtdb_format::SystemColumn::NAMED {
+        for col in rtdb_schema_vocab::SystemColumn::NAMED {
             let name = col.name();
             if !requested.iter().any(|column| column == name) { requested.push(name.into()); }
         }
-        let written_basis = rtdb_format::SystemColumn::WrittenBasis.name();
+        let written_basis = rtdb_schema_vocab::SystemColumn::WrittenBasis.name();
         if purpose == TablePurpose::Query && binding.columns.contains_key(written_basis) {
             requested.push(written_basis.into());
         }
@@ -1445,7 +1445,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn base_table_column_type(binding: &TableBinding, name: &str, purpose: TablePurpose, system_time: &TemporalFilter) -> LogicalType {
-        if rtdb_format::Period::from_name(name).is_some() && purpose == TablePurpose::Query {
+        if rtdb_schema_vocab::Period::from_name(name).is_some() && purpose == TablePurpose::Query {
             LogicalType::List {
                 kind: rtdb_value::logical::ListKind::TimestampTzRange,
                 element: Box::new(crate::period::instant_type()),
@@ -1468,7 +1468,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     ) -> Result<(Vec<Field>, Vec<Field>, Vec<Field>)> {
         let (mut columns, mut periods, mut output) = (Vec::with_capacity(requested.len()), Vec::new(), Vec::with_capacity(requested.len()));
         for name in requested {
-            let period = rtdb_format::Period::from_name(name.as_str()).is_some();
+            let period = rtdb_schema_vocab::Period::from_name(name.as_str()).is_some();
             let ty = Self::base_table_column_type(binding, name.as_str(), purpose, system_time);
             let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
             field.qualifier = Some(field_qualifier.clone());

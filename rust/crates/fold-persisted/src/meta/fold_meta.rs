@@ -51,8 +51,8 @@ impl IndexDefinition {
         matches!(declared.parts().1.get(&self.column).and_then(family), None | Some(Family::Binary | Family::Text))
     }
 
-    pub fn declaration(&self, table: &TableRef, generation: u64) -> rtdb_format::derived::IndexDeclaration {
-        rtdb_format::derived::IndexDeclaration {
+    pub fn declaration(&self, table: &TableRef, generation: u64) -> rtdb_schema_vocab::index_declaration::IndexDeclaration {
+        rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.clone(),
             name: self.name.clone(),
             kind: rtdb_format::ordered_index_key::ORDERED_KIND,
@@ -130,7 +130,7 @@ pub enum Sighting<'a> {
 impl GroupedCount {
     /// As [`Self::group`] for a row whose cells in `lacks` no reader decodes. No group is guessed from what is missing.
     pub fn sighted<'a>(&self, cells: &'a StructFields<Value>, lacks: &BTreeSet<String>) -> Result<Sighting<'a>> {
-        let needed = lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name())
+        let needed = lacks.contains(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())
             || self.equals.keys().chain([&self.column]).any(|column| lacks.contains(column));
         let outside = needed && self.equals.iter().any(|(column, expected)|
             !lacks.contains(column) && !key_bounds::equals(binary_cell(cells.get(column)), expected));
@@ -155,7 +155,7 @@ impl GroupedCount {
 pub struct BranchTable {
     pub schema: TableSchema,
     pub indexes: BTreeMap<String, IndexDefinition>,
-    pub side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
+    pub side_indexes: BTreeMap<String, rtdb_schema_vocab::index_declaration::IndexDeclaration>,
     pub staged_side_indexes: BTreeMap<String, SideIndexStage>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
@@ -172,7 +172,7 @@ pub struct BranchTable {
 
 impl BranchTable {
     /// SQL declarations the writer and backfill maintain, including those hidden from query binding.
-    pub fn maintained_sql_indexes(&self, time: i64) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+    pub fn maintained_sql_indexes(&self, time: i64) -> impl Iterator<Item = &rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.side_indexes.values().chain(self.staged_side_indexes.values()
             .filter(move |stage| stage.lease.valid_at(time)).map(|stage| &stage.declaration))
     }

@@ -321,7 +321,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     fn create_index(&mut self, index: NewIndex) -> Result<()> {
         if index.table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found(index.of.foreign_table)); }
         check_table(&index.table.table)?;
-        rtdb_format::derived::IndexDeclaration::validate_name(&index.name)?;
+        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&index.name)?;
         if !self.index_is_new(&index)? { return Ok(()); }
         let (prepare, declaration) = self.index_declaration(index)?;
         match prepare {
@@ -343,21 +343,21 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         }
     }
 
-    fn index_declaration(&self, index: NewIndex) -> Result<(Option<rtdb_plan::PrepareIndexLease>, rtdb_format::derived::IndexDeclaration)> {
+    fn index_declaration(&self, index: NewIndex) -> Result<(Option<rtdb_plan::PrepareIndexLease>, rtdb_schema_vocab::index_declaration::IndexDeclaration)> {
         let NewIndex { of, table, name, columns, partition, options, prepare, if_not_exists: _ } = index;
-        let kind = rtdb_format::derived::KindId::literal(of.kind);
+        let kind = rtdb_schema_vocab::index_declaration::KindId::literal(of.kind);
         let codec = self.reads.context.side_indexes.spec(&kind)
             .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_KIND, of.unknown))?;
         let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
         let generation = transaction_sql_step::index_generation(self.writes.tx_key().tx_id.0);
-        Ok((prepare, rtdb_format::derived::IndexDeclaration {
+        Ok((prepare, rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.table, name, kind, columns, partition_columns: partition, generation, spec,
         }))
     }
 
     fn drop_index(&mut self, of: &IndexKind, name: String) -> Result<()> {
-        rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
-        let kind = rtdb_format::derived::KindId::literal(of.kind);
+        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&name)?;
+        let kind = rtdb_schema_vocab::index_declaration::KindId::literal(of.kind);
         let existing = self.writes.buffer.index_declaration_by_name(&name).filter(|decl| decl.kind == kind)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")))?;
         self.writes.buffer.drop_index(existing.table, name)

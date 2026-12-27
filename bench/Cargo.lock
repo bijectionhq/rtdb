@@ -1263,15 +1263,15 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "const-oid"
-version = "0.9.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
-
-[[package]]
-name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "const-oid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "const-random"
@@ -3118,6 +3118,12 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rand_core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
@@ -3130,12 +3136,6 @@ name = "rand_core"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
-
-[[package]]
-name = "rand_core"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "rand_xoshiro"
@@ -3385,6 +3385,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-blob-http",
  "rtdb-crypto",
+ "rtdb-effects",
  "rtdb-outbound",
  "rtdb-value",
  "serde",
@@ -3436,6 +3437,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-buggify"
+version = "0.1.0"
+dependencies = [
+ "fault-sites",
+]
+
+[[package]]
 name = "rtdb-catalog"
 version = "0.1.0"
 dependencies = [
@@ -3450,15 +3458,16 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
  "rtdb-layout",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
- "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -3762,6 +3771,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
+ "rtdb-schema-vocab",
  "rtdb-text-epochs",
  "rtdb-trust",
  "rtdb-tx",
@@ -3856,10 +3866,10 @@ name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
  "bijection-effects",
- "fault-sites",
  "futures-util",
  "libc",
  "logkeeper-law",
+ "rtdb-buggify",
  "rtdb-value",
  "tokio",
 ]
@@ -3881,6 +3891,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-scan",
  "rtdb-resolve",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-sql-indexes",
@@ -3931,6 +3942,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-catalog",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
@@ -4080,6 +4092,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-text",
@@ -4120,6 +4133,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-history",
  "rtdb-layout",
+ "rtdb-schema-vocab",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -4448,7 +4462,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-effects",
  "rtdb-geometry",
- "rtdb-pg-codec",
  "rtdb-sql-ident",
  "rtdb-text",
  "rtdb-value",
@@ -4553,6 +4566,7 @@ dependencies = [
  "rtdb-layout",
  "rtdb-lineage",
  "rtdb-reclaim-ledger",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-unit-store",
@@ -4592,6 +4606,7 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-principal",
+ "rtdb-schema-vocab",
  "rtdb-session",
  "rtdb-tx",
  "rtdb-value",
@@ -4719,10 +4734,10 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "rtdb-budget",
+ "rtdb-buggify",
  "rtdb-columnar",
- "rtdb-effects",
- "rtdb-format",
  "rtdb-lang",
+ "rtdb-schema-vocab",
  "rtdb-text",
  "rtdb-value",
  "serde",
@@ -4790,10 +4805,10 @@ dependencies = [
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-observe",
- "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query-operators",
  "rtdb-query-scan",
+ "rtdb-schema-vocab",
  "rtdb-store",
  "rtdb-text",
  "rtdb-text-epochs",
@@ -4826,6 +4841,7 @@ dependencies = [
  "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-value",
  "serde_json",
@@ -4850,13 +4866,14 @@ dependencies = [
  "rtdb-budget",
  "rtdb-catalog",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-plan",
+ "rtdb-schema-vocab",
  "rtdb-text",
- "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -4955,6 +4972,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-schema-vocab",
  "rtdb-sql",
  "rtdb-tx",
  "rtdb-unit-store",
@@ -5017,6 +5035,14 @@ name = "rtdb-scalar"
 version = "0.1.0"
 
 [[package]]
+name = "rtdb-schema-vocab"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+ "serde",
+]
+
+[[package]]
 name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
@@ -5073,6 +5099,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-operators",
  "rtdb-query-scan",
+ "rtdb-schema-vocab",
  "rtdb-seal",
  "rtdb-sql",
  "rtdb-trust",
@@ -5095,11 +5122,11 @@ name = "rtdb-sql"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-buggify",
  "rtdb-columnar",
- "rtdb-effects",
- "rtdb-format",
  "rtdb-lang",
  "rtdb-plan",
+ "rtdb-schema-vocab",
  "rtdb-sql-syntax",
  "rtdb-text",
  "rtdb-value",
@@ -5126,6 +5153,7 @@ dependencies = [
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
+ "rtdb-schema-vocab",
  "rtdb-text",
  "rtdb-value",
 ]
@@ -5250,6 +5278,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-text-epochs",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -5277,6 +5306,7 @@ dependencies = [
  "bytes",
  "imbl",
  "parking_lot",
+ "rtdb-budget",
  "rtdb-columnar",
  "rtdb-domain",
  "rtdb-geometry",
@@ -5418,6 +5448,7 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-store",
  "rtdb-tx",

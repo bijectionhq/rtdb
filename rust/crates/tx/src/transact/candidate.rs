@@ -1029,7 +1029,7 @@ impl<'a> Candidate<'a> {
 
     fn validate_side_index_shape(&self, table: &TableRef, side: &SideIndexDeclaration) -> Result<()> {
         use rtdb_format::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
-        rtdb_format::derived::IndexDeclaration::validate_name(&side.name)?;
+        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&side.name)?;
         let unique = side.columns.iter().collect::<BTreeSet<_>>().len();
         if !candidate_step::side_index_columns_valid(side.columns.len(), unique) {
             return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
@@ -1052,7 +1052,7 @@ impl<'a> Candidate<'a> {
         if self.index_name_conflicts_side(table, &side.name) {
             return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
         }
-        let next = rtdb_format::derived::IndexDeclaration {
+        let next = rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: table.clone(), name: side.name.clone(), kind: side.kind.clone(), columns: side.columns.clone(),
             partition_columns: side.partition_columns.clone(), generation: cut.basis.position(), spec: side.spec.clone(),
         };
@@ -1219,7 +1219,7 @@ impl<'a> Candidate<'a> {
 
 fn check_staged_side_definition(
     held: Option<&rtdb_fold_persisted::side_index_stage::SideIndexStage>,
-    next: &rtdb_format::derived::IndexDeclaration,
+    next: &rtdb_schema_vocab::index_declaration::IndexDeclaration,
 ) -> Result<()> {
     if held.is_some_and(|prior| !prior.declaration.same_definition(next)) {
         return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
@@ -1228,7 +1228,7 @@ fn check_staged_side_definition(
 }
 
 fn stage_side_index(
-    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_format::derived::IndexDeclaration, cut: Cut,
+    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_schema_vocab::index_declaration::IndexDeclaration, cut: Cut,
 ) -> Result<bool> {
     let held = definition.staged_side_indexes.get(&side.name).filter(|stage| stage.lease.valid_at(cut.system_time.0));
     if let Some(lease) = &side.prepare {
@@ -1247,7 +1247,7 @@ fn stage_side_index(
 }
 
 fn apply_side_index_action(
-    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_format::derived::IndexDeclaration, cut: Cut, action: SideIndexAction,
+    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_schema_vocab::index_declaration::IndexDeclaration, cut: Cut, action: SideIndexAction,
 ) -> Result<bool> {
     match action {
         SideIndexAction::IdempotentNoOp => Ok(true),

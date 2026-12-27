@@ -5,7 +5,7 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_catalog::{TableCatalog, TableMeta};
-use rtdb_format::relation_types::merge_column_types;
+use rtdb_schema_vocab::relation_types::merge_column_types;
 use rtdb_value::{logical::{LogicalType, ScalarType}, id::TableRef};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 

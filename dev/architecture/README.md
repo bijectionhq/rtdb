@@ -95,7 +95,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-layout`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value, and depends on no crate ([scalar.md](scalar.md)).
@@ -120,6 +120,9 @@ Its `claim::evidence` module owns the claim that a query's caller carries and th
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
 Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and `rtdb-delivery` and the readers only take the value.
 Its `liveness` module owns the rule of when a row with an expiry is live, and `typed_tables` the names of the typed tables and what a name alone decides, for the layers that read a page or a catalog entry without its typed definition.
+`rtdb-schema-vocab` owns the words that a schema is written in: the system columns and periods (`system_column`), the backfill of a later column (`relation_types`), and the declaration of a side index with the name of its kind (`index_declaration`).
+The planner and the binder of SQL take them from there, so neither links a storage format.
+It depends on `rtdb-value` alone.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 Its `admission` module owns the port through which the operators of a read charge their memory.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
@@ -131,7 +134,8 @@ It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` o
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `logkeeper_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
-Its `relay` module judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
+`rtdb-buggify` owns the fault sites (`buggify!`, `buggify_pick!`, `planted!`) over the shared crate `fault-sites`, and has no runtime. `rtdb-effects` re-exports it for the crates that take the runtime port; `rtdb-sql` and `rtdb-plan`, which take none, name it directly.
+The `relay` module of `rtdb-effects` judges a relayed answer by the count of this host's clock since it asked, and owns the `RelayWitness` that crosses a hop.
 Logkeeper's law judges one witness and bounds a rate.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
 `rtdb-derivation` owns passive population maintenance, checkpoint images, the private closure protocol, portable archive objects, the custody inventory and lifecycle of derived copies, and the register that excludes two publications of one database.

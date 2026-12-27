@@ -22,7 +22,7 @@ use rtdb_value::byte_sum::ByteSum;
 use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};
-use rtdb_format::relation_types::{declare_column_types, merge_column_types};
+use rtdb_schema_vocab::relation_types::{declare_column_types, merge_column_types};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
@@ -57,12 +57,12 @@ pub trait TransactionBase: Clone {
     /// key the table's rows as its writes do (SHARD-v1 §7).
     fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, PlacementClass>) -> Result<Self>;
     /// Looks up an active side-index declaration by name in this base's table catalog.
-    fn find_index_declaration(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration>;
+    fn find_index_declaration(&self, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>;
     /// This base reading the side-index declaration changes (`Some` = declared, `None` = dropped) staged by this transaction,
     /// one after another.
     fn with_transaction_index_changes(
         &self,
-        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
+        changes: &[((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)],
     ) -> Result<Self>;
 }
 
@@ -174,15 +174,15 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
 
     /// Declares a side index on `declaration.table`, which staging carries to the table catalog.
-    pub fn declare_index(&mut self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<()> {
-        rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
+    pub fn declare_index(&mut self, declaration: rtdb_schema_vocab::index_declaration::IndexDeclaration) -> Result<()> {
+        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&declaration.name)?;
         self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Install(declaration))
     }
 
     /// Prepares a projection without exposing it through the transaction's query catalog.
     pub fn prepare_index(&mut self, stage: crate::side_index_stage::SideIndexStage) -> Result<()> {
         let declaration = &stage.declaration;
-        rtdb_format::derived::IndexDeclaration::validate_name(&declaration.name)?;
+        rtdb_schema_vocab::index_declaration::IndexDeclaration::validate_name(&declaration.name)?;
         self.change_index((declaration.table.clone(), declaration.name.clone()), SqlIndexEdit::Prepare(stage))
     }
 
@@ -204,7 +204,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
 
     /// Looks up the effective side-index declaration named `name`, layering this transaction's own
     /// index declarations and drops over the base snapshot's table catalog.
-    pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+    pub fn index_declaration_by_name(&self, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         let held: Vec<_> = self.index_changes.iter().filter(|((_, held), _)| held == name).map(|(_, change)| change).collect();
         let edits: Vec<_> = held.iter().map(|change| index_edit(change)).collect();
         match index_step::standing(&edits) {
@@ -533,7 +533,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(view)
     }
 
-    fn active_index_changes(&self) -> Vec<((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)> {
+    fn active_index_changes(&self) -> Vec<((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)> {
         self.index_changes.iter().filter_map(|(key, change)| {
             let declaration = match change {
                 SqlIndexEdit::Install(declaration) => Some(declaration.clone()),

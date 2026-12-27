@@ -5,7 +5,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::derived::KindId;
+use rtdb_schema_vocab::index_declaration::KindId;
 
 #[path = "vector_index_spec_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -1367,7 +1367,7 @@ mod rendering_tests {
             ("public", "docs", ScanAccess::from_points(Some(Default::default())), "points"),
             ("public", "docs", ScanAccess::Full {
                 claim: Some(crate::AccessClaim {
-                    kind: rtdb_format::derived::KindId::literal("search"),
+                    kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
                     declaration_name: "docs_body".into(),
                     declaration_generation: 1,
                     shape: crate::ClaimShape::Narrow,

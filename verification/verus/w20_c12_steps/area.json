@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/typed_columns.rs",
     "rust/crates/tx/src/transact/candidate/tally.rs",
-    "rust/crates/format/src/system_column.rs",
+    "rust/crates/schema-vocab/src/system_column.rs",
     "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "rust/crates/geometry/src/standardize.rs",
     "rust/crates/maintenance/src/jobs/renewal.rs"
@@ -34,14 +34,14 @@
     "proof::typed_columns_step::prior_generation": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::typed_columns_step::column": "rust/crates/fold-persisted/src/typed_columns/visibility.rs",
     "proof::line::Line::reached_by": "rust/crates/fold-persisted/src/history/definitions/line.rs",
-    "proof::system_column_step::bounds": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::class": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::addressability": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::requires_resolution": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::period": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::dml_admissibility": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::reserved": "rust/crates/format/src/system_column_step.rs",
-    "proof::system_column_step::nullable": "rust/crates/format/src/system_column_step.rs",
+    "proof::system_column_step::bounds": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::class": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::addressability": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::requires_resolution": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::period": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::dml_admissibility": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::reverse_ring": "rust/crates/geometry/src/standardize_step.rs",
     "proof::standardize_step::orient": "rust/crates/geometry/src/standardize_step.rs",
@@ -252,14 +252,14 @@
       "defect": "Reverses the valid period.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match axis {\n        Period::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n",
           "replace": "    match axis {\n        Period::Valid => (SystemColumn::ValidTo, SystemColumn::ValidFrom),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "bounds",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Misclassifies the document key.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Id),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n",
           "replace": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "class",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Exposes named columns in star expansion.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Named,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n",
           "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Wildcard,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "addressability",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Skips clipping the upper system bound.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemTo | SystemColumn::RangeEventPosition)\n}\n",
           "replace": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::RangeEventPosition)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "requires_resolution",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Drops the period of a temporal column.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => Some(axis),\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n",
           "replace": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => None,\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "period",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Forbids the document key.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n",
           "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::Forbidden,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "dml_admissibility",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Allows period names in documents.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    column || period\n}\n",
           "replace": "    column\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "Requires an upper bound on open periods.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "    match class {\n        SystemColumnClass::Temporal { bound: Bound::To, .. } | SystemColumnClass::Event(_) => true,\n        SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,\n    }\n}\n",
           "replace": "    matches!(class, SystemColumnClass::Event(_))\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/system_column_step.rs",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "function": "nullable",
           "category": "postcondition not satisfied"
         }

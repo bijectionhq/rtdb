@@ -271,8 +271,8 @@ impl Resolver {
         let reservation = self.memory.reserve(bytes)?;
         let mut valid = Vec::new();
         let mut system = Vec::new();
-        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
-        system.try_reserve_exact(capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
+        system.try_reserve_exact(capacity).map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
         self.held.move_into(valid, system);
         self.capacity = capacity;
         Ok(self.reservation.replace(reservation))
@@ -344,7 +344,7 @@ impl<R> ResolvedRows<R> {
             let bytes = temporal_step::allocation_bytes(capacity, std::mem::size_of::<ResolvedRow<R>>()).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
             self.rows.try_reserve_exact(capacity - self.rows.len())
-                .map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+                .map_err(|error| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string()))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }

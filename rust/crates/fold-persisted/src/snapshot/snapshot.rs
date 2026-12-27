@@ -20,7 +20,7 @@ use rtdb_fold_core::erasure::LineageErasures;
 use crate::live::{absorbs_column_types, LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_catalog::TableCatalog;
-use rtdb_format::relation_types::{absent_type, merge_column_types};
+use rtdb_schema_vocab::relation_types::{absent_type, merge_column_types};
 use rtdb_index::section::SectionKey;
 
 #[derive(Clone, Debug)]
@@ -566,17 +566,17 @@ impl Snapshot {
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
     pub fn shared_table_catalog(&self) -> &Arc<TableCatalog> { &self.visible.table_catalog }
     /// Every side-index declaration in force in this captured snapshot.
-    pub fn index_declarations(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+    pub fn index_declarations(&self) -> impl Iterator<Item = &rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.visible.table_catalog.index_declarations()
     }
 
     /// The side-index declarations in force for `table` in this captured snapshot.
-    pub fn table_index_declarations<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::derived::IndexDeclaration> {
+    pub fn table_index_declarations<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.visible.table_catalog.table_index_declarations(table)
     }
 
     /// This snapshot with `declaration` recorded in its table catalog.
-    pub fn with_index_declaration(&self, declaration: rtdb_format::derived::IndexDeclaration) -> Result<Self> {
+    pub fn with_index_declaration(&self, declaration: rtdb_schema_vocab::index_declaration::IndexDeclaration) -> Result<Self> {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             visible.table_catalog = Arc::new(visible.table_catalog.with_index_declaration(declaration)?);
@@ -701,7 +701,7 @@ impl Snapshot {
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {
         let mut declarations = StructFields::new();
         for source in self.column_declarations(table) {
-            rtdb_format::relation_types::add_declarations(&mut declarations, source);
+            rtdb_schema_vocab::relation_types::add_declarations(&mut declarations, source);
         }
         declarations
     }
@@ -848,7 +848,7 @@ impl Snapshot {
     /// one after another.
     pub fn with_index_changes(
         &self,
-        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
+        changes: &[((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)],
     ) -> Result<Self> {
         let mut next = self.clone();
         if changes.is_empty() { return Ok(next); }
@@ -964,13 +964,13 @@ impl TransactionBase for Snapshot {
         Ok(next)
     }
 
-    fn find_index_declaration(&self, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+    fn find_index_declaration(&self, name: &str) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         self.index_declarations().find(|decl| decl.name == name).cloned()
     }
 
     fn with_transaction_index_changes(
         &self,
-        changes: &[((TableRef, String), Option<rtdb_format::derived::IndexDeclaration>)],
+        changes: &[((TableRef, String), Option<rtdb_schema_vocab::index_declaration::IndexDeclaration>)],
     ) -> Result<Self> {
         self.with_index_changes(changes)
     }

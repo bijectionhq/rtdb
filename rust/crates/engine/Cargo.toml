@@ -22,9 +22,10 @@ verus = [
     "rtdb-format/verus",
     "rtdb-index/verus",
     "rtdb-lang/verus",
-    "rtdb-query/verus",
     "rtdb-query-scan/verus",
+    "rtdb-query/verus",
     "rtdb-resolve/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-scratch/verus",
     "rtdb-session/verus",
     "rtdb-sql-indexes/verus",
@@ -46,12 +47,16 @@ rtdb-observe.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-query.workspace = true
 rtdb-resolve.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-scratch.workspace = true
 rtdb-session.workspace = true
 rtdb-sql-indexes.workspace = true
 rtdb-tx.workspace = true
 rtdb-value.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+rtdb-schema-vocab.workspace = true
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId, SEARCH_KIND};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId, SEARCH_KIND};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_query_scan::side_index::{HeldSections, IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
@@ -67,7 +67,7 @@ fn fixed_text(expr: &Expr) -> Option<Fixed<String>> {
 
 fn validate_columns(columns: &[String]) -> Result<()> {
     let distinct = columns.iter().collect::<BTreeSet<_>>().len();
-    let refused = columns.iter().any(|col| col.is_empty() || rtdb_format::SystemColumn::is_reserved_name(col));
+    let refused = columns.iter().any(|col| col.is_empty() || rtdb_schema_vocab::SystemColumn::is_reserved_name(col));
     if search_step::columns_fit(columns.len(), distinct, refused) {
         return Ok(());
     }

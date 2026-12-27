@@ -21,7 +21,7 @@ use {
 };
 
 use rtdb_fold_persisted::meta::IndexDefinition;
-use rtdb_format::derived::KindId;
+use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::{
     transact::{CatalogEffect, Cell, Declaration, PlacedEntity, Row, RowEffect, SideIndexDeclaration},
 };
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn staged_index_declarations_and_drops_lower_to_declare_ops() {
-        use rtdb_format::derived::IndexDeclaration;
+        use rtdb_schema_vocab::index_declaration::IndexDeclaration;
         let now = Timestamp(1_000);
         let mut buffer = buffer(now);
         buffer.declare_index(IndexDeclaration {

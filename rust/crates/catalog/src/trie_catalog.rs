@@ -473,7 +473,7 @@ impl CatalogTrie {
     /// Whether this trie holds a derived record covering `(kind, origin, format)` over its current resolved view.
     pub fn covers_derived(
         &self,
-        kind: rtdb_format::derived::KindId,
+        kind: rtdb_schema_vocab::index_declaration::KindId,
         origin: rtdb_format::derived::DerivedOrigin,
         format: rtdb_format::derived::FormatGeneration,
     ) -> bool {

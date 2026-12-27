@@ -1,4 +1,4 @@
-//! Which texts may name a derived kind and a side index, and which metadata key names a patched view.
+//! Which texts may name a derived kind and a side index.
 //!
 //! A kind is one component of an object key, so its name has no byte that parts a key ([`a_kind_is_one_component`]).
 
@@ -84,16 +84,4 @@ pub fn names_index(name: &[u8]) -> bool {
         at += 1;
     }
     true
-}
-
-/// The metadata object that a view is patched by. An empty key names none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> key is None || (key matches Some(key) && key@.len() == 0),
-    out is Some ==> out == key,
-))]
-pub fn patched_by(key: Option<&str>) -> Option<&str> {
-    match key {
-        Some(key) => if key.is_empty() { None } else { Some(key) },
-        None => None,
-    }
 }

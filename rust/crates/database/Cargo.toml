@@ -23,6 +23,7 @@ verus = [
     "rtdb-format/verus",
     "rtdb-history/verus",
     "rtdb-keys/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-trust/verus",
     "rtdb-typed/verus",
     "rtdb-value/verus",
@@ -41,6 +42,7 @@ rtdb-lineage.workspace = true
 rtdb-delivery.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

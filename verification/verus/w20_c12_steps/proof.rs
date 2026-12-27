@@ -7,7 +7,7 @@ mod line;
 
 #[path = "../../../rust/crates/tx/src/transact/candidate/tally_step.rs"]
 mod tally_step;
-#[path = "../../../rust/crates/format/src/system_column_step.rs"]
+#[path = "../../../rust/crates/schema-vocab/src/system_column_step.rs"]
 mod system_column_step;
 #[path = "../../../rust/crates/typed/src/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;

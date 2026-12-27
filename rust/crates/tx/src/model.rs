@@ -654,11 +654,11 @@ pub struct PlacedEntity {
 }
 
 /// One side-index declaration submitted to the writer; the writer stamps the declaring transaction's
-/// position as [`rtdb_format::derived::IndexDeclaration::generation`] when committed.
+/// position as [`rtdb_schema_vocab::index_declaration::IndexDeclaration::generation`] when committed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SideIndexDeclaration {
     pub name: String,
-    pub kind: rtdb_format::derived::KindId,
+    pub kind: rtdb_schema_vocab::index_declaration::KindId,
     pub columns: Vec<String>,
     pub partition_columns: Vec<String>,
     pub spec: Vec<u8>,

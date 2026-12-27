@@ -35,7 +35,7 @@ use timeline::Contribution;
 
 use std::collections::BTreeMap;
 
-use rtdb_format::SystemColumn;
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{

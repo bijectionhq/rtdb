@@ -327,7 +327,7 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
     let storage = memory.reserve(command_size(bytes)?)?;
     let mut statements = Vec::new();
     statements.try_reserve_exact(count).map_err(|error| {
-        Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, error.to_string())
+        Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, error.to_string())
     })?;
     let mut next = 0;
     for range in ranges {

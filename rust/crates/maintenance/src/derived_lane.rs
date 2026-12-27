@@ -22,10 +22,8 @@ use rtdb_catalog::{
     },
     io::{publish_derived_file, read_event_page},
 };
-use rtdb_format::{
-    derived::{BuildId, DerivedOrigin, KindId, OwnerView},
-    entity_history as history_format,
-};
+use rtdb_format::{derived::{BuildId, DerivedOrigin, OwnerView}, entity_history as history_format};
+use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_unit_store::{HeldView, ReadContext};
@@ -219,7 +217,8 @@ pub async fn build_derived_job(
 mod tests {
     use super::*;
     use rtdb_catalog::{CatalogTrie, TableCatalog, TrieCatalog};
-    use rtdb_format::{derived::IndexDeclaration, trie::TrieConfig};
+    use rtdb_format::trie::TrieConfig;
+    use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_catalog::proto::publication;
     use rtdb_value::object::PhysicalObjectName;
 

@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn moving_an_index_name_between_tables_resolves_the_installed_index_declaration() {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_format::derived::{IndexDeclaration, KindId};
+        use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let declaration = |table: &str| IndexDeclaration {
             table: TableRef::new("public", table),
@@ -322,7 +322,7 @@ mod tests {
     fn a_transaction_keeps_the_edits_of_an_index_in_their_order() {
         use crate::side_index_stage::SideIndexStage;
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_format::derived::{IndexDeclaration, KindId};
+        use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"), name: "body_search".into(), kind: KindId::literal("search"),
@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn staged_index_declarations_apply_and_drop_on_the_table_catalog() {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_format::derived::{IndexDeclaration, KindId};
+        use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let decl = |name: &str, generation: u64| IndexDeclaration {

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
+use rtdb_format::vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, RouterRecords};
 use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};

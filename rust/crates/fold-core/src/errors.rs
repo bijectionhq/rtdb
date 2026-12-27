@@ -1,8 +1,7 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
 
-pub const ALLOCATION_FAILED: Code = Code::new("rtdb/allocation-failed", Kind::Busy(BusyKind::ResourceExhausted));
 pub const CEILING_SIZE: Code =
     Code::new("rtdb.temporal/ceiling-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const CHANGE_FEED_UNCOVERED: Code =

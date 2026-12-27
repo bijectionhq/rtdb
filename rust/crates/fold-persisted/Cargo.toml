@@ -12,7 +12,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-schema-vocab/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -23,6 +23,7 @@ rtdb-lineage.workspace = true
 rtdb-catalog.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-layout.workspace = true
 rtdb-typed.workspace = true

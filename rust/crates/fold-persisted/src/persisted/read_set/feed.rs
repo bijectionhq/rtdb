@@ -200,7 +200,7 @@ impl<'a> FeedReader<'a> {
         let identity_names = || std::iter::once("_id")
             .chain(unit_mask_columns(snapshot.lineage_erasures(), table).iter().copied());
         let names = || identity_names()
-            .chain([PLACE, UNITS, EXPIRES, rtdb_format::SystemColumn::WrittenBasis.name()])
+            .chain([PLACE, UNITS, EXPIRES, rtdb_schema_vocab::SystemColumn::WrittenBasis.name()])
             .chain(head.meta.visibility_columns(table))
             .chain(requested.into_iter().flatten().map(String::as_str));
         let add = |bytes: usize, name: &str| bytes.saturating_add(size_of::<String>()).saturating_add(name.len());

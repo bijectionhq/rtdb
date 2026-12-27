@@ -1,9 +1,12 @@
 //! The fault sites of RTDB: rare paths that a simulated run takes on purpose, such as a small page or an early flush.
 //!
-//! [`crate::buggify!`] marks a place in the code. Without the feature `buggify`, which no build that ships selects, it is the
+//! [`buggify!`] marks a place in the code. Without the feature `buggify`, which no build that ships selects, it is the
 //! literal `false`, and the branch behind it is compiled away. With the feature, the place is a site of the crate
 //! `fault-sites`, which Logkeeper and Bijection share: a run decides when it fires, and a report counts every site
 //! that is linked into the program, reached or not.
+
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[doc(hidden)]
 pub use fault_sites;
@@ -46,10 +49,10 @@ pub fn set_enabled(enabled: bool) {
 #[macro_export]
 macro_rules! buggify {
     ($site:expr) => {
-        $crate::buggify::fault_sites::site!($site)
+        $crate::fault_sites::site!($site)
     };
     ($site:expr, $prob_ppm:expr) => {
-        $crate::buggify::fault_sites::site!($site, $prob_ppm)
+        $crate::fault_sites::site!($site, $prob_ppm)
     };
 }
 
@@ -58,7 +61,7 @@ macro_rules! buggify {
 #[macro_export]
 macro_rules! buggify_pick {
     ($site:expr, $options:expr, $prob_ppm:expr) => {
-        $crate::buggify::fault_sites::pick!($site, $options, $prob_ppm)
+        $crate::fault_sites::pick!($site, $options, $prob_ppm)
     };
 }
 
@@ -76,7 +79,7 @@ macro_rules! buggify_pick {
 #[macro_export]
 macro_rules! planted {
     ($mistake:expr) => {
-        $crate::buggify::fault_sites::planted!($mistake)
+        $crate::fault_sites::planted!($mistake)
     };
 }
 

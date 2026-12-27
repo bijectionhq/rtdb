@@ -20,6 +20,7 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-format/verus",
     "rtdb-history/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-session/verus",
     "rtdb-tx/verus",
     "rtdb-value/verus",
@@ -35,6 +36,7 @@ rtdb-principal.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-session.workspace = true
 rtdb-tx.workspace = true
 rtdb-domain.workspace = true

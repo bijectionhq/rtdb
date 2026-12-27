@@ -9,6 +9,8 @@ mod errors_step;
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const ACCOUNT_ID: Code = Code { name: "rtdb.identity/account-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
+/// The host has no memory left for an allocation that was admitted.
+pub const ALLOCATION_FAILED: Code = Code::new("rtdb/allocation-failed", Kind::Busy(BusyKind::ResourceExhausted));
 /// The head of the reader is below the cut that a request names, and can still reach it.
 pub const BASIS_AHEAD: Code = Code::new("rtdb/basis-ahead", Kind::Busy(BusyKind::BasisAhead));
 pub const BASIS_ENCODING: Code = Code::new("rtdb/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));

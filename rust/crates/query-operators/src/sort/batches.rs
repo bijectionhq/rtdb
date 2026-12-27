@@ -847,7 +847,7 @@ fn cutoff_read_key(
 
 fn cutoff_tie_is_iid(plan: &SortPlan, iid_column: usize) -> Result<bool> {
     let field = crate::field_at(&plan.schema, iid_column)?;
-    Ok(field.name == rtdb_format::system_column::SystemColumn::Iid.name()
+    Ok(field.name == rtdb_schema_vocab::system_column::SystemColumn::Iid.name()
         && field.data_type == LogicalType::Scalar(ScalarType::FixedSizeBinary(16)))
 }
 

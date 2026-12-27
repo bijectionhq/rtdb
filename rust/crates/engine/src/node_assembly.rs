@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn the_assembly_registers_side_index_plugins_and_row_local_scalars() {
         let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
-        assert!(plugins.get(&rtdb_format::derived::SEARCH_KIND).is_some());
+        assert!(plugins.get(&rtdb_schema_vocab::index_declaration::SEARCH_KIND).is_some());
         assert!(plugins.get(&rtdb_format::vector_index_spec::VECTOR_KIND).is_some());
         assert!(plugins.get(&rtdb_format::spatial_index_spec::SPATIAL_KIND).is_some());
         assert!(plugins.get(&rtdb_format::ordered_index_key::ORDERED_KIND).is_some());

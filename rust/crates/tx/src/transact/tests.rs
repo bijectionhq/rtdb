@@ -1699,8 +1699,8 @@ fn ordered_erase_replay(
         .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
         .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
     if locality.is_some() {
-        let declaration = rtdb_format::derived::IndexDeclaration {
-            table: table.clone(), name: "by_body".into(), kind: rtdb_format::derived::SEARCH_KIND,
+        let declaration = rtdb_schema_vocab::index_declaration::IndexDeclaration {
+            table: table.clone(), name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND,
             columns: vec!["body".into()], partition_columns: vec![], generation: 1,
             spec: b"\x01\x01\x06simple\x00".to_vec(),
         };

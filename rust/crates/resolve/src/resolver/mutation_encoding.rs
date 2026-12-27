@@ -299,7 +299,7 @@ fn mutation_layout_batch(
         charges.push(memory.reserve(bytes)?);
         let fields = declare_fields(content.fields(), &mut declared)?;
         observed = Some(match observed {
-            Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &fields),
+            Some(previous) => rtdb_schema_vocab::relation_types::merge_column_types(&previous, &fields),
             None => fields,
         });
         stored.push(content);

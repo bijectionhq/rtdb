@@ -12,10 +12,9 @@ use crate::transaction_api::settlement::Outcome;
 use rtdb_value::scope::DecisionScope;
 use {
     rtdb_value::{scope::ScopeGrant, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier},
-    rtdb_value::claim::ClaimRegion,
-    rtdb_format::SystemColumn,
+    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier}, rtdb_value::claim::ClaimRegion,
 };
+use rtdb_schema_vocab::SystemColumn;
 
 pub use crate::model::{
     AnswerFloor,

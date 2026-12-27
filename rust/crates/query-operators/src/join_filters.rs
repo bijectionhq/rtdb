@@ -287,7 +287,7 @@ impl Pushdowns {
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
             let Some(bloom) = &filter.bloom else { continue; };
-            let resolve = rtdb_format::SystemColumn::from_name(&field.name).is_some_and(rtdb_format::SystemColumn::requires_resolution);
+            let resolve = rtdb_schema_vocab::SystemColumn::from_name(&field.name).is_some_and(rtdb_schema_vocab::SystemColumn::requires_resolution);
             if !join_filters_step::page_eligible(bloom.seed == seed, resolve) { continue; }
             let column = columns.root_column(&field.name).map(|column| (column.holds_only("bytes"), column.bloom()));
             let bytes = match join_filters_step::page_probe(column) {
@@ -817,7 +817,7 @@ mod tests {
             }))],
             _reservation: memory.reserve(1024).unwrap(),
         };
-        let column = rtdb_format::SystemColumn::SystemTo;
+        let column = rtdb_schema_vocab::SystemColumn::SystemTo;
         let field = Field { id: ColumnId(0), name: column.name().into(), qualifier: None, qualified_only: false,
             unnamed: false, data_type: column.logical_type().unwrap() };
         let page = LeafColumns::new(vec![Value::Struct(StructFields::from([

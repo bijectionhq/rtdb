@@ -24,7 +24,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_format::derived::IndexDeclaration;
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, front::{RangeFront, Reading}}};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_unit_store::cache::BufferPool;

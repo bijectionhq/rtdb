@@ -131,7 +131,7 @@ impl Definitions {
     }
 
     /// The catalog entries of the ordered and active side indexes at this basis.
-    pub(crate) fn index_declarations(&self, basis: Basis) -> Vec<rtdb_format::derived::IndexDeclaration> {
+    pub(crate) fn index_declarations(&self, basis: Basis) -> Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         let mut declarations = Vec::new();
         for (table, definition) in self.tables(basis) {
             declarations.extend(definition.indexes.values().filter_map(|index| self.ordered_declaration(table, index, basis)));
@@ -140,7 +140,7 @@ impl Definitions {
         declarations
     }
 
-    pub(crate) fn index_declaration(&self, table: &TableRef, name: &str, basis: Basis) -> Option<rtdb_format::derived::IndexDeclaration> {
+    pub(crate) fn index_declaration(&self, table: &TableRef, name: &str, basis: Basis) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         let definition = self.definition(table, basis).filter(|definition| !definition.dropped)?;
         if let Some(index) = definition.indexes.get(name) {
             self.ordered_declaration(table, index, basis)
@@ -149,7 +149,7 @@ impl Definitions {
         }
     }
 
-    fn ordered_declaration(&self, table: &TableRef, index: &IndexDefinition, basis: Basis) -> Option<rtdb_format::derived::IndexDeclaration> {
+    fn ordered_declaration(&self, table: &TableRef, index: &IndexDefinition, basis: Basis) -> Option<rtdb_schema_vocab::index_declaration::IndexDeclaration> {
         let generation = self.index_version(table, index, basis)?.position();
         Some(index.declaration(table, generation))
     }

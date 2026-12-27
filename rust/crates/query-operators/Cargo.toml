@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-schema-vocab/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -19,6 +19,7 @@ num-rational.workspace = true
 num-traits.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true
 async-lock = "3.5"

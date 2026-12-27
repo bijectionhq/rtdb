@@ -10,10 +10,11 @@ use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
-use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableIids, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields}, timestamp::Timestamp, value::Value},
-    rtdb_format::relation_types::{absent_type, declare_column_types},
+use rtdb_value::{
+    error::{Anomaly, Result}, id::TableIids, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields},
+    timestamp::Timestamp, value::Value,
 };
+use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
 
 /// Open the deadline on a receipt before any masking, removal or summary.
 /// A readable key must agree with the column. A redacted row has only the

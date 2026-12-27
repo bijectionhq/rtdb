@@ -29,6 +29,7 @@ verus = [
     "rtdb-lang/verus",
     "rtdb-plan/verus",
     "rtdb-query-operators/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-store/verus",
     "rtdb-text/verus",
     "rtdb-unit-store/verus",
@@ -40,6 +41,7 @@ logkeeper-effects.workspace = true
 rtdb-delivery.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-keys.workspace = true
 rtdb-text.workspace = true

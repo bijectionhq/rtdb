@@ -77,7 +77,7 @@ pub(crate) fn control_expression(
     options: &PrepareOptions,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Expr> {
-    let _recheck = rtdb_effects::buggify!("sql.bind.recheck_control_expression", 100_000);
+    let _recheck = rtdb_buggify::buggify!("sql.bind.recheck_control_expression", 100_000);
     struct ScalarCatalog;
     impl Catalog for ScalarCatalog {
         fn default_database(&self) -> &str {
@@ -633,7 +633,7 @@ impl<'input> StatementBinder<'_, 'input> {
     ) -> Result<Vec<NamedExpr>> {
         let mut absent = Vec::new();
         for (name, ty) in &binding.columns {
-            if rtdb_format::SystemColumn::from_name(name).is_some()
+            if rtdb_schema_vocab::SystemColumn::from_name(name).is_some()
                 || input.schema().fields().iter().any(|field| field.name == *name)
             {
                 continue;

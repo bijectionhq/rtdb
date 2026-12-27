@@ -128,7 +128,7 @@ mod tests {
 
     use super::*;
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_format::SystemColumn;
+    use rtdb_schema_vocab::SystemColumn;
     use rtdb_catalog::TableCatalog;
 
     #[test]

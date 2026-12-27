@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_format::derived::IndexDeclaration;
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_value::{
     coord::TimedCut as Cut,
     error::Result,
@@ -188,7 +188,7 @@ mod tests {
         let ordered = |column: &str| IndexDefinition { name: "x".into(), column: column.into(), additional_columns: Vec::new() };
         let indexed = |index: IndexDefinition| BranchTable { indexes: BTreeMap::from([("x".into(), index)]), ..Default::default() };
         let side = |generation| IndexDeclaration {
-            kind: rtdb_format::derived::KindId::literal("search"), ..ordered("body").declaration(&table, generation)
+            kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"), ..ordered("body").declaration(&table, generation)
         };
         let searched = |declaration| BranchTable { side_indexes: BTreeMap::from([("x".into(), declaration)]), ..Default::default() };
         let key = (table.clone(), "x".to_owned());

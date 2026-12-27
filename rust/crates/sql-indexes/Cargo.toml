@@ -19,6 +19,7 @@ verus = [
     "rtdb-lang/verus",
     "rtdb-plan/verus",
     "rtdb-query-scan/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-text/verus",
     "rtdb-value/verus",
 ]
@@ -34,6 +35,7 @@ rtdb-index.workspace = true
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-scan.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-text.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 

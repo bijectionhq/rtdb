@@ -1464,10 +1464,10 @@ async fn a_reopened_catalog_keeps_each_table_s_placement_class() {
 async fn a_reopened_catalog_keeps_each_tables_index_declarations() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let declaration = rtdb_format::derived::IndexDeclaration {
+    let declaration = rtdb_schema_vocab::index_declaration::IndexDeclaration {
         table: table(),
         name: "body_search".into(),
-        kind: rtdb_format::derived::KindId::literal("search"),
+        kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
         columns: vec!["body".into()],
         partition_columns: Vec::new(),
         generation: 7,

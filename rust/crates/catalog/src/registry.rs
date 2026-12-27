@@ -1,8 +1,9 @@
-use {rtdb_value::ordered::StructFields, rtdb_format::relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types}};
+use rtdb_value::ordered::StructFields;
+use rtdb_schema_vocab::relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types};
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
-use rtdb_format::derived::IndexDeclaration;
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS};
 use rtdb_domain::typed_tables::{is_parent_table, is_units, untyped_may_write};
 use serde::{Deserialize, Serialize};
@@ -960,7 +961,7 @@ mod tests {
         let initial = IndexDeclaration {
             table: docs(),
             name: "docs_body".into(),
-            kind: rtdb_format::derived::KindId::literal("search"),
+            kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
             columns: vec!["body".into()],
             partition_columns: vec![],
             generation: 5,
@@ -982,7 +983,7 @@ mod tests {
         let first = IndexDeclaration {
             table: docs(),
             name: "docs_body".into(),
-            kind: rtdb_format::derived::KindId::literal("search"),
+            kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
             columns: vec!["body".into()],
             partition_columns: vec![],
             generation: 5,

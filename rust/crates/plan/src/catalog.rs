@@ -1,4 +1,4 @@
-use rtdb_format::SystemColumn;
+use rtdb_schema_vocab::SystemColumn;
 use crate::catalog_step::{self, LookupVerdict, MatchVerdict, ReachedAction, TableNameArity, ThreePartVerdict};
 use crate::names_once::{reaches, stays_missing};
 use rtdb_value::ordered::StructFields;
@@ -330,7 +330,7 @@ system_relations! {
     MetricsCounters => ("xt", "metrics_counters", Metrics, Home, "name:s tags:tags count:f"),
 }
 
-/// A validated user column name that cannot shadow any RTDB [`SystemColumn`] or [`rtdb_format::Period`].
+/// A validated user column name that cannot shadow any RTDB [`SystemColumn`] or [`rtdb_schema_vocab::Period`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct UserColumnName(String);
@@ -839,7 +839,7 @@ impl Catalog for RecordingCatalog<'_> {
 #[cfg(test)]
 mod user_column_name_tests {
     use super::*;
-    use rtdb_format::Period;
+    use rtdb_schema_vocab::Period;
 
     #[test]
     fn user_column_name_refuses_system_and_period_spellings() {

@@ -26,7 +26,7 @@ use crate::live::coverage::{Leaving, TableLeaving};
 use crate::live::{IndexBatch, LiveRelation, RowSource};
 use rtdb_catalog::TableMeta;
 use crate::erasure::{page_event_mask, unit_mask_columns};
-use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
+use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

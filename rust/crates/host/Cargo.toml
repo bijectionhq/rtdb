@@ -179,6 +179,7 @@ rtdb-principal.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }
 rtdb-query-scan.workspace = true
 rtdb-resolve.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-sql-indexes.workspace = true
 mimalloc.workspace = true
 rtdb-database = { workspace = true, features = ["test-support"] }

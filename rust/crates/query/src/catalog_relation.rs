@@ -22,7 +22,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
-use rtdb_format::{Addressability, SystemColumn, table_keys::TrieKey};
+use rtdb_format::table_keys::TrieKey;
+use rtdb_schema_vocab::{Addressability, SystemColumn};
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -1299,7 +1300,7 @@ mod tests {
         use rtdb_fold_persisted::{
             HeadState, catalog::PageCache, history::DbHead, meta::BranchTable, read::read,
         };
-        use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
+        use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId};
         use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};
         use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, timestamp::Timestamp};
 

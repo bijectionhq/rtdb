@@ -9,7 +9,7 @@ use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{TxOp};
-use rtdb_format::derived::KindId;
+use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::{transact::{CatalogEffect, Cell, Declaration, Effects, Receipt, Row, RowEffect}, valid_time::ValidTime};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};

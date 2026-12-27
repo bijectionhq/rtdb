@@ -4,11 +4,8 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_format::{
-    SystemColumn,
-    derived::{IndexDeclaration, IndexSpec, KindId},
-    ordered_index_key::{Atom, Family, KeyCodec, ORDERED_KIND, family},
-};
+use rtdb_format::ordered_index_key::{Atom, Family, KeyCodec, ORDERED_KIND, family};
+use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
 use rtdb_query_scan::side_index::{
     IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin,

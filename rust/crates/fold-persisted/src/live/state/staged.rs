@@ -94,7 +94,7 @@ enum TableRebind<'a> {
 
 #[derive(Clone, Debug)]
 pub enum SqlIndexEdit {
-    Install(rtdb_format::derived::IndexDeclaration),
+    Install(rtdb_schema_vocab::index_declaration::IndexDeclaration),
     Prepare(crate::side_index_stage::SideIndexStage),
     Drop,
 }
@@ -655,8 +655,8 @@ impl AdapterMove<'_> {
         let put = PutChild::of(&original_op, headers.len())?;
         let id_slot = put.slot("_id")?;
         let id_array = put.array.column(id_slot).as_any().downcast_ref::<arrow_array::BinaryArray>().ok_or(Unmoved::Declined)?;
-        let basis_slot = put.slot(rtdb_format::SystemColumn::WrittenBasis.name())?;
-        keep(batch.put_types().get(rtdb_format::SystemColumn::WrittenBasis.name()).is_some())?;
+        let basis_slot = put.slot(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())?;
+        keep(batch.put_types().get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()).is_some())?;
         let (iids, ids) = self.change_ids(table, id_array, pos_offsets, &mut headers, &mut slab)?;
         let id_slices = slab.push_binaries(ids.iter().map(Vec::as_slice))?;
         let plan = plan_basis(&mut slab, batch, headers.len(), self.basis_bytes)?;
@@ -708,7 +708,7 @@ enum BasisPlan<'a> {
 
 /// Where the basis of `puts` rows comes from: a binary one from the slab, any other from a column of its own.
 fn plan_basis<'a>(slab: &mut RebindSlab, batch: &'a IndexBatch, puts: usize, basis_bytes: &'a [u8]) -> Moved<BasisPlan<'a>> {
-    let ty = batch.put_types().get(rtdb_format::SystemColumn::WrittenBasis.name()).ok_or(Unmoved::Declined)?;
+    let ty = batch.put_types().get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()).ok_or(Unmoved::Declined)?;
     Ok(if *ty == LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) {
         BasisPlan::Slab(slab.push_binary_uniform(puts, basis_bytes)?)
     } else {
@@ -954,7 +954,7 @@ fn patch_put_written_basis_slab(
     slab_owner: Option<Arc<rtdb_columnar::FundedAllocation>>,
     memory: &Arc<MemoryBudget>,
 ) -> Moved<FundedColumn> {
-    let slot = PutChild::of(original_op, put_count)?.slot(rtdb_format::SystemColumn::WrittenBasis.name())?;
+    let slot = PutChild::of(original_op, put_count)?.slot(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())?;
     // Only a basis from the slab keeps the slab.
     let slab_owner = slab_owner.filter(|_| matches!(plan, BasisPlan::Slab(_)));
     let (held, basis) = basis_column(original_op, plan, put_count, slab, memory)?;

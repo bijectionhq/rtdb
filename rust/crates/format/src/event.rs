@@ -84,7 +84,7 @@ impl EventPositionLayout {
 /// Reads the written-basis cut carried by a put event's protected written-basis column, if present.
 pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
     let StoredOperation::Put(cells) = &event.operation else { return None; };
-    let bytes = match cells.get(crate::SystemColumn::WrittenBasis.name())? {
+    let bytes = match cells.get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => bytes.as_slice(),
         _ => return None,
     };
@@ -756,7 +756,7 @@ mod tests {
             commit_position: 0,
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([(
-                crate::SystemColumn::WrittenBasis.name().into(),
+                rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(),
                 Value::Binary(basis.to_bytes().to_vec()),
             )])),
             recency: None,

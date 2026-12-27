@@ -51,7 +51,7 @@ impl Database {
     /// Validates side-index declaration options through the registered plug-in [`IndexSpec`] codec.
     pub fn validate_index_spec(
         &self,
-        kind: &rtdb_format::derived::KindId,
+        kind: &rtdb_schema_vocab::index_declaration::KindId,
         table: &rtdb_value::id::TableRef,
         name: &str,
         columns: &[String],

@@ -189,7 +189,7 @@ async fn bind(
     let first = database.partitions().first()
         .ok_or_else(|| section_missing(table))?;
     let (declaration, ordinal) = first.declarations(table).into_iter()
-        .filter(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND)
+        .filter(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
         .find_map(|declaration| {
             let spec = SearchSpec::decode(&declaration.spec).ok()?;
             if spec.analyzer != analyzer { return None; }

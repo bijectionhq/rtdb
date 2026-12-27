@@ -2,12 +2,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{
-    SystemColumn,
-    derived::{IndexDeclaration, IndexSpec, KindId},
-    ordered_index_key::{Atom, AtomRef, KeyCodec},
-    spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
-};
+use rtdb_format::{ordered_index_key::{Atom, AtomRef, KeyCodec}, spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1}};
+use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_geometry::GeometryWork;
 use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};

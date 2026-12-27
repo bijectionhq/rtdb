@@ -12,7 +12,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimProvider};
 use rtdb_value::{
     error::Result,

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 
-use crate::derived::KindId;
+use rtdb_schema_vocab::index_declaration::KindId;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -25,7 +25,7 @@ impl SpatialSpec {
         let mut seen = BTreeSet::new();
         if !frame::partition_width(columns.len())
             || !columns.iter().all(|column| frame::partition_column(
-                column.len(), crate::SystemColumn::is_reserved_name(column), seen.insert(column),
+                column.len(), rtdb_schema_vocab::SystemColumn::is_reserved_name(column), seen.insert(column),
             ))
         {
             return Err(Anomaly::from_code(crate::errors::INVALID_SPATIAL_PARTITION, "A spatial index supports up to 16 distinct stored partition columns"));

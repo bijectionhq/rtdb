@@ -49542,15 +49542,7 @@
         "rtdb_format::derived::derived_step::build_bytes": "rust/crates/format/src/derived/derived_step.rs",
         "rtdb_format::derived::derived_step::covers": "rust/crates/format/src/derived/derived_step.rs",
         "rtdb_format::derived::derived_step::is_build_length": "rust/crates/format/src/derived/derived_step.rs",
-        "rtdb_format::derived::derived_step::same_address": "rust/crates/format/src/derived/derived_step.rs",
-        "rtdb_format::derived::derived_step::same_columns": "rust/crates/format/src/derived/derived_step.rs",
-        "rtdb_format::derived::derived_step::same_definition": "rust/crates/format/src/derived/derived_step.rs",
-        "rtdb_format::derived::names::a_kind_is_one_component": "rust/crates/format/src/derived/names.rs",
-        "rtdb_format::derived::names::index_byte": "rust/crates/format/src/derived/names.rs",
-        "rtdb_format::derived::names::kind_byte": "rust/crates/format/src/derived/names.rs",
-        "rtdb_format::derived::names::names_index": "rust/crates/format/src/derived/names.rs",
-        "rtdb_format::derived::names::names_kind": "rust/crates/format/src/derived/names.rs",
-        "rtdb_format::derived::names::patched_by": "rust/crates/format/src/derived/names.rs",
+        "rtdb_format::derived::derived_step::patched_by": "rust/crates/format/src/derived/derived_step.rs",
         "rtdb_format::diagnostic::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
         "rtdb_format::diagnostic::charges::reading": "rust/crates/format/src/diagnostic/charges.rs",
@@ -50315,10 +50307,6 @@
         "rtdb_format::parquet::write::write_step::valid_group_size": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::parquet::write::write_step::write_whole": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::probe::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
-        "rtdb_format::relation_types::relation_types_step::given": "rust/crates/format/src/relation_types_step.rs",
-        "rtdb_format::relation_types::relation_types_step::is_empty": "rust/crates/format/src/relation_types_step.rs",
-        "rtdb_format::relation_types::relation_types_step::is_filled": "rust/crates/format/src/relation_types_step.rs",
-        "rtdb_format::relation_types::relation_types_step::is_older": "rust/crates/format/src/relation_types_step.rs",
         "rtdb_format::run_index::header::begins": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::form": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::length": "rust/crates/format/src/run_index/header.rs",
@@ -50463,14 +50451,6 @@
         "rtdb_format::statistics::statistics_step::validity_suffices": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::visible_end": "rust/crates/format/src/statistics/statistics_step.rs",
         "rtdb_format::statistics::statistics_step::within_nesting": "rust/crates/format/src/statistics/statistics_step.rs",
-        "rtdb_format::system_column::system_column_step::addressability": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::bounds": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::class": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::dml_admissibility": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::nullable": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::period": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::requires_resolution": "rust/crates/format/src/system_column_step.rs",
-        "rtdb_format::system_column::system_column_step::reserved": "rust/crates/format/src/system_column_step.rs",
         "rtdb_format::table_keys_step::artefact_pack_valid": "rust/crates/format/src/table_keys_step.rs",
         "rtdb_format::table_keys_step::artefact_packed_matches": "rust/crates/format/src/table_keys_step.rs",
         "rtdb_format::table_keys_step::artefact_record_names": "rust/crates/format/src/table_keys_step.rs",
@@ -50889,18 +50869,6 @@
           "find": "    let taken = deltas.take_through(floor);\n",
           "replace": "    let taken = deltas.take_through(floor);\n    if taken.len() == 1 { return base; }\n"
         },
-        "a_kind_may_begin_with_a_digit": {
-          "function": "rtdb_format::derived::names::names_kind",
-          "file": "rust/crates/format/src/derived/names.rs",
-          "find": "    if first < b'a' || b'z' < first { return false; }\n",
-          "replace": ""
-        },
-        "a_kind_may_hold_a_slash": {
-          "function": "rtdb_format::derived::names::kind_byte",
-          "file": "rust/crates/format/src/derived/names.rs",
-          "find": "byte == b'-' || byte == b'_'",
-          "replace": "byte == b'-' || byte == b'/'"
-        },
         "a_path_writes_the_next_number": {
           "function": "rtdb_format::iid_bounds::path_of",
           "file": "rust/crates/format/src/iid_bounds.rs",
@@ -50978,18 +50946,6 @@
           "file": "rust/crates/format/src/page_directory/sections.rs",
           "find": "if sections.zone_maps { Some(flags_of(sections)) }",
           "replace": "if sections.zone_maps || sections.audit { Some(flags_of(sections)) }"
-        },
-        "an_empty_key_names_a_patch": {
-          "function": "rtdb_format::derived::names::patched_by",
-          "file": "rust/crates/format/src/derived/names.rs",
-          "find": "if key.is_empty() { None } else { Some(key) }",
-          "replace": "Some(key)"
-        },
-        "an_index_may_not_hold_a_dot": {
-          "function": "rtdb_format::derived::names::index_byte",
-          "file": "rust/crates/format/src/derived/names.rs",
-          "find": " || byte == b'.' }",
-          "replace": " }"
         },
         "borrow_a_fixed_list_as_one_child": {
           "function": "rtdb_format::ipc::column_shape::span_walk",
@@ -51874,12 +51830,6 @@
           "file": "rust/crates/format/src/timeseries/block_shape.rs",
           "find": "raw >= 4 && packed < raw - 4",
           "replace": "packed < raw"
-        },
-        "the_name_of_an_index_has_no_limit": {
-          "function": "rtdb_format::derived::names::names_index",
-          "file": "rust/crates/format/src/derived/names.rs",
-          "find": " || name.len() > LONGEST_INDEX",
-          "replace": ""
         },
         "the_row_behind_the_last_is_within": {
           "function": "rtdb_format::timeseries::row_masks::within",
@@ -52942,24 +52892,6 @@
           "find": "pub(super) fn is_build_length(length: usize) -> bool {\n    length == 16",
           "replace": "pub(super) fn is_build_length(length: usize) -> bool {\n    length >= 16"
         },
-        "w16_c10_derived_same_address": {
-          "function": "rtdb_format::derived::derived_step::same_address",
-          "file": "rust/crates/format/src/derived/derived_step.rs",
-          "find": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table && name",
-          "replace": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table"
-        },
-        "w16_c10_derived_same_columns": {
-          "function": "rtdb_format::derived::derived_step::same_columns",
-          "file": "rust/crates/format/src/derived/derived_step.rs",
-          "find": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns && partitions",
-          "replace": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns || partitions"
-        },
-        "w16_c10_derived_same_definition": {
-          "function": "rtdb_format::derived::derived_step::same_definition",
-          "file": "rust/crates/format/src/derived/derived_step.rs",
-          "find": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns && spec",
-          "replace": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns"
-        },
         "w16_c10_schema_child_changes": {
           "function": "rtdb_format::parquet::schema::schema_step::child_changes",
           "file": "rust/crates/format/src/parquet/schema/schema_step.rs",
@@ -53791,54 +53723,6 @@
           "find": "    start - end\n",
           "replace": "    start\n"
         },
-        "w20_c12_system_column_addressability": {
-          "function": "rtdb_format::system_column::system_column_step::addressability",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Named,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n",
-          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Wildcard,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n"
-        },
-        "w20_c12_system_column_bounds": {
-          "function": "rtdb_format::system_column::system_column_step::bounds",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match axis {\n        Period::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n",
-          "replace": "    match axis {\n        Period::Valid => (SystemColumn::ValidTo, SystemColumn::ValidFrom),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n"
-        },
-        "w20_c12_system_column_class": {
-          "function": "rtdb_format::system_column::system_column_step::class",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Id),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n",
-          "replace": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n"
-        },
-        "w20_c12_system_column_dml_admissibility": {
-          "function": "rtdb_format::system_column::system_column_step::dml_admissibility",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n",
-          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::Forbidden,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n"
-        },
-        "w20_c12_system_column_nullable": {
-          "function": "rtdb_format::system_column::system_column_step::nullable",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match class {\n        SystemColumnClass::Temporal { bound: Bound::To, .. } | SystemColumnClass::Event(_) => true,\n        SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,\n    }\n}\n",
-          "replace": "    matches!(class, SystemColumnClass::Event(_))\n}\n"
-        },
-        "w20_c12_system_column_period": {
-          "function": "rtdb_format::system_column::system_column_step::period",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => Some(axis),\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n",
-          "replace": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => None,\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n"
-        },
-        "w20_c12_system_column_requires_resolution": {
-          "function": "rtdb_format::system_column::system_column_step::requires_resolution",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemTo | SystemColumn::RangeEventPosition)\n}\n",
-          "replace": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::RangeEventPosition)\n}\n"
-        },
-        "w20_c12_system_column_reserved": {
-          "function": "rtdb_format::system_column::system_column_step::reserved",
-          "file": "rust/crates/format/src/system_column_step.rs",
-          "find": "    column || period\n}\n",
-          "replace": "    column\n}\n"
-        },
         "w20_c13_slice_aligned_bytes": {
           "function": "rtdb_format::batch_ipc::slice::slice_step::aligned_bytes",
           "file": "rust/crates/format/src/batch_ipc/slice_step.rs",
@@ -54246,30 +54130,6 @@
           "file": "rust/crates/format/src/vector_index_spec_step.rs",
           "find": "if next > held { next } else { held }",
           "replace": "if next < held { next } else { held }"
-        },
-        "w24_c09_types_given": {
-          "function": "rtdb_format::relation_types::relation_types_step::given",
-          "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "        Some(own) => own,\n",
-          "replace": "        Some(_) => absent,\n"
-        },
-        "w24_c09_types_is_empty": {
-          "function": "rtdb_format::relation_types::relation_types_step::is_empty",
-          "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "        Some(null) => null,\n        None => true,\n",
-          "replace": "        Some(null) => null,\n        None => false,\n"
-        },
-        "w24_c09_types_is_filled": {
-          "function": "rtdb_format::relation_types::relation_types_step::is_filled",
-          "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "    if required { is_empty(null) } else { is_older(written, added) }\n",
-          "replace": "    is_older(written, added)\n"
-        },
-        "w24_c09_types_is_older": {
-          "function": "rtdb_format::relation_types::relation_types_step::is_older",
-          "file": "rust/crates/format/src/relation_types_step.rs",
-          "find": "Some(written) => written < added",
-          "replace": "Some(written) => written <= added"
         },
         "w25_c07_scope_digit_at": {
           "function": "rtdb_format::log_record::scope::scope_step::digit_at",
@@ -54768,6 +54628,12 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "count == rows && first == low && high ==",
           "replace": "count == rows && first >= low && high =="
+        },
+        "an_empty_key_names_a_patch": {
+          "function": "rtdb_format::derived::derived_step::patched_by",
+          "file": "rust/crates/format/src/derived/derived_step.rs",
+          "find": "if key.is_empty() { None } else { Some(key) }",
+          "replace": "Some(key)"
         }
       }
     },
@@ -97502,6 +97368,146 @@
           "file": "rust/crates/scalar/src/extremum.rs",
           "find": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a == b && b == c,",
           "replace": "zeros_order(Order::Equal, a, c) == Order::Equal ==> a != b || b != c,"
+        }
+      }
+    },
+    "rust/crates/schema-vocab": {
+      "required": {
+        "rtdb_schema_vocab::index_declaration::index_declaration_step::same_address": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+        "rtdb_schema_vocab::index_declaration::index_declaration_step::same_columns": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+        "rtdb_schema_vocab::index_declaration::index_declaration_step::same_definition": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+        "rtdb_schema_vocab::index_declaration::names::a_kind_is_one_component": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::index_declaration::names::index_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::index_declaration::names::kind_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::index_declaration::names::names_index": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::index_declaration::names::names_kind": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::relation_types::relation_types_step::given": "rust/crates/schema-vocab/src/relation_types_step.rs",
+        "rtdb_schema_vocab::relation_types::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
+        "rtdb_schema_vocab::relation_types::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
+        "rtdb_schema_vocab::relation_types::relation_types_step::is_older": "rust/crates/schema-vocab/src/relation_types_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::addressability": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::bounds": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::class": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::dml_admissibility": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::period": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::requires_resolution": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs"
+      },
+      "controls": {
+        "w20_c12_system_column_addressability": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::addressability",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Named,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => Addressability::Wildcard,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { .. } => Addressability::Wildcard,\n        SystemColumnClass::Protected(_) | SystemColumnClass::Event(_) => Addressability::Internal,\n    }\n}\n"
+        },
+        "w20_c12_system_column_bounds": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::bounds",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match axis {\n        Period::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n",
+          "replace": "    match axis {\n        Period::Valid => (SystemColumn::ValidTo, SystemColumn::ValidFrom),\n        Period::System => (SystemColumn::SystemFrom, SystemColumn::SystemTo),\n    }\n}\n"
+        },
+        "w20_c12_system_column_class": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::class",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Id),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n",
+          "replace": "    match column {\n        SystemColumn::Id => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::Iid => SystemColumnClass::Identity(IdentityKind::Iid),\n        SystemColumn::ValidFrom => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From },\n        SystemColumn::ValidTo => SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To },\n        SystemColumn::SystemFrom => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From },\n        SystemColumn::SystemTo => SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To },\n        SystemColumn::WrittenBasis => SystemColumnClass::Protected(ProtectedKind::WrittenBasis),\n        SystemColumn::RangeEventPosition => SystemColumnClass::Event(EventKind::RangeEventPosition),\n    }\n}\n"
+        },
+        "w20_c12_system_column_dml_admissibility": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::dml_admissibility",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::KeyField,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Identity(IdentityKind::Id) => DmlAdmissibility::Forbidden,\n        SystemColumnClass::Temporal { axis: Period::Valid, .. } => DmlAdmissibility::ValidTimeBound,\n        SystemColumnClass::Identity(IdentityKind::Iid)\n        | SystemColumnClass::Temporal { axis: Period::System, .. }\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => DmlAdmissibility::Forbidden,\n    }\n}\n"
+        },
+        "w20_c12_system_column_nullable": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::nullable",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Temporal { bound: Bound::To, .. } | SystemColumnClass::Event(_) => true,\n        SystemColumnClass::Identity(_) | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Temporal { bound: Bound::From, .. } => false,\n    }\n}\n",
+          "replace": "    matches!(class, SystemColumnClass::Event(_))\n}\n"
+        },
+        "w20_c12_system_column_period": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::period",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => Some(axis),\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n",
+          "replace": "    match class {\n        SystemColumnClass::Temporal { axis, .. } => None,\n        SystemColumnClass::Identity(_)\n        | SystemColumnClass::Protected(_)\n        | SystemColumnClass::Event(_) => None,\n    }\n}\n"
+        },
+        "w20_c12_system_column_requires_resolution": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::requires_resolution",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemTo | SystemColumn::RangeEventPosition)\n}\n",
+          "replace": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::RangeEventPosition)\n}\n"
+        },
+        "w20_c12_system_column_reserved": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::reserved",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "    column || period\n}\n",
+          "replace": "    column\n}\n"
+        },
+        "w24_c09_types_given": {
+          "function": "rtdb_schema_vocab::relation_types::relation_types_step::given",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "        Some(own) => own,\n",
+          "replace": "        Some(_) => absent,\n"
+        },
+        "w24_c09_types_is_empty": {
+          "function": "rtdb_schema_vocab::relation_types::relation_types_step::is_empty",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "        Some(null) => null,\n        None => true,\n",
+          "replace": "        Some(null) => null,\n        None => false,\n"
+        },
+        "w24_c09_types_is_filled": {
+          "function": "rtdb_schema_vocab::relation_types::relation_types_step::is_filled",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "    if required { is_empty(null) } else { is_older(written, added) }\n",
+          "replace": "    is_older(written, added)\n"
+        },
+        "w24_c09_types_is_older": {
+          "function": "rtdb_schema_vocab::relation_types::relation_types_step::is_older",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "Some(written) => written < added",
+          "replace": "Some(written) => written <= added"
+        },
+        "a_kind_may_begin_with_a_digit": {
+          "function": "rtdb_schema_vocab::index_declaration::names::names_kind",
+          "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+          "find": "    if first < b'a' || b'z' < first { return false; }\n",
+          "replace": ""
+        },
+        "a_kind_may_hold_a_slash": {
+          "function": "rtdb_schema_vocab::index_declaration::names::kind_byte",
+          "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+          "find": "byte == b'-' || byte == b'_'",
+          "replace": "byte == b'-' || byte == b'/'"
+        },
+        "an_index_may_not_hold_a_dot": {
+          "function": "rtdb_schema_vocab::index_declaration::names::index_byte",
+          "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+          "find": " || byte == b'.' }",
+          "replace": " }"
+        },
+        "the_name_of_an_index_has_no_limit": {
+          "function": "rtdb_schema_vocab::index_declaration::names::names_index",
+          "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+          "find": " || name.len() > LONGEST_INDEX",
+          "replace": ""
+        },
+        "w16_c10_derived_same_columns": {
+          "function": "rtdb_schema_vocab::index_declaration::index_declaration_step::same_columns",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+          "find": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns && partitions",
+          "replace": "pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {\n    columns || partitions"
+        },
+        "w16_c10_derived_same_address": {
+          "function": "rtdb_schema_vocab::index_declaration::index_declaration_step::same_address",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+          "find": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table && name",
+          "replace": "pub(super) fn same_address(table: bool, name: bool) -> bool {\n    table"
+        },
+        "w16_c10_derived_same_definition": {
+          "function": "rtdb_schema_vocab::index_declaration::index_declaration_step::same_definition",
+          "file": "rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs",
+          "find": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns && spec",
+          "replace": "pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {\n    address && kind && columns"
         }
       }
     },

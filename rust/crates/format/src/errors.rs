@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod errors_step;
 
-use rtdb_value::error::{Anomaly, BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
+use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 /// The code of stored bytes that do not decode, or that differ from what is recorded of them. Its kind is always the damage
 /// of an object, so no reader can tell it as a mistake of its caller. What a caller passes in, and what a writer cannot
@@ -179,10 +179,6 @@ pub const RUN_INDEX: Code = Code::new(
 pub const CORRUPT_RUN_INDEX: Damage = Damage::of("rtdb.format/corrupt-run-index");
 /// A stored run index whose prefix differs from the length that its publication records.
 pub const RUN_INDEX_PREFIX: Damage = Damage::of("rtdb.format/run-index-prefix");
-pub const INVALID_NAME: Code = Code::new(
-    "rtdb.index/invalid-name",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const FRAGMENT_DECODE: Code = Code::new(
     "rtdb.query/fragment-decode",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -204,10 +200,6 @@ pub const BYTE_RESERVATION: Code = Code::new(
 pub const INVALID_BASIS: Code = Code::new(
     "rtdb.value/invalid-basis",
     Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const ALLOCATION_FAILED: Code = Code::new(
-    "rtdb/allocation-failed",
-    Kind::Busy(BusyKind::ResourceExhausted),
 );
 pub const TRIE_DEPTH: Code = Code::new(
     "rtdb/trie-depth",

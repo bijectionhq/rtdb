@@ -126,7 +126,7 @@ pub(super) struct SchemaPage {
     /// it names the definitions by their rows' `_id`s.
     pub(super) definitions: Vec<(rtdb_catalog::DefinitionKey, rtdb_catalog::HeldDefinition)>,
     /// Generic side-index declarations held in this database's captured table catalog (Pass K §2, §3 Q1).
-    pub(super) index_declarations: Vec<rtdb_format::derived::IndexDeclaration>,
+    pub(super) index_declarations: Vec<rtdb_schema_vocab::index_declaration::IndexDeclaration>,
     /// The placement class of each placed table by its oid (SHARD-v1 §7); every table it leaves out is at `Home`.
     /// [`encode_schema`] writes it after the page only where a table is placed, so a page that places none keeps the
     /// bytes it had before placement classes.

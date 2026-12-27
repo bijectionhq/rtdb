@@ -1,5 +1,6 @@
 
-use rtdb_format::derived::{FormatGeneration, KindId};
+use rtdb_format::derived::FormatGeneration;
+use rtdb_schema_vocab::index_declaration::KindId;
 
 pub mod entity_history;
 mod port;

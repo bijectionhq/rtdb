@@ -1,4 +1,4 @@
-//! When a derived record covers a view, when two index declarations define one index, and which bytes are a build id.
+//! When a derived record covers a view, which metadata key names a patched view, and which bytes are a build id.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -12,30 +12,6 @@ use vstd::prelude::*;
 ))]
 pub(super) fn covers(held: u32, read: u32, same_view: bool) -> bool {
     held == read && same_view
-}
-
-/// Whether two declarations stand at one address: a table and a name on it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (table && name),
-))]
-pub(super) fn same_address(table: bool, name: bool) -> bool {
-    table && name
-}
-
-/// Whether two declarations divide the rows alike.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (columns && partitions),
-))]
-pub(super) fn same_columns(columns: bool, partitions: bool) -> bool {
-    columns && partitions
-}
-
-/// Whether two declarations at `address` define one index. The generation that declared them does not matter.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (address && kind && columns && spec),
-))]
-pub(super) fn same_definition(address: bool, kind: bool, columns: bool, spec: bool) -> bool {
-    address && kind && columns && spec
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -68,4 +44,16 @@ pub(super) fn build_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
         next += 1;
     }
     Some(id)
+}
+
+/// The metadata object that a view is patched by. An empty key names none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> key is None || (key matches Some(key) && key@.len() == 0),
+    out is Some ==> out == key,
+))]
+pub(super) fn patched_by(key: Option<&str>) -> Option<&str> {
+    match key {
+        Some(key) => if key.is_empty() { None } else { Some(key) },
+        None => None,
+    }
 }

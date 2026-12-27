@@ -556,7 +556,7 @@ impl ProtocolSession {
                 let mut columns = Vec::<arrow_array::ArrayRef>::new();
                 let mut charges = Vec::new();
                 for reserve in [fields.try_reserve_exact(count), columns.try_reserve_exact(count), charges.try_reserve_exact(charge_slots)] {
-                    reserve.map_err(|cause| Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, cause.to_string()))?;
+                    reserve.map_err(|cause| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, cause.to_string()))?;
                 }
                 for index in 0..count {
                     let length = input.integer()?;
@@ -833,7 +833,7 @@ impl ProtocolSession {
         let oid_capacity = oids.capacity().max(parameter_count);
         let reservation = self.host.memory().reserve(retained_prepared_bytes(extra_source.unwrap_or_default(), &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
-            .map_err(|cause| Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, cause.to_string()))?;
+            .map_err(|cause| Anomaly::from_code(rtdb_value::errors::ALLOCATION_FAILED, cause.to_string()))?;
         oids.resize(parameter_count, 0);
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: extra_source.map(str::to_owned), command, kind }, oids, columns, _reservation: reservation }))
     }

@@ -92,7 +92,7 @@ use rtdb_host::spec::{ControlSections, ProcessSpec, Role};
 use rtdb_net::Network as _;
 use rtdb_host::{HostedOptions, ServerDriver, ServerHandle};
 use rtdb_keys::keyrings::UnitKeyrings;
-use rtdb_format::derived::KindId;
+use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_database::feeds::AdapterReadEvidence;
 use {

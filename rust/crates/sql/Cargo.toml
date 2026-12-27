@@ -14,10 +14,9 @@ test-support = []
 verus = [
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
-    "rtdb-effects/verus",
-    "rtdb-format/verus",
     "rtdb-lang/verus",
     "rtdb-plan/verus",
+    "rtdb-schema-vocab/verus",
     "rtdb-sql-syntax/verus",
     "rtdb-text/verus",
     "rtdb-value/verus",
@@ -26,8 +25,8 @@ verus = [
 
 [dependencies]
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
-rtdb-format.workspace = true
+rtdb-buggify.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-columnar.workspace = true
 rtdb-lang.workspace = true
@@ -39,6 +38,7 @@ stacker.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-format.workspace = true
 rtdb-sql = { path = ".", features = ["test-support"] }
 rtdb-eval.workspace = true
 rtdb-keys.workspace = true

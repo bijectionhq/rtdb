@@ -8,7 +8,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::FundedBatch;
 use rtdb_format::table_keys::ArtefactOwner;
 use rtdb_value::hash::Digest;
-use rtdb_format::derived::{IndexDeclaration, ReadPattern};
+use rtdb_format::derived::ReadPattern;
+use rtdb_schema_vocab::index_declaration::IndexDeclaration;
 use rtdb_value::{error::Result, id::TableRef};
 
 use super::KindDescriptor;

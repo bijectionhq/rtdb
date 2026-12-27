@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/effects/src/buggify.rs"
+        "rust/crates/buggify/src/lib.rs"
       ],
       "require": {
         "the site availability query reads the build feature": "pub const fn is_compiled\\(\\) -> bool \\{\\s*cfg!\\(feature = \"buggify\"\\)\\s*\\}",

@@ -8,7 +8,8 @@ use columnar_step as step;
 use arrow_array::{BooleanArray, FixedSizeBinaryArray, Float32Array, Float64Array};
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EXTENSION_NAME_KEY};
-use rtdb_format::{SystemColumn, event::EventRef};
+use rtdb_format::event::EventRef;
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_typed::model::{ColumnType, F32, F64, FieldType, TableName, UNITS, Value};
 use rtdb_value::{coord::Cut as Basis, error::Result, logical::ListKind};
 

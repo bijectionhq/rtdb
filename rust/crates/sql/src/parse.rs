@@ -103,7 +103,7 @@ impl<'input> StatementSyntaxBatch<'input> {
     }
 
     pub fn resolve_in(self, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
-        let _recheck = rtdb_effects::buggify!("sql.parse.recheck_syntax_budget", 100_000);
+        let _recheck = rtdb_buggify::buggify!("sql.parse.recheck_syntax_budget", 100_000);
         require_syntax_budget(&self.memory, memory)?;
         self.resolve()
     }
@@ -554,7 +554,7 @@ pub(super) fn role_edits_unsupported() -> Anomaly {
 }
 
 fn is_period_or_archive_column(name: &str) -> bool {
-    rtdb_format::Period::from_name(name).is_some()
+    rtdb_schema_vocab::Period::from_name(name).is_some()
 }
 
 pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomaly {

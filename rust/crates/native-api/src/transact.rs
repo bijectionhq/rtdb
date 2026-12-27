@@ -6,11 +6,10 @@ use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_tx::valid_time::{ValidTime, ValidTimeBound},
-    rtdb_domain::claim::evidence::Claim,
+    rtdb_tx::valid_time::{ValidTime, ValidTimeBound}, rtdb_domain::claim::evidence::Claim,
     rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch, Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}},
-    rtdb_format::derived::KindId,
 };
+use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_session::txn::ClientKey;
 use tonic::Status;
 

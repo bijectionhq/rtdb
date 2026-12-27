@@ -62,7 +62,7 @@ pub(crate) fn needs_epoch_rows(
     let mut rows = BTreeSet::new();
     let visibility = ScopeTagColumn::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     let begun = sql::begun_text_sections(meta.table(table), definition, time);
-    for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND) {
+    for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
             let held = meta.current_text_checkpoint(&target.key, place, visibility);
             match rows_to_read(Asked {
@@ -548,7 +548,7 @@ pub(crate) fn clear_erased_epochs(
         return Ok(());
     }
     if !meta.table(table).is_some_and(|definition| {
-        definition.maintained_sql_indexes(i64::MIN).any(|declaration| declaration.kind == rtdb_format::derived::SEARCH_KIND)
+        definition.maintained_sql_indexes(i64::MIN).any(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND)
     }) {
         return Ok(());
     }
@@ -629,7 +629,7 @@ fn sql_partitions<'a>(
 mod tests {
     use super::*;
     use rtdb_fold_persisted::index::derive::version_of;
-    use rtdb_format::derived::IndexDeclaration;
+    use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_value::{
         id::EntityId,
         ordered::StructFields,
@@ -692,7 +692,7 @@ mod tests {
                 ("_id".into(), Value::I64(i64::from(id))),
                 ("region".into(), Value::Utf8(region.into())),
                 ("body".into(), Value::Utf8(body.into())),
-                (rtdb_format::SystemColumn::WrittenBasis.name().into(),
+                (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(),
                     Value::Binary(rtdb_value::coord::Cut::new([1; 16], 1).to_bytes().to_vec())),
             ])),
         }
@@ -705,7 +705,7 @@ mod tests {
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let table = TableRef::new("public", "docs");
         let declaration = IndexDeclaration {
-            table: table.clone(), name: "by_body".into(), kind: rtdb_format::derived::SEARCH_KIND, columns: vec!["body".into()],
+            table: table.clone(), name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: vec![], generation: 1,
             spec: b"\x01\x01\x06simple".to_vec(),
         };
@@ -760,7 +760,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let class = PlacementClass::PlaceBy { column: "region".into() };
         let declaration = IndexDeclaration {
-            table, name: "by_body".into(), kind: rtdb_format::derived::SEARCH_KIND, columns: vec!["body".into()],
+            table, name: "by_body".into(), kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()],
             partition_columns: vec![], generation: 1,
             spec: b"\x01\x01\x06simple".to_vec(),
         };

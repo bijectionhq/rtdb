@@ -1293,10 +1293,10 @@ mod tests {
     fn refreshing_statistics_preserves_staged_index_declarations() {
         let store = rtdb_unit_store::memory::writer();
         let (_, head) = flushed_head(&store);
-        let declaration = rtdb_format::derived::IndexDeclaration {
+        let declaration = rtdb_schema_vocab::index_declaration::IndexDeclaration {
             table: docs(),
             name: "body_search".into(),
-            kind: rtdb_format::derived::KindId::literal("search"),
+            kind: rtdb_schema_vocab::index_declaration::KindId::literal("search"),
             columns: vec!["body".into()],
             partition_columns: Vec::new(),
             generation: 7,

@@ -3,7 +3,7 @@
 use std::{sync::{Arc, Mutex, atomic::{AtomicBool, AtomicUsize, Ordering}}, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::AccessClaim;
 use rtdb_query::SideIndexes;
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext};

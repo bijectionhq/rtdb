@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::derived::{IndexDeclaration, KindId};
+use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, SignedEntry}};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
 use rtdb_query_scan::{CandidateIids, side_index::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge}};

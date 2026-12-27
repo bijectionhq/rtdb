@@ -4,7 +4,7 @@
     "rust/crates/cell-membership/src/dispatch.rs",
     "rust/crates/adapter-api/src/typed/submit_refusal.rs",
     "rust/crates/cell/src/store_admission.rs",
-    "rust/crates/format/src/relation_types.rs",
+    "rust/crates/schema-vocab/src/relation_types.rs",
     "rust/crates/adapter-server/src/data/service/page_release.rs"
   ],
   "flags": [
@@ -29,10 +29,10 @@
     "proof::store_admission_step::is_live": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::judged": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::newest_ceiling": "rust/crates/cell/src/store_admission_step.rs",
-    "proof::relation_types_step::is_empty": "rust/crates/format/src/relation_types_step.rs",
-    "proof::relation_types_step::is_older": "rust/crates/format/src/relation_types_step.rs",
-    "proof::relation_types_step::is_filled": "rust/crates/format/src/relation_types_step.rs",
-    "proof::relation_types_step::given": "rust/crates/format/src/relation_types_step.rs",
+    "proof::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
+    "proof::relation_types_step::is_older": "rust/crates/schema-vocab/src/relation_types_step.rs",
+    "proof::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
+    "proof::relation_types_step::given": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::an_ordinal_names_one_operation": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_excluded_build_is_lent_no_time": "verification/verus/w24_c09_steps/laws.rs",
@@ -268,14 +268,14 @@
       "defect": "Takes a missing cell for a stored value.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "find": "        Some(null) => null,\n        None => true,\n",
           "replace": "        Some(null) => null,\n        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "function": "is_empty",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Takes a version of the definition itself for an older one.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "find": "Some(written) => written < added",
           "replace": "Some(written) => written <= added"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "function": "is_older",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Asks the position of a version also where the column is required.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "find": "    if required { is_empty(null) } else { is_older(written, added) }\n",
           "replace": "    is_older(written, added)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "function": "is_filled",
           "category": "postcondition not satisfied"
         }
@@ -317,21 +317,21 @@
     },
     "w24_c09_types_null_is_present": {
       "defect": "A stored null suppresses a required backfill.",
-      "mutate": [{"file":"rust/crates/format/src/relation_types_step.rs","find":"if required { is_empty(null) }","replace":"if required { null.is_none() }"}],
-      "expect": [{"file":"rust/crates/format/src/relation_types_step.rs","function":"is_filled","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/schema-vocab/src/relation_types_step.rs","find":"if required { is_empty(null) }","replace":"if required { null.is_none() }"}],
+      "expect": [{"file":"rust/crates/schema-vocab/src/relation_types_step.rs","function":"is_filled","category":"postcondition not satisfied"}]
     },
     "w24_c09_types_given": {
       "defect": "Drops the type that a side states.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "find": "        Some(own) => own,\n",
           "replace": "        Some(_) => absent,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/relation_types_step.rs",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "function": "given",
           "category": "postcondition not satisfied"
         }

@@ -13,7 +13,7 @@ use rtdb_value::{
 };
 
 /// The catalog kind of a SQL ordered declaration.
-pub const ORDERED_KIND: crate::derived::KindId = crate::derived::KindId::literal("ordered-index");
+pub const ORDERED_KIND: rtdb_schema_vocab::index_declaration::KindId = rtdb_schema_vocab::index_declaration::KindId::literal("ordered-index");
 
 fn format_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::ORDERED_INDEX_KEY, error.to_string())

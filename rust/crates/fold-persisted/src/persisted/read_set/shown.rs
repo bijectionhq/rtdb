@@ -3,7 +3,7 @@
 //! One mark hides every version of the row, so the erase asks its older versions only for the labels under which they were
 //! shown and for the place where they stood. The read goes through the whole history and holds one version of each answer.
 
-use rtdb_format::SystemColumn;
+use rtdb_schema_vocab::SystemColumn;
 use rtdb_domain::typed_tables::unit_columns;
 
 use super::{*, later::{self, Precedence, is_later}};

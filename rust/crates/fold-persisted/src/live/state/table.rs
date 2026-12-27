@@ -437,7 +437,7 @@ impl LiveTable {
             *column_types = Arc::new(merge_column_types(column_types, &write.column_types));
         }
         if !write.declared_columns.is_empty() {
-            rtdb_format::relation_types::add_declarations(Arc::make_mut(declared_columns), &write.declared_columns);
+            rtdb_schema_vocab::relation_types::add_declarations(Arc::make_mut(declared_columns), &write.declared_columns);
         }
         if let Some(batch) = &write.batch {
             self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
@@ -473,7 +473,7 @@ impl LiveTable {
         let system_time = newer.last_system_time.or(self.last_system_time).unwrap_or(Timestamp::MIN);
         let mut next = self.with_appended_schema(&newer.column_types, system_time)?;
         if !newer.declared_columns.is_empty() {
-            rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);
+            rtdb_schema_vocab::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &newer.declared_columns);
         }
         let batches: Vec<_> = newer.relation.iter().map(|(_, batch)| batch).collect();
         next.append_batches(&batches, |batch| Some((batch.len(), Arc::clone(batch))), false)

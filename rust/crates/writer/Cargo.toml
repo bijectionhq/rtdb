@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-tx/test-support"]
-verus = ["logkeeper-contract/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+verus = ["logkeeper-contract/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-recovery-proof/verus", "rtdb-schema-vocab/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -22,6 +22,7 @@ rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rtdb-layout.workspace = true
 rtdb-recovery-proof.workspace = true
+rtdb-schema-vocab.workspace = true
 rtdb-typed.workspace = true
 rtdb-blob.workspace = true
 rtdb-history.workspace = true
@@ -62,6 +63,7 @@ zeroize.workspace = true
 [dev-dependencies]
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
+rtdb-schema-vocab.workspace = true
 rtdb-writer = { path = ".", features = ["test-support"] }
 rtdb-index = { workspace = true, features = ["sim"] }
 rtdb-reclaim-ledger = { workspace = true, features = ["test-support"] }

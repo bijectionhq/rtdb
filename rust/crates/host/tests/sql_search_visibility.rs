@@ -97,9 +97,9 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let head = HeadState::empty(SpaceId([1; 32]), DbHead::genesis(database), &units,
         PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let cut = TimedCut { basis: Cut::new(database, 2), system_time: SYSTEM };
-    let declaration = rtdb_format::derived::IndexDeclaration {
+    let declaration = rtdb_schema_vocab::index_declaration::IndexDeclaration {
         table: docs(), generation: 1, name: "by_body".into(),
-        kind: rtdb_format::derived::SEARCH_KIND, columns: vec!["body".into()], partition_columns: vec![],
+        kind: rtdb_schema_vocab::index_declaration::SEARCH_KIND, columns: vec!["body".into()], partition_columns: vec![],
         spec: rtdb_text::spec::SearchSpec { analyzer: rtdb_text::Analyzer::Simple, history: false }.encode(),
     };
     let key = rtdb_fold_persisted::index::sql::targets(&declaration, 0)?.remove(0).key;

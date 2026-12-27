@@ -9,11 +9,8 @@ use crate::common::{claim, declarations, ordered_shape};
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::{
-    SystemColumn,
-    derived::{IndexDeclaration, IndexSpec, KindId},
-    vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
-};
+use rtdb_format::vector_index_spec::{Method, VECTOR_KIND, VectorSpec};
+use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
 use rtdb_query_scan::side_index::{RouterRecords, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
