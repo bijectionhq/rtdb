@@ -142,7 +142,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a database without a head does not say that it has no deadline": "pub async fn holds_deadline_of\\([\\s\\S]*?Err\\(Refusal::NotFound\\) => return Ok\\(NamedDeadlines::NotKnown\\),\\s*Err\\(refusal\\) if rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Ok\\(NamedDeadlines::NotKnown\\),"
+        "a database without a head does not say that it has no deadline": "pub\\s+async\\s+fn\\s+holds_deadline_of\\([\\s\\S]*?let\\s+Some\\(head\\)\\s+=\\s+copy_head\\(Some\\(log\\)\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(NamedDeadlines::NotKnown\\)\\s+\\};[\\s\\S]*?async fn copy_head\\([\\s\\S]*?Err\\(Refusal::NotFound\\)\\s+=>\\s+Ok\\(None\\),\\s+Err\\(refusal\\)\\s+if\\s+rtdb_log::refusal::is_retired_unborn\\(\\&refusal\\)\\s+=>\\s+Ok\\(None\\),"
       }
     },
     {

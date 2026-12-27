@@ -1547,11 +1547,11 @@ class ControlPlaneShellTests(ShellCase):
             ("a stager checks its move again after its last write and takes back what a finished move left",
              "if is_given_back(staged.is_ok(), current.is_ok()) {", "if is_given_back(staged.is_ok(), true) {"),
             ("a review waits until no move is selected",
-             "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(EndedCopies::Stored); }", ""),
+             "if log.move_control(&observed).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(HeadStep::Done(EndedCopies::Stored)); }", ""),
             ("a whole index goes only on a record that nothing reads this database again",
              "if unread.database() != db.0 { return", "if false { return"),
             ("what a late stager left is judged against the head that was read after the listing",
-             "        let (timers, fired) = named.unnamed(&copies);\n", "        return Ok(());\n"),
+             "    let (timers, fired) = named.unnamed(&copies);\n", "    return Ok(true);\n"),
             ("a removal at a move asks the head that selects it",
              "if self.head.selects().await? { return Ok(()); }", "return Ok(());"),
             ("a finisher removes only the write it read before it checked the move",
@@ -1675,7 +1675,7 @@ class ControlPlaneShellTests(ShellCase):
         shell = "row-deadline-move"
         self.check_rejected_replacements(
             shell, "a source invitation settles only when the published route matches the new head pool",
-            "return Ok(ends_with_the_move(routed));",
+            "return Ok(HeadStep::Done(ends_with_the_move(routed)));",
             ("return Ok(true);",),
         )
         self.check_rejected_replacements(
@@ -2485,12 +2485,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a review clears timers only after the head moved",
-            "if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }",
-            ("", "if !clear_unnamed(registers, &unnamed, &unfired).await? || false { head = moved; continue; }"),
+            "if !row_deadlines_step::review_complete(cleared, self.from.is_some()) { return Ok(HeadStep::Retry(moved)); }",
+            ("", "if !row_deadlines_step::review_complete(cleared, false) { return Ok(HeadStep::Retry(moved)); }"),
         )
         self.check_rejected_replacements(
             "deadline-copies", "the head lets go of the checkpoints of an erased row before the listing leaves out what it names",
-            "if changed && index.owes_scrub(roots, kept.oldest).await? { head = observed; continue; }", ("",),
+            "if changed && index.owes_scrub(roots, kept.oldest).await? { return Ok(HeadStep::Retry(observed)); }", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a head that moved after the listing lets the sweep delete",
@@ -2566,7 +2566,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a slot that names a row of the erase keeps the review owed",
-            "return named_or_cleared(&index, [roots, retained], places).await;",
+            "named_or_cleared(&index, [roots, retained], self.places).await.map(HeadStep::Done)",
             ("return Ok(EndedCopies::Cleared);",),
         )
         self.check_rejected_replacements(
@@ -5391,7 +5391,7 @@ class ControlPlaneShellTests(ShellCase):
              "index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now)",
              "index.stage_fire(roots, named.row.clone(), &named.role, Uuid::nil(), now)"),
             ("Home matches the deadline event and records the fire before the head CAS",
-             "        registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;\n", ""),
+             "    registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         for original, replacement in (

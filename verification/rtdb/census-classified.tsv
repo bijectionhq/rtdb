@@ -4009,30 +4009,45 @@ rust/crates/cell-due/src/due_runner/ranges.rs	sources	shell	decides nothing: bui
 rust/crates/cell-due/src/due_runner/ranges.rs	split	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/cell-due/src/due_runner/ranges.rs	take_ahead	shell	looks_ahead and more_may_follow of ranges_step.rs decide; the rest passes values on
 rust/crates/cell-due/src/due_runner/ranges.rs	watch_first	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	advance_staged_head	shell	Publishes the sampled head roots and reports fences_publication on success or a retry on head contention.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm	shell	names the timer and passes it to arm_timer
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_newborn	shell	reads what the succession takes over and arms the slots; rtdb_history::succession::timers decides
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_newborn_dues	shell	arms the conversions, the first expiry and the index stages that succession::timers says are taken over
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_owed	shell	passes the dues on to arm_database_dues; row_deadlines_w31_step::owes_arming decides
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_slots	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	arm_timer	shell	names the due through row_due and arms it; open callees: arm_database_dues (cell-due/src/database_dues.rs)
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_copies	shell	Checks the unread witness before forgetting an index, otherwise opens a review only with a log and head.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_ended_copies	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_listing	shell	Uses fences_publication before deletion on a live head and review_complete to resume a partial or contested clear.
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_staged	shell	Uses clearing to select all or unnamed copies, settling an outstanding append and fencing a live head before deletion.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_unnamed	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	clear_unselected	shell	Lists staged copies before each head read and repeats a lost clear up to the existing busy limit.
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	copy_head	shell	Reads the optional log and maps only missing or retired unborn heads to absence.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	event_timers	shell	names the timer of a deadline or its refusal
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	fire_at_head	shell	Routes through fire_site and ends_with_the_move and passes only open roots to fire_open after checking standing.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	fire_due	shell	checks the target and the pool and passes the call on
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	fire_open	shell	Uses is_early and stage_fire, recording a staged fire before publishing roots and returning a conflicting head for retry.
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	fire_timer	shell	Reads the home log after checking incoming dues and retries the returned head within the existing limit.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	forget_copies	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	forget_unpublished_fire	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	holds_deadline_of	shell	reads the slots of one head and keeps what they name
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	invalid	shell	names the timer of a deadline or its refusal
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	list	shell	reads the two lists of the database; open callees: listed_row_deadlines (cell-due/src/due_queue.rs), listed_of (cell-due/src/fired_dues.rs)
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	list_copies	shell	Lists before rereading the head and uses listing_void and the scrub and move checks before passing the listing to deletion.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	listed_timer	shell	decodes the payload of a listed deadline; timer_goes keeps a timer whose payload cannot be read
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	marker_of	shell	names the due item of a row deadline
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	named_or_cleared	shell	reads the slots of one head and keeps what they name
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	prepare	shell	Queries the index for remaining scrub work and sends changed roots to publication before listing.
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	publish_scrub	shell	Publishes scrubbed roots, deferring cleanup on success and returning the competing head on contention.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	read	shell	reads the slots of one head and keeps what they name
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	reconcile_restored	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	reconcile_timers	shell	arms what the head names and clears the listed timers that go; row_step::timer_goes decides
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	require_home_target	shell	names the timer of a deadline or its refusal
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	retire_move	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	review_head	shell	Checks incoming and selected moves and dispatches the annex according to review_append.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	row_due	shell	names the timer of a deadline or its refusal
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	run	shell	Carries the returned head across bounded review attempts and retains copies on exhaustion.
+rust/crates/cell-due/src/due_runner/row_deadlines.rs	settle_append	shell	Returns the settled head or the current head from a definite conflict, propagating other write errors.
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	stage_copies	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	stage_move	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	unnamed	shell	reads the slots of one head and keeps what they name

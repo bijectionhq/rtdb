@@ -20780,7 +20780,9 @@
         "rtdb_cell_due::due_runner::ranges::ranges_step::tried_until": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::ranges::ranges_step::wakes_at": "rust/crates/cell-due/src/due_runner/ranges/ranges_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::all_gone": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+        "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::fire_site": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::names_nothing": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+        "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::review_append": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::review_complete": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_w29_step::listing_void": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
         "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_w31_step::owes_arming": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w31_step.rs",
@@ -21140,6 +21142,12 @@
           "find": "        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
           "replace": "        Asker::Itself { .. } => true,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close"
         },
+        "inspect_pending_append": {
+          "function": "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::review_append",
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "if !pending { AppendReview::Inspect }",
+          "replace": "if !pending || ended { AppendReview::Inspect }"
+        },
         "is_hex_without_48_byte": {
           "function": "rtdb_cell_due::marker_token::is_hex",
           "file": "rust/crates/cell-due/src/marker_token.rs",
@@ -21169,6 +21177,12 @@
           "file": "rust/crates/cell-due/src/pacing.rs",
           "find": "    next || match first_published {\n",
           "replace": "    next && match first_published {\n"
+        },
+        "retire_moved_end_without_route": {
+          "function": "rtdb_cell_due::due_runner::row_deadlines::row_deadlines_step::fire_site",
+          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_step.rs",
+          "find": "if !local { FireSite::CheckRoute }",
+          "replace": "if !local && !ended { FireSite::CheckRoute }"
         },
         "routes_on_the_wrong_digit": {
           "function": "rtdb_cell_due::bucket_bits::child_digit",
