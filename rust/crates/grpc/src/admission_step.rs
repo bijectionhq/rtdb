@@ -57,6 +57,17 @@ pub(crate) open spec fn capped(bytes: int) -> int {
 }
 }
 
+/// Only the owner change feed checks the scope of a client from another pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (cross_pool && !(route is OwnerChanges)),
+))]
+pub(super) fn cross_pool_refused(route: Route, cross_pool: bool) -> bool {
+    match route {
+        Route::OwnerChanges => false,
+        Route::Public | Route::FamilyMember | Route::Ordinary | Route::Read | Route::Writer | Route::Watch => cross_pool,
+    }
+}
+
 /// Whether a peer relay may not carry a call of `route`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (relayed && !relayed_route(route)),
@@ -169,6 +180,16 @@ pub(crate) fn one_actor(bearers: bool, one_account: bool) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_owner_changes_can_carry_another_pools_client() {
+        assert!(!cross_pool_refused(Route::OwnerChanges, true));
+        assert!(!cross_pool_refused(Route::OwnerChanges, false));
+        for route in [Route::Public, Route::FamilyMember, Route::Ordinary, Route::Read, Route::Writer, Route::Watch] {
+            assert!(cross_pool_refused(route, true));
+            assert!(!cross_pool_refused(route, false));
+        }
+    }
 
     #[test]
     fn only_a_watch_skips_the_concurrent_call_limit() {

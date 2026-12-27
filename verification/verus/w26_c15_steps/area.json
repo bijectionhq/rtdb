@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::origin_step::pool_route": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
@@ -55,6 +56,23 @@
     "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
+    "grpc_origin_checks_home_instead_of_target": {
+      "defect": "Accepts a misaddressed origin when the client home matches the connection.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "if target == connected {",
+          "replace": "if home == connected {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "function": "pool_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c15_origin_forged": {
       "defect": "Refuses direct clients without a header.",
       "mutate": [

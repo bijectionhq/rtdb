@@ -74,13 +74,12 @@ pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Opti
 }
 
 fn certified_origin(client: RoutedClient, connection: CellIngressConnection) -> Result<RequestOrigin, Status> {
-    if client.pool != connection.0.as_str() {
-        return Err(routed_origin_refused());
-    }
-    let authorized_pool = if client.authorized_pool.is_empty() || client.authorized_pool == client.pool {
-        None
-    } else {
-        Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)
+    use origin_step::PoolRoute;
+
+    let authorized_pool = match origin_step::pool_route(&client.pool, connection.0.as_str(), &client.authorized_pool) {
+        PoolRoute::WrongTarget => return Err(routed_origin_refused()),
+        PoolRoute::Local => None,
+        PoolRoute::CrossPool => Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?),
     };
     let key = origin_step::read_key(&client.key).ok_or_else(routed_origin_refused)?;
     let remote = if origin_step::has_address(client.address.len()) {

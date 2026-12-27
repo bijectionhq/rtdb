@@ -54492,6 +54492,7 @@
     },
     "rust/crates/grpc": {
       "required": {
+        "rtdb_grpc::admission::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::is_stranger": "rust/crates/grpc/src/admission_step.rs",
@@ -54527,6 +54528,7 @@
         "rtdb_grpc::origin::origin_step::key_bytes": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::key_width": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
+        "rtdb_grpc::origin::origin_step::pool_route": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::read_key": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
         "rtdb_grpc::origin::origin_step::unique": "rust/crates/grpc/src/origin_step.rs",
@@ -54576,6 +54578,12 @@
           "find": "Some(parsed) => parsed,",
           "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         },
+        "grpc_cross_pool_writer": {
+          "function": "rtdb_grpc::admission::admission_step::cross_pool_refused",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "Route::Writer | Route::Watch => cross_pool,",
+          "replace": "Route::Watch => cross_pool,\n        Route::Writer => false,"
+        },
         "grpc_idle_after_end": {
           "function": "rtdb_grpc::egress::egress_step::waits_for_client",
           "file": "rust/crates/grpc/src/egress_step.rs",
@@ -54593,6 +54601,12 @@
           "file": "rust/crates/grpc/src/admission_step.rs",
           "find": "    available != 0",
           "replace": "    available > 1"
+        },
+        "grpc_origin_checks_home_instead_of_target": {
+          "function": "rtdb_grpc::origin::origin_step::pool_route",
+          "file": "rust/crates/grpc/src/origin_step.rs",
+          "find": "if target == connected {",
+          "replace": "if home == connected {"
         },
         "grpc_unread_keeps_the_reply_at_the_limit": {
           "function": "rtdb_grpc::egress::egress_step::unread",

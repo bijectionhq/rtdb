@@ -379,7 +379,7 @@ impl AdmissionLayer {
             return Err(Status::unavailable("The listener is stopping"));
         }
         let origin = origin.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        if origin.authorized_pool.is_some() && route != Route::OwnerChanges {
+        if admission_step::cross_pool_refused(route, origin.authorized_pool.is_some()) {
             return Err(routed_origin_refused());
         }
         if admission_step::stray_member(route, origin.relayed) {

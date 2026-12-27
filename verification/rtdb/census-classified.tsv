@@ -19814,7 +19814,7 @@ rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and 
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
 rust/crates/grpc/src/admission.rs	new	shell	builds the places, shares and memory scopes of one listener; nameless_places sizes the public ones
 rust/crates/grpc/src/admission.rs	of	shell	reads the admission from the extensions of the request
-rust/crates/grpc/src/admission.rs	origin_for	shell	refuses a connection by stray_member and relay_refused; the test of another pool stays inline, as the ingress rule pins its text
+rust/crates/grpc/src/admission.rs	origin_for	shell	Checks listener and connection availability, then renders the refusals from cross_pool_refused, stray_member and relay_refused.
 rust/crates/grpc/src/admission.rs	pending	shell	checks capacity, acquires a public place and holds it with the header_space reservation until identification or drop
 rust/crates/grpc/src/admission.rs	place	shell	tries the listener semaphore and maps acquisition failure to full
 rust/crates/grpc/src/admission.rs	poll_ready	shell	Admission reports readiness before acquiring a place in call, and the boxed service forwards its readiness poll.
@@ -19862,7 +19862,7 @@ rust/crates/grpc/src/login.rs	run	shell	holds the source share and permit across
 rust/crates/grpc/src/login.rs	single_header	shell	reads two header slots and applies header_count to refuse duplicates
 rust/crates/grpc/src/login.rs	source	shell	canonicalizes the IP address and groups IPv6 hosts with source_network
 rust/crates/grpc/src/login.rs	unauthenticated	shell	wraps a message in the tonic authentication status
-rust/crates/grpc/src/origin.rs	certified_origin	shell	Checks the exact destination and decodes the certified home, key and socket
+rust/crates/grpc/src/origin.rs	certified_origin	shell	Applies pool_route to the destination, ingress and certified home, then decodes the selected pool, key and socket.
 rust/crates/grpc/src/origin.rs	routed_origin_refused	shell	Converts the forbidden origin anomaly to a gRPC status
 rust/crates/grpc/src/origin.rs	set_routed_client	shell	Encodes the certified key and address into binary ingress metadata
 rust/crates/grpc/src/origin.rs	take_routed_client	shell	Consumes the unique routed header and restores the remaining metadata on success

@@ -49,6 +49,29 @@ pub(super) fn unique<T>(first: Option<T>, another: bool) -> Option<T> {
     if one_value(first.is_some(), another) { first } else { None }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PoolRoute {
+    WrongTarget,
+    Local,
+    CrossPool,
+}
+
+/// Only a nonempty home distinct from the addressed pool needs owner scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is WrongTarget <==> (target@ != connected@),
+    out is Local <==> (target@ == connected@ && (home@.len() == 0 || home@ == target@)),
+    out is CrossPool <==> (target@ == connected@ && home@.len() > 0 && home@ != target@),
+))]
+pub(super) fn pool_route(target: &str, connected: &str, home: &str) -> PoolRoute {
+    if target == connected {
+        if home.is_empty() || home == target { PoolRoute::Local } else { PoolRoute::CrossPool }
+    } else {
+        PoolRoute::WrongTarget
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (bytes > 0),
 ))]
@@ -93,4 +116,17 @@ pub(super) fn read_key(bytes: &[u8]) -> Option<[u8; 32]> {
     #[cfg(verus_keep_ghost)]
     proof! { assert(key@ =~= bytes@); }
     Some(key)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_home_pool_never_overrides_the_addressed_pool() {
+    use PoolRoute::{CrossPool, Local, WrongTarget};
+
+    for home in ["", "owner", "home"] {
+        assert_eq!(pool_route("owner", "home", home), WrongTarget);
+    }
+    assert_eq!(pool_route("owner", "owner", ""), Local);
+    assert_eq!(pool_route("owner", "owner", "owner"), Local);
+    assert_eq!(pool_route("owner", "owner", "home"), CrossPool);
 }

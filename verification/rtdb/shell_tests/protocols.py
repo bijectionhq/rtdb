@@ -3203,7 +3203,7 @@ class ProtocolsShellTests(ShellCase):
             ("may_open(pool_of(own), pool_of(&peer.scope), true, peer.scope.same_pool(own), holder, opens)",
              "true"))
         self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
-            "if client.pool != connection.0.as_str() {", ("if false {",))
+            "PoolRoute::WrongTarget => return Err(routed_origin_refused()),", ("PoolRoute::WrongTarget => None,",))
         self.check_rejected_replacements(shell, "client issuer trust belongs to the ingress identity's cell",
             "if !scope.is_ingress() || &scope.cell != clients.cell() {", ("if !scope.is_ingress() {",))
 
@@ -3216,7 +3216,7 @@ class ProtocolsShellTests(ShellCase):
             ("a cross-pool origin reaches only an allowlisted path",
              "origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none()", "false"),
             ("a cross-pool origin requires a scoped handler",
-             "origin.authorized_pool.is_some() && route != Route::OwnerChanges", "false"),
+             "admission_step::cross_pool_refused(route, origin.authorized_pool.is_some())", "false"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 

@@ -85,8 +85,8 @@
         "rust/crates/grpc/src/origin.rs"
       ],
       "require": {
-        "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);",
-        "the relay decodes the certified home when it differs from the target": "if client\\.authorized_pool\\.is_empty\\(\\) \\|\\| client\\.authorized_pool == client\\.pool \\{\\s*None\\s*\\} else \\{\\s*Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\)\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool"
+        "the relay refuses a request naming a different pool": "let authorized_pool = match origin_step::pool_route\\(&client\\.pool, connection\\.0\\.as_str\\(\\), &client\\.authorized_pool\\) \\{\\s*PoolRoute::WrongTarget => return Err\\(routed_origin_refused\\(\\)\\),",
+        "the relay decodes the certified home when it differs from the target": "PoolRoute::Local => None,\\s*PoolRoute::CrossPool => Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\),\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool"
       }
     },
     {
@@ -102,7 +102,7 @@
         "rust/crates/grpc/src/admission.rs"
       ],
       "require": {
-        "a cross-pool origin requires a scoped handler": "if origin\\.authorized_pool\\.is_some\\(\\) && route != Route::OwnerChanges \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
+        "a cross-pool origin requires a scoped handler": "if admission_step::cross_pool_refused\\(route, origin\\.authorized_pool\\.is_some\\(\\)\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
       }
     },
     {

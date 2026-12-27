@@ -17,6 +17,7 @@
   "required_functions": {
     "proof::admission_step::routes_answers": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::cross_pool_refused": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::relay_refused": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::is_watch": "rust/crates/grpc/src/admission_step.rs",
@@ -276,6 +277,23 @@
         {
           "file": "rust/crates/domain/src/cell/routing.rs",
           "function": "anchor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_cross_pool_writer": {
+      "defect": "Allows a cross-pool request to reach an ordinary writer without an owner scope check.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "Route::Writer | Route::Watch => cross_pool,",
+          "replace": "Route::Watch => cross_pool,\n        Route::Writer => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "cross_pool_refused",
           "category": "postcondition not satisfied"
         }
       ]
