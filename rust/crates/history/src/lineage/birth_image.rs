@@ -617,7 +617,7 @@ impl PointRecord {
         let (version, rest) = take_number(rest, 16)?;
         let (time, rest) = take_signed(rest, 24)?;
         end(rest)?;
-        let out = Self { database, version, time;
+        let out = Self { database, version, time };
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.image() =~= bytes@); }
         Ok(out)

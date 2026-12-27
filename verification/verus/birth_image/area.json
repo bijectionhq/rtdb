@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes of a birth, which the genesis header holds and the writer's seal signs. A birth has one image, one image is of one birth, and bytes that no admitted birth writes are refused: a field twice, out of its place or unknown, a padded number, an unset statement, a class without a name, or a child that continues its own history.",
+  "summary": "The bytes of a birth, which the genesis header holds and the writer's seal signs. A birth has one image, one image is of one birth, and bytes that no admitted birth writes are refused: a field twice, out of its place or unknown, a padded number, an unset statement, a missing writer epoch, or a child that continues its own history.",
   "caller_sources": [
     "rust/crates/history/src/lineage.rs",
     "rust/crates/frame-evidence/src/frame_header.rs"
@@ -47,12 +47,12 @@
     "proof::birth_image::OriginRecord::decode": "rust/crates/history/src/lineage/birth_image.rs"
   },
   "controls": {
-    "a_cut_loses_its_filter": {
-      "defect": "The signed bytes do not say which filter narrows the fork.",
+    "a_cut_loses_its_time": {
+      "defect": "The encoded cut drops its system time.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "if let Some(digest) = &self.filter { put_bytes(&mut out, 34, digest); }",
+          "find": "        put_signed(&mut out, 24, self.time);\n",
           "replace": ""
         }
       ],
@@ -81,13 +81,13 @@
         }
       ]
     },
-    "an_unknown_class_is_a_data_database": {
-      "defect": "A birth with a class of a later version opens as an ordinary database.",
+    "birth_loses_its_audience": {
+      "defect": "An opened birth replaces its audience with the statement.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "_ => return Err(super::unknown_lineage_policy()),",
-          "replace": "_ => LineagePolicy::Mutable,"
+          "find": "AudienceDigest::new(created.audience)",
+          "replace": "AudienceDigest::new(created.statement)"
         }
       ],
       "expect": [
@@ -98,13 +98,13 @@
         }
       ]
     },
-    "a_ledger_is_written_as_data": {
-      "defect": "The signed bytes of a ledger say that it may be forked.",
+    "birth_resets_writer_epoch": {
+      "defect": "A created birth is recorded at epoch zero.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "LineagePolicy::Immutable => 1 }",
-          "replace": "LineagePolicy::Immutable => 0 }"
+          "find": "database: database.0, writer_epoch: writer_epoch.0,",
+          "replace": "database: database.0, writer_epoch: 0,"
         }
       ],
       "expect": [
@@ -166,30 +166,30 @@
         }
       ]
     },
-    "a_point_is_read_as_unfiltered": {
-      "defect": "A child of a filtered point opens as if it had all rows.",
+    "a_point_loses_its_version_on_read": {
+      "defect": "The decoder returns version zero after reading a valid point.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "let out = Self { database, version, time, filter };",
-          "replace": "let out = Self { database, version, time, filter: None };"
+          "find": "let out = Self { database, version, time };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(out)",
+          "replace": "let out = Self { database, version, time };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(Self { version: 0, ..out })"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_point_is_written_without_its_filter": {
-      "defect": "The filter of the cut is lost before it is signed.",
+    "a_point_records_zero_time": {
+      "defect": "The point record loses the cut time.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "filter: match point.filter { Some(digest) => Some(digest.0), None => None },",
-          "replace": "filter: None,"
+          "find": "time: point.cut.system_time.0,",
+          "replace": "time: 0,"
         }
       ],
       "expect": [
@@ -200,13 +200,13 @@
         }
       ]
     },
-    "a_point_is_opened_without_its_filter": {
-      "defect": "The filter of the cut is lost after the signature was checked.",
+    "a_point_opens_the_first_version": {
+      "defect": "The reopened point always names the first version.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "filter: match self.filter { Some(digest) => Some(FilterDigest(digest)), None => None },",
-          "replace": "filter: None,"
+          "find": "Cut::new(self.database, self.version)",
+          "replace": "Cut::new(self.database, 1)"
         }
       ],
       "expect": [
@@ -234,12 +234,12 @@
         }
       ]
     },
-    "a_class_is_not_written": {
-      "defect": "The signed bytes do not say whether a database may be forked.",
+    "created_image_omits_epoch": {
+      "defect": "The created image omits its writer epoch.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "        put_number(&mut out, 24, self.lineage_policy);\n",
+          "find": "        put_number(&mut out, 16, self.writer_epoch);\n",
           "replace": ""
         }
       ],
@@ -251,21 +251,16 @@
         }
       ]
     },
-    "a_class_is_not_kept": {
-      "defect": "Every created database is read as an ordinary one.",
+    "created_decoder_repeats_statement": {
+      "defect": "The decoder returns the signed statement in place of its audience.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "let out = Self { database, writer_epoch, lineage_policy, statement, audience };",
-          "replace": "let out = Self { database, writer_epoch, lineage_policy: 0, statement, audience };"
+          "find": "let out = Self { database, writer_epoch, statement, audience };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(out)",
+          "replace": "let out = Self { database, writer_epoch, statement, audience };\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out.image() =~= bytes@); }\n        Ok(Self { audience: statement, ..out })"
         }
       ],
       "expect": [
-        {
-          "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "function": "decode",
-          "category": "assertion failed"
-        },
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
