@@ -90,14 +90,46 @@ fn precision_unit(unit: TemporalUnit) -> TimeUnit {
 pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
     use ast::DataType as D;
     let scalar = match data_type {
+        D::Array(element) => return Ok(LogicalType::list(self::data_type(element)?)),
+        D::Custom(name) => custom_scalar(name)?,
+        D::Char | D::Varchar | D::Text | D::BpChar | D::Name => ScalarType::Utf8,
         D::Bool => ScalarType::Bool,
+        D::SmallInt | D::Int | D::BigInt | D::Real | D::Float(_) | D::Double | D::Decimal { .. }
+        | D::Bytea | D::Uuid | D::Uri | D::Keyword
+        | D::Oid | D::RegClass | D::RegProc | D::Date | D::Time { .. } | D::Timestamp { .. }
+        | D::Duration(_) | D::Interval { .. } | D::TstzRange => builtin_scalar(data_type)?,
+    };
+    scalar.validate()?;
+    Ok(LogicalType::Scalar(scalar))
+}
+
+fn custom_scalar(name: &ast::ObjectName) -> Result<ScalarType> {
+    use sql_step::CustomType;
+    let word = sql_step::type_name_step(&identifiers(name)).map(|one| one.normalized());
+    match sql_step::custom_type(word.as_deref()) {
+        CustomType::Text => Ok(ScalarType::Utf8),
+        CustomType::Row => Err(unsupported("Cast type: row")),
+        CustomType::Qualified => Err(grammar_rejected("A qualified cast type")),
+        CustomType::Unknown(other) => Err(grammar_rejected(format!("Cast type {other}"))),
+    }
+}
+
+fn builtin_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::SmallInt => ScalarType::I16,
         D::Int => ScalarType::I32,
         D::BigInt => ScalarType::I64,
         D::Real | D::Float(_) => ScalarType::F32,
         D::Double => ScalarType::F64,
         D::Decimal { precision, scale } => decimal_type(*precision, *scale)?,
-        D::Char | D::Varchar | D::Text | D::BpChar | D::Name => ScalarType::Utf8,
+        other => return non_numeric_scalar(other),
+    })
+}
+
+fn non_numeric_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::Bytea => ScalarType::Binary,
         D::Uuid => ScalarType::Uuid,
         D::Uri => ScalarType::Uri,
@@ -105,28 +137,19 @@ pub(crate) fn data_type(data_type: &ast::DataType) -> Result<LogicalType> {
         D::Oid => ScalarType::Oid,
         D::RegClass => ScalarType::RegClass,
         D::RegProc => ScalarType::RegProc,
+        other => return temporal_scalar(other),
+    })
+}
+
+fn temporal_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
+    use ast::DataType as D;
+    Ok(match data_type {
         D::Date => ScalarType::DateDay,
         D::Time { precision, with_time_zone } => temporal_type(TemporalSyntax::Time(*with_time_zone), *precision)?,
         D::Timestamp { precision, with_time_zone, .. } => temporal_type(TemporalSyntax::Timestamp(*with_time_zone), *precision)?,
         D::Duration(precision) => temporal_type(TemporalSyntax::Duration, *precision)?,
-        D::Array(element) => return Ok(LogicalType::list(self::data_type(element)?)),
-        D::Custom(name) => {
-            use sql_step::CustomType;
-            let word = match identifiers(name).as_slice() {
-                [one] => Some(one.normalized()),
-                _ => None,
-            };
-            match sql_step::custom_type(word.as_deref()) {
-                CustomType::Text => ScalarType::Utf8,
-                CustomType::Row => return Err(unsupported("Cast type: row")),
-                CustomType::Qualified => return Err(grammar_rejected("A qualified cast type")),
-                CustomType::Unknown(other) => return Err(grammar_rejected(format!("Cast type {other}"))),
-            }
-        }
-        D::Interval { .. } | D::TstzRange => return Err(unsupported(format!("Cast type: {data_type:?}"))),
-    };
-    scalar.validate()?;
-    Ok(LogicalType::Scalar(scalar))
+        other => return Err(unsupported(format!("Cast type: {other:?}"))),
+    })
 }
 
 fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType> {

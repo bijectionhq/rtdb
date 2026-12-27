@@ -560,7 +560,7 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn bind_control(&mut self, syntax: &ast::ControlStatement) -> Result<Statement> {
-        let lowered = crate::control::lower_control(self.input.source, syntax.clone())?;
+        let lowered = crate::control::lower_control_statement(self.input.source, ast::Statement::Control(syntax.clone()))?;
         let control = crate::control::bind_control_expressions(
             lowered,
             self.input.source,

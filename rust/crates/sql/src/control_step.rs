@@ -235,3 +235,29 @@ pub(super) fn literal(shape: Shape) -> bool {
         Shape::Other => false,
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ShowName<T> { TimeZone, Named(T), Missing }
+
+/// SHOW TIME ZONE is canonical even when the parser supplied no name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if zone { ShowName::TimeZone } else {
+        match first { Some(name) => ShowName::Named(name), None => ShowName::Missing }
+    },
+))]
+pub(super) fn show_step<T>(zone: bool, first: Option<T>) -> ShowName<T> {
+    if zone { return ShowName::TimeZone; }
+    match first {
+        Some(name) => ShowName::Named(name),
+        None => ShowName::Missing,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn show_time_zone_precedes_identifier_validation() {
+    assert!(matches!(show_step(true, None::<u8>), ShowName::TimeZone));
+    assert!(matches!(show_step(true, Some(7)), ShowName::TimeZone));
+    assert!(matches!(show_step(false, Some(7)), ShowName::Named(7)));
+    assert!(matches!(show_step(false, None::<u8>), ShowName::Missing));
+}

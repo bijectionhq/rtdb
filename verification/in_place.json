@@ -98235,6 +98235,7 @@
         "rtdb_sql::control::control_step::probed": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::session_access": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::setting": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::control::control_step::show_step": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::shown": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
@@ -98320,6 +98321,7 @@
         "rtdb_sql::query_bind_step::rename_unnamed_preserved": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::returning_outer_valid": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::row_count_digits_valid": "rust/crates/sql/src/query_bind_step.rs",
+        "rtdb_sql::query_bind_step::scan_time_step": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::select_inferred_group_scope": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::select_needs_having_count_star": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::set_op_widths_match": "rust/crates/sql/src/query_bind_step.rs",
@@ -98367,6 +98369,7 @@
         "rtdb_sql::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_target": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_argument": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_call": "rust/crates/sql/src/sql_step.rs",
@@ -98716,6 +98719,13 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "Some(_) if has_second => ExtendedShape::Multiple,",
           "replace": "Some((range, _)) if has_second => ExtendedShape::Ordinary(range),"
+        },
+        "sql_external_write_precedence": {
+          "function": "rtdb_sql::query_bind_step::scan_time_step",
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "if !query { return Err(ExternalTime::ReadOnly); }",
+          "replace": "if !query && !temporal { return Err(ExternalTime::ReadOnly); }",
+          "defect": "A temporal write against an external table reports the history error before read-only."
         },
         "sql_extract_loses_iso_weekday": {
           "function": "rtdb_sql::sql_step::extract_name",
@@ -99113,6 +99123,13 @@
           "find": "EffectDemand::ArrayShape => EffectDemand::NullOnly,",
           "replace": "EffectDemand::ArrayShape => EffectDemand::Scalar,"
         },
+        "sql_show_zone_requires_identifier": {
+          "function": "rtdb_sql::control::control_step::show_step",
+          "file": "rust/crates/sql/src/control_step.rs",
+          "find": "if zone { return ShowName::TimeZone; }",
+          "replace": "if zone && first.is_some() { return ShowName::TimeZone; }",
+          "defect": "SHOW TIME ZONE rejects an absent name."
+        },
         "sql_signed_literal_loses_min": {
           "function": "rtdb_sql::sql_step::signed_i64_literal",
           "file": "rust/crates/sql/src/sql_step.rs",
@@ -99202,6 +99219,13 @@
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "find": "arity == 1 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))",
           "replace": "arity > 0 && matches!(id, Some(B::Trim | B::Ltrim | B::Rtrim))"
+        },
+        "sql_type_qualified": {
+          "function": "rtdb_sql::sql_step::type_name_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if parts.len() == 1 { Some(&parts[0]) }",
+          "replace": "if parts.len() >= 1 { Some(&parts[0]) }",
+          "defect": "A qualified type is resolved as its first identifier."
         },
         "sql_userbyid_noncolumn": {
           "function": "rtdb_sql::expression::expression_step::constant_written",

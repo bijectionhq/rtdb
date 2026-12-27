@@ -32497,7 +32497,7 @@ rust/crates/sql/src/bind/query.rs	base_table_column_type	shell	thin SQL query-bi
 rust/crates/sql/src/bind/query.rs	base_table_requested_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	base_table_visible_columns	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_aggregate_exprs	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
-rust/crates/sql/src/bind/query.rs	bind_base_table	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
+rust/crates/sql/src/bind/query.rs	bind_base_table	shell	Resolves an admitted base name, forwards the bound filters to scan_time_step and constructs the qualified scan and its period projections
 rust/crates/sql/src/bind/query.rs	bind_correlated_on_join	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_cte_reference	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
 rust/crates/sql/src/bind/query.rs	bind_explicit_select_items	shell	thin SQL query-binding shell delegating CTE, set-op, grouping, wildcard, join, and ranked-table decisions to verified query_bind_step
@@ -32642,11 +32642,13 @@ rust/crates/sql/src/control.rs	insert_tx_opt	shell	Stores the admitted value und
 rust/crates/sql/src/control.rs	is_control_head	shell	names the first words of the control commands
 rust/crates/sql/src/control.rs	is_literal	shell	literal decides over the shape of the expression
 rust/crates/sql/src/control.rs	literal_shape	shell	names the shape of an expression
-rust/crates/sql/src/control.rs	lower_control	shell	Dispatches syntax variants to their binders, normalizes names, slices PREPARE source and wraps session_access, commit_mode and discard_target in plan commands.
-rust/crates/sql/src/control.rs	lower_control_statement	shell	hands a control command and a COPY to their own functions and refuses the rest
+rust/crates/sql/src/control.rs	lower_control_statement	shell	Lowers transaction modes and commit_mode, delegating session controls to lower_session
 rust/crates/sql/src/control.rs	lower_copy	shell	copies_out decides the format of a query; pairs the target with its direction
+rust/crates/sql/src/control.rs	lower_session	shell	Normalizes prepared statement names, slices PREPARE source and forwards discard_target
+rust/crates/sql/src/control.rs	lower_session_setting	shell	Lowers reset names and session_access, handing SHOW, generic and time settings to their binders
 rust/crates/sql/src/control.rs	lower_setting	shell	setting decides over the values
-rust/crates/sql/src/control.rs	lower_show	shell	shown decides over the name
+rust/crates/sql/src/control.rs	lower_show	shell	Uses show_step to choose the canonical zone or the identifier to normalize for shown
+rust/crates/sql/src/control.rs	lower_time_or_copy	shell	Lowers clock and token syntax, delegates zone and COPY binding and refuses non-control statements
 rust/crates/sql/src/control.rs	lower_tx_groups	shell	latest decides the zone; reads each group with finish_tx_options
 rust/crates/sql/src/control.rs	lower_tx_options	shell	only_once decides the access mode; hands every other option to insert_tx_opt
 rust/crates/sql/src/control.rs	lower_zone	shell	zone_of decides
@@ -32966,8 +32968,10 @@ rust/crates/sql/src/syntax_walk.rs	read_update	shell	Dispatch statement and quer
 rust/crates/sql/src/syntax_walk.rs	read_window	shell	Visit clause children in syntax_walk_step order and pass stops to the caller
 rust/crates/sql/src/syntax_walk.rs	table	shell	Default reader callback leaves the walk running
 rust/crates/sql/src/syntax_walk.rs	xtql	shell	Default reader callback leaves the walk running
+rust/crates/sql/src/types.rs	builtin_scalar	shell	Projects numeric syntax to its storage type and forwards decimal parameters to decimal_type
 rust/crates/sql/src/types.rs	cast_target	shell	Dispatches cast syntax to target constructors and applies the same lowering recursively to array elements
-rust/crates/sql/src/types.rs	data_type	shell	Projects scalar syntax into validated logical types, binding array elements recursively and forwarding decimal, temporal and normalized custom names to sql_step.
+rust/crates/sql/src/types.rs	custom_scalar	shell	Normalizes the identifier from type_name_step and renders the custom_type verdict
+rust/crates/sql/src/types.rs	data_type	shell	Recurses through array elements and validates each scalar returned by custom_scalar or builtin_scalar
 rust/crates/sql/src/types.rs	decimal_target	shell	Translates decimal_cast into a plan target or the existing scale and precision diagnostics
 rust/crates/sql/src/types.rs	decimal_type	shell	Maps the storage tuple or typed issue selected by sql_decimal_spec to a scalar or SQL diagnostic.
 rust/crates/sql/src/types.rs	extract_field_name	shell	Maps an absent extract_name to the SQL field syntax diagnostic.
@@ -32975,8 +32979,10 @@ rust/crates/sql/src/types.rs	fraction_digits	shell	thin SQL planner/AST shell de
 rust/crates/sql/src/types.rs	interval_field	shell	Formats the parsed field in the diagnostic when qualifier_field rejects it.
 rust/crates/sql/src/types.rs	interval_target	shell	Projects written interval fields and narrows the fractional precision from interval_digits into the plan qualifier
 rust/crates/sql/src/types.rs	literal	shell	Maps AST literals to value constructors and routes NumericShape to its parser or grammar refusal
+rust/crates/sql/src/types.rs	non_numeric_scalar	shell	Projects binary, identifier and catalog syntax to storage and passes time types to temporal_scalar
 rust/crates/sql/src/types.rs	numeric_shape	shell	Reads point and exponent markers from token text for sql_step::numeric_shape
 rust/crates/sql/src/types.rs	precision_unit	shell	Translates each temporal storage unit to the corresponding logical TimeUnit
+rust/crates/sql/src/types.rs	temporal_scalar	shell	Forwards temporal syntax and precision to temporal_type and renders unsupported interval and range errors
 rust/crates/sql/src/types.rs	temporal_target	shell	Wraps the unit and timezone selected by sql_step::temporal_target with the fractional precision accepted by the plan
 rust/crates/sql/src/types.rs	temporal_type	shell	Constructs the declared_temporal result as a logical time, timestamp or duration and formats its two refusal kinds.
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

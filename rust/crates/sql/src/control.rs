@@ -269,54 +269,69 @@ fn parse_control_statement(input: &str, tokens: &[Token], memory: &Arc<MemoryBud
 }
 
 pub(super) fn lower_control_statement(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    use ast::{ControlStatement as C, Statement::Control};
     match statement {
-        ast::Statement::Control(control) => lower_control(input, control),
-        ast::Statement::Copy(copy) => lower_copy(input, *copy),
-        other => Err(sql_error(format!("Unexpected statement in control position: {other:?}"), input, Span::empty(0))),
+        Control(C::Begin { modes, span }) => Ok(ControlStatement::Begin(lower_tx_options(input, modes, span)?)),
+        Control(C::SetTransaction { modes, span }) => {
+            Ok(ControlStatement::SetTransaction(lower_tx_options(input, modes, span)?))
+        }
+        Control(C::Commit { mode, .. }) => Ok(ControlStatement::Commit(step::commit_mode(mode))),
+        Control(C::Rollback { .. }) => Ok(ControlStatement::Rollback),
+        Control(C::ShowTransactionIsolationLevel { .. }) => {
+            Ok(ControlStatement::ShowTransactionIsolationLevel)
+        }
+        other => lower_session(input, other),
     }
 }
 
-pub(super) fn lower_control(input: &str, control: ast::ControlStatement) -> Result<ControlStatement<ast::Expr>> {
-    match control {
-        ast::ControlStatement::Begin { modes, span } => Ok(ControlStatement::Begin(lower_tx_options(input, modes, span)?)),
-        ast::ControlStatement::SetTransaction { modes, span } => {
-            Ok(ControlStatement::SetTransaction(lower_tx_options(input, modes, span)?))
-        }
-        ast::ControlStatement::SetSessionCharacteristics { access, .. } => {
-            Ok(ControlStatement::SetSessionCharacteristics(step::session_access(access)))
-        }
-        ast::ControlStatement::Reset { target, .. } => Ok(ControlStatement::Reset(match target {
-            ast::ResetTarget::All => ResetTarget::All,
-            ast::ResetTarget::Setting(name) => ResetTarget::Setting(name.value.to_lowercase()),
-        })),
-        ast::ControlStatement::Commit { mode, .. } => Ok(ControlStatement::Commit(step::commit_mode(mode))),
-        ast::ControlStatement::Rollback { .. } => Ok(ControlStatement::Rollback),
-        ast::ControlStatement::CloseAll { .. } => Ok(ControlStatement::CloseAll),
-        ast::ControlStatement::UnlistenAll { .. } => Ok(ControlStatement::UnlistenAll),
-        ast::ControlStatement::SetClockTime { value, .. } => Ok(ControlStatement::SetClockTime(match value {
-            ast::ClockTimeSetting::Default => ControlValue::Default,
-            ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
-        })),
-        ast::ControlStatement::SetTimeZone { local, value: ast::TimeZoneSetting::Default | ast::TimeZoneSetting::Local, span } => {
-            lower_zone_default(input, local, span)
-        }
-        ast::ControlStatement::SetTimeZone { local, value: ast::TimeZoneSetting::Expr(expr), .. } => Ok(lower_zone(local, expr)),
-        ast::ControlStatement::SetAwaitToken { value, .. } => Ok(ControlStatement::SetAwaitToken(value)),
-        ast::ControlStatement::SetGeneric { name, values, is_default, span, .. } => lower_setting(input, &name, values, is_default, span),
-        ast::ControlStatement::ShowTransactionIsolationLevel { .. } => {
-            Ok(ControlStatement::ShowTransactionIsolationLevel)
-        }
-        ast::ControlStatement::Show { is_time_zone: true, .. } => Ok(ControlStatement::Show { name: "timezone".into() }),
-        ast::ControlStatement::Show { name, is_time_zone: false, .. } => lower_show(input, &name),
-        ast::ControlStatement::Discard { target, .. } => Ok(ControlStatement::Discard(step::discard_target(target))),
-        ast::ControlStatement::Prepare { name, statement, .. } => {
+fn lower_session(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    use ast::{ControlStatement as C, Statement::Control};
+    match statement {
+        Control(C::CloseAll { .. }) => Ok(ControlStatement::CloseAll),
+        Control(C::UnlistenAll { .. }) => Ok(ControlStatement::UnlistenAll),
+        Control(C::Discard { target, .. }) => Ok(ControlStatement::Discard(step::discard_target(target))),
+        Control(C::Prepare { name, statement, .. }) => {
             let body_span = statement_span(&statement);
             let source_text = input.get(body_span.start..body_span.end).unwrap_or("");
             Ok(ControlStatement::Prepare { name: name.normalized(), source: source_text.into() })
         }
-        ast::ControlStatement::Execute { name, args, .. } => {
+        Control(C::Execute { name, args, .. }) => {
             Ok(ControlStatement::Execute { name: name.normalized(), arguments: args })
         }
+        other => lower_session_setting(input, other),
+    }
+}
+
+fn lower_session_setting(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    use ast::{ControlStatement as C, Statement::Control};
+    match statement {
+        Control(C::SetSessionCharacteristics { access, .. }) => {
+            Ok(ControlStatement::SetSessionCharacteristics(step::session_access(access)))
+        }
+        Control(C::Reset { target, .. }) => Ok(ControlStatement::Reset(match target {
+            ast::ResetTarget::All => ResetTarget::All,
+            ast::ResetTarget::Setting(name) => ResetTarget::Setting(name.value.to_lowercase()),
+        })),
+        Control(C::Show { name, is_time_zone, .. }) => lower_show(input, &name, is_time_zone),
+        Control(C::SetGeneric { name, values, is_default, span, .. }) => lower_setting(input, &name, values, is_default, span),
+        other => lower_time_or_copy(input, other),
+    }
+}
+
+fn lower_time_or_copy(input: &str, statement: ast::Statement) -> Result<ControlStatement<ast::Expr>> {
+    use ast::{ControlStatement as C, Statement::Control};
+    match statement {
+        Control(C::SetClockTime { value, .. }) => Ok(ControlStatement::SetClockTime(match value {
+            ast::ClockTimeSetting::Default => ControlValue::Default,
+            ast::ClockTimeSetting::Expr(expr) => ControlValue::Expression(expr),
+        })),
+        Control(C::SetTimeZone { local, value: ast::TimeZoneSetting::Default | ast::TimeZoneSetting::Local, span }) => {
+            lower_zone_default(input, local, span)
+        }
+        Control(C::SetTimeZone { local, value: ast::TimeZoneSetting::Expr(expr), .. }) => Ok(lower_zone(local, expr)),
+        Control(C::SetAwaitToken { value, .. }) => Ok(ControlStatement::SetAwaitToken(value)),
+        ast::Statement::Copy(copy) => lower_copy(input, *copy),
+        other => Err(sql_error(format!("Unexpected statement in control position: {other:?}"), input, Span::empty(0))),
     }
 }
 
@@ -348,9 +363,11 @@ fn lower_setting(input: &str, name: &ast::ObjectName, values: Vec<ast::Expr>, is
     }
 }
 
-fn lower_show(input: &str, name: &ast::ObjectName) -> Result<ControlStatement<ast::Expr>> {
-    let Some(ident) = name.parts.first() else {
-        return Err(sql_error("SHOW requires a parameter name", input, Span::empty(0)));
+fn lower_show(input: &str, name: &ast::ObjectName, is_time_zone: bool) -> Result<ControlStatement<ast::Expr>> {
+    let ident = match step::show_step(is_time_zone, name.parts.first()) {
+        step::ShowName::TimeZone => return Ok(ControlStatement::Show { name: "timezone".into() }),
+        step::ShowName::Missing => return Err(sql_error("SHOW requires a parameter name", input, Span::empty(0))),
+        step::ShowName::Named(ident) => ident,
     };
     let name = ident.value.to_lowercase();
     Ok(match step::shown(ident.quoted, matches!(name.as_str(), "clock_time" | "snapshot_token" | "timezone")) {

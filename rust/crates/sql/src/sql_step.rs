@@ -1267,3 +1267,20 @@ fn window_refusals_preserve_priority_and_grammar_class() {
     assert_eq!(window_modifiers(false, false, false, false, false, false, true), InvalidArguments);
     assert_eq!(window_modifiers(false, false, false, false, false, false, false), Plain);
 }
+
+/// Only a single identifier can name a custom SQL scalar.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) <==> parts@.len() == 1,
+    out matches Some(part) ==> parts@.len() == 1 && *part == parts@[0],
+))]
+pub(crate) fn type_name_step<T>(parts: &[T]) -> Option<&T> {
+    if parts.len() == 1 { Some(&parts[0]) } else { None }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_custom_type_requires_exactly_one_identifier() {
+    assert_eq!(type_name_step::<u8>(&[]), None);
+    assert_eq!(type_name_step(&[7]), Some(&7));
+    assert_eq!(type_name_step(&[7, 8]), None);
+}
