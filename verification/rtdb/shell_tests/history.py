@@ -2209,6 +2209,8 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "a root pays for the whole schema before reading the prefix",
              "require_schema_extent(slot, pages.len(), part.len())?;", ""),
             ("fold-subfolds", "the statistics are charged beside the head and schema before decoding",
+             "held.saturating_add(series_catalog.held_bytes()), registers.largest()", "held, registers.largest()"),
+            ("fold-subfolds", "the statistics are charged beside the head and schema before decoding",
              "root_step::held_root_bytes(head.bytes.len(), schema_page.bytes.len(), bytes.len())",
              "root_step::held_root_bytes(head.bytes.len(), 0, bytes.len())"),
             ("fold-subfolds", "the head settles its existing charge in place under the lock",
