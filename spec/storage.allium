@@ -14,6 +14,8 @@
 -- A family replacement dates newly settled positions by a second authenticated write of the same logical generation after the first directory barrier.
 -- Reopening a family completes missing dates only for a selected undated checkpoint after retiring all predecessor files and synchronizing the directory.
 -- An isolated snapshot reports memory settlement only.
+-- A cached local read checks the live writer before delivery.
+-- A stopped writer or a superseded keeper generation cannot attest the current cut, even at the same position and time.
 -- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
 -- The exact set of live token keys authenticates every byte before any directory or database can open.
 -- A surviving descendant preserves its lineage row identity even after its ancestors have retired.

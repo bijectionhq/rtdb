@@ -160,6 +160,14 @@ impl LocalDatabase {
         })
     }
 
+    /// Recheck the live writer before serving a cached answer at this cut.
+    /// A replacement writer invalidates the handle even if the cut is unchanged.
+    /// This observation neither forks the database nor licenses a later write.
+    pub fn current_cut(&self) -> io::Result<TimedCut> {
+        self.ready()?;
+        Ok(self.database().cut())
+    }
+
     /// A snapshot reports only its own memory. Use [`Self::erase_status`] for file removal.
     /// Detached snapshots permit all native read APIs without exposing the live writer.
     /// Answers recorded on this copy belong to it alone. Use [`Self::read`] for
@@ -807,6 +815,19 @@ mod tests {
     }
 
     #[test]
+    fn cached_cut_requires_the_current_writer_even_without_a_new_commit() -> io::Result<()> {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let first = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let cut = first.snapshot()?.cut();
+        assert_eq!(first.current_cut()?, cut);
+        let second = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(0))?;
+        assert!(first.current_cut().is_err());
+        assert_eq!(second.current_cut()?, cut);
+        drop((first, second));
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
     fn a_failed_stationary_barrier_fences_the_writer_and_its_handles() -> io::Result<()> {
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
@@ -814,6 +835,7 @@ mod tests {
         session(&mut db).simulate_sync(1, true);
         assert!(db.witness_time(Timestamp(10)).is_err());
         assert!(db.snapshot().is_err());
+        assert!(db.current_cut().is_err());
         assert!(db.erase_status(&[0; 16]).is_err());
         assert!(db.witness_time(Timestamp(11)).is_err());
         assert!(db.checkpoint(|| Timestamp(100)).is_err());
