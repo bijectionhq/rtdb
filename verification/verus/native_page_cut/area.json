@@ -13,6 +13,23 @@
     "proof::laws::pages_are_one_answer": "verification/verus/native_page_cut/laws.rs"
   },
   "controls": {
+    "native_page_cut": {
+      "defect": "Leaves the full page capacity available to the following batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "skip: skip - discard, remaining: remaining - take",
+          "replace": "skip: skip - discard, remaining: remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_last_page_names_another": {
       "defect": "A page that ends with the answer promises another page.",
       "mutate": [

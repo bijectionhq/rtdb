@@ -106,6 +106,13 @@ enum QueryTarget {
 }
 
 impl QueryTarget {
+    fn resources(&self, call: &NativeCall) -> (Arc<MemoryBudget>, Option<&rtdb_database::serving::HostedDatabase>) {
+        match self {
+            Self::Catalog(database) => (Arc::clone(call.memory()), Some(database.serving().placed().as_ref())),
+            Self::ExactReplica(replica) => (Arc::clone(&replica.memory), None),
+        }
+    }
+
     /// Whether an execution that has no page to hand on may still hold the rows it read under `inflight`.
     async fn check_erased_since(&self, inflight: &InflightBasis, cancellation: &CancellationToken) -> ValueResult<()> {
         match self {
@@ -135,6 +142,86 @@ struct OpenedQuery {
     held: HeldJudgement,
 }
 
+/// The running cut and row digest belong to one response, including its prefetched batch.
+struct PageEncoder {
+    schema: wire::OwnedSchema,
+    memory: Arc<MemoryBudget>,
+    encoder: wire::Encoder,
+    skip: u64,
+    remaining: u64,
+    passed: Option<SentRows>,
+    first: Option<Option<FundedBatch>>,
+}
+
+impl PageEncoder {
+    fn start(
+        opened: &OpenedQuery, first: Option<FundedBatch>, schema: wire::OwnedSchema,
+        memory: Arc<MemoryBudget>, encoder: wire::Encoder,
+    ) -> Self {
+        Self {
+            schema, memory, encoder, skip: opened.page.offset, remaining: opened.limit,
+            passed: query_step::is_paged(opened.limit).then(SentRows::default),
+            first: Some(first),
+        }
+    }
+
+    fn encode(&mut self, batch: &FundedBatch, expected: &[u8; 32]) -> Result<(Vec<proto::QueryFrame>, bool), Status> {
+        let PageCut { discard, take, skip, remaining, arrives, more } = page_cut(batch.num_rows() as u64, self.skip, self.remaining);
+        self.skip = skip;
+        self.remaining = remaining;
+        if let Some(passed) = self.passed.as_mut().filter(|_| discard != 0) {
+            let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
+            let earlier = rtdb_columnar::conform_batch(earlier, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
+            passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
+            if query_step::order_changed(arrives.then(|| passed.digest() == *expected)) { return Err(page_order_changed()); }
+        }
+        if take == 0 { return Ok((Vec::new(), more)); }
+        let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
+        let declared = rtdb_columnar::conform_batch(slice, &self.schema, &self.memory).map_err(rtdb_wire::grpc::anomaly)?;
+        if let Some(passed) = &mut self.passed { passed.pass(declared.batch()).map_err(rtdb_wire::grpc::anomaly)?; }
+        let data = self.encoder.declared_batch(&declared, &self.memory).map_err(status::map_status)?
+            .into_iter().map(|frame| query_ipc(frame, &self.memory)).collect::<Result<Vec<_>, Status>>()?;
+        Ok((data, more))
+    }
+
+    async fn next_encoded(
+        &mut self, opened: &mut OpenedQuery, service: &NativeService, call: &NativeCall,
+    ) -> Result<Option<(Vec<proto::QueryFrame>, bool)>, Status> {
+        let OpenedQuery { cursor, target, inflight, held, page, .. } = opened;
+        let (target, inflight) = (&*target, &*inflight);
+        service.check_target_attachment(call, target)?;
+        let first = self.first.take();
+        let encode = |batch: &FundedBatch| self.encode(batch, &page.sent);
+        let encoded = match first {
+            Some(batch) => {
+                let encoded = batch.as_ref().map(|batch| cursor.encode(batch, encode)).transpose()?;
+                drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
+                encoded
+            }
+            None => match held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(inflight, &call.cancellation)).await {
+                Ok(encoded) => encoded.transpose()?,
+                Err(lost) => return Err(rtdb_wire::grpc::anomaly(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await)),
+            },
+        };
+        // A page may pass over many batches before it sends one.
+        if encoded.as_ref().is_some_and(|(data, _)| data.is_empty()) { rtdb_effects::yield_now().await; }
+        Ok(encoded)
+    }
+
+    async fn continuation(&mut self, opened: &mut OpenedQuery, service: &NativeService) -> Result<Vec<u8>, Status> {
+        // page_cut reports more only once the page has filled.
+        let offset = query_step::next_offset(opened.page.offset, opened.limit).ok_or_else(|| status::incorrect("Page offset overflow"))?;
+        let next = PageToken { offset, sent: self.passed.as_ref().map_or(opened.page.sent, SentRows::digest), ..opened.page };
+        let issuer = opened.issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
+        issuer.seal_page_in(&next, opened.labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)
+    }
+}
+
+async fn check_issuer(issuer: Option<&ReadTokenIssuer>) -> Result<(), Status> {
+    if let Some(issuer) = issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
+    Ok(())
+}
+
 impl NativeService {
     async fn admit_query(
         &self,
@@ -152,93 +239,39 @@ impl NativeService {
         call: NativeCall,
         request: proto::QueryRequest,
     ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
-        let continues = request.page.as_ref().is_some_and(|page| !page.after.is_empty());
-        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
-        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, inflight, held } = opened;
-        let memory = match &target {
-            QueryTarget::Catalog(_) => call.memory().clone(),
-            QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
-        };
-        let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
-        let initial = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-        let witnessed = match &target {
-            QueryTarget::Catalog(database) => Some(database.serving().placed().as_ref()),
-            QueryTarget::ExactReplica(_) => None,
-        };
-        let (headers, cutoff) = call
-            .delivery_headers(initial.transport_deadline(), true, witnessed)
-            .await
-            .map_err(status::map_status)?;
+        let continues = request.page.as_ref().is_some_and(|page| query_step::resumes(page.after.len()));
+        let (mut opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
+        let (memory, witnessed) = opened.target.resources(&call);
+        let schema = wire::OwnedSchema::of_fields(opened.cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
+        let initial = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+        let (headers, cutoff) = call.delivery_headers(initial.transport_deadline(), true, witnessed).await.map_err(status::map_status)?;
         let service = self.clone();
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
-            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
+            let encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
             let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
-            let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
+            let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             call.handoff(initial.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
-            let mut skip = page.offset;
-            let mut remaining = limit;
-            let mut sent = 0_u64;
-            // Only a page of a paged query names the rows before it.
-            let mut passed = query_step::is_paged(limit).then(SentRows::default);
-            let mut first = Some(first);
-            loop {
-                service.check_target_attachment(&call, &target)?;
-                let encode = |batch: &FundedBatch| -> Result<_, Status> {
-                    let PageCut { discard, take, arrives, more } = page_cut(batch.num_rows() as u64, skip, remaining);
-                    skip -= discard;
-                    remaining -= take;
-                    sent += take;
-                    if let Some(passed) = passed.as_mut().filter(|_| discard != 0) {
-                        let earlier = batch.slice(0, discard as usize).map_err(rtdb_wire::grpc::anomaly)?;
-                        let earlier = rtdb_columnar::conform_batch(earlier, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
-                        passed.pass(earlier.batch()).map_err(rtdb_wire::grpc::anomaly)?;
-                        if query_step::order_changed(arrives.then(|| passed.digest() == page.sent)) { return Err(page_order_changed()); }
-                    }
-                    let data = if take == 0 { Vec::new() } else {
-                        let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
-                        let declared = rtdb_columnar::conform_batch(slice, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
-                        if let Some(passed) = &mut passed { passed.pass(declared.batch()).map_err(rtdb_wire::grpc::anomaly)?; }
-                        encoder.declared_batch(&declared, &memory).map_err(status::map_status)?
-                            .into_iter().map(|frame| query_ipc(frame, &memory)).collect::<Result<Vec<_>, Status>>()?
-                    };
-                    Ok((data, more))
-                };
-                let encoded = match first.take() {
-                    Some(batch) => {
-                        let encoded = batch.as_ref().map(|batch| cursor.encode(batch, encode)).transpose()?;
-                        drop(cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?);
-                        encoded
-                    }
-                    None => match held.while_served(cursor.encode_next_batch(encode), || target.check_erased_since(&inflight, &call.cancellation)).await {
-                        Ok(encoded) => encoded.transpose()?,
-                        Err(lost) => Err(rtdb_wire::grpc::anomaly(loss_judged_by(lost, &cursor.statement_read(), |lost| target.still_reads(lost)).await))?,
-                    },
-                };
-                let Some((data, more)) = encoded else { break; };
-                // A page can pass over many batches before it sends one, and a client that has left is seen only here.
-                if data.is_empty() { rtdb_effects::yield_now().await; }
+            let mut rows = PageEncoder::start(&opened, first, schema, memory, encoder);
+            while let Some((data, more)) = rows.next_encoded(&mut opened, &service, &call).await? {
                 for item in data {
-                    if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
-                    let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-                    let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
+                    check_issuer(opened.issuer.as_ref()).await?;
+                    let grant = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+                    let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
                     call.handoff(grant.cleared(closure), release, cutoff.clone()).map_err(status::map_status)?;
                     yield item;
                 }
                 if more {
-                    let offset = query_step::next_offset(page.offset, sent).ok_or_else(|| status::incorrect("Page offset overflow"))?;
-                    let next = PageToken { offset, sent: passed.as_ref().map_or(page.sent, SentRows::digest), ..page };
-                    let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
-                    trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)?);
+                    opened.trailer.next = Some(rows.continuation(&mut opened, &service).await?);
                     break;
                 }
             }
-            if query_step::ends_early(skip) { Err(cursor_expired())?; }
-            if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
-            let grant = cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
-            let (release, closure) = service.check_target_delivery(&call, &target, &inflight).await?;
+            if query_step::ends_early(rows.skip) { Err(cursor_expired())?; }
+            check_issuer(opened.issuer.as_ref()).await?;
+            let grant = opened.cursor.custody_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
+            let (release, closure) = service.check_target_delivery(&call, &opened.target, &opened.inflight).await?;
             call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
-            yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
+            yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(opened.trailer)) };
         });
         let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);

@@ -81630,6 +81630,13 @@
           "replace": "=> KeyImage::Id,",
           "defect": "Drops the writing basis and interval from a fully identified key."
         },
+        "native_page_cut": {
+          "function": "rtdb_native_api::grpc::query::page_cut::page_cut",
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "skip: skip - discard, remaining: remaining - take",
+          "replace": "skip: skip - discard, remaining: remaining",
+          "defect": "Leaves the full page capacity available to the following batch."
+        },
         "native_row_images": {
           "function": "rtdb_native_api::grpc::changes::changes_step::row_images",
           "file": "rust/crates/native-api/src/grpc/changes_step.rs",

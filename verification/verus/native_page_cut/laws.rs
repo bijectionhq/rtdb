@@ -37,8 +37,8 @@ fn a_batch_continues_the_page(offset: u64, limit: u64, seen: Ghost<int>, rows: u
 {
     let out = page_cut(rows, skip, remaining);
     assert(out.take > 0 ==> seen@ + out.discard == offset + sent(offset as int, limit as int, seen@));
-    assert(skip - out.discard == to_skip(offset as int, seen@ + rows));
-    assert(remaining - out.take == limit - sent(offset as int, limit as int, seen@ + rows));
+    assert(out.skip == to_skip(offset as int, seen@ + rows));
+    assert(out.remaining == limit - sent(offset as int, limit as int, seen@ + rows));
     assert(out.arrives <==> seen@ < offset <= seen@ + rows);
     assert(out.take > 0 && offset > 0 ==> out.arrives || offset <= seen@);
     assert(out.more <==> seen@ + rows > offset + limit);

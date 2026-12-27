@@ -16,6 +16,9 @@ pub(super) struct PageCut {
     pub(super) discard: u64,
     /// The rows after them that this page sends.
     pub(super) take: u64,
+    /// Rows still to pass over and room still available after this batch.
+    pub(super) skip: u64,
+    pub(super) remaining: u64,
     /// Whether the last of the rows that earlier pages sent is in this batch, so that they can be compared.
     pub(super) arrives: bool,
     /// Whether the batch holds a row after those, which ends the page with a continuation.
@@ -27,6 +30,9 @@ pub(super) struct PageCut {
     ensures
         out.discard == if rows <= skip { rows } else { skip },
         out.take == if rows - out.discard <= remaining { rows - out.discard } else { remaining as int },
+        out.skip + out.discard == skip,
+        out.remaining + out.take == remaining,
+        out.more ==> out.skip == 0 && out.remaining == 0,
         out.arrives == (0 < skip && skip <= rows),
         out.more == (out.discard + out.take < rows),
 ))]
@@ -34,15 +40,15 @@ pub(super) fn page_cut(rows: u64, skip: u64, remaining: u64) -> PageCut {
     let discard = if rows <= skip { rows } else { skip };
     let left = rows - discard;
     let take = if left <= remaining { left } else { remaining };
-    PageCut { discard, take, arrives: 0 < skip && skip <= rows, more: take < left }
+    PageCut { discard, take, skip: skip - discard, remaining: remaining - take, arrives: 0 < skip && skip <= rows, more: take < left }
 }
 
 #[cfg(test)]
 #[test]
 fn a_page_ends_with_a_continuation_only_before_another_row() {
-    assert_eq!(page_cut(10, 3, 4), PageCut { discard: 3, take: 4, arrives: true, more: true });
-    assert_eq!(page_cut(10, 3, 7), PageCut { discard: 3, take: 7, arrives: true, more: false });
-    assert_eq!(page_cut(10, 12, 4), PageCut { discard: 10, take: 0, arrives: false, more: false });
-    assert_eq!(page_cut(10, 10, 4), PageCut { discard: 10, take: 0, arrives: true, more: false });
-    assert_eq!(page_cut(1, 0, 0), PageCut { discard: 0, take: 0, arrives: false, more: true });
+    assert_eq!(page_cut(10, 3, 4), PageCut { discard: 3, take: 4, skip: 0, remaining: 0, arrives: true, more: true });
+    assert_eq!(page_cut(10, 3, 7), PageCut { discard: 3, take: 7, skip: 0, remaining: 0, arrives: true, more: false });
+    assert_eq!(page_cut(10, 12, 4), PageCut { discard: 10, take: 0, skip: 2, remaining: 4, arrives: false, more: false });
+    assert_eq!(page_cut(10, 10, 4), PageCut { discard: 10, take: 0, skip: 0, remaining: 4, arrives: true, more: false });
+    assert_eq!(page_cut(1, 0, 0), PageCut { discard: 0, take: 0, skip: 0, remaining: 0, arrives: false, more: true });
 }

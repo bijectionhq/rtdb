@@ -25676,15 +25676,19 @@ rust/crates/native-api/src/grpc/mod.rs	native_capabilities	shell	Assembles the f
 rust/crates/native-api/src/grpc/query.rs	admit_query	shell	one admission call with the valid time of a tracked query
 rust/crates/native-api/src/grpc/query.rs	applied_at	shell	reads the selector, the clock and the offset of each kind of selection
 rust/crates/native-api/src/grpc/query.rs	check_erased_since	shell	asks the database or the exact replica whether an erase met the held rows
+rust/crates/native-api/src/grpc/query.rs	check_issuer	shell	Forwards the readability check to the token issuer when present.
 rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	admits the attachment through admit_attached and passes the basis to check_query_delivery of rtdb-session; both decide
 rust/crates/native-api/src/grpc/query.rs	check_target_attachment	shell	refuses a target whose attachment changed
 rust/crates/native-api/src/grpc/query.rs	check_target_delivery	shell	asks the target to release a page and closes its custody
+rust/crates/native-api/src/grpc/query.rs	continuation	shell	Seals the next offset and digest after page_cut reports a full page with a following row.
 rust/crates/native-api/src/grpc/query.rs	continued_erasure	shell	refuses a page whose erasure state is not that of its first page
 rust/crates/native-api/src/grpc/query.rs	continued_page	shell	resumes a page token or takes an issuer for the first page; resumes decides
 rust/crates/native-api/src/grpc/query.rs	continued_rows	shell	reads the digest that a page token carries
 rust/crates/native-api/src/grpc/query.rs	decode_query_arguments	shell	is_single_row decides; reads one Arrow batch and names both refusals
+rust/crates/native-api/src/grpc/query.rs	encode	shell	Slices and encodes the page cut, recording its row digest and checking the prefix on arrival.
 rust/crates/native-api/src/grpc/query.rs	fingerprint	shell	hashes the parts of a request that a page token binds
 rust/crates/native-api/src/grpc/query.rs	first_batch_once	shell	opens the query and pulls one batch; loss_judged_by judges a lost file
+rust/crates/native-api/src/grpc/query.rs	next_encoded	shell	Consumes the prefetched batch before advancing the held cursor and propagates lost-file judgements.
 rust/crates/native-api/src/grpc/query.rs	of	shell	reads the two stated proofs of a request
 rust/crates/native-api/src/grpc/query.rs	open_exact_replica_query	shell	admits a read on an exact replica, runs its statement and assembles the opened query
 rust/crates/native-api/src/grpc/query.rs	open_first_batch	shell	opens the query again on the newest root while on_newest_root says so
@@ -25695,8 +25699,11 @@ rust/crates/native-api/src/grpc/query.rs	page_window	shell	page_rows decides; na
 rust/crates/native-api/src/grpc/query.rs	renew_caller	shell	refuses a caller whose account was withdrawn
 rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	reads what a request selects; asks_rank_proof and serves_exact_read decide
 rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refused capability of each RankRefusal
+rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
+rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
 rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	reads the source, the layer and the selection of a request; is_empty_at decides
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
+rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams a prefetched query page with a custody grant and target release for each handoff.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	digest	shell	Finalizes a clone of the running SHA-256 state without consuming the stream.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	identity_columns	shell	Builds Arrow readers in schema order and retains the reader and column pairs selected by pair.
 rust/crates/native-api/src/grpc/query/sent_rows.rs	pass	shell	Visits the paired columns in row order between first_row and next_row and updates the digest with row_bytes.
