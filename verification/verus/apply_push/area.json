@@ -15,8 +15,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/apply_push.rs",
-          "find": "        ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany",
-          "replace": "        ApplyKind::Scalar => outer,\n        ApplyKind::Single | ApplyKind::Pull | ApplyKind::PullMany"
+          "find": "        ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany | ApplyKind::LeftUnnest => false,",
+          "replace": "        ApplyKind::Scalar => outer,\n        ApplyKind::Single | ApplyKind::Pull | ApplyKind::PullMany | ApplyKind::LeftUnnest => false,"
         }
       ],
       "expect": [
