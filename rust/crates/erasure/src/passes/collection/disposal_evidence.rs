@@ -8,7 +8,7 @@ use rtdb_lineage::{lineage::{fork_fence::{self, ForkFence}, owed_erase::OwedEras
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked, DestroyedStores, UncoveredHistory, UndecidedOn, UndecidedSegment, UnreadableEvidence}};
 use rtdb_reclaim::{
     CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalObservation, DisposalRead,
-    Coverage, DisposalVerdict, DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding,
+    Coverage, DisposalVerdict, DroppedOriginal, EndedBranch, FamilyReaders, HoldOrigin, StatementDigest, LaterHolds, LineageEvidence, OrderedHolds, RecordedEnding,
     UnreadEvidence, Witness, disposal_verdict, later_holds_step,
 };
 use std::{collections::BTreeSet, sync::Mutex};
@@ -47,8 +47,8 @@ pub(in crate::passes) struct UnreadInquiry<'a> {
 /// Why a drop with an uncertified range stays, and what ends the wait. [`std::fmt::Display`] says both.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum UnreadWait {
-    /// The drop's order says nothing, or nothing usable, about legal holds.
-    HoldDecision,
+    /// The drop's order carries no statement that covers this range.
+    Statement,
     /// A hold placed after the drop was ordered may cover the database ([`LaterHolds::Possible`]). Its order names neither the
     /// recorded end of this branch nor, for a proven original, a writer epoch, and no drop of its original settles it.
     LaterHold,
@@ -91,11 +91,11 @@ impl std::fmt::Display for UnreadWait {
         let certified = "It can finish only once every generation is certified.";
         let never = "Nothing in RTDB can end this wait, so the database is kept until a person decides about it.";
         match self {
-            Self::HoldDecision => write!(f, "The drop's order carries no usable decision about legal holds, which counts as a hold. {certified}"),
+            Self::Statement => write!(f, "The drop's order carries no statement of its owner that covers this range, which counts as a hold. {certified}"),
             Self::LaterHold => write!(f, "A legal hold placed after the drop was ordered may cover the database. The order of an original must \
                         name its writer epoch, and the origin of the database must be readable. The order of a branch must name the \
-                        branch's recorded end in its parent (`parent_end`). Otherwise the wait of a branch ends once the original \
-                        that it was forked from is dropped too, under the same hold decision and with a suspended writer. \
+                        branch's recorded end in its parent (`ended_branch`). Otherwise the wait of a branch ends once the original \
+                        that it was forked from is dropped too, under the same statement and with a suspended writer. \
                         A drop that an earlier version of RTDB recorded for the original counts as well. \
                         A repeated order does not change the first one. {certified}"),
             Self::MaskingMark => write!(f, "The database has no masking mark that could be closed, so an erase can still be under way. {certified} {never}"),
@@ -146,7 +146,7 @@ impl std::fmt::Display for UnreadWait {
                         every fork of the database refuses each write (`rtdb.error/busy-erasure-fenced`), and a hold of the database that still \
                         stands in the family's fence slot stops every other hold and restore of the family. A person puts the object back from a version of the bucket, or the hold \
                         decision in the order of the drop writes the record anew."),
-            Self::HoldRelease => write!(f, "The ended database left legal holds, or the record of them failed, and the hold decision in the \
+            Self::HoldRelease => write!(f, "The ended database left legal holds, or the record of them failed, and the statement in the \
                         order of its drop is missing or may be older than one of them. The database and the units of its holds are kept. \
                         A person puts a failed record back from a version of the bucket, or the custodian of the legal holds decides."),
             Self::LossStart { code } => {
@@ -395,7 +395,7 @@ impl Uncertified<'_> {
 /// the database that recorded the end is the one that the whole line was forked from.
 async fn later_holds(
     store: &UnitStore, database: Uuid, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>,
-    ruling: Option<HoldRuling>, drops: &dyn RuledDrops,
+    ruling: Option<StatementDigest>, drops: &dyn RuledDrops,
 ) -> LaterHolds {
     let Ok(parent) = lineage::forked_from(store, database).await else { return LaterHolds::Possible };
     let original = match (ended, parent) {
@@ -429,7 +429,7 @@ async fn dropped_original(store: &UnitStore, parent: Uuid, drops: &dyn RuledDrop
     })
 }
 
-/// The hold decision that the order of the drop carries, and whether a hold can have followed it. `None` without a usable one.
+/// The statement that the order of the drop carries, and whether a hold can have followed it. `None` without a usable one.
 async fn ordered_holds<'a>(store: &UnitStore, inquiry: &'a UnreadInquiry<'_>) -> Option<(&'a String, LaterHolds)> {
     let OrderedHolds::Clear { decision, listed, ended, writer_epoch, ruling } = &inquiry.holds else { return None };
     Some((decision, later_holds(store, inquiry.ended.db(), *listed, *ended, *writer_epoch, *ruling, inquiry.dropped).await))
@@ -493,7 +493,7 @@ impl Reader<'_, '_> {
         &self, database: Uuid, inquiry: &UnreadInquiry<'_>, stored: Option<DisposedUnread>, generations: &StoredGenerations,
     ) -> Result<UnreadEvidence> {
         let store = self.reclamation.storage.store().as_ref();
-        let Some((decision, later_holds)) = ordered_holds(store, inquiry).await else { return Ok(self.waits(UnreadWait::HoldDecision)) };
+        let Some((decision, later_holds)) = ordered_holds(store, inquiry).await else { return Ok(self.waits(UnreadWait::Statement)) };
         if later_holds == LaterHolds::Possible { return Ok(self.waits(UnreadWait::LaterHold)); }
         let Some(mark) = inquiry.mark else { return Ok(self.waits(UnreadWait::MaskingMark)) };
         let end = inquiry.ended.end().0;
@@ -1023,7 +1023,7 @@ mod tests {
             lineage::record_loss(&store, lost, successor, 9, None, lineage::BornOn::default()).await.unwrap();
             lineage_secrets::write_birth(&store, successor, lost).await.unwrap();
         }
-        let ruling = HoldRuling::NoneStands { ledger: 8, position: 5 };
+        let ruling = StatementDigest { high: 8, low: 5 };
         let drop = RuledDrop { ruling, writer_epoch: Some(3), fence: Some(7) };
         let dropped = Dropped(vec![original, branch, lost, successor], drop);
         let judged = async |database, own, drops: &dyn RuledDrops| {
@@ -1038,11 +1038,11 @@ mod tests {
             let later = later_holds(&store, again, Some(listed.as_u128()), None, Some(4), Some(ruling), &dropped).await;
             assert_eq!(later == LaterHolds::OriginalDroppedFirst, settled, "the owner listed {listed}");
         }
-        assert_eq!(judged(again, HoldRuling::NoneStands { ledger: 9, position: 5 }, &dropped).await, LaterHolds::Possible, "it carries another decision");
+        assert_eq!(judged(again, StatementDigest { high: 9, low: 5 }, &dropped).await, LaterHolds::Possible, "it carries another statement");
         assert_eq!(judged(founderless, ruling, &dropped).await, LaterHolds::Possible, "the successor of a lost original");
         assert_eq!(judged(deeper, ruling, &dropped).await, LaterHolds::Possible, "a branch of a branch");
-        assert_eq!(judged(branch, HoldRuling::NoneStands { ledger: 9, position: 5 }, &dropped).await, LaterHolds::Possible, "a Copy has its own ledger");
-        assert_eq!(judged(branch, HoldRuling::NoneStands { ledger: 8, position: 6 }, &dropped).await, LaterHolds::Possible, "a later read");
+        assert_eq!(judged(branch, StatementDigest { high: 9, low: 5 }, &dropped).await, LaterHolds::Possible, "a Copy is decided about by itself");
+        assert_eq!(judged(branch, StatementDigest { high: 8, low: 6 }, &dropped).await, LaterHolds::Possible, "a digest that differs in its second half");
         let quarantined = Dropped(vec![original], RuledDrop { fence: None, ..drop });
         assert_eq!(judged(branch, ruling, &quarantined).await, LaterHolds::Possible, "nothing froze its writer");
     }

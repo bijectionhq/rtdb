@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use rtdb_cell_records::fences::set_aside::{LedgerMark, Place, Seen, place};
-use rtdb_cell_records::records::HoldStatement;
+use rtdb_cell_records::records::DropStatement;
 use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberDisposal,
@@ -94,12 +94,12 @@ fn fence_operation(identity: &FenceRebuildIdentity, request: &OperatorFenceReque
     }
 }
 
-/// The order that drops a frozen census member. `writer_epoch` is the epoch at which the census reports it frozen, so the
-/// owner of the legal holds looked at them after the freeze.
+/// The order that drops a frozen census member. `writer_epoch` is the epoch at which the census reports it frozen, so its
+/// owner decided after the freeze.
 #[derive(Clone, Debug, Serialize)]
 pub struct CensusDrop {
     pub writer_epoch: std::num::NonZeroU64,
-    pub holds: HoldStatement,
+    pub statement: DropStatement,
 }
 
 /// An expired reservation is still open until its pool fences the slot. Once disposal forgets the pool, only
@@ -240,7 +240,7 @@ impl ControlPlane {
     pub async fn dispose_fence_rebuild_member(
         &self, operator: OperatorActor, rebuild: Uuid, database: DatabaseId, caller_label: Vec<u8>, order: Option<CensusDrop>,
     ) -> Result<(FenceRebuildIdentity, CensusMember)> {
-        if let Some(order) = &order { order.holds.require_dropped(Db(database.uuid()))?; }
+        if let Some(order) = &order { order.statement.require_dropped(Db(database.uuid()))?; }
         let census = self.fence_census();
         let identity = census.identity(rebuild).await?;
         let request = OperatorFenceRequest::Dispose { rebuild, database, caller_label: &caller_label, order: order.as_ref() };
@@ -347,19 +347,19 @@ impl ControlPlane {
     }
 
     /// Drops a member at the writer epoch it is frozen at. The Drop is refused if a resume moved that epoch, and then the
-    /// member is frozen again and its holds are read again.
+    /// member is frozen again and its owner decides again.
     /// The lifecycle receipt key is fixed by the rebuild, database and first issuance, so any control member's retry
     /// replays the same Drop.
     async fn drop_census_member(
         &self, rebuild: Uuid, database: DatabaseId, pool: Pool, order: &CensusDrop, caller_label: &[u8], issued_at_millis: i64,
     ) -> Result<MemberOutcome> {
         let db = Db(database.uuid());
-        let (writer_epoch, holds) = (order.writer_epoch.get(), &order.holds);
+        let (writer_epoch, statement) = (order.writer_epoch.get(), &order.statement);
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
         let caller = CallerScope::Control { principal: principal.clone() };
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone(),
+        match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), statement.clone(),
             // The member is gone for good, and nobody resumes it to deliver a counter. The rebuild must not wait for one.
             true,
         ).await.map_err(Anomaly::from) {

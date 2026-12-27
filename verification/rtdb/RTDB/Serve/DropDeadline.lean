@@ -64,18 +64,17 @@ inductive Operation where
   deriving DecidableEq
 
 inductive Evidence where
-  | targetOnly | read | release | parentEnd | suspension (byOwner : Bool)
+  | targetOnly | family | endedBranch | suspension (byOwner : Bool)
   deriving DecidableEq
 
 def eligible (origin : Custody) (op : Operation) : Evidence → Prop
   | .targetOnly => origin = .standalone
   | .suspension owner => op = .restore ∧ (origin = .standalone ∨ owner = true)
-  | .read => op ≠ .restore
-  | .release => op ≠ .restore ∨ origin = .standalone
-  | .parentEnd => op = .drop
+  | .family | .endedBranch => op = .drop
 
-def population : Evidence → Prop
-  | .read | .release => True
+/-- What speaks for a relative of the target. -/
+def speaksForRelative : Evidence → Prop
+  | .family | .endedBranch => True
   | _ => False
 
 theorem a_target_exemption_cannot_dispose_of_a_managed_descendant
@@ -83,11 +82,12 @@ theorem a_target_exemption_cannot_dispose_of_a_managed_descendant
     ¬ eligible c op .targetOnly := by
   simp [eligible, custody_follows_the_entire_line line]
 
-theorem loss_cannot_spend_a_parent_end (origin : Custody) :
-    ¬ eligible origin .loss .parentEnd := by simp [eligible]
+theorem loss_cannot_spend_a_drop_statement (origin : Custody) :
+    ¬ eligible origin .loss .family ∧ ¬ eligible origin .loss .endedBranch := by simp [eligible]
 
-theorem a_population_requires_a_read_or_release (e : Evidence) :
-    population e ↔ e = .read ∨ e = .release := by cases e <;> simp [population]
+theorem what_covers_a_relative_only_drops {e : Evidence} (speaks : speaksForRelative e) (origin : Custody) :
+    eligible origin .drop e ∧ ¬ eligible origin .restore e := by
+  cases e <;> simp [speaksForRelative, eligible] at speaks ⊢
 
 structure Freeze where
   database : Nat
@@ -103,14 +103,14 @@ inductive Standing where
 
 inductive Rewind where
   | frozen (named : Freeze) (byOwner : Bool)
-  | operator (last : Nat) (release : Bool)
+  | operator (last : Nat)
 
 def mayRestore (origin : Custody) (db : Nat) : Standing → Rewind → Prop
   | .suspended actual ownerBegan relied, .frozen named owner =>
       eligible origin .restore (.suspension owner) ∧ actual.database = db ∧
       named = actual ∧ (owner = true → ownerBegan = true ∧ relied = false)
-  | .serving last, .operator seen release =>
-      eligible origin .restore (if release then .release else .targetOnly) ∧ last = seen
+  | .serving last, .operator seen =>
+      eligible origin .restore .targetOnly ∧ last = seen
   | _, _ => False
 
 theorem a_managed_restore_requires_the_unrelied_owner_freeze {c : Custody}
@@ -122,7 +122,7 @@ theorem a_managed_restore_requires_the_unrelied_owner_freeze {c : Custody}
   | serving last =>
     cases order with
     | frozen => simp [mayRestore] at ok
-    | operator seen release => cases release <;> simp [mayRestore, eligible] at ok
+    | operator seen => simp [mayRestore, eligible] at ok
   | suspended held began relied =>
     cases order with
     | operator => simp [mayRestore] at ok
@@ -133,26 +133,25 @@ theorem a_managed_restore_requires_the_unrelied_owner_freeze {c : Custody}
       obtain ⟨hb, hr⟩ := ok.2.2.2 byOwner
       exact ⟨held, by rw [hb, hr], by rw [ok.2.2.1, byOwner], ok.2.1⟩
 
-theorem standalone_operator_requires_the_exact_commit (db last seen : Nat) (release : Bool) :
-    mayRestore .standalone db (.serving last) (.operator seen release) ↔ last = seen := by
-  cases release <;> simp [mayRestore, eligible]
+theorem standalone_operator_requires_the_exact_commit (db last seen : Nat) :
+    mayRestore .standalone db (.serving last) (.operator seen) ↔ last = seen := by
+  simp [mayRestore, eligible]
 
 /-! A fresh drop: the issuer supplies a statement, the database supplies the
 authenticated predecessor line, current restore, suspension and fork origin.
 Writer epoch, quarantine and counter checks have already succeeded here.
-The truth of an issuer's external clearance remains an explicit premise. -/
-inductive Authority where
-  | noneStands (database position : Nat) (fence : Option Nat)
-  | released (digest : Nat) (fence : Option Nat)
+What the issuer checked before it stated anything remains an explicit premise. -/
+inductive Coverage where
+  | family (statement : Nat) (fence : Option Nat)
   | targetOnly
-  | parentEnd (parent position : Nat)
+  | endedBranch (parent : Nat)
   deriving DecidableEq
 
 structure Statement where
   dropped : Nat
   listed : Nat
   restore : Option Nat
-  decision : Authority
+  coverage : Coverage
 
 structure Head where
   custody : Custody
@@ -163,63 +162,58 @@ structure Head where
   barred : Bool
   parent : Option Nat
 
-def overFence (head : Head) (told read : Option Nat) : Prop :=
-  RTDB.Reclaim.Kernel.dropFence told read head.fence head.barred = true
+def overFence (head : Head) (told : Option Nat) : Prop :=
+  RTDB.Reclaim.Kernel.dropFence told head.fence head.barred = true
 
-def justified (head : Head) : Authority → Prop
+def justified (head : Head) : Coverage → Prop
   | .targetOnly => eligible head.custody .drop .targetOnly
-  | .parentEnd parent _ => head.parent = some parent
-  | .released _ told => overFence head told none
-  | .noneStands db pos told => overFence head told (if db = head.database then some pos else none)
+  | .endedBranch parent => head.parent = some parent
+  | .family _ told => overFence head told
 
 def admits (head : Head) (s : Statement) : Prop :=
   s.dropped = head.database ∧ (s.listed = head.database ∨ s.listed ∈ head.predecessors) ∧
-  s.restore = head.restore ∧ justified head s.decision
+  s.restore = head.restore ∧ justified head s.coverage
 
-/-- Only authority over a register can supply a ruling for the family.
-An end in the parent has to be checked as evidence for one fork instead. -/
-def familyRuling : Authority → Prop
-  | .noneStands .. | .released .. => True
-  | .targetOnly | .parentEnd .. => False
+/-- Only a statement over the whole family settles its branches.
+The end of a branch is checked against the origin of that one fork instead. -/
+def settlesFamily : Coverage → Prop
+  | .family .. => True
+  | .targetOnly | .endedBranch _ => False
 
 theorem admitted_scope {head : Head} {s : Statement} (yes : admits head s) :
     s.dropped = head.database ∧ s.restore = head.restore ∧
     (s.listed = head.database ∨ s.listed ∈ head.predecessors) :=
   ⟨yes.1, yes.2.2.1, yes.2.1⟩
 
-theorem an_end_names_the_origin {head : Head} {s : Statement} {parent pos : Nat}
-    (yes : admits head s) (ended : s.decision = .parentEnd parent pos) :
-    head.parent = some parent ∧ ¬ familyRuling s.decision := by
+theorem an_end_names_the_origin {head : Head} {s : Statement} {parent : Nat}
+    (yes : admits head s) (ended : s.coverage = .endedBranch parent) :
+    head.parent = some parent ∧ ¬ settlesFamily s.coverage := by
   have bound := yes.2.2.2
   rw [ended] at bound ⊢
   exact ⟨bound, fun impossible => impossible⟩
 
 theorem a_target_only_drop_requires_a_standalone_birth {head : Head} {s : Statement}
-    (yes : admits head s) (exempt : s.decision = .targetOnly) :
+    (yes : admits head s) (exempt : s.coverage = .targetOnly) :
     head.custody = .standalone := by
   have bound := yes.2.2.2
   rw [exempt] at bound
   exact bound
 
-theorem a_target_only_order_never_clears_the_family : ¬ familyRuling .targetOnly :=
+theorem a_target_only_order_never_clears_the_family : ¬ settlesFamily .targetOnly :=
   fun impossible => impossible
 
-theorem a_read_of_the_target_reaches_its_fence {head : Head} {s : Statement} {pos cut : Nat}
-    (yes : admits head s) (read : s.decision = .noneStands head.database pos (some cut)) :
-    head.fence = some cut ∧ cut ≤ pos := by
+/-- A family statement that names a fence is admitted only over the suspension that keeps it. -/
+theorem a_family_statement_names_the_fence_that_stands {head : Head} {s : Statement} {digest cut : Nat}
+    (yes : admits head s) (covers : s.coverage = .family digest (some cut)) :
+    head.fence = some cut := by
   have bound := yes.2.2.2
-  rw [read] at bound
+  rw [covers] at bound
   cases h : head.fence with
   | none => simp [justified, overFence, h, RTDB.Reclaim.Kernel.dropFence] at bound
   | some held =>
-      have facts : cut = held ∧ cut ≤ pos := by
+      have same : cut = held := by
         simpa [justified, overFence, h, RTDB.Reclaim.Kernel.dropFence] using bound
-      exact ⟨congrArg some facts.1.symm, facts.2⟩
-
-theorem a_different_register_has_its_own_positions (head : Head) (db pos cut : Nat)
-    (other : db ≠ head.database) :
-    justified head (.noneStands db pos (some cut)) ↔ head.fence = some cut := by
-  cases h : head.fence <;> simp [justified, overFence, other, h, RTDB.Reclaim.Kernel.dropFence] <;> exact Eq.comm
+      exact congrArg some same.symm
 
 structure DropProof where
   replyDeadline : Int

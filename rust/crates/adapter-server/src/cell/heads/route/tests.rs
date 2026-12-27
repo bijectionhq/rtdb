@@ -1541,7 +1541,7 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
 #[tokio::test]
 async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradicts_the_head_signs_nothing() {
     use rtdb_cell_records::records::{
-        DatabaseEnd, DropHolds, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, HoldDecision, HoldStatement,
+        DatabaseEnd, DropBasis, DropOrigin, DropRecord, EndedAccess, EndedAt, EndedDatabase, DropCoverage, DropStatement,
     };
     use rtdb_database::serving::AttachmentAccess;
     use rtdb_trust::capability::{Coverage, LabelCoverage};
@@ -1557,11 +1557,11 @@ async fn a_signed_drop_carries_the_facts_of_its_order_and_a_record_that_contradi
     let db = fixture.create("orders", 81).await;
     let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-    let holds = HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::Released { statement: [3; 32], fence_version: None } };
-    let made_by = EndOrder::on_release(&[3; 32], None, None);
+    let statement = DropStatement { dropped: db, listed: db, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: None } };
+    let made_by = EndOrder::on_statement(&[3; 32], None, None);
     let record = DropRecord {
         unreadable_by_micros: 9_000_000, admitted_at_micros: Some(2_000_000), counters: Default::default(), origin: DropOrigin::default(),
-        holds: DropHolds::Ordered(holds),
+        basis: DropBasis::Ordered(statement),
     };
     let order = serde_json::json!({
         "predecessor": hot.version.0, "database": db, "cut": 0, "over_restore": null,

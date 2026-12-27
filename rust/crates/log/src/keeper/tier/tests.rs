@@ -1231,7 +1231,7 @@ async fn a_second_drop_order_never_changes_the_end_that_the_first_one_made() {
 
     let first = order(cold.version, 1);
     let ended = log.seal_terminal_at(cold.version, end.clone(), first.clone()).await.unwrap().into_head();
-    assert_eq!(shown_order(&ended.annex, &first), Ok(Some(EndOrder::on_release(&[1; 32], None, None))));
+    assert_eq!(shown_order(&ended.annex, &first), Ok(Some(EndOrder::on_statement(&[1; 32], None, None))));
 
     for version in [cold.version, ended.version] {
         assert!(log.seal_terminal_at(version, end.clone(), order(version, 2)).await.is_err());

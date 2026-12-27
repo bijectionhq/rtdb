@@ -8,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let core_protos = [
         "../../proto/rtdb.admission.v1.proto",
+        "../../proto/rtdb.disposal.v1.proto",
         "../../proto/rtdb.error.v1.proto",
         "../../proto/rtdb.session.v1.proto",
         "../../proto/rtdb.gateway.v1.proto",

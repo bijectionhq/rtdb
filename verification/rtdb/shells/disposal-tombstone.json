@@ -5,8 +5,8 @@
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
-        "the stored custody and the order decide the drop route": "(?s)let evidence = match holds \\{\\s*DropHolds::Unbound => DropProof::Unbound \\{\\s*managed: self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.map\\(\\|birth\\| birth\\.value\\.custody == Custody::Managed\\),\\s*\\},\\s*DropHolds::Family \\{ root, statement \\} => \\{\\s*statement\\.require_dropped\\(\\*root\\)\\?;.*?if custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*return Err.*?DropHolds::Ordered\\(statement\\) => \\{\\s*statement\\.require_dropped\\(db\\)\\?;\\s*let custody = self\\.records\\.custody\\(&self\\.cell, db\\)\\.await\\?;\\s*DropProof::Ordered \\{ listed: statement\\.listed, admitted: custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\}\\s*\\}\\s*\\};\\s*let listed = match terminal_step::drop_route\\(evidence\\) \\{\\s*DropRoute::Refuse => return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,.*?DropRoute::Unbound => return Ok\\(\\(\\)\\),\\s*DropRoute::Trace\\(listed\\) => listed,",
-        "a drop is admitted only for the database that its owner listed or what continues it": "(?s)self\\.require_listed\\(db, &record\\.holds\\)\\.await\\?;\\s*self\\.retain_completed_resume\\(db, &current\\)\\.await\\?;.*?let \\(mut at, mut line\\) = \\(db, std::collections::BTreeSet::from\\(\\[db\\]\\)\\);\\s*while at != listed \\{\\s*let signed = self\\.heads\\.signed_predecessor\\(at\\)\\.await\\?\\.map\\(\\|lost\\| \\(lost, line\\.insert\\(lost\\)\\)\\);\\s*at = terminal_step::next_link\\(signed\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,"
+        "the stored custody and the order decide the drop route": "(?s)let evidence = match basis \\{\\s*DropBasis::Unbound => DropProof::Unbound \\{\\s*managed: self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.map\\(\\|birth\\| birth\\.value\\.custody == Custody::Managed\\),\\s*\\},\\s*DropBasis::Family \\{ root, statement \\} => \\{\\s*statement\\.require_dropped\\(\\*root\\)\\?;.*?if custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*return Err.*?DropBasis::Ordered\\(statement\\) => \\{\\s*statement\\.require_dropped\\(db\\)\\?;\\s*let custody = self\\.records\\.custody\\(&self\\.cell, db\\)\\.await\\?;\\s*DropProof::Ordered \\{ listed: statement\\.listed, admitted: custody\\.admits\\(Operation::Drop, statement\\.evidence\\(\\)\\) \\}\\s*\\}\\s*\\};\\s*let listed = match terminal_step::drop_route\\(evidence\\) \\{\\s*DropRoute::Refuse => return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,.*?DropRoute::Unbound => return Ok\\(\\(\\)\\),\\s*DropRoute::Trace\\(listed\\) => listed,",
+        "a drop is admitted only for the database that its owner listed or what continues it": "(?s)self\\.require_listed\\(db, &record\\.basis\\)\\.await\\?;\\s*self\\.retain_completed_resume\\(db, &current\\)\\.await\\?;.*?let \\(mut at, mut line\\) = \\(db, std::collections::BTreeSet::from\\(\\[db\\]\\)\\);\\s*while at != listed \\{\\s*let signed = self\\.heads\\.signed_predecessor\\(at\\)\\.await\\?\\.map\\(\\|lost\\| \\(lost, line\\.insert\\(lost\\)\\)\\);\\s*at = terminal_step::next_link\\(signed\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_cell_records::errors::DROP_STATEMENT,"
       }
     },
     {
@@ -218,7 +218,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "the hold decision of an order is judged only by the verified step, against RTDB's own record of the origin": "let Ok\\(parent\\) = lineage::forked_from\\(store, database\\)\\.await else \\{ return LaterHolds::Possible \\};\\s*let original = match \\(ended, parent\\) \\{\\s*\\(None, Some\\(parent\\)\\) => dropped_original\\(store, parent, drops\\)\\.await,\\s*_ => None,\\s*\\};\\s*later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: parent\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*writer_epoch,\\s*ruling,\\s*original,\\s*listed: match listed \\{\\s*Some\\(listed\\) => lineage::continues\\(store, database, Uuid::from_u128\\(listed\\)\\)\\.await\\.unwrap_or\\(false\\),\\s*None => false,\\s*\\},\\s*\\}\\)[\\s\\S]*?let RuledDrop \\{ ruling, writer_epoch, fence \\} = drops\\.of\\(parent\\)\\.await\\?;\\s*Some\\(DroppedOriginal \\{\\s*database: parent\\.as_u128\\(\\),\\s*founder: Some\\(lineage_secrets::lineage_of\\(store, parent\\)\\.await\\.ok\\(\\)\\?\\.as_u128\\(\\)\\),\\s*parent: lineage::forked_from\\(store, parent\\)\\.await\\.ok\\(\\)\\?\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ruling, writer_epoch, fence,\\s*\\}\\)[\\s\\S]*?later_holds\\(store, inquiry\\.ended\\.db\\(\\), \\*listed, \\*ended, \\*writer_epoch, \\*ruling, inquiry\\.dropped\\)\\.await[\\s\\S]*?let Some\\(\\(decision, later_holds\\)\\) = ordered_holds\\(store, inquiry\\)\\.await else \\{ return Ok\\(self\\.waits\\(UnreadWait::HoldDecision\\)\\) \\};\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::LaterHold\\)\\); \\}",
+        "the statement of an order is judged only by the verified step, against RTDB's own record of the origin": "let Ok\\(parent\\) = lineage::forked_from\\(store, database\\)\\.await else \\{ return LaterHolds::Possible \\};\\s*let original = match \\(ended, parent\\) \\{\\s*\\(None, Some\\(parent\\)\\) => dropped_original\\(store, parent, drops\\)\\.await,\\s*_ => None,\\s*\\};\\s*later_holds_step\\(&HoldOrigin \\{\\s*database: database\\.as_u128\\(\\),\\s*founder: lineage_secrets::lineage_of\\(store, database\\)\\.await\\.ok\\(\\)\\.map\\(\\|founder\\| founder\\.as_u128\\(\\)\\),\\s*parent: parent\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ended,\\s*writer_epoch,\\s*ruling,\\s*original,\\s*listed: match listed \\{\\s*Some\\(listed\\) => lineage::continues\\(store, database, Uuid::from_u128\\(listed\\)\\)\\.await\\.unwrap_or\\(false\\),\\s*None => false,\\s*\\},\\s*\\}\\)[\\s\\S]*?let RuledDrop \\{ ruling, writer_epoch, fence \\} = drops\\.of\\(parent\\)\\.await\\?;\\s*Some\\(DroppedOriginal \\{\\s*database: parent\\.as_u128\\(\\),\\s*founder: Some\\(lineage_secrets::lineage_of\\(store, parent\\)\\.await\\.ok\\(\\)\\?\\.as_u128\\(\\)\\),\\s*parent: lineage::forked_from\\(store, parent\\)\\.await\\.ok\\(\\)\\?\\.map\\(\\|parent\\| parent\\.as_u128\\(\\)\\),\\s*ruling, writer_epoch, fence,\\s*\\}\\)[\\s\\S]*?later_holds\\(store, inquiry\\.ended\\.db\\(\\), \\*listed, \\*ended, \\*writer_epoch, \\*ruling, inquiry\\.dropped\\)\\.await[\\s\\S]*?let Some\\(\\(decision, later_holds\\)\\) = ordered_holds\\(store, inquiry\\)\\.await else \\{ return Ok\\(self\\.waits\\(UnreadWait::Statement\\)\\) \\};\\s*if later_holds == LaterHolds::Possible \\{ return Ok\\(self\\.waits\\(UnreadWait::LaterHold\\)\\); \\}",
         "a last segment that opens keeps the database, with or without a reader": "\\(Asked::LastSegment, false\\)[\\s\\S]*?let wait = match accounting \\{\\s*Ok\\(Accounting::Whole\\(history\\)\\) if history\\.last_segment_opens\\(\\) => UnreadWait::LastSegment,"
       }
     },
@@ -243,7 +243,7 @@
         "rust/crates/cell-records/src/records/drop.rs"
       ],
       "require": {
-        "a hold decision that names another database than its order drops is refused": "statement\\.require_dropped\\(database\\)\\?;\\s*Ok\\(Self::Ordered\\(statement\\)\\)"
+        "a statement that names another database than its order drops is refused": "statement\\.require_dropped\\(database\\)\\?;\\s*Ok\\(Self::Ordered\\(statement\\)\\)"
       }
     },
     {
@@ -252,7 +252,7 @@
       ],
       "require": {
         "the end of a branch drops only the database that ends its line": "let Some\\(database\\) = statement\\.required_parent\\(\\)[\\s\\S]*?while\\s+let\\s+Some\\(lost\\)\\s+=\\s+born\\.succeeds\\s+\\&\\&\\s+line\\.insert\\(lost\\)\\s+\\{\\s+let\\s+Some\\(continued\\)\\s+=\\s+self\\.records\\.named\\(\\&self\\.cell,\\s+lost\\)\\.await\\?\\s+else\\s+\\{\\s+break\\s+\\};\\s+born\\s+=\\s+continued\\.value;\\s+\\}\\s+if\\s+born\\.fork_source\\.is_none_or\\(\\|source\\|\\s+source\\.parent\\s+!=\\s+database\\)\\s+\\{",
-        "a scoped drop checks its hold decision before it opens a recorded plan": "let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, database\\)\\?;[\\s\\S]*?let original ="
+        "a scoped drop checks its statement before it opens a recorded plan": "let basis = rtdb_cell_records::records::DropBasis::ordered\\(statement, database\\)\\?;[\\s\\S]*?let original ="
       }
     },
     {
@@ -260,7 +260,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "an operator drop checks its hold decision against the bound database": "let Some\\(\\(pool, db\\)\\) = records\\.drop_target\\(&self\\.control\\.cell, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
+        "an operator drop checks its statement against the bound database": "let Some\\(\\(pool, db\\)\\) = records\\.drop_target\\(&self\\.control\\.cell, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let basis = rtdb_cell_records::records::DropBasis::ordered\\(statement, db\\)\\?;"
       }
     },
     {
@@ -268,7 +268,7 @@
         "rust/crates/cell/src/control/fence_recovery.rs"
       ],
       "require": {
-        "a census disposal checks its hold decision before it records the disposal": "holds\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?self\\.admit_fence_operator\\([\\s\\S]*?census\\.begin_disposal\\("
+        "a census disposal checks its statement before it records the disposal": "order\\.statement\\.require_dropped\\(Db\\(database\\.uuid\\(\\)\\)\\)\\?;[\\s\\S]*?self\\.admit_fence_operator\\([\\s\\S]*?census\\.begin_disposal\\("
       }
     },
     {
@@ -276,7 +276,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "an admin delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*if request\\.cascade_forks \\{\\s*self\\.desk\\.require_family_here\\(&self\\.pool, db\\)\\.await\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*\\}\\s*let lo_micros"
+        "an admin delete checks its statement against the named database": "let basis = DropBasis::ordered\\(statement, db\\)\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*if request\\.cascade_forks \\{\\s*self\\.desk\\.require_family_here\\(&self\\.pool, db\\)\\.await\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*\\}\\s*let lo_micros"
       }
     },
     {
@@ -284,8 +284,8 @@
         "rust/crates/cell/src/disposal.rs"
       ],
       "require": {
-        "a branch is told the hold decision that its original was really dropped under": "HoldDecision::NoneStands \\{ database, position, \\.\\. \\} => Some\\(HoldRuling::NoneStands \\{ ledger: database\\.0\\.as_u128\\(\\), position \\}\\),[\\s\\S]*?HoldDecision::ParentEnd \\{ \\.\\. \\} \\| HoldDecision::TargetOnly => None,[\\s\\S]*?let OrderedHolds::Clear \\{ ruling: Some\\(ruling\\), writer_epoch, listed, \\.\\. \\} = ordered_holds\\(dropped, stored, selected\\) else \\{ return None \\};\\s*(?://[^\\n]*\\n\\s*)*if listed != Some\\(dropped\\.0\\.as_u128\\(\\)\\) \\{ return None; \\}\\s*Some\\(RuledDrop \\{ ruling, writer_epoch, fence: stored\\?\\.holds\\.fence_told\\(\\)\\.and_then\\(\\|told\\| told\\.fence\\)\\.map\\(\\|at\\| at\\.0\\) \\}\\)[\\s\\S]*?let DropEvidence::Named \\{ record, \\.\\. \\} = selected else \\{ return Ok\\(None\\) \\};\\s*let stored = self\\.records\\.dropped\\(self\\.pool, db\\)\\.await\\?;\\s*Ok\\(ruled_drop\\(db, stored\\.as_ref\\(\\), &SelectedOrder::Record\\(record\\)\\)\\)[\\s\\S]*?let dropped = PoolDrops \\{ log: &self\\.log, records: records\\.clone\\(\\), pool: &self\\.pool \\};",
-        "only a stored order that decided over a list of holds clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropHolds::Unbound \\| DropHolds::Family \\{ \\.\\. \\} => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| !statement\\.evidence\\(\\)\\.covers_family_member\\(\\) => OrderedHolds::Unknown,\\s*DropHolds::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{\\s*decision, listed: Some\\(statement\\.listed\\.0\\.as_u128\\(\\)\\), ended: ended_branch\\(statement\\),\\s*writer_epoch: stored\\.origin\\.scope_epoch, ruling: ruling\\(statement\\),\\s*\\},[\\s\\S]*?HoldDecision::ParentEnd \\{ database, \\.\\. \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: database\\.0\\.as_u128\\(\\) \\}\\),"
+        "a branch is told the statement that its original was really dropped under": "DropCoverage::Family \\{ statement, \\.\\. \\} => \\{\\s*let mut halves = \\[\\[0_u8; 16\\]; 2\\];\\s*for \\(half, byte\\) in halves\\.iter_mut\\(\\)\\.flatten\\(\\)\\.zip\\(statement\\) \\{ \\*half = byte; \\}\\s*let \\[high, low\\] = halves\\.map\\(u128::from_be_bytes\\);\\s*Some\\(StatementDigest \\{ high, low \\}\\)\\s*\\}[\\s\\S]*?DropCoverage::EndedBranch \\{ \\.\\. \\} \\| DropCoverage::TargetOnly => None,[\\s\\S]*?let OrderedHolds::Clear \\{ ruling: Some\\(ruling\\), writer_epoch, listed, \\.\\. \\} = ordered_holds\\(dropped, stored, selected\\) else \\{ return None \\};\\s*(?://[^\\n]*\\n\\s*)*if listed != Some\\(dropped\\.0\\.as_u128\\(\\)\\) \\{ return None; \\}\\s*Some\\(RuledDrop \\{ ruling, writer_epoch, fence: stored\\?\\.basis\\.fence_told\\(\\)\\.and_then\\(\\|told\\| told\\.fence\\)\\.map\\(\\|at\\| at\\.0\\) \\}\\)[\\s\\S]*?let DropEvidence::Named \\{ record, \\.\\. \\} = selected else \\{ return Ok\\(None\\) \\};\\s*let stored = self\\.records\\.dropped\\(self\\.pool, db\\)\\.await\\?;\\s*Ok\\(ruled_drop\\(db, stored\\.as_ref\\(\\), &SelectedOrder::Record\\(record\\)\\)\\)[\\s\\S]*?let dropped = PoolDrops \\{ log: &self\\.log, records: records\\.clone\\(\\), pool: &self\\.pool \\};",
+        "only a stored order whose statement covers its family clears an unread range": "SelectedOrder::Record\\(record\\) => record == \\*stored,\\s*SelectedOrder::Unnamed \\| SelectedOrder::Discard => false,[\\s\\S]*?DropBasis::Unbound \\| DropBasis::Family \\{ \\.\\. \\} => OrderedHolds::Unknown,\\s*DropBasis::Ordered\\(statement\\) if statement\\.dropped != dropped \\|\\| !statement\\.evidence\\(\\)\\.covers_family_member\\(\\) => OrderedHolds::Unknown,\\s*DropBasis::Ordered\\(statement\\) => match serde_json::to_string\\(statement\\) \\{\\s*Ok\\(decision\\) => OrderedHolds::Clear \\{\\s*decision, listed: Some\\(statement\\.listed\\.0\\.as_u128\\(\\)\\), ended: ended_branch\\(statement\\),\\s*writer_epoch: stored\\.origin\\.scope_epoch, ruling: ruling\\(statement\\),\\s*\\},[\\s\\S]*?DropCoverage::EndedBranch \\{ parent \\} =>\\s*Some\\(EndedBranch \\{ branch: statement\\.dropped\\.0\\.as_u128\\(\\), original: parent\\.0\\.as_u128\\(\\) \\}\\),"
       }
     },
     {
@@ -344,7 +344,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\.map_err\\(before\\)\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.reads\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),"
+        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, statement\\.dropped\\)\\.await\\.map_err\\(before\\)\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.reads\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),"
       }
     },
     {

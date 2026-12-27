@@ -15,13 +15,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::disposal_step::covers_region": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::covers_member": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::is_restore": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::is_drop": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::admits": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::target_read": "rust/crates/history/src/disposal_step.rs",
-    "proof::disposal_step::read_reaches": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::is_current_fence": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::answers_fence": "rust/crates/history/src/disposal_step.rs",
     "proof::disposal_step::has_required_parent": "rust/crates/history/src/disposal_step.rs",
@@ -34,36 +31,19 @@
     "proof::domain_w29_step::failure_marker": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::is_settled_history": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
     "proof::domain_w29_step::judges_rate": "rust/crates/maintenance/src/jobs/domain/domain_w29_step.rs",
-    "proof::laws::a_region_covers_its_members": "verification/verus/w29_c04_steps/laws.rs",
+    "proof::laws::what_covers_a_relative_only_drops": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::only_its_owner_rewinds_a_managed_database": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::custody_only_takes_away": "verification/verus/w29_c04_steps/laws.rs",
     "proof::laws::an_order_answers_one_fence": "verification/verus/w29_c04_steps/laws.rs"
   },
   "controls": {
-    "w29_c04_disposal_covers_region": {
-      "defect": "Lets a target exemption speak for a region.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Evidence::TargetOnly | Evidence::ParentEnd | Evidence::Suspension { .. } => false,\n",
-          "replace": "        Evidence::ParentEnd | Evidence::Suspension { .. } => false,\n        Evidence::TargetOnly => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "covers_region",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w29_c04_disposal_covers_member": {
       "defect": "Refuses the end of a fork that its parent recorded.",
       "mutate": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Evidence::ParentEnd => true,\n",
-          "replace": "        Evidence::ParentEnd => false,\n"
+          "find": "        Evidence::Family | Evidence::EndedBranch => true,\n",
+          "replace": "        Evidence::Family => true,\n        Evidence::EndedBranch => false,\n"
         }
       ],
       "expect": [
@@ -109,52 +89,18 @@
       ]
     },
     "w29_c04_disposal_admits": {
-      "defect": "Lets a release to dispose of data authorize a managed rewind.",
+      "defect": "Lets a statement about the end of data authorize a rewind.",
       "mutate": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Evidence::Release => !is_restore(operation) || standalone,\n",
-          "replace": "        Evidence::Release => true,\n"
+          "find": "        Evidence::Family | Evidence::EndedBranch => is_drop(operation),\n",
+          "replace": "        Evidence::Family | Evidence::EndedBranch => true,\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
           "function": "admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_target_read": {
-      "defect": "Compares the read of another database with the fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "    if of_target { Some(position) } else { None }\n",
-          "replace": "    Some(position)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "target_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c04_disposal_read_reaches": {
-      "defect": "Takes a read that stopped before the fence.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(read) => at <= read,\n        None => true,\n    }\n}\n\n/// The fence that",
-          "replace": "        Some(_) => true,\n        None => true,\n    }\n}\n\n/// The fence that"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/disposal_step.rs",
-          "function": "read_reaches",
           "category": "postcondition not satisfied"
         }
       ]
@@ -181,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/disposal_step.rs",
-          "find": "        Some(at) => is_current_fence(at, head) && read_reaches(read, at),\n        None => false,\n",
-          "replace": "        Some(at) => is_current_fence(at, head) && read_reaches(read, at),\n        None => true,\n"
+          "find": "        Some(at) => is_current_fence(at, head),\n        None => false,\n",
+          "replace": "        Some(at) => is_current_fence(at, head),\n        None => true,\n"
         }
       ],
       "expect": [

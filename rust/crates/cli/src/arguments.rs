@@ -53,24 +53,24 @@ A node places segments on the keepers that advertise themselves under hint/<cell
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
 OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
-An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds,\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, statement,\n\
 holds_read_after_quarantine, owed_counters_abandoned), fork\n\
 (tier, window_secs), restore (statement, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
 read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\
-drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
-holds. Then send drop with writer_epoch, the epoch in the suspension receipt, and holds, what the owner of the holds\n\
-decided. The holds object names dropped, listed, restore (the hidden restore digest or null), and decision.\n\
-Only use target_only for a database that no hold can cover. A parent_end names the parent and its read position.\n\
-A none_stands or released decision carries fence_version, the fence version in the same receipt, or null for a\n\
-quarantined database. lost_keepers (keepers, terminated, statement, confirmed, as in declare_loss) is needed only when a restore\n\
+drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then decide\n\
+whether anything obliges you to keep the data. Then send drop with writer_epoch, the epoch in the suspension receipt, and\n\
+statement, which names dropped, listed, restore (the hidden restore digest or null), and coverage. A family coverage carries\n\
+statement, 32 bytes that name your own record of the decision, and fence_version, the fence version in the same receipt, or\n\
+null for a quarantined database. An ended_branch names the parent that recorded its end. target_only covers this database\n\
+alone, and only a standalone one takes it. lost_keepers (keepers, terminated, statement, confirmed, as in declare_loss) is needed only when a restore\n\
 hides the database and the keepers of its segment are gone. RTDB refuses a drop without an epoch, and one whose epoch or fence is another because the database was\n\
-resumed: suspend it and look at the holds again. It cannot check that no hold was placed between the look and the suspension, so never look\n\
+resumed: suspend it and decide again. It cannot check that you decided after the suspension, so never decide\n\
 first. A quarantined database cannot be suspended, and its drop needs these steps instead: send read_quarantine (name), which\n\
-answers the writer_epoch to name and the digest of the quarantine. Then look at the legal holds in the custody ledger. Then send\n\
-drop with that writer_epoch and with holds_read_after_quarantine, the digest. By that you state that you read the holds after\n\
-the quarantine, which RTDB cannot check. A hold committed just before it is missing from an earlier look. A drop without the\n\
+answers the writer_epoch to name and the digest of the quarantine. Then decide. Then send\n\
+drop with that writer_epoch and with holds_read_after_quarantine, the digest. By that you state that you decided after\n\
+the quarantine, which RTDB cannot check. An earlier look can miss what was committed just before it. A drop without the\n\
 digest is refused, and so is one that names a digest for a database that is not quarantined.\n\
 A drop is refused while the database owes owner counters. Send owed_counters_abandoned: true to give\n\
 them up.\n\

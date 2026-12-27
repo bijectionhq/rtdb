@@ -9,7 +9,7 @@ import "data/evidence.proto";
 import "data/fences_and_generations.proto";
 import "data/refusal.proto";
 import "data/types.proto";
-import "rtdb.admission.v1.proto";
+import "rtdb.disposal.v1.proto";
 
 // Control alone serves these calls under mutually authenticated operator TLS.
 service Operator {
@@ -443,19 +443,19 @@ message FenceCensusMember {
   FenceDisposalReceipt disposal = 6;
   // True once a disposal bound its caller label but has not settled; a retry with the same label completes it.
   bool disposal_pending = 7;
-  // Present while the member is suspended and waits for the decision of the owner of its legal holds. No other member
-  // waits for it. It stays suspended as long as a hold stands, and drops with the call that carries the decision.
+  // Present while the member is suspended and waits for its owner's statement. No other member waits for it. It drops with
+  // the call that carries the statement.
   FrozenFenceMember frozen = 8;
 }
 
 message FrozenFenceMember {
-  // The epoch that the suspension names. The hold decision names it, and so does the Drop.
+  // The epoch that the suspension names. The Drop names it too.
   uint64 writer_epoch = 1;
   int64 frozen_at_millis = 2;
   // 3 held a log position.
   reserved 3;
   reserved "fence_position";
-  // The version of the suspension's fence. A hold decision that was read from a list of holds carries it.
+  // The version of the suspension's fence. A statement that covers the family carries it.
   uint64 fence_version = 4;
 }
 
@@ -515,9 +515,9 @@ message FenceMemberEnd {
 }
 
 // DisposeFenceRebuildMember, served only on the same-cell operator listener: disposes one member of a frozen census.
-// It takes two calls for a routed, unrouted or since-born member. The one without holds suspends the member as it is and
-// answers it frozen. Then the owner of the legal holds looks at them, and the one with holds drops the member at the frozen
-// epoch. If a resume moved that epoch, the Drop is refused, and both calls are made again. A member that keeps a hold stays
+// It takes two calls for a routed, unrouted or since-born member. The one without a statement suspends the member as it
+// is and answers it frozen. Then its owner decides, and the one with the statement drops the member at the frozen epoch. If a
+// resume moved that epoch, the Drop is refused, and both calls are made again. A member that its owner keeps stays
 // suspended until somebody resumes it. An ended one records ALREADY_ENDED;
 // a retired reservation records RETIRED_UNBORN; an unborn member whose birth has not settled is refused
 // rtdb/fence-census-unsettled. The first receipt is durable and retained with the census for the life of the Cell.
@@ -529,9 +529,9 @@ message DisposeFenceRebuildMemberRequest {
   // Opaque caller label, 1 to 256 bytes, echoed by the receipt.
   bytes caller_label = 3;
   // Absent in the call that freezes the member. That call stops its writer, so never make it for a database that shall
-  // go on serving. The Drop records it, and a retry keeps the decision the first one recorded.
-  rtdb.admission.v1.HoldDecision holds = 4;
-  // The epoch of `frozen` in the member's answer. It comes with holds, and never without.
+  // go on serving. The Drop records it, and a retry keeps the statement the first one recorded.
+  rtdb.disposal.v1.DropStatement statement = 4;
+  // The epoch of `frozen` in the member's answer. It comes with a statement, and never without.
   uint64 frozen_writer_epoch = 5;
 }
 

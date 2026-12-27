@@ -295,10 +295,10 @@
 -- A rebuild that stands open for longer than one call can take is an incident that names its identity, and again after each such time.
 -- The census and its receipts are readable by rebuild identity at any time after the binding, in ascending database order, and the read changes nothing.
 -- A member of a frozen census is disposed once: the first disposal binds its caller label, and every retry with that label replays the same lifecycle Drop receipt key, fixed by the rebuild, the database and the issuance time of the order.
--- A routed or unrouted member, or an unborn member observed born, is disposed in two calls in the pool that routes it. The first suspends the head as it is then, and the census reports the member frozen with the suspended epoch. The holds are read after that.
--- The second carries the hold decision and that epoch, and drops the member at it. A decision that names no freeze, or another one, orders nothing.
--- A resume in between moves the epoch: the Drop is refused, and the member is frozen and its holds are read again. Then the Drop is a new order.
--- A frozen member waits for its decision alone. Every other member is disposed meanwhile.
+-- A routed or unrouted member, or an unborn member observed born, is disposed in two calls in the pool that routes it. The first suspends the head as it is then, and the census reports the member frozen with the suspended epoch. Its owner decides after that.
+-- The second carries the statement of its owner and that epoch, and drops the member at it. A statement that names no freeze, or another one, orders nothing.
+-- A resume in between moves the epoch: the Drop is refused, and the member is frozen and its owner decides again. Then the Drop is a new order.
+-- A frozen member waits for its statement alone. Every other member is disposed meanwhile.
 -- An ended member records already-ended, and only its head says that it ended: a member whose Drop is refused as gone while its head is live is refused unsettled.
 -- Its receipt also says how it had ended, as its head states it: a drop, a terminal seal, a split, or a loss with its successor. The kind is absent where the head does not say, and absent is no proof of a drop.
 -- A reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
@@ -1560,7 +1560,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it or a fence rebuild relies on it.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
--- The owner of the holds decides whether a named or census database may be dropped.
+-- The owner of a named or census database states that it may be dropped, and what that covers. RTDB asks for no reason: the statement names the owner's own record by an opaque digest.
+-- A statement covers the family of the database, or the database alone, which only a standalone one takes, or one branch whose end its parent recorded.
 -- Each order carries exactly one authority: a complete register read at a position, a signed release digest, a target-only exemption or the end of a fork recorded by its parent.
 -- Target-only authority requires a standalone birth. It cannot clear an unreadable range or settle a relative.
 -- A loss decision is judged against the lost birth and the exact database, successor and surviving version.
@@ -1594,32 +1595,32 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A Gone that names a scope leads to an end in one step while the head stays as it is: the receipt of the suspension, the serving writer, or the refusal of a quarantined writer. The named epoch is always a later one. The end of a database is told for every epoch.
 -- While a suspension stands or its resume is under way, only the suspended epoch reads the receipt. Another epoch that no resume retired is refused Suspended.
 -- An erase under a suspension writes with an epoch of its own and ends no suspension. That epoch and every other later than the suspended one is refused Suspended with the scope and the fence that stand.
--- An order without a hold decision is refused before it reads or changes the database: the scoped Drop, DeleteDatabase, the operator's drop and the disposal of a fence rebuild member.
--- An order also names the writer epoch that was suspended before the holds were read, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
+-- An order without a statement is refused before it reads or changes the database: the scoped Drop, DeleteDatabase, the operator's drop and the disposal of a fence rebuild member.
+-- An order also names the writer epoch that was suspended before its owner decided, and one without it is refused in the same places. The drop is refused unless the epoch is the one that the suspension names. Only a quarantined head, and one without a version left for a park, may be named by its own epoch: nothing can suspend them.
 -- That refusal is WriterEpochStale with the suspended scope, or the head's scope if nothing suspends it.
 -- A quarantine requires evidence that covers the unreadable head. An owner that cannot establish clearance orders no Drop.
 -- Only an operator's order ends a quarantined head. It names the digest of the quarantine that stands, which ReadQuarantine answers from the head, and any other order for that head is refused.
 -- An order that names a quarantine where none stands is refused too. An order over a head that ended is a repetition, whatever it names.
--- The digest shows that the order was written after the quarantine. That the holds were read after it is a premise that RTDB does not check.
--- A head without a version left for a park, and one that lost an erase entry, take an order without a fence. That no hold followed the read is a premise there.
+-- The digest shows that the order was written after the quarantine. That its owner decided after it is a premise that RTDB does not check.
+-- A head without a version left for a park, and one that lost an erase entry, take an order without a fence. That nothing obliged the owner after it decided is a premise there.
 -- A read of the head that names no writer epoch is served while a suspension stands, unless it needs the writer's own view. A quorum confirms the parked head, the answer holds every commit up to the fence, and its cut is a version.
 -- The caller of such a read is admitted as for a serving database, and the read is refused once the suspension is lifted.
--- A retry may carry a later hold decision and keeps the one the first order recorded.
--- The decision also names the database that the owner's own records list. The drop is refused unless the dropped database is that one or continues it. A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing.
+-- A retry may carry a later statement and keeps the one the first order recorded.
+-- The statement also names the database that the owner's own records list. The drop is refused unless the dropped database is that one or continues it. A database continues another one only if the signed birth of each successor, from the last back to the listed one, says that it succeeds the declared loss of the one before it. A birth that cannot be read shows nothing.
 -- An order that names the end of a branch must name the dropped database and the parent in its birth record. After disposal forgot that record, only the database is compared.
 -- The successor of a declared loss continues the lost branch, so its order names the successor and the parent of the first database of its line.
--- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a hold decision.
--- The drop record binds the caller label, the decoded writer epoch and the hold decision of its order.
+-- RTDB ends a database that no name serves without an order, and its drop record says unbound instead of a statement.
+-- The drop record binds the caller label, the decoded writer epoch and the statement of its order.
 -- It also keeps the keepers' witnessed time at which the drop was admitted at the earliest. A record from before that has none, and nobody calculates it from the deadline.
 -- The head shows the order that made the End of an ordered drop, in the write that ends the database. The register refuses an End that names another order than the record it selects, or that omits it, and it refuses every later write to an ended head. So an End names exactly the order that made it, and a second order for the same database does not change it.
--- The order is a digest that tells nothing by itself. For an order that stands on a signed release of the legal holds it is computed from that release, the restore over which it was given and the quarantine that the order named. For every other order it is a digest of the whole kept record. Nobody without the release learns from it whether holds stood.
+-- The order is a digest that tells nothing by itself. For a statement that covers the family it is computed from the digest of that statement, the restore over which it was made and the quarantine that the order named. For every other order it is a digest of the whole kept record. Whoever has the digest of the statement can tell that the End was made on it, and nobody else learns anything from it.
 -- Cell/DatabaseEnd states the same digest, and rtdb head-look prints it. An End of an ordered drop that shows no order is not signed.
 -- What is kept of a disposed database says that time, and whether its drop was ordered or RTDB ended a database that no name served.
 -- DeleteDatabase returns an ErasureProof containing the encoded Dropped reply and that same reply's recorded unreadability deadline.
--- DeleteDatabase with cascade_forks ends the database and every database that descends from it, under the one hold decision of its order.
--- The End of the root selects a drop record that says so, in one write. So the whole tree is decided or nothing is, and a repeat finds the same decision.
+-- DeleteDatabase with cascade_forks ends the database and every database that descends from it, under the one statement of its order.
+-- The End of the root selects a drop record that says so, in one write. So the whole tree is decided or nothing is, and a repeat finds the same statement.
 -- The order is refused before that write while the pool of the root cannot answer for some member of the tree. Nothing has ended then.
--- Each descendant is dropped after its parent, under a record that names the root and its decision. A dropped database admits no fork, so no fork is missed.
+-- Each descendant is dropped after its parent, under a record that names the root and its statement. A dropped database admits no fork, so no fork is missed.
 -- The call answers only when every descendant has ended. If it stops before, its repeat goes on, and otherwise the due disposal of the root does, which waits for every fork of it anyway.
 -- An order for the tree of a root that was already dropped alone is refused, and so nobody widens a drop afterwards.
 -- The unpaid counters of a descendant are given up with it. A quarantined descendant, and one that another pool took over after the decision, keep the call and the disposal of the root waiting.

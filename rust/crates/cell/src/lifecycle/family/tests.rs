@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use async_trait::async_trait;
 use rtdb_cell_records::{
-    records::{DropCounters, DropHolds, DropOrigin, HoldDecision, HoldStatement},
+    records::{DropCounters, DropBasis, DropOrigin, DropCoverage, DropStatement},
     standing::Standing,
 };
 use rtdb_store::register::RegisterStore;
@@ -66,7 +66,7 @@ fn root_drop(cascade_forks: bool) -> DropRecord {
     DropRecord {
         admitted_at_micros: Some(1), unreadable_by_micros: 90, counters: DropCounters::ordered(false),
         origin: DropOrigin { caller_label: b"owner".to_vec(), scope_epoch: Some(3), cascade_forks, ..DropOrigin::default() },
-        holds: DropHolds::Ordered(HoldStatement { dropped: db(1), listed: db(1), restore: None, decision: HoldDecision::TargetOnly }),
+        basis: DropBasis::Ordered(DropStatement { dropped: db(1), listed: db(1), restore: None, coverage: DropCoverage::TargetOnly }),
     }
 }
 

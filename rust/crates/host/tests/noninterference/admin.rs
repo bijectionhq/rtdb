@@ -120,10 +120,10 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
         let create = proto::CreateDatabaseRequest { name: TENANT.into(), statement: vec![0x5a; 32], ..Default::default() };
-        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), holds: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
+        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
         let denied_create = client.create_database(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_database(authenticated(READER, delete.clone())).await.unwrap_err();
-        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), holds: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
+        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false, cascade_forks: false };
         let missing_erase = client.delete_database(authenticated(OWNER, write_only)).await.unwrap_err();
         assert_eq!(denied_create.code(), tonic::Code::PermissionDenied);
         assert_eq!(denied_delete.code(), tonic::Code::PermissionDenied);

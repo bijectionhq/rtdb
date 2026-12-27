@@ -87,7 +87,7 @@ pub(super) fn of_end(recorded: Option<u64>, end: u64) -> bool {
 }
 
 /// Whether the stored incident is the one that this pass would write: it covers the same range for the same relatives, under
-/// the same hold decision and the same closed mark.
+/// the same statement and the same closed mark.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!covers || !decision || !mark)))]
 pub(super) fn incident_stands(covers: bool, decision: bool, mark: bool) -> bool {
     covers && decision && mark

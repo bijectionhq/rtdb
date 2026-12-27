@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
-pub(super) enum Holds {
+pub(super) enum Basis {
     Ordered(Statement),
     /// The order names the root of the family and not this database.
     Family {},
@@ -27,48 +27,47 @@ pub(super) enum Scope {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub(super) struct Statement {
     pub(super) restore: Option<[u8; 32]>,
-    pub(super) decision: Decision,
+    pub(super) coverage: Coverage,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
-pub(super) enum Decision {
-    NoneStands {},
-    Released { statement: [u8; 32] },
+pub(super) enum Coverage {
+    Family { statement: [u8; 32] },
     TargetOnly,
-    ParentEnd {},
+    EndedBranch {},
 }
 
 pub(super) enum Source {
     Unordered,
     Recorded,
-    Release { statement: [u8; 32], restore: Option<[u8; 32]>, quarantine: Option<[u8; 32]> },
+    Statement { statement: [u8; 32], restore: Option<[u8; 32]>, quarantine: Option<[u8; 32]> },
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match holds {
-        Holds::Unbound | Holds::Family {} => Source::Unordered,
-        Holds::Ordered(order) => match order.decision {
-            Decision::Released { statement } => Source::Release {
+    out == match basis {
+        Basis::Unbound | Basis::Family {} => Source::Unordered,
+        Basis::Ordered(order) => match order.coverage {
+            Coverage::Family { statement } => Source::Statement {
                 statement, restore: order.restore,
                 quarantine: match scope {
                     Scope::Ordinary => None,
                     Scope::Quarantined { evidence_digest } => Some(evidence_digest),
                 },
             },
-            Decision::NoneStands {} | Decision::TargetOnly | Decision::ParentEnd {} => Source::Recorded,
+            Coverage::TargetOnly | Coverage::EndedBranch {} => Source::Recorded,
         },
     },
 ))]
-pub(super) fn source(holds: Holds, scope: Scope) -> Source {
-    let Holds::Ordered(Statement { restore, decision }) = holds else { return Source::Unordered };
+pub(super) fn source(basis: Basis, scope: Scope) -> Source {
+    let Basis::Ordered(Statement { restore, coverage }) = basis else { return Source::Unordered };
     let quarantine = match scope {
         Scope::Quarantined { evidence_digest } => Some(evidence_digest),
         Scope::Ordinary => None,
     };
-    match decision {
-        Decision::Released { statement } => Source::Release { statement, restore, quarantine },
-        Decision::TargetOnly | Decision::NoneStands {} | Decision::ParentEnd {} => Source::Recorded,
+    match coverage {
+        Coverage::Family { statement } => Source::Statement { statement, restore, quarantine },
+        Coverage::EndedBranch {} | Coverage::TargetOnly => Source::Recorded,
     }
 }

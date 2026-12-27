@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step,
     index_map, lists, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, HoldRuling, LaterHolds, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
+    HoldOrigin, LaterHolds, StatementDigest, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
 };
 use crate::reach_walk::{Met, closed_over, comes_from, each_in, lemma_push_keeps, lemma_pushed_ids, lemma_step_members, passed, points, walk, went_on, within};
 use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
@@ -499,7 +499,7 @@ pub fn a_decision_for_another_database_is_never_final(origin: HoldOrigin)
     assert(later is Possible);
 }
 
-/// The drop of the original counts only for a direct branch of the founder, over a frozen writer and under one decision.
+/// The drop of the original counts only for a direct branch of the founder, over a frozen writer and under one statement.
 pub fn the_drop_of_an_original_settles_only_its_own_direct_branch(origin: HoldOrigin) {
     let later = later_holds_step(&origin);
     if matches!(later, LaterHolds::OriginalDroppedFirst) {
@@ -512,9 +512,9 @@ pub fn the_drop_of_an_original_settles_only_its_own_direct_branch(origin: HoldOr
     }
 }
 
-/// A Copy is forked from the original of another installation and takes holds of its own. Its order was decided over another
-/// list, or over another read of the same one.
-pub fn a_copy_is_not_settled_by_the_drop_of_its_source(origin: HoldOrigin, own: HoldRuling)
+/// A Copy is forked from the original of another installation and takes holds of its own. Its order rests on another
+/// statement of its owner.
+pub fn a_copy_is_not_settled_by_the_drop_of_its_source(origin: HoldOrigin, own: StatementDigest)
     requires
         origin.ended is None,
         origin.parent is Some,
@@ -561,13 +561,12 @@ pub fn a_drop_of_a_barred_head_names_its_own_epoch(named: u64, current: u64)
     assert(own && !other);
 }
 
-/// A decision that was taken over another suspension, or that says nothing about one, never drops a database that can be
-/// suspended. One that read the holds in the dropped database itself reaches the fence.
-pub fn a_decision_drops_only_under_the_suspension_it_was_taken_over(told: Option<u64>, read: Option<u64>, fence: Option<u64>) {
-    let accepted = drop_fence_step(told, read, fence, false);
+/// A statement that was made over another suspension, or that says nothing about one, never drops a database that can be
+/// suspended.
+pub fn a_statement_drops_only_under_the_suspension_it_was_made_over(told: Option<u64>, fence: Option<u64>) {
+    let accepted = drop_fence_step(told, fence, false);
     if accepted {
         assert(told is Some && told == fence);
-        assert(read is Some ==> fence->Some_0 <= read->Some_0);
     }
 }
 

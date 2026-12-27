@@ -139,6 +139,21 @@ A key named twice is refused. An open audience, which was always refused, can no
 `ResolveFenceActorRequest.key` is a `CapabilityKey`.
 A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
 
+=== A drop carries a statement of its owner, and no decision about legal holds
+
+`rtdb.admission.v1.HoldDecision` is gone. `DropRequest.statement` (5), `DeleteDatabaseRequest.statement` (2) and `DisposeFenceRebuildMemberRequest.statement` (4) are a `rtdb.disposal.v1.DropStatement`, under the numbers that `holds` had.
+It names the dropped database, the listed one and the hidden restore as before, and says what the end covers:
+
+* `family`: the database and what was forked from it. It carries `statement_digest`, 32 bytes that name your own record of the decision, and the fence of the suspension. It takes the place of `none_stands` and of `released`.
+* `target_only`: this database alone, for a standalone one.
+* `ended_branch`: a branch whose end its parent recorded, in place of `parent_end`. It carries no position.
+
+RTDB no longer hears where the holds were read, so it no longer refuses a read of the dropped database that stopped before the fence. Read through the fence before you state anything.
+The drop of an original settles its branch only if both orders carry the same 32 bytes. Give two databases one digest only where one decision covers both.
+Every End of a `family` order is named by this digest. Whoever has it can tell that the End was made on it, so take a digest that nobody guesses.
+The operator's JSON order `drop` has `statement` in place of `holds`.
+Stored drop records of an earlier build are not read: reset the deployment.
+
 === A record names its actor by one opaque key
 
 `rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.
@@ -292,7 +307,7 @@ The purpose of its deadline is `wakeup` in place of `duty`, so a pair that an ea
 === An administrator needs no cell protocol
 
 `rtdb.admin.v1.Admin` also serves `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase` and `ResumeDatabase`, for the accounts in `databaseAdminPrincipals`.
-`SuspendDatabase` answers the suspension that a restore, a resume and the hold decision of a delete name, so no administrator calls `rtdb.cell.v1` any more.
+`SuspendDatabase` answers the suspension that a restore, a resume and the statement of a delete name, so no administrator calls `rtdb.cell.v1` any more.
 The crate `rtdb-client` has the client of these calls, a hub that shares the change feed of a database between its followers, a stream of exact Arrow pages, and the narrowing of a capability to a read of one database.
 The crate `rtdb-analytical-client` is gone. Its reader is `rtdb_client::read_arrow_stream`.
 
@@ -341,7 +356,7 @@ The refusal has the cause `CAUSE_CUT_BEFORE_FLOOR`, and `least_position` is the 
 
 A field that was left out used to read as zero, and zero is a valid version, generation and time. These fields say now whether they are there, and a request without one is refused as `InvalidRequest` with the name of the field. Zero is still valid where it was.
 
-* `HoldDecision.NoneStands.position`, `HoldDecision.BranchRetired.position` and `RegionHoldDecision.NoneStands.read_micros`: when the legal holds were read.
+* `RegionHoldDecision.NoneStands.read_micros`: when the legal holds were read.
 * `GenerationUnit.generation`.
 * The position in `RestoreRequest.to`, `RestoreRequest.fence_cut`, `SealTerminalRequest.expected_head` and `ResumeRequest.expected_head`. Their type is `NamedCut` now, with the fields and the numbers of `Cut`. Leave `time_micros` out only where the cut has no time.
 * `Hold` has one choice `at` with `place` and `source_place`. A hold with neither, or with an empty place, is refused. Until now its copies went to the empty place. `Hold.On.stands` is required, true or false.
@@ -466,7 +481,7 @@ Some refusals lost what the protocol promises in them on the way to the caller.
 
 === The drop of a database under a hidden restore names the restore
 
-`HoldDecision.hidden_restore_id` names the restore over which the legal holds were decided. A drop under a restore that nobody can finish is refused without it: `invalid_request` with the remedy `HOLDS_OVER_RESTORE` and the `restore_id`.
+`DropStatement.hidden_restore_id` names the restore over which the owner decided. A drop under a restore that nobody can finish is refused without it: `invalid_request` with the remedy `HOLDS_OVER_RESTORE` and the `restore_id`.
 The restore undoes commits, so a hold that was lifted can stand again. Decide with that in mind, and send the id under a new retry key.
 If the restore was finished or given up since, the refusal carries no id. Then look at the holds again and name none.
 
@@ -679,7 +694,7 @@ A database of an earlier build is refused when it opens. Nothing converts it, so
 === The fence of a suspension is a version
 
 `Suspend`, `ReadSuspension` and `Resume` answered the place of the fence in the log. Everything else that a client reads or names is a version, and on a database that was imported from another region, or on a fork of one, the two differ.
-Each of these fields has a new number and holds the version now: `SuspensionReceipt.fence_cut` (7), `ResumptionReceipt.resumed_cut` (6), `ResumeRequest.expected_head` (5), `RestoreRequest.fence_cut` (13), `Suspended.fence_cut` (3), `HoldDecision.NoneStands.fence_version` (4), `HoldDecision.Released.fence_version` (3) and `FrozenFenceMember.fence_version` (4).
+Each of these fields has a new number and holds the version now: `SuspensionReceipt.fence_cut` (7), `ResumptionReceipt.resumed_cut` (6), `ResumeRequest.expected_head` (5), `RestoreRequest.fence_cut` (13), `Suspended.fence_cut` (3) and `FrozenFenceMember.fence_version` (4).
 The old numbers are reserved. A request with only the old field is refused: `Resume` and `Restore` as incomplete, and a `Drop` with `WriterEpochStale`, because its decision names no fence.
 
 * `HeadMoved.head` is the version when a `Resume` answers it.

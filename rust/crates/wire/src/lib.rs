@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,
-//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
+//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.disposal.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
 /// The schema of every message here except `rtdb.history`, for the check of a message's bytes before Prost drops a field ([`fields`]).
@@ -22,6 +22,12 @@ pub mod error {
 pub mod admission;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod admission_rule;
+
+pub mod disposal {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.disposal.v1.rs"));
+    }
+}
 
 pub mod session {
     pub mod v1 {

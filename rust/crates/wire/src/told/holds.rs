@@ -1,5 +1,5 @@
-//! What the owner of the legal holds decided: over a drop (`rtdb.admission.v1.HoldDecision`), over a lost region
-//! (`rtdb.operator.v1.RegionHoldDecision`), and where a held copy goes (`rtdb.data.v1.Hold`).
+//! What the owner of the legal holds decided over a lost region (`rtdb.operator.v1.RegionHoldDecision`), and where a held copy
+//! goes (`rtdb.data.v1.Hold`).
 //!
 //! RTDB cannot check the answer and destroys data on it, so an answer that lacks a part is no answer.
 
@@ -9,45 +9,6 @@
 use vstd::prelude::*;
 
 use rtdb_value::needed::{exact, present, Lack, Refused};
-
-/// A decision over a drop, with the two databases that it names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Statement {
-    pub dropped: [u8; 16],
-    pub listed: [u8; 16],
-    /// The restore that hides the head and over which this was decided, by the digest of its order.
-    pub restore: Option<[u8; 32]>,
-    pub ruling: Ruling,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum Ruling {
-    NoneStands { database: [u8; 16], position: u64, fence_version: Option<u64> },
-    Released { statement: [u8; 32], fence_version: Option<u64> },
-    TargetOnly,
-    ParentEnd { database: [u8; 16], position: u64 },
-}
-
-/// The fields of `HoldDecision` as they came or as they go. No decision is `None`.
-#[derive(Clone, Copy)]
-pub struct StatementForm<'a> {
-    pub dropped: &'a [u8],
-    pub listed: &'a [u8],
-    pub restore: Option<&'a [u8]>,
-    pub ruling: Option<RulingForm<'a>>,
-}
-
-#[derive(Clone, Copy)]
-pub enum RulingForm<'a> {
-    NoneStands { database: &'a [u8], position: Option<u64>, fence_version: Option<u64> },
-    Released { statement: &'a [u8], fence_version: Option<u64> },
-    TargetOnly,
-    ParentEnd { database: &'a [u8], position: Option<u64> },
-}
 
 /// A decision over everything that a lost cell held above its certified cut.
 #[derive(Clone, Copy)]
@@ -77,43 +38,6 @@ pub enum Placement<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl StatementForm<'_> {
-    pub open spec fn says(self, statement: Statement) -> bool {
-        &&& self.dropped@.len() == 16
-        &&& self.dropped@ == statement.dropped@
-        &&& self.listed@.len() == 16
-        &&& self.listed@ == statement.listed@
-        &&& match self.restore {
-            Some(restore) => statement.restore matches Some(named) && restore@ == named@ && restore@.len() == 32,
-            None => statement.restore is None,
-        }
-        &&& self.ruling matches Some(form) && form.says(statement.ruling)
-    }
-}
-
-impl RulingForm<'_> {
-    pub open spec fn says(self, ruling: Ruling) -> bool {
-        match self {
-            Self::NoneStands { database, position, fence_version } => {
-                &&& ruling matches Ruling::NoneStands { database: named, position: at, fence_version: fence }
-                    && database@ == named@ && position == Some(at) && fence_version == fence
-                &&& database@.len() == 16
-            },
-            Self::Released { statement, fence_version } => {
-                &&& ruling matches Ruling::Released { statement: digest, fence_version: fence }
-                    && statement@ == digest@ && fence_version == fence
-                &&& statement@.len() == 32
-            },
-            Self::TargetOnly => ruling is TargetOnly,
-            Self::ParentEnd { database, position } => {
-                &&& ruling matches Ruling::ParentEnd { database: named, position: at }
-                    && database@ == named@ && position == Some(at)
-                &&& database@.len() == 16
-            },
-        }
-    }
-}
-
 impl RegionForm<'_> {
     pub open spec fn says(self, ruling: RegionRuling) -> bool {
         match self {
@@ -130,32 +54,6 @@ impl RegionForm<'_> {
     }
 }
 
-/// A form says one decision at most.
-pub proof fn one_ruling(form: RulingForm<'_>, one: Ruling, other: Ruling)
-    requires form.says(one), form.says(other),
-    ensures one == other,
-{
-    match (one, other) {
-        (Ruling::NoneStands { database: a, .. }, Ruling::NoneStands { database: b, .. }) => { assert(a =~= b); },
-        (Ruling::Released { statement: a, .. }, Ruling::Released { statement: b, .. }) => { assert(a =~= b); },
-        (Ruling::ParentEnd { database: a, .. }, Ruling::ParentEnd { database: b, .. }) => { assert(a =~= b); },
-        _ => {},
-    }
-}
-
-/// A form says one statement at most.
-pub proof fn one_statement(form: StatementForm<'_>, one: Statement, other: Statement)
-    requires form.says(one), form.says(other),
-    ensures one == other,
-{
-    assert(one.dropped =~= other.dropped);
-    assert(one.listed =~= other.listed);
-    if form.restore is Some {
-        assert(one.restore->0 =~= other.restore->0);
-    }
-    one_ruling(form.ruling->0, one.ruling, other.ruling);
-}
-
 /// A form says one decision over a lost region at most.
 pub proof fn one_region_ruling(form: RegionForm<'_>, one: RegionRuling, other: RegionRuling)
     requires form.says(one), form.says(other),
@@ -168,56 +66,6 @@ pub proof fn one_region_ruling(form: RegionForm<'_>, one: RegionRuling, other: R
     }
 }
 
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*statement)))]
-pub fn statement_form(statement: &Statement) -> StatementForm<'_> {
-    let ruling = match &statement.ruling {
-        Ruling::NoneStands { database, position, fence_version } =>
-            RulingForm::NoneStands { database: database.as_slice(), position: Some(*position), fence_version: *fence_version },
-        Ruling::Released { statement, fence_version } =>
-            RulingForm::Released { statement: statement.as_slice(), fence_version: *fence_version },
-        Ruling::TargetOnly => RulingForm::TargetOnly,
-        Ruling::ParentEnd { database, position } =>
-            RulingForm::ParentEnd { database: database.as_slice(), position: Some(*position) },
-    };
-    let restore = match &statement.restore {
-        Some(restore) => Some(restore.as_slice()),
-        None => None,
-    };
-    StatementForm { dropped: statement.dropped.as_slice(), listed: statement.listed.as_slice(), restore, ruling: Some(ruling) }
-}
-
-/// The decision that a drop's order carries. Silence is no decision, and neither is one without the version at which the
-/// holds were read.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(statement) ==> form.says(statement),
-    out is Err ==> forall|statement: Statement| !#[trigger] form.says(statement),
-))]
-pub fn statement_of(form: StatementForm<'_>) -> Result<Statement, Refused> {
-    let dropped = exact::<16>("holds.dropped_database_id", form.dropped)?;
-    let listed = exact::<16>("holds.listed_database_id", form.listed)?;
-    let restore = match form.restore {
-        Some(restore) => Some(exact::<32>("holds.hidden_restore_id", restore)?),
-        None => None,
-    };
-    let ruling = match present("holds.decision", form.ruling)? {
-        RulingForm::NoneStands { database, position, fence_version } => Ruling::NoneStands {
-            database: exact::<16>("holds.none_stands.database_id", database)?,
-            position: present("holds.none_stands.position", position)?,
-            fence_version,
-        },
-        RulingForm::Released { statement, fence_version } => Ruling::Released {
-            statement: exact::<32>("holds.released.statement_digest", statement)?,
-            fence_version,
-        },
-        RulingForm::TargetOnly => Ruling::TargetOnly,
-        RulingForm::ParentEnd { database, position } => Ruling::ParentEnd {
-            database: exact::<16>("holds.parent_end.database_id", database)?,
-            position: present("holds.parent_end.position", position)?,
-        },
-    };
-    Ok(Statement { dropped, listed, restore, ruling })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.says(*ruling)))]

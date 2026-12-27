@@ -178,7 +178,8 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    The conflict `HoldGated` and the due job `HoldFenceClose` still have their names, because they are on the wire or in another crate's records.
    A declared loss asks nobody (built, unverified): `ReadLossHolds`, `DecideLossHolds` and the answer about holds in `DeclareLoss` are gone, and `DatabaseEnd` tells the pins that were lost with a database as `PinsLost`.
    A restore and an erase carry no statement about holds either: `RestoreHolds`, `EraseHolds` and `HeldLosses` are gone.
-   What is left of a decision about holds is the `HoldDecision` in the order of a drop, the one in a regional recovery, and the copies in `sys.held`.
+   A drop names no holds either (built, unverified): its order carries a `rtdb.disposal.v1.DropStatement`, which says what the end covers and names the owner's reason by an opaque digest.
+   What is left of a decision about holds is `RegionHoldDecision` in a regional recovery, and the copies in `sys.held`.
    `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
    The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.

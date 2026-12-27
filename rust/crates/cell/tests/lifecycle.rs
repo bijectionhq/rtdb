@@ -522,7 +522,7 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let outcome = x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("drop");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
@@ -554,7 +554,7 @@ async fn a_drop_ends_a_hot_head_that_no_node_can_seat_or_park() {
 
         let dropper = if elsewhere { &y } else { &x };
         let name = DatabaseName::parse("n").unwrap();
-        let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
         let address = x.log.database(db.0).db.clone();
         logs.advance_head(&address, HeadVersion(u64::MAX - 3)).await;
         let refused = dropper.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
@@ -596,7 +596,7 @@ async fn a_drop_at_the_last_versions_keeps_the_root_its_park_cut_across_refused_
 
     heads.refuse(2);
     let name = DatabaseName::parse("n").unwrap();
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     x.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("the same drop parks, then ends");
     assert_eq!(heads.outstanding(), 0, "the seal met both refusals");
     let ended = head(&x.log, db).await;
@@ -683,7 +683,7 @@ async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
             y.acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err();
         }
         let name = DatabaseName::parse("n").unwrap();
-        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
         // The parked database can owe an owner counter. Nobody can read or deliver it, so it does not keep the Drop.
         let outcome = y.acts.drop_database(db, &name, record, DropScope::Ordinary, None).await.expect("a Drop ends it");
         let LifecycleOutcome::Dropped { database, record, .. } = outcome else { panic!("dropped: {outcome:?}") };
@@ -766,7 +766,7 @@ async fn a_drop_elsewhere_leaves_an_idle_writer_its_park_at_the_last_versions() 
     logs.advance_head(&x.log.database(db.0).db.clone(), HeadVersion(u64::MAX - 2)).await;
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let routed = y.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.unwrap_err();
     assert_eq!(routed.code, rtdb_database::errors::DATABASE_NOT_HELD);
     assert_eq!(head(&x.log, db).await.version, HeadVersion(u64::MAX - 2));
@@ -797,7 +797,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
     let name = DatabaseName::parse("n").unwrap();
-    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = || DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let refused = x.acts.drop_database(db, &name, record(), DropScope::Ordinary, None).await.expect_err("End with a live instance");
     assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
     assert!(registers.control_records().dropped(&p, db).await.unwrap().is_none(), "nothing of the End was sealed");
@@ -967,7 +967,7 @@ async fn a_quarantined_drop_leaves_the_instance_its_database_issued_to_its_dispo
     x.acts.heads().apply_seal(db, SealOp::RecordQuarantine { mark }).await.expect("quarantine");
     let quarantined = head(&x.log, db).await;
 
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let scope = DropScope::Quarantined { version: quarantined.version.0, evidence_digest };
     let outcome = x.acts.drop_database(db, &DatabaseName::parse("n").unwrap(), record, scope, None).await.expect("no writer can drain it");
     assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));

@@ -17,7 +17,7 @@ use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::fork_step::{ForkEnd, ForkShown, OverFork, over_fork};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
-    Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
+    Cell, DatabaseEnd, Db, DiscardedBirth, DropBasis, DropOrigin, ForkDiscard, DropStatement,
     ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, Pool, ScopeRef,
     ServingScope, SplitChildRefusal, TerminalSealEvidenceRecord,
 };
@@ -236,19 +236,19 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::DeleteDatabaseRequest,
-        holds: HoldStatement,
+        statement: DropStatement,
     ) -> Ordered<Done> {
         let before = Refused::before_order;
         let name = DatabaseName::parse(&request.name).map_err(|e| before(refusal(&e)))?;
-        let db = self.installed(&name, holds.dropped).await.map_err(before)?;
-        let holds = DropHolds::ordered(holds, db).map_err(|e| before(refusal(&e)))?;
+        let db = self.installed(&name, statement.dropped).await.map_err(before)?;
+        let basis = DropBasis::ordered(statement, db).map_err(|e| before(refusal(&e)))?;
         if request.cascade_forks {
             self.desk.require_family_here(&self.pool, db).await.map_err(|e| before(refusal(&e)))?;
         }
         let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch), cascade_forks: request.cascade_forks,
-        }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
+        }, basis, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned)).map_err(|e| before(refusal(&e)))?;
         let (now, key) = self.fresh_receipt_key(caller);
         let req = LifecycleRequest::Drop {
             name,
@@ -549,7 +549,7 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await.map_err(before)?;
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), database,
-                    req.scope.writer_epoch, req.caller_label.to_vec(), req.holds, req.owed_counters_abandoned,
+                    req.scope.writer_epoch, req.caller_label.to_vec(), req.statement, req.owed_counters_abandoned,
                 ).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(desk_refusal(&refused)),

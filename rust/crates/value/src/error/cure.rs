@@ -45,7 +45,7 @@ pub enum Remedy {
     PredecessorMoved,
     /// The declared stale-work bound of a founder is only raised.
     BoundLowered,
-    /// A restore that nobody can finish hides the head, and the hold decision of the drop does not name it. `restore` is the
+    /// A restore that nobody can finish hides the head, and the statement of the drop does not name it. `restore` is the
     /// digest of its order. `None` if the decision names one and none hides the head any more.
     HoldsOverRestore { restore: Option<[u8; 32]> },
 }

@@ -31,7 +31,7 @@ fn ordered(value: &Value) -> Option<DropOrdered> {
         Value::Bool(false) => Some(DropOrdered::ByNobody),
         _ => {
             let (restore, quarantine) = (optional("restore_base64url"), optional("quarantine_base64url"));
-            let order = EndOrder::on_release(&digest("release_base64url"), restore.as_ref(), quarantine.as_ref());
+            let order = EndOrder::on_statement(&digest("release_base64url"), restore.as_ref(), quarantine.as_ref());
             assert_eq!(*order.bytes(), digest("order_base64url"));
             Some(DropOrdered::By(order))
         }

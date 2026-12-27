@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn an_operators_drop_names_the_writer_it_suspended() {
         let order = |writer: &str| format!(
-            r#"{{"operation":"drop","name":"orders",{writer}"holds":{{"dropped":"{0}","listed":"{0}","restore":null,"decision":"target_only"}}}}"#,
+            r#"{{"operation":"drop","name":"orders",{writer}"statement":{{"dropped":"{0}","listed":"{0}","restore":null,"coverage":"target_only"}}}}"#,
             uuid::Uuid::from_u128(1),
         );
         let named: Request = serde_json::from_str(&order(r#""writer_epoch":4,"#)).unwrap();

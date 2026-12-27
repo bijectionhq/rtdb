@@ -983,9 +983,9 @@ It needs all of these:
   Whoever orders the drop of an original does three things in this order: suspend the database, look at the holds, then order the drop with the suspended epoch.
   Bijection does so when an installation retires, and an operator's `Drop` and `DeleteDatabase` need the same.
   `drop_selected` refuses the drop if that epoch has moved (`kernel_step::drop_writer_step`).
-  A decision that read a list of holds also carries the version of the suspension's fence (`HoldDecision`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
-  Without it a decision from an earlier suspension would pass if its order named the new epoch.
-  The holds of an installation are read in its custody ledger, whose positions say nothing about this fence, so RTDB compares the version of the read only when it was read in the dropped database.
+  A statement over the family also carries the version of the suspension's fence (`DropStatement.Family`), and the drop is refused if another suspension stands (`kernel_step::drop_fence_step`).
+  Without it a statement from an earlier suspension would pass if its order named the new epoch.
+  The order does not say where the holds were read, so an owner that reads them in the dropped database itself has to read through the fence.
   An issuer that reads the holds first and copies the fence afterwards still passes, and only the right to order a drop stops it.
   A suspension parks the head, and an erase seats it again for a moment, so the head's own epoch moves while the writer stays frozen.
   The drop therefore compares its epoch with the one the suspension names.
@@ -997,7 +997,7 @@ It needs all of these:
   The epoch and the fence do not show the premise: a hold can commit after the read and before the suspension, and RTDB cannot see that order of events.
   A branch needs more, because a hold placed on its original can cover it.
   Two things settle it.
-  The first is an order that carries `HoldDecision::ParentEnd`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
+  The first is an order that carries `DropStatement.EndedBranch`: the original recorded the end of the branch before the drop was sent, and a hold placed after that record does not cover the branch.
   `LaterHolds::BranchEndedFirst` excuses the wait for later holds, so the safety of that drop rests on the end that Bijection recorded.
   The order must name this branch, and as original the parent in the branch's own lineage.
   A database that continues the branch after a declared loss is dropped by the same end: the order names that database, and as original the parent of the first database of its line (`lineage::forked_from`).
@@ -1007,7 +1007,8 @@ It needs all of these:
   RTDB reads that drop in its own records: the End of the original selected the stored order, and the order names the frozen writer epoch and the fence of its suspension.
   Nothing can commit in the original after it, so no later hold can stand there.
   The original must be the founder of the family and forked from nothing, and the branch, or the first database of its line after losses, must be its direct child.
-  Both orders must carry the same decision: no hold stood at one position of one ledger, or one signed release.
+  Both orders must carry the same statement, compared by its digest. The owner gives both one digest only where one decision covers both.
+  RTDB cannot tell whether that decision found no hold or released them.
   A drop that an earlier version of RTDB recorded counts, and so does the drop of an original that was restored in place, because a restore keeps the id, the birth record and the lineage.
   The record of that drop cannot disappear too early: the disposal of the original waits for every linked child, and a branch is unlinked only after its own disposal was admitted.
   That the drop of the original settles the branch rests on premises about Bijection, which RTDB cannot check:
@@ -1280,9 +1281,9 @@ Dropping the database and all its descendants ends the state. Drop the descendan
 
 - A parked database is suspended and then dropped, as always. No wake makes it hot: a wake checks the ledgers first and refuses with `rtdb.multi/erase-ledger` before it changes the head.
 - A serving database can be suspended and then dropped while its writer still holds the lost entry in memory. Do not restart that writer, and send no other erase first.
-- A database whose head is hot and that no writer can open cannot be suspended. This happens when its writer stops after the loss. Order the drop with the writer epoch of the head and a hold decision without a fence. It can be refused with `writer-epoch-stale`, which tells another epoch: read the holds again and order the drop with that one. The drop waits until the writer is proven gone. [How it ends the head](control-plane.md#drop-at-the-last-head-versions).
+- A database whose head is hot and that no writer can open cannot be suspended. This happens when its writer stops after the loss. Order the drop with the writer epoch of the head and a statement without a fence. It can be refused with `writer-epoch-stale`, which tells another epoch: read the holds again and order the drop with that one. The drop waits until the writer is proven gone. [How it ends the head](control-plane.md#drop-at-the-last-head-versions).
 
-- A committed restore that is not finished hides the parked head, and only a writer can finish it. The drop ends the database under it. Without a suspension the order names the writer epoch of the parked head and a hold decision without a fence. The restore ends with the database: a retry of it is told that the database ended.
+- A committed restore that is not finished hides the parked head, and only a writer can finish it. The drop ends the database under it. Without a suspension the order names the writer epoch of the parked head and a statement without a fence. The restore ends with the database: a retry of it is told that the database ended.
 
 These cases still have no way out, unless a copy of the entry is found:
 
@@ -1386,7 +1387,7 @@ The instance is the fence of one erase. The holds on rows stay as they are.
 The instance of a hold can be the last trace of a hold that its caller was told of, because the loss can take the committed erase with it.
 So `lineage/<ended>/unconfirmed-holds` (`UnconfirmedHolds`) is written before the mark closes. It says whether somebody may have been told: not where the lost segment was sealed at the end, and not after a drop of which no part is lost for good. If the record is missing or damaged, the answer is yes.
 An instance of a hold is added to that record first and leaves the slot after that. It names the units by the digests under which the erase ledger closes them, also after its erase was committed: the log can be lost before the ledger names them (`HeldUnits::AllFor`). If nobody was told, it is dropped, and the entry says so.
-Otherwise its units stay gated from the record: the successor and every fork refuse writes to exactly these units, and every restore. After a drop that lasts until the hold decision in its order releases them. After a declared loss it lasts until the cut of the loss names the hold as lost (`CollectionRecords::release_lost_pins`, [Reclamation](reclamation.md)).
+Otherwise its units stay gated from the record: the successor and every fork refuse writes to exactly these units, and every restore. After a drop that lasts until the statement in its order releases them. After a declared loss it lasts until the cut of the loss names the hold as lost (`CollectionRecords::release_lost_pins`, [Reclamation](reclamation.md)).
 So a hold on a lost database protects nothing any more once the cut is recorded, also not rows that the successor still has. Its caller reads in `PinsLost` that it is gone and can place it again on the successor.
 A pass can release a hold of a dropped database only with a `HoldRelease`, which nothing but a clear decision about this database gives, and only while no later hold can have followed what the decision saw (`drain_step::releases`, law GATE-9). It is bound to the version of the record that was read before, so an instance that is handed over meanwhile makes it void. No verdict about the disposal stands in for it: without such a decision the disposal waits, and the operator is told (`UnreadWait::HoldRelease`). Every pass asks again before it destroys anything, also after the tombstone stands, so a decision that comes later is applied. The slot is free for other holds meanwhile.
 Each pass tells the operator which database left how many holds on how many units, which writes wait and who decides (`UnreadWait::UnconfirmedHolds`). A loss tells nobody, because its next pass releases them. A refused write of a fork that waits for more than a minute logs the same.

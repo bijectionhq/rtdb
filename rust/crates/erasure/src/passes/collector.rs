@@ -4,7 +4,7 @@ use futures::future::BoxFuture;
 use rtdb_log::physical::Refusal;
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
-use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, HoldRuling, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
+use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, StatementDigest, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
 use rtdb_lineage::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, lineage_secrets};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
@@ -30,17 +30,17 @@ pub struct DropOrder<'a> {
     pub dropped: &'a dyn RuledDrops,
 }
 
-/// The hold decision that a drop was admitted under, by the order that its End selected.
+/// The owner's statement that a drop was admitted under, by the order that its End selected.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RuledDrop {
-    pub ruling: HoldRuling,
+    pub ruling: StatementDigest,
     /// The writer epoch that the order named.
     pub writer_epoch: Option<u64>,
-    /// The fence of the suspension that the decision was taken over.
+    /// The fence of the suspension that the statement was made over.
     pub fence: Option<u64>,
 }
 
-/// Reads under which hold decision a database was dropped.
+/// Reads under which statement a database was dropped.
 pub trait RuledDrops: Send + Sync {
     /// `None` if `database` was not dropped under a usable decision, and also if that cannot be read.
     fn of<'a>(&'a self, database: Uuid) -> BoxFuture<'a, Option<RuledDrop>>;

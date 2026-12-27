@@ -47,7 +47,7 @@ impl CellOperatorService {
             if !step::caller_label(body.caller_label.len(), MAX_CALLER_LABEL) {
                 return Err(invalid_request_status("A census disposal names a caller label of 1 to 256 bytes"));
             }
-            Ok((rebuild, database, census_drop(body.frozen_writer_epoch, body.holds)?))
+            Ok((rebuild, database, census_drop(body.frozen_writer_epoch, body.statement)?))
         })?;
         let (_, member) = plane.dispose_fence_rebuild_member(operator, rebuild, database, body.caller_label.to_vec(), order).await
             .map_err(WriteStatus::edited)?;
@@ -67,15 +67,15 @@ impl OperatorReads<'_> {
     }
 }
 
-/// A call without a hold decision freezes the member. A decision names the epoch that the census reported frozen.
+/// A call without a statement freezes the member. A statement names the epoch that the census reported frozen.
 fn census_drop(
-    frozen_writer_epoch: u64, holds: Option<rtdb_wire::admission::v1::HoldDecision>,
+    frozen_writer_epoch: u64, statement: Option<rtdb_wire::disposal::v1::DropStatement>,
 ) -> Result<Option<CensusDrop>, Status> {
-    let unpaired = || invalid_request_status("A hold decision and the frozen writer epoch it was taken over come together");
-    if !step::valid_drop(frozen_writer_epoch, holds.is_some()) { return Err(unpaired()); }
-    holds.map(|holds| {
+    let unpaired = || invalid_request_status("A drop statement and the frozen writer epoch it was made over come together");
+    if !step::valid_drop(frozen_writer_epoch, statement.is_some()) { return Err(unpaired()); }
+    statement.map(|statement| {
         let writer_epoch = std::num::NonZeroU64::new(frozen_writer_epoch).ok_or_else(unpaired)?;
-        Ok(CensusDrop { writer_epoch, holds: crate::protocol::decode::cell::hold_decision(Some(holds))? })
+        Ok(CensusDrop { writer_epoch, statement: crate::protocol::decode::cell::drop_statement(Some(statement))? })
     }).transpose()
 }
 
@@ -190,9 +190,9 @@ mod tests {
         assert_eq!(page_limit(0).unwrap(), MAX_CENSUS_PAGE);
         assert_eq!(page_limit(7).unwrap(), 7);
         assert!(page_limit(1025).is_err());
-        assert!(census_drop(0, None).unwrap().is_none(), "the call without a decision freezes");
+        assert!(census_drop(0, None).unwrap().is_none(), "the call without a statement freezes");
         assert!(census_drop(4, None).is_err());
-        assert!(census_drop(0, Some(Default::default())).is_err(), "a decision names the freeze it was taken over");
+        assert!(census_drop(0, Some(Default::default())).is_err(), "a statement names the freeze it was made over");
         assert!(!step::valid_drop(step::member_epoch(Some(0)), true));
         for epoch in [None, Some(1), Some(u64::MAX)] {
             let wire = step::member_epoch(epoch);
@@ -223,7 +223,7 @@ mod tests {
         };
         let waiting = census_member(&waiting);
         assert_eq!(waiting.frozen.as_ref().map(|frozen| (frozen.writer_epoch, frozen.fence_version, frozen.frozen_at_millis)), Some((7, 40, 5)));
-        assert!(waiting.disposal.is_none() && waiting.disposal_pending, "it waits for the hold decision");
+        assert!(waiting.disposal.is_none() && waiting.disposal_pending, "it waits for the statement");
         let page = CensusPage {
             identity: identity.clone(), state: CensusState::Frozen { members: 3, taken_at_millis: 11 },
             members: vec![disposed, unborn], next_after: Some(DatabaseId([4; 16])),

@@ -1,7 +1,7 @@
 //! The head of a database that may have ended, read through the pool that the head names.
 
 use logkeeper_contract::{EndCause, Head, Refusal, Versioned};
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, EndedDatabase, LossRecord, LossStage, NamedRecord};
 use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
 use rtdb_domain::tenant::TenantMember;
 use rtdb_log::{DatabaseLog, head_annex::ControlKind};
@@ -355,7 +355,7 @@ async fn selected_drop(settled: &SettledHead) -> Result<Option<SelectedDrop>> {
         DropEvidence::ForkDiscard { .. } => return Ok(None),
     };
     let shown = rtdb_log::end_order::shown_order(&head.annex, &envelope).map_err(keeper_refusal)?;
-    let ordered = match record.holds { DropHolds::Ordered(_) => true, DropHolds::Family { .. } | DropHolds::Unbound => false };
+    let ordered = match record.basis { DropBasis::Ordered(_) => true, DropBasis::Family { .. } | DropBasis::Unbound => false };
     if !ended_step::order_stands(ordered, shown.is_some()) { return Err(keeper_refusal(Refusal::Corrupted)); }
     Ok(Some(SelectedDrop { record, ordered: shown.map_or(DropOrdered::ByNobody, DropOrdered::By) }))
 }
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_drop_is_signed_only_where_its_record_tells_the_same_end() {
-        let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound };
+        let drop = DropRecord { unreadable_by_micros: 50, admitted_at_micros: Some(20), counters: Default::default(), origin: DropOrigin::default(), basis: DropBasis::Unbound };
         let drop = SelectedDrop { record: drop, ordered: DropOrdered::ByNobody };
         let head = end(EndCause::Terminal { last: None, held: None, memo: Bytes::new() });
         let read = StatedEnd::of(&Pool::new("pool"), DatabaseEnd::Dropped, &head, Some(&drop));

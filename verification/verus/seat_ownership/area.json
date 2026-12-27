@@ -28,7 +28,7 @@
   ],
   "required_functions": {
     "proof::choice::source": "rust/crates/log/src/end_order/choice.rs",
-    "proof::laws::a_quarantined_release_keeps_its_own_restore_and_scope": "verification/verus/seat_ownership/laws.rs",
+    "proof::laws::a_quarantined_statement_keeps_its_own_restore_and_scope": "verification/verus/seat_ownership/laws.rs",
     "proof::tenure::floor": "rust/crates/cell/src/lifecycle/tenure.rs",
     "proof::tenure::admits": "rust/crates/cell/src/lifecycle/tenure.rs",
     "proof::tenure::serves": "rust/crates/cell/src/lifecycle/tenure.rs",
@@ -138,24 +138,24 @@
       "mutate": [{"file":"rust/crates/log/src/end_order/choice.rs","find":"return Source::Unordered","replace":"return Source::Recorded"}],
       "expect": [{"file":"rust/crates/log/src/end_order/choice.rs","function":"source","category":"postcondition not satisfied"}]
     },
-    "lose_a_recorded_parent_end": {
-      "defect": "A parent End is reported as unordered.",
+    "lose_a_recorded_branch_end": {
+      "defect": "The recorded end of a branch is reported as unordered.",
       "mutate": [{
         "file":"rust/crates/log/src/end_order/choice.rs",
-        "find":"Decision::TargetOnly | Decision::NoneStands {} | Decision::ParentEnd {} => Source::Recorded,",
-        "replace":"Decision::TargetOnly | Decision::NoneStands {} => Source::Recorded, Decision::ParentEnd {} => Source::Unordered,"
+        "find":"Coverage::EndedBranch {} | Coverage::TargetOnly => Source::Recorded,",
+        "replace":"Coverage::TargetOnly => Source::Recorded, Coverage::EndedBranch {} => Source::Unordered,"
       }],
       "expect": [{"file":"rust/crates/log/src/end_order/choice.rs","function":"source","category":"postcondition not satisfied"}]
     },
-    "transpose_the_release_references": {
-      "defect": "The release swaps its quarantine and restore digests.",
-      "mutate": [{"file":"rust/crates/log/src/end_order/choice.rs","find":"Source::Release { statement, restore, quarantine }","replace":"Source::Release { statement, restore: quarantine, quarantine: restore }"}],
+    "transpose_the_statement_references": {
+      "defect": "The statement swaps its quarantine and restore digests.",
+      "mutate": [{"file":"rust/crates/log/src/end_order/choice.rs","find":"=> Source::Statement { statement, restore, quarantine }","replace":"=> Source::Statement { statement, restore: quarantine, quarantine: restore }"}],
       "expect": [{"file":"rust/crates/log/src/end_order/choice.rs","function":"source","category":"postcondition not satisfied"}]
     },
-    "read_a_quarantined_release_as_ordinary": {
-      "defect": "The reader passes an ordinary scope for a quarantined release.",
-      "mutate": [{"file":"verification/verus/seat_ownership/laws.rs","find":"source(Holds::Ordered(order), Scope::Quarantined { evidence_digest })","replace":"source(Holds::Ordered(order), Scope::Ordinary)"}],
-      "expect": [{"file":"verification/verus/seat_ownership/laws.rs","function":"a_quarantined_release_keeps_its_own_restore_and_scope","category":"assertion failed"}]
+    "read_a_quarantined_statement_as_ordinary": {
+      "defect": "The reader passes an ordinary scope for a quarantined head.",
+      "mutate": [{"file":"verification/verus/seat_ownership/laws.rs","find":"source(OrderBasis::Ordered(order), Scope::Quarantined { evidence_digest })","replace":"source(OrderBasis::Ordered(order), Scope::Ordinary)"}],
+      "expect": [{"file":"verification/verus/seat_ownership/laws.rs","function":"a_quarantined_statement_keeps_its_own_restore_and_scope","category":"assertion failed"}]
     },
     "a_move_is_told_as_a_resume": {
       "defect": "The register loses the selected Move record needed for the refusal.",

@@ -61,7 +61,7 @@ impl Declaration<'_> {
             original.window == self.window,
             original.custody_edep == self.custody_edep,
             original.evidence == self.evidence,
-            original.stated.holds == self.stated.holds,
+            original.stated.basis == self.stated.basis,
         )
     }
 }
@@ -335,7 +335,7 @@ impl LifecycleActs {
             Act::Check { under_restore, due } => {
                 let DropDue { version, lsn, current, damaged, dropped } = *due;
                 let (record, scope, lost) = (record.clone(), *scope, lost.clone());
-                self.require_listed(db, &record.holds).await?;
+                self.require_listed(db, &record.basis).await?;
                 self.retain_completed_resume(db, &current).await?;
                 current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
                     .map_err(|refusal| refusal.into_anomaly())?;
@@ -367,23 +367,23 @@ impl LifecycleActs {
     /// The owner learned the successor from an answer. A wrong answer would end the database of somebody else under a decision
     /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
     /// nothing here.
-    async fn require_listed(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        use rtdb_cell_records::records::DropHolds;
+    async fn require_listed(&self, db: Db, basis: &rtdb_cell_records::records::DropBasis) -> Result<()> {
+        use rtdb_cell_records::records::DropBasis;
         use rtdb_history::disposal::{Custody, Operation};
         use terminal_step::{DropProof, DropRoute};
 
-        let evidence = match holds {
-            DropHolds::Unbound => DropProof::Unbound {
+        let evidence = match basis {
+            DropBasis::Unbound => DropProof::Unbound {
                 managed: self.records.named(&self.cell, db).await?.map(|birth| birth.value.custody == Custody::Managed),
             },
-            DropHolds::Family { root, statement } => {
+            DropBasis::Family { root, statement } => {
                 statement.require_dropped(*root)?;
                 let custody = self.records.custody(&self.cell, db).await?;
                 if custody.admits(Operation::Drop, statement.evidence()) { return Ok(()); }
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
-                    format!("{db} requires its custodian's decision, and the drop of {root} carries none that covers it")));
+                    format!("{db} requires its custodian's statement, and the drop of {root} carries none that covers it")));
             }
-            DropHolds::Ordered(statement) => {
+            DropBasis::Ordered(statement) => {
                 statement.require_dropped(db)?;
                 let custody = self.records.custody(&self.cell, db).await?;
                 DropProof::Ordered { listed: statement.listed, admitted: custody.admits(Operation::Drop, statement.evidence()) }
@@ -391,7 +391,7 @@ impl LifecycleActs {
         };
         let listed = match terminal_step::drop_route(evidence) {
             DropRoute::Refuse => return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
-                format!("{db} requires its custodian's decision before drop"))),
+                format!("{db} requires its custodian's statement before drop"))),
             DropRoute::Unbound => return Ok(()),
             DropRoute::Trace(listed) => listed,
         };
@@ -399,7 +399,7 @@ impl LifecycleActs {
         while at != listed {
             let signed = self.heads.signed_predecessor(at).await?.map(|lost| (lost, line.insert(lost)));
             at = terminal_step::next_link(signed).ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
-                format!("The hold decision was taken for {listed}, and no signed birth shows that {db} continues it")))?;
+                format!("The statement was made for {listed}, and no signed birth shows that {db} continues it")))?;
         }
         Ok(())
     }
@@ -1291,7 +1291,7 @@ impl LifecycleActs {
         self.retain_completed_resume(db, &view.standing).await?;
         let lo = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.lo_micros();
         let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound,
-            rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound)?;
+            rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropBasis::Unbound)?;
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
         let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let plan = SealPlan::for_drop(

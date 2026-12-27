@@ -39,9 +39,9 @@ pub enum Request {
         explicit_ceilings: rtdb_domain::tenant::ExplicitCeilings,
     },
     /// End the database `name` binds, a quarantined one included; disposal follows from its timer.
-    /// `holds` is what the owner of the legal holds decided, with the id of the database it decided about. It is refused if
-    /// `name` binds another one. A hold decision never comes from RTDB.
-    /// `writer_epoch` is the writer that was suspended before the owner looked at the holds. The drop is refused if that epoch
+    /// `statement` is what the owner of the database states, with the id of the database it decided about. It is refused if
+    /// `name` binds another one. It never comes from RTDB.
+    /// `writer_epoch` is the writer that was suspended before the owner decided. The drop is refused if that epoch
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
     /// `holds_read_after_quarantine` is the `digest` that `ReadQuarantine` answered before the holds were read. A quarantined
     /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
@@ -52,7 +52,7 @@ pub enum Request {
     Drop {
         name: String,
         writer_epoch: NonZeroU64,
-        holds: rtdb_cell_records::records::HoldStatement,
+        statement: rtdb_cell_records::records::DropStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holds_read_after_quarantine: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

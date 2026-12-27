@@ -18,6 +18,8 @@ pub mod record_field;
 pub mod needed;
 #[path = "../../../rust/crates/wire/src/told/cut.rs"]
 mod cut;
+#[path = "../../../rust/crates/wire/src/told/disposal.rs"]
+pub mod drop_statement;
 #[path = "../../../rust/crates/wire/src/told/holds.rs"]
 pub mod holds;
 #[path = "../../../rust/crates/wire/src/told/reach.rs"]
@@ -30,9 +32,9 @@ mod unit;
 pub mod issued;
 
 pub mod messages;
-pub use messages::{admission, cell, data, operator, submit, v1};
+pub use messages::{cell, data, disposal, operator, submit, v1};
 /// The paths by which the readers below name the tables above.
-pub mod told { pub use crate::{holds, reach}; }
+pub mod told { pub use crate::{drop_statement as disposal, holds, reach}; }
 pub mod fence { pub use crate::issued; }
 /// `rtdb.tx` as `kept_fields.rs` names it, and `rtdb.fold` as `folded_fields.rs` does.
 pub mod family { pub use crate::messages::kept as proto; }

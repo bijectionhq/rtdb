@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
-use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
+use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, DropCoverage, DropStatement, RestoreBasis, RestoreStatement}};
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement, ForkPurpose, LineagePolicy};
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
@@ -914,28 +914,25 @@ pub struct DecodedDrop {
     pub scope: ScopeRef,
     pub retry_key: Bytes,
     pub caller_label: Bytes,
-    pub holds: HoldStatement,
+    pub statement: DropStatement,
     pub owed_counters_abandoned: bool,
 }
 
-/// The hold decision of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a decision.
-/// Whether it names the database that the order drops is decided where the order is accepted (`DropHolds::ordered`).
-pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Result<HoldStatement, Status> {
-    use rtdb_wire::told::holds::{Ruling, Statement, statement_of};
+/// The statement of a Drop order. An order that has none, or an incomplete one, is refused: silence is not a statement.
+/// Whether it names the database that the order drops is decided where the order is accepted (`DropBasis::ordered`).
+pub fn drop_statement(wire: Option<rtdb_wire::disposal::v1::DropStatement>) -> Result<DropStatement, Status> {
+    use rtdb_wire::told::disposal::{Coverage, Statement, statement_of};
 
-    let wire = wire.ok_or_else(|| invalid_request_status("A Drop names what the owner of the legal holds decided"))?;
+    let wire = wire.ok_or_else(|| invalid_request_status("A Drop carries the statement of the owner of the database"))?;
     let form = carried::statement(&wire);
-    let Statement { dropped, listed, restore, ruling } = statement_of(form).map_err(field_refused)?;
+    let Statement { dropped, listed, restore, coverage } = statement_of(form).map_err(field_refused)?;
     let id = |bytes| Db(uuid::Uuid::from_bytes(bytes));
-    let decision = match ruling {
-        Ruling::NoneStands { database, position, fence_version } => HoldDecision::NoneStands {
-            database: id(database), position, fence_version: fence_version.map(Version),
-        },
-        Ruling::Released { statement, fence_version } => HoldDecision::Released { statement, fence_version: fence_version.map(Version) },
-        Ruling::TargetOnly => HoldDecision::TargetOnly,
-        Ruling::ParentEnd { database, position } => HoldDecision::ParentEnd { database: id(database), position },
+    let coverage = match coverage {
+        Coverage::Family { statement, fence_version } => DropCoverage::Family { statement, fence_version: fence_version.map(Version) },
+        Coverage::TargetOnly => DropCoverage::TargetOnly,
+        Coverage::EndedBranch { parent } => DropCoverage::EndedBranch { parent: id(parent) },
     };
-    Ok(HoldStatement { dropped: id(dropped), listed: id(listed), restore, decision })
+    Ok(DropStatement { dropped: id(dropped), listed: id(listed), restore, coverage })
 }
 
 fn fork_mode(told: i32) -> Option<proto::ForkMode> {
@@ -967,9 +964,9 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
         let bound = rtdb_cell_records::records::MAX_DROP_CALLER_LABEL_BYTES;
         require_at_most(request.caller_label.len(), bound, proto::refusal::LimitKind::CallerLabelBytes, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
-        let holds = hold_decision(request.holds)?;
+        let statement = drop_statement(request.statement)?;
         Ok(Self {
-            scope, retry_key: request.retry_key, caller_label: request.caller_label, holds,
+            scope, retry_key: request.retry_key, caller_label: request.caller_label, statement,
             owed_counters_abandoned: request.owed_counters_abandoned,
         })
     }
@@ -1491,59 +1488,63 @@ mod tests {
     }
 
     #[test]
-    fn drop_carries_the_admitted_writer_epoch_caller_label_and_hold_decision() {
-        use rtdb_wire::admission::v1::hold_decision::{ParentEnd, Decision, NoneStands};
+    fn drop_carries_the_admitted_writer_epoch_caller_label_and_statement() {
+        use rtdb_wire::disposal::v1::drop_statement::{Coverage, EndedBranch, Family};
 
         let label = Bytes::from_static(&[0, 255]);
         let mut request = proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::from_static(&[3; 16]), writer_epoch: 7 }),
             retry_key: Bytes::from_static(&[9; 16]),
             caller_label: label.clone(),
-            holds: None,
+            statement: None,
             owed_counters_abandoned: true,
         };
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "an order without a hold decision drops nothing");
-        let none = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: Some(11), fence_version: Some(40) });
-        let decision = |dropped, decision| Some(rtdb_wire::admission::v1::HoldDecision {
-            dropped_database_id: dropped, listed_database_id: vec![2; 16], hidden_restore_id: None, decision: Some(decision),
+            "an order without a statement drops nothing");
+        let family = Coverage::Family(Family { statement_digest: vec![4; 32], fence_version: Some(40) });
+        let stated = |dropped, coverage| Some(rtdb_wire::disposal::v1::DropStatement {
+            dropped_database_id: dropped, listed_database_id: vec![2; 16], hidden_restore_id: None, coverage,
         });
-        request.holds = decision(Vec::new(), none.clone());
+        request.statement = stated(Vec::new(), Some(family.clone()));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "a decision that names no dropped database drops nothing");
-        request.holds = decision(vec![3; 16], none.clone());
-        request.holds.as_mut().unwrap().listed_database_id.clear();
+            "a statement that names no dropped database drops nothing");
+        request.statement = stated(vec![3; 16], Some(family.clone()));
+        request.statement.as_mut().unwrap().listed_database_id.clear();
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
-            "a decision that names no database of the owner's records drops nothing");
-        let unread = Decision::NoneStands(NoneStands { database_id: vec![4; 16], position: None, fence_version: Some(40) });
-        request.holds = decision(vec![3; 16], unread);
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().message(), "holds.none_stands.position is missing",
-            "a decision that does not say when the holds were read drops nothing");
-        request.holds = decision(vec![3; 16], none);
+            "a statement that names no database of the owner's records drops nothing");
+        request.statement = stated(vec![3; 16], None);
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().message(), "statement.coverage is missing",
+            "a statement that does not say what it covers drops nothing");
+        for digest in [vec![], vec![4; 31]] {
+            request.statement = stated(vec![3; 16], Some(Coverage::Family(Family { statement_digest: digest, fence_version: Some(40) })));
+            assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
+                "a statement that is named by half is none");
+        }
+        request.statement = stated(vec![3; 16], Some(family));
         let decoded = DecodedDrop::try_from(request.clone()).unwrap();
-        assert_eq!(decoded.holds, HoldStatement {
+        assert_eq!(decoded.statement, DropStatement {
             dropped: Db(uuid::Uuid::from_bytes([3; 16])), listed: Db(uuid::Uuid::from_bytes([2; 16])), restore: None,
-            decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_bytes([4; 16])), position: 11, fence_version: Some(Version(40)) },
+            coverage: DropCoverage::Family { statement: [4; 32], fence_version: Some(Version(40)) },
         });
         assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes([3; 16])), writer_epoch: 7 });
-        request.holds.as_mut().unwrap().hidden_restore_id = Some(vec![9; 32]);
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds.restore, Some([9; 32]));
+        request.statement.as_mut().unwrap().hidden_restore_id = Some(vec![9; 32]);
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().statement.restore, Some([9; 32]));
         for cut in [vec![], vec![9; 31]] {
-            request.holds.as_mut().unwrap().hidden_restore_id = Some(cut);
+            request.statement.as_mut().unwrap().hidden_restore_id = Some(cut);
             assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument,
                 "a restore that is named by half is not one that nobody named");
         }
         assert!(decoded.owed_counters_abandoned);
         assert_eq!(decoded.retry_key, request.retry_key);
         assert_eq!(decoded.caller_label, label);
-        let retired = |database_id| Decision::ParentEnd(ParentEnd { database_id, position: Some(11) });
-        request.holds = decision(vec![3; 16], retired(vec![4; 16]));
+        let ended = |parent_database_id| Some(Coverage::EndedBranch(EndedBranch { parent_database_id }));
+        request.statement = stated(vec![3; 16], ended(vec![4; 16]));
         let id = |byte| Db(uuid::Uuid::from_bytes([byte; 16]));
-        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().holds,
-            HoldStatement { dropped: id(3), listed: id(2), restore: None, decision: HoldDecision::ParentEnd { database: id(4), position: 11 } });
-        request.holds = decision(vec![3; 16], retired(vec![]));
+        assert_eq!(DecodedDrop::try_from(request.clone()).unwrap().statement,
+            DropStatement { dropped: id(3), listed: id(2), restore: None, coverage: DropCoverage::EndedBranch { parent: id(4) } });
+        request.statement = stated(vec![3; 16], ended(vec![]));
         assert_eq!(DecodedDrop::try_from(request.clone()).unwrap_err().code(), tonic::Code::InvalidArgument);
-        request.holds = decision(vec![3; 16], retired(vec![4; 16]));
+        request.statement = stated(vec![3; 16], ended(vec![4; 16]));
         request.scope.as_mut().unwrap().writer_epoch = 0;
         assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
     }

@@ -14,6 +14,8 @@ pub fn generate(protos: &[&str], domains: &[&str]) -> Result<(), Box<dyn std::er
     let mut config = prost_build::Config::new();
     println!("cargo:rerun-if-changed=../../proto/rtdb.admission.v1.proto");
     config.extern_path(".rtdb.admission.v1", "::rtdb_wire::admission::v1");
+    println!("cargo:rerun-if-changed=../../proto/rtdb.disposal.v1.proto");
+    config.extern_path(".rtdb.disposal.v1", "::rtdb_wire::disposal::v1");
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.bytes([".rtdb.data", ".rtdb.cell"]);
     config.enable_type_names();
@@ -23,6 +25,7 @@ pub fn generate(protos: &[&str], domains: &[&str]) -> Result<(), Box<dyn std::er
     let files = config.load_fds(&protos, &include)?;
     message_sizes::write(&files, &out, |package| match package {
         "rtdb.admission.v1" => "::rtdb_wire::admission::v1".to_owned(),
+        "rtdb.disposal.v1" => "::rtdb_wire::disposal::v1".to_owned(),
         package => format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")),
     })?;
     config.compile_fds(files)?;

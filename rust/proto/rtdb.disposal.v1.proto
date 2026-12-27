@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+package rtdb.disposal.v1;
+
+// What the owner of a database states when it orders its end. RTDB does not ask why the data may go: the reason, and
+// whatever the owner read to be sure of it, stay with the owner under `statement_digest`. RTDB checks what it can check,
+// the identity, the line, the restore and the suspension, and keeps the statement with the first order.
+//
+// The premise that RTDB cannot check: nothing obliges the owner to keep the data that the statement covers, neither when
+// it states this nor later. Whoever cannot tell orders no end.
+message DropStatement {
+  // Required: the 16-byte id of the database that may end. RTDB refuses an order that ends another one, so a statement
+  // about one database never ends a second. The issuer states it where it decides; it does not copy it from the order.
+  bytes dropped_database_id = 1;
+  // Required: the 16-byte database id in the owner's own records.
+  // The dropped database is that one, or continues it after declared losses.
+  // A database continues another one only if the signed birth of each successor, from the last back to the listed one, says
+  // that it succeeds the declared loss of the one before it. RTDB refuses any other order. The issuer takes this id from its
+  // own signed record, and never from an answer of RTDB or the request of its caller. So a wrong answer about a successor
+  // ends no database of another owner.
+  bytes listed_database_id = 2;
+  // The restore over which the owner decided: 32 bytes, as `restore_id` of the remedy CAUSE_HOLDS_OVER_RESTORE tells them.
+  // Absent if no restore hides the head. A committed restore that nobody can finish hides the head, and the end of the
+  // database comes below it. The restore undoes commits, so the owner decides over the state that it leaves.
+  // RTDB refuses the order if another restore hides the head, or none does: it was finished or given up.
+  optional bytes hidden_restore_id = 3;
+
+  // The statement covers the database and what was forked from it, also a range that nobody can certify.
+  message Family {
+    // Required: 32 bytes that name the owner's statement. RTDB stores and compares them, and never reads what they name.
+    // The orders of an original and of its branch rest on one statement only if both carry the same bytes, and then the end
+    // of the original settles the branch. A copy that its owner decides about by itself carries other bytes.
+    // The End of the database names its order by these bytes, so whoever has them can tell that this End was made on them.
+    // Take a digest that nobody guesses.
+    bytes statement_digest = 1;
+    // The `position` of the fence cut that Suspend answered, before the owner decided: a version. RTDB refuses the order if
+    // the database's suspension has another fence, also if this is missing. Absent only for a database that nothing can
+    // suspend, a quarantined one. This stops a statement from an earlier suspension. It does not stop an issuer that
+    // decided first and suspended afterwards.
+    optional uint64 fence_version = 2;
+  }
+  // The statement covers this database alone. It says nothing about a relative, and an unreadable range keeps the database.
+  // RTDB takes it only for a database that was born standalone.
+  message TargetOnly {}
+  // The order is for a branch, and the branch's parent recorded its end before this order was sent. Nothing that the parent
+  // records later covers the branch: that is a promise of the issuer, which RTDB cannot check.
+  // The successor of a branch that was lost is ended by the same record, and then it is `dropped_database_id`. The issuer
+  // suspends the successor too before it sends the order.
+  message EndedBranch {
+    // Required: the parent, which recorded the end. The branch is `dropped_database_id`, or was continued by it after a
+    // declared loss.
+    bytes parent_database_id = 1;
+  }
+  oneof coverage {
+    Family family = 4;
+    TargetOnly target_only = 5;
+    EndedBranch ended_branch = 6;
+  }
+}

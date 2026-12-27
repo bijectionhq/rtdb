@@ -9,7 +9,7 @@ set_option autoImplicit false
 
 namespace RTDB.Cell.Settlement
 
-/-- A hold decision names the pending restore or records that no restore hides the head. -/
+/-- A statement names the pending restore or records that no restore hides the head. -/
 def dropOver {Digest : Type} (named hidden : Option Digest) : Prop :=
   match hidden with
   | none => named = none

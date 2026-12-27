@@ -810,29 +810,27 @@ fn a_drop_record_without_its_scope_field_is_refused() {
 }
 
 #[test]
-fn a_drop_record_without_its_hold_decision_is_refused() {
+fn a_drop_record_without_its_basis_is_refused() {
     assert!(serde_json::from_str::<DropRecord>(
         r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null,"scope_epoch":null,"cascade_forks":false}}"#,
     ).is_err());
 }
 
 #[test]
-fn a_hold_decision_drops_only_the_database_it_names() {
+fn a_statement_drops_only_the_database_it_names() {
     let (dropped, other) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(2)));
-    // The ledger that the decision was read from names neither, and is not judged.
-    let ledger = HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) };
-    for decision in [ledger, HoldDecision::Released { statement: [3; 32], fence_version: Some(Version(40)) }, HoldDecision::TargetOnly] {
-        let statement = HoldStatement { dropped, listed: dropped, restore: None, decision };
-        assert_eq!(DropHolds::ordered(statement.clone(), dropped).unwrap(), DropHolds::Ordered(statement.clone()));
+    for coverage in [DropCoverage::Family { statement: [3; 32], fence_version: Some(Version(40)) }, DropCoverage::TargetOnly] {
+        let statement = DropStatement { dropped, listed: dropped, restore: None, coverage };
+        assert_eq!(DropBasis::ordered(statement.clone(), dropped).unwrap(), DropBasis::Ordered(statement.clone()));
         for (scope_epoch, admitted) in [(None, false), (Some(0), false), (Some(3), true)] {
             let order = DropRecord {
                 admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin { scope_epoch, ..DropOrigin::default() },
-                holds: DropHolds::Ordered(statement.clone()),
+                basis: DropBasis::Ordered(statement.clone()),
             };
             assert_eq!(order.require_writer().map_err(|refused| refused.code), if admitted { Ok(()) } else { Err(crate::errors::DROP_WRITER) });
         }
-        DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), holds: DropHolds::Unbound }.require_writer().unwrap();
-        assert_eq!(DropHolds::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
+        DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), basis: DropBasis::Unbound }.require_writer().unwrap();
+        assert_eq!(DropBasis::ordered(statement, other).unwrap_err().code, crate::errors::DROP_STATEMENT);
     }
 }
 
@@ -842,8 +840,8 @@ fn a_drop_decision_names_the_exact_restore_or_reports_what_now_hides_the_head() 
     let mut other = [3; 32];
     other[31] = 4;
     for named in [None, Some([3; 32])] {
-        let order = DropHolds::ordered(HoldStatement {
-            dropped, listed: dropped, restore: named, decision: HoldDecision::TargetOnly,
+        let order = DropBasis::ordered(DropStatement {
+            dropped, listed: dropped, restore: named, coverage: DropCoverage::TargetOnly,
         }, dropped).unwrap();
         for hidden in [None, Some([3; 32]), Some(other)] {
             let result = order.require_restore(dropped, hidden);
@@ -856,28 +854,25 @@ fn a_drop_decision_names_the_exact_restore_or_reports_what_now_hides_the_head() 
             }
         }
     }
-    assert!(DropHolds::Unbound.require_restore(dropped, Some(other)).is_err());
+    assert!(DropBasis::Unbound.require_restore(dropped, Some(other)).is_err());
 }
 
 #[test]
-fn only_a_position_of_the_dropped_database_is_compared_with_its_fence() {
-    let (dropped, ledger) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
-    let told = |decision| HoldStatement { dropped, listed: dropped, restore: None, decision }.fence_told();
-    let none = |database| HoldDecision::NoneStands { database, position: 7, fence_version: Some(Version(40)) };
-    assert_eq!(told(none(ledger)), Some(FenceTold { fence: Some(Version(40)), read: None }), "the ledger counts its own positions");
-    assert_eq!(told(none(dropped)), Some(FenceTold { fence: Some(Version(40)), read: Some(Version(7)) }));
-    assert_eq!(told(HoldDecision::Released { statement: [3; 32], fence_version: None }), Some(FenceTold { fence: None, read: None }));
-    assert_eq!(told(HoldDecision::TargetOnly), None);
-    assert_eq!(told(HoldDecision::ParentEnd { database: ledger, position: 7 }), None);
-    let silent = r#"{"released":{"statement":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}}"#;
-    assert!(serde_json::from_str::<HoldDecision>(silent).is_err(), "a stored decision always says whether it was taken over a fence");
-    let earlier = format!("{}{}", &silent[..silent.len() - 2], r#","fence":40}}"#);
-    assert!(serde_json::from_str::<HoldDecision>(&earlier).is_err(), "the log position that an earlier build stored is not read as a version");
+fn only_a_statement_over_a_family_names_a_fence() {
+    let (dropped, parent) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(3)));
+    let told = |coverage| DropStatement { dropped, listed: dropped, restore: None, coverage }.fence_told();
+    for fence in [None, Some(Version(40))] {
+        assert_eq!(told(DropCoverage::Family { statement: [3; 32], fence_version: fence }), Some(FenceTold { fence }));
+    }
+    assert_eq!(told(DropCoverage::TargetOnly), None);
+    assert_eq!(told(DropCoverage::EndedBranch { parent }), None);
+    let silent = r#"{"family":{"statement":[3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3]}}"#;
+    assert!(serde_json::from_str::<DropCoverage>(silent).is_err(), "a stored statement always says whether it was made over a fence");
 }
 
 #[test]
 fn a_drop_uses_the_same_checked_bound_as_an_erase() {
-    let stamp = |at, duration| DropRecord::stamp(at, duration, DropOrigin::default(), DropHolds::Unbound);
+    let stamp = |at, duration| DropRecord::stamp(at, duration, DropOrigin::default(), DropBasis::Unbound);
     assert_eq!(stamp(31, Duration::from_nanos(1)).unwrap().unreadable_by_micros, 32);
     let legal = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
     let last = i64::MAX - i64::try_from(legal.as_micros()).unwrap();
@@ -894,14 +889,14 @@ async fn the_first_recorded_drop_stands() {
     let first = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 10,
         counters: Default::default(), origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() },
-        holds: DropHolds::ordered(HoldStatement {
-            dropped: db1, listed: db1, restore: None, decision: HoldDecision::NoneStands { database: Db(Uuid::from_u128(3)), position: 7, fence_version: Some(Version(40)) },
+        basis: DropBasis::ordered(DropStatement {
+            dropped: db1, listed: db1, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: Some(Version(40)) },
         }, db1).unwrap(),
     };
     assert_eq!(records.record_drop(&pool, db1, &first).await.unwrap(), first);
     assert_eq!(
         records
-            .record_drop(&pool, db1, &DropRecord { admitted_at_micros: None, unreadable_by_micros: 20, counters: Default::default(), origin: DropOrigin::default(), holds: crate::records::DropHolds::Unbound })
+            .record_drop(&pool, db1, &DropRecord { admitted_at_micros: None, unreadable_by_micros: 20, counters: Default::default(), origin: DropOrigin::default(), basis: crate::records::DropBasis::Unbound })
             .await
             .unwrap(),
         first
@@ -1135,7 +1130,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
         outcome: None,
         issued_at_millis: 1_000,
     };
-    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), crate::records::DropHolds::Unbound).unwrap() };
+    let winner = LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 5, record: crate::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), crate::records::DropBasis::Unbound).unwrap() };
     let finished = ReceiptRecord { outcome: Some(winner.clone()), ..initial.clone() };
     let reg_key = seed.receipt_key(&pool, &receipt_key).unwrap();
     let finished_bytes = Bytes::from(
@@ -1271,7 +1266,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         assert_eq!(records.pool_class(&pool).await.unwrap(), Some(class));
 
         let db = Db(Uuid::from_u128(42));
-        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default(), crate::records::DropHolds::Unbound).unwrap();
+        let drop_record = DropRecord::stamp(1_000, Duration::from_secs(60), Default::default(), crate::records::DropBasis::Unbound).unwrap();
         let stood = records.record_drop(&pool, db, &drop_record).await.unwrap();
         assert_eq!(stood, drop_record);
 
@@ -1281,7 +1276,7 @@ fn pool_class_drop_and_principal_revocation_settle_lost_acks_via_prepared_write(
         assert_eq!(revoked.principal(), principal);
         assert_eq!(revoked.cell(), cell.as_str());
 
-        let later = DropRecord::stamp(2_000, Duration::from_secs(60), Default::default(), DropHolds::Unbound).unwrap();
+        let later = DropRecord::stamp(2_000, Duration::from_secs(60), Default::default(), DropBasis::Unbound).unwrap();
         assert_eq!(records.record_drop(&pool, db, &later).await.unwrap(), drop_record);
         assert_eq!(records.dropped(&pool, db).await.unwrap(), Some(drop_record));
     });

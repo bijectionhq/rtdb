@@ -45,7 +45,7 @@ pub enum Ask {
 /// Why an order is refused, for a reason that can last.
 #[derive(Clone, Copy)]
 pub enum Reason {
-    /// The hold decision names another database.
+    /// The statement names another database.
     OtherDatabase,
     /// The cut lies past the head.
     PastHead,

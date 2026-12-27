@@ -33,8 +33,8 @@ Production correspondence:
   law here states. A withdrawn one and an erase leave retired epochs at or above the
   suspended one, and then a Suspend that names one of those is told of the suspension. The own key of a Resume is no part of `Call.resume`: the laws hold for each.
 - `lifts` and `undoes`: `restore_step::admit_resume` and `restore_step::admit_restore` (Verus area `restore_step`). The second
-  also compares the fence, the database and the hold decision, which only refuse more.
-- `judged` in `Call.drop`: every other check of `PoolHeads::judge_drop`, above all that the hold decision names the fence of
+  also compares the fence, the database and the statement, which only refuse more.
+- `judged` in `Call.drop`: every other check of `PoolHeads::judge_drop`, above all that the statement names the fence of
   the suspension that stands.
 - `learns`: `receipt_step::outsider_step` (Verus area `receipt_step`).
 - A `Caller.operator` is the configured operator of the cell, who presents no capability.

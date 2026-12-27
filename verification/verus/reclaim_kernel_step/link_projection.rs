@@ -6,8 +6,8 @@
 // production contract. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,
 // 1 lost, 2 unborn, 3 unsealed fork), its end position and its inherited cut.
 use crate::production::{
-    DisposalFacts, DroppedOriginal, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, HoldRuling, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
-    SuspendWriter, UnreadStep, drop_fence_step, drop_writer_step, later_holds_step, lost_step, original_dropped_first, original_dropped_first_of, owed_step, removal_step,
+    DisposalFacts, DroppedOriginal, EndedBranch, EndingStep, FamilyReaders, HoldOrigin, LaterHolds, OwedFacts, OwedStep, Removal, UnreadFacts,
+    StatementDigest, SuspendWriter, UnreadStep, drop_fence_step, drop_writer_step, later_holds_step, lost_step, original_dropped_first, original_dropped_first_of, owed_step, removal_step,
     skips_coverage_step, suspend_writer_step,
     unread_step,
 };
@@ -101,17 +101,14 @@ pub fn drop_writer_projects_to_the_link(named: u64, current: u64, suspended: Opt
     assert(observed == writer_code(named as nat, current as nat, frozen, barred));
 }
 
-/// `dropFence` coded: 1 if the decision was taken over the suspension that stands.
+/// `dropFence` coded: 1 if the statement was made over the suspension that stands.
 // lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.dropFence
-pub open spec fn fence_code(told: Option<nat>, read: Option<nat>, fence: Option<nat>, barred: bool) -> int {
+pub open spec fn fence_code(told: Option<nat>, fence: Option<nat>, barred: bool) -> int {
     match told {
         None => if barred { 1 } else { 0 },
         Some(told) => match fence {
             None => 0,
-            Some(fence) => match read {
-                None => if told == fence { 1 } else { 0 },
-                Some(read) => if told == fence && told <= read { 1 } else { 0 },
-            },
+            Some(fence) => if told == fence { 1 } else { 0 },
         },
     }
 }
@@ -121,10 +118,10 @@ pub open spec fn as_nat(place: Option<u64>) -> Option<nat> {
     match place { Some(place) => Some(place as nat), None => None }
 }
 
-pub fn drop_fence_projects_to_the_link(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) {
-    let accepted = drop_fence_step(told, read, fence, barred);
+pub fn drop_fence_projects_to_the_link(told: Option<u64>, fence: Option<u64>, barred: bool) {
+    let accepted = drop_fence_step(told, fence, barred);
     let ghost observed = if accepted { 1int } else { 0int };
-    assert(observed == fence_code(as_nat(told), as_nat(read), as_nat(fence), barred));
+    assert(observed == fence_code(as_nat(told), as_nat(fence), barred));
 }
 
 /// `suspendWriter` coded: 0 frozen, 1 newer, 2 retired.
@@ -144,7 +141,7 @@ pub fn suspend_writer_projects_to_the_link(named: u64, current: u64, retired: u6
 }
 
 /// `originalDroppedFirst` coded: 1 if the drop of the original settles its branch. `own` and `above` are the founder and the
-/// parent of the original, `writer` and `fence` say that its order names both, and `same` that both orders have one ruling.
+/// parent of the original, `writer` and `fence` say that its order names both, and `same` that both orders rest on one statement.
 // lean-link: reclaim_kernel_step = RTDB.Reclaim.Kernel.originalDroppedFirst
 pub open spec fn dropped_code(
     source: nat, founder: nat, name: nat, own: Option<nat>, above: Option<nat>, writer: bool, fence: bool, same: bool,
@@ -158,7 +155,7 @@ pub open spec fn dropped_code(
     }
 }
 
-pub fn original_dropped_projects_to_the_link(parent: u128, founder: u128, ruling: HoldRuling, original: DroppedOriginal) {
+pub fn original_dropped_projects_to_the_link(parent: u128, founder: u128, ruling: StatementDigest, original: DroppedOriginal) {
     let settled = original_dropped_first(parent, founder, ruling, &original);
     let ghost observed = if settled { 1int } else { 0int };
     let ghost own: Option<nat> = match original.founder { Some(id) => Some(id as nat), None => None };
@@ -192,7 +189,7 @@ pub open spec fn later_code(
 
 pub fn later_holds_projects_to_the_link(
     database: u128, founder: Option<u128>, parent: Option<u128>, ended: bool, writer: bool, epoch: u64, branch: u128, original: u128,
-    ruling: Option<HoldRuling>, drop: Option<DroppedOriginal>, listed: bool,
+    ruling: Option<StatementDigest>, drop: Option<DroppedOriginal>, listed: bool,
 ) {
     let origin = HoldOrigin {
         database, founder, parent, ended: if ended { Some(EndedBranch { branch, original }) } else { None },

@@ -289,27 +289,27 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: issued_key(8),
         caller_label: Bytes::from_static(b"tenant-request"),
-        holds: Some(rtdb_wire::admission::v1::HoldDecision {
+        statement: Some(rtdb_wire::disposal::v1::DropStatement {
             dropped_database_id: db.0.as_bytes().to_vec(),
             listed_database_id: db.0.as_bytes().to_vec(),
             hidden_restore_id: None,
-            decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())),
+            coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())),
         }),
         owed_counters_abandoned: false,
     }).unwrap();
     let mut another = req.clone();
-    another.holds.dropped = Db(Uuid::from_u128(97));
-    assert!(api.dispatch(&caller, None, None, Request::Drop(another)).await.is_err(), "a decision about another database drops nothing");
+    another.statement.dropped = Db(Uuid::from_u128(97));
+    assert!(api.dispatch(&caller, None, None, Request::Drop(another)).await.is_err(), "a statement about another database drops nothing");
     assert!(dispatcher.acts.lock().is_empty());
     let first = api.dispatch(&caller, None, None, Request::Drop(req.clone())).await.unwrap();
     records.forget_named(&cell, db).await.unwrap();
-    // A retry decides about its holds again, at a later position. The first decision stays.
-    let later = rtdb_cell_records::records::HoldStatement {
-        dropped: db, listed: db, restore: None, decision: rtdb_cell_records::records::HoldDecision::NoneStands { database: Db(Uuid::from_u128(98)), position: 40, fence_version: Some(Version(9)) },
+    // A retry carries another statement. The first one stays.
+    let later = rtdb_cell_records::records::DropStatement {
+        dropped: db, listed: db, restore: None, coverage: rtdb_cell_records::records::DropCoverage::Family { statement: [98; 32], fence_version: Some(Version(9)) },
     };
     let gives_up = DecodedDrop { owed_counters_abandoned: true, ..req.clone() };
     assert!(api.dispatch(&caller, None, None, Request::Drop(gives_up)).await.is_err(), "another word on the counters is another order");
-    let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { holds: later, ..req })).await.unwrap();
+    let replayed = api.dispatch(&caller, None, None, Request::Drop(DecodedDrop { statement: later, ..req })).await.unwrap();
     assert_eq!(first, replayed);
     let Done::Dropped(dropped) = replayed else { panic!("expected Dropped"); };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -321,7 +321,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
 
 #[tokio::test]
 async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
-    use rtdb_cell_records::records::{ForkSource, HoldDecision, HoldStatement, NamedRecord};
+    use rtdb_cell_records::records::{ForkSource, DropCoverage, DropStatement, NamedRecord};
 
     let (api, dispatcher, records) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
@@ -340,12 +340,12 @@ async fn a_drop_names_the_end_of_its_own_branch_in_its_own_parent() {
         }).await.unwrap();
     }
     let order_of = |target: Db, database, named, retry: u8| Request::Drop(DecodedDrop {
-        holds: HoldStatement { dropped: named, listed: if target == last { branch } else { named }, restore: None, decision: HoldDecision::ParentEnd { database, position: 40 } },
+        statement: DropStatement { dropped: named, listed: if target == last { branch } else { named }, restore: None, coverage: DropCoverage::EndedBranch { parent: database } },
         ..DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(target.0.as_bytes()), writer_epoch: 2 }),
             retry_key: issued_key(retry),
             caller_label: Bytes::from_static(b"retirement"),
-            holds: Some(rtdb_wire::admission::v1::HoldDecision { dropped_database_id: target.0.as_bytes().to_vec(), listed_database_id: target.0.as_bytes().to_vec(), hidden_restore_id: None, decision: Some(rtdb_wire::admission::v1::hold_decision::Decision::TargetOnly(Default::default())) }),
+            statement: Some(rtdb_wire::disposal::v1::DropStatement { dropped_database_id: target.0.as_bytes().to_vec(), listed_database_id: target.0.as_bytes().to_vec(), hidden_restore_id: None, coverage: Some(rtdb_wire::disposal::v1::drop_statement::Coverage::TargetOnly(Default::default())) }),
             owed_counters_abandoned: false,
         }).unwrap()
     });
@@ -463,7 +463,7 @@ fn one_database(api: &Arc<LifecycleApi>, seed: u8, access: rtdb_trust::access::A
 
 #[tokio::test]
 async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience() {
-    use rtdb_cell_records::records::{HoldDecision, NamedRecord, RestoreBasis, RestoreStatement};
+    use rtdb_cell_records::records::{DropCoverage, NamedRecord, RestoreBasis, RestoreStatement};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::access::Access;
@@ -488,7 +488,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     let drop = |db: Db, retry| DecodedDrop {
         scope: ScopeRef { database_id: db, writer_epoch: 2 }, retry_key: issued_key(retry),
         caller_label: Bytes::from_static(b"tenant-request"),
-        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly },
+        statement: DropStatement { dropped: db, listed: db, restore: None, coverage: DropCoverage::TargetOnly },
         owed_counters_abandoned: false,
     };
     let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
@@ -706,7 +706,7 @@ async fn a_fork_list_names_only_what_its_caller_reaches_and_counts_the_rest() {
 #[tokio::test]
 async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name() {
     use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedSuspend};
-    use rtdb_cell_records::records::{HoldDecision, NamedRecord};
+    use rtdb_cell_records::records::{DropCoverage, NamedRecord};
     use rtdb_database::attached::TenantAccess;
     use rtdb_domain::tenant::TenantSelectors;
     use rtdb_trust::{access::Access, capability::{Coverage, LabelCoverage}, rights::{Right, RightSet}};
@@ -733,7 +733,7 @@ async fn a_grant_over_one_database_is_refused_on_every_other_also_under_its_name
     };
     let drop = |db| DecodedDrop {
         scope: scope(db), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
-        holds: HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly },
+        statement: DropStatement { dropped: db, listed: db, restore: None, coverage: DropCoverage::TargetOnly },
         owed_counters_abandoned: false,
     };
     let forbidden = Reason::Forbidden(Empty {});
@@ -1416,7 +1416,7 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
 #[tokio::test]
 async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
     use rtdb_cell::lifecycle::{desk::{ForkEntry, ForkState, ForksView}, fork_list_step::ForkGrowth};
-    use rtdb_cell_records::records::{HoldDecision, NamedRecord, RouteClaim};
+    use rtdb_cell_records::records::{DropCoverage, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
     let (cell, pool) = (Cell::new("cell-1"), Pool::new("pool-1"));
@@ -1428,18 +1428,18 @@ async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
         head: HeadView { version: 3, position: rtdb_value::coord::Lsn(5), time_micros: None, writer_epoch: 2, standing: Standing::default() },
         growth: ForkGrowth::Paused, forks: vec![ForkEntry { child: fork, birth: None, state }], next: None,
     };
-    let holds = HoldStatement { dropped: root, listed: root, restore: None, decision: HoldDecision::TargetOnly };
+    let statement = DropStatement { dropped: root, listed: root, restore: None, coverage: DropCoverage::TargetOnly };
     let request = admin::DeleteDatabaseRequest {
-        name: "root".into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false, cascade_forks: true,
+        name: "root".into(), statement: None, writer_epoch: 2, owed_counters_abandoned: false, cascade_forks: true,
     };
 
     dispatcher.forks.lock().insert(None, lists(ForkState::Unread));
-    let refused = reason_of(api.delete_database(&caller, &request, holds).await);
+    let refused = reason_of(api.delete_database(&caller, &request, statement).await);
     assert!(matches!(refused, Err(Reason::Busy(busy)) if busy.code == rtdb_cell_records::errors::FAMILY_ELSEWHERE.name));
     assert!(dispatcher.acts.lock().is_empty(), "nothing ends while a member is elsewhere");
 
     dispatcher.forks.lock().insert(None, lists(ForkState::Living));
-    api.delete_database(&caller, &request, holds).await.map_err(|refused| refused.reason().clone()).unwrap();
+    api.delete_database(&caller, &request, statement).await.map_err(|refused| refused.reason().clone()).unwrap();
     let ended: Vec<_> = dispatcher.acts.lock().iter().map(|act| match act {
         LifecycleAct::Drop { db, record, .. } => (*db, record.origin.cascade_forks),
         other => panic!("unexpected act {other:?}"),
@@ -1449,17 +1449,17 @@ async fn a_delete_of_a_fork_tree_drops_the_root_and_then_its_forks_or_nobody() {
 
 #[tokio::test]
 async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_database() {
-    use rtdb_cell_records::records::{HoldDecision, NameRecord, NamedRecord, RouteClaim};
+    use rtdb_cell_records::records::{DropCoverage, NameRecord, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
     let (cell, here, there) = (Cell::new("cell-1"), Pool::new("pool-1"), Pool::new("pool-2"));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: here.clone() };
     let id = |id| Db(Uuid::from_u128(id));
     let delete = |name: &str, db| {
-        let request = admin::DeleteDatabaseRequest { name: name.into(), holds: None, writer_epoch: 2, owed_counters_abandoned: false, cascade_forks: false };
+        let request = admin::DeleteDatabaseRequest { name: name.into(), statement: None, writer_epoch: 2, owed_counters_abandoned: false, cascade_forks: false };
         let (api, caller) = (&api, &caller);
         async move {
-            reason_of(api.delete_database(caller, &request, HoldStatement { dropped: db, listed: db, restore: None, decision: HoldDecision::TargetOnly }).await)
+            reason_of(api.delete_database(caller, &request, DropStatement { dropped: db, listed: db, restore: None, coverage: DropCoverage::TargetOnly }).await)
         }
     };
     let retry = Err(Reason::Unavailable(Empty {}));
@@ -1648,12 +1648,12 @@ async fn a_repeated_create_refused_for_its_caller_may_have_applied() {
 
 #[tokio::test]
 async fn a_repeated_drop_refused_for_its_caller_may_have_applied() {
-    use rtdb_cell_records::records::HoldDecision;
+    use rtdb_cell_records::records::DropCoverage;
 
     let lapsed = Lapsed::over_its_database(rtdb_trust::access::Access::DROP).await;
     let drop = DecodedDrop {
         scope: lapsed.scope(), retry_key: issued_key(1), caller_label: Bytes::from_static(b"retirement"),
-        holds: HoldStatement { dropped: lapsed.own, listed: lapsed.own, restore: None, decision: HoldDecision::TargetOnly },
+        statement: DropStatement { dropped: lapsed.own, listed: lapsed.own, restore: None, coverage: DropCoverage::TargetOnly },
         owed_counters_abandoned: false,
     };
     lapsed.before.drop_database(drop.clone()).await.unwrap();

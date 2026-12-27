@@ -14,7 +14,7 @@ use crate::{
     admission::UnreadAdmission,
     condemned::CondemnedSeries,
     evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
-    kernel_step::{self, EndedBranch, HoldRuling, LaterHolds},
+    kernel_step::{self, EndedBranch, StatementDigest, LaterHolds},
 };
 
 /// Why an ended database's disposal cannot advance yet.
@@ -34,15 +34,16 @@ pub enum AwaitReason {
     HoldInstanceStands,
 }
 
-/// What the order of a drop answers about legal holds. A missing, unreadable or undecided answer counts as a hold.
+/// What the order of a drop states for its family. A missing or unreadable statement, and one about the target alone, count as a
+/// hold.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum OrderedHolds {
     #[default]
     Unknown,
-    /// The order carried this decision, stored with the drop. `listed` is the database that the owner's records name, and
+    /// The order carried this statement, stored with the drop. `listed` is the database that the owner's records name, and
     /// `None` counts as another one than the dropped. `ended` is the branch whose recorded end it names, and
-    /// `writer_epoch` the writer it was ordered against. `ruling` is `None` for a decision that read no list of holds.
-    Clear { decision: String, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<HoldRuling> },
+    /// `writer_epoch` the writer it was ordered against. `ruling` names the owner's statement, and is `None` for the end of a branch.
+    Clear { decision: String, listed: Option<u128>, ended: Option<EndedBranch>, writer_epoch: Option<u64>, ruling: Option<StatementDigest> },
 }
 
 /// What was observed of a drop whose generation range is not certified whole.
@@ -333,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn an_order_without_a_hold_decision_keeps_an_uncovered_drop() {
+    fn an_order_without_a_statement_keeps_an_uncovered_drop() {
         let mut store = store(CheckedEnding::dropped(DB, 7, None));
         store.0.unread = UnreadEvidence {
             recorded: false, holds: OrderedHolds::Clear { decision: "none stands".into(), listed: Some(1), ended: None, writer_epoch: Some(1), ruling: None },

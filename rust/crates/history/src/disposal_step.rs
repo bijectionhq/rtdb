@@ -15,9 +15,8 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Evidence {
     TargetOnly,
-    Read,
-    Release,
-    ParentEnd,
+    Family,
+    EndedBranch,
     Suspension { by_owner: bool },
 }
 
@@ -43,29 +42,15 @@ pub enum LocalRefusal {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn speaks_for_region(evidence: Evidence) -> bool {
-    evidence is Read || evidence is Release
-}
-
 pub open spec fn speaks_for_member(evidence: Evidence) -> bool {
-    evidence is ParentEnd || speaks_for_region(evidence)
+    evidence is Family || evidence is EndedBranch
 }
 
 pub open spec fn admitted(standalone: bool, operation: Operation, evidence: Evidence) -> bool {
     match evidence {
         Evidence::TargetOnly => standalone,
         Evidence::Suspension { by_owner } => operation is Restore && (standalone || by_owner),
-        Evidence::Read => !(operation is Restore),
-        Evidence::Release => !(operation is Restore) || standalone,
-        Evidence::ParentEnd => operation is Drop,
-    }
-}
-
-/// The read of a target, where there was one, reached the fence.
-pub open spec fn reaches(read: Option<u64>, at: u64) -> bool {
-    match read {
-        Some(read) => at <= read,
-        None => true,
+        Evidence::Family | Evidence::EndedBranch => operation is Drop,
     }
 }
 
@@ -73,30 +58,21 @@ pub open spec fn stands_at(at: u64, head: Option<u64>) -> bool {
     head == Some(at)
 }
 
-pub open spec fn answers(told: Option<u64>, read: Option<u64>, head: Option<u64>) -> bool {
+pub open spec fn answers(told: Option<u64>, head: Option<u64>) -> bool {
     match told {
-        Some(at) => stands_at(at, head) && reaches(read, at),
+        Some(at) => stands_at(at, head),
         None => false,
     }
 }
 
 } // verus!
 
-/// Only an actual register reading or release can speak for a region, including its other families.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == speaks_for_region(evidence)))]
-pub(crate) fn covers_region(evidence: Evidence) -> bool {
-    match evidence {
-        Evidence::Read | Evidence::Release => true,
-        Evidence::TargetOnly | Evidence::ParentEnd | Evidence::Suspension { .. } => false,
-    }
-}
-
-/// A parent end settles one fork, and nothing else of its region.
+/// A statement about the target alone settles no relative and no range that nobody can certify.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == speaks_for_member(evidence)))]
 pub(crate) fn covers_member(evidence: Evidence) -> bool {
     match evidence {
-        Evidence::ParentEnd => true,
-        other => covers_region(other),
+        Evidence::Family | Evidence::EndedBranch => true,
+        Evidence::TargetOnly | Evidence::Suspension { .. } => false,
     }
 }
 
@@ -116,32 +92,14 @@ pub(crate) fn is_drop(operation: Operation) -> bool {
     }
 }
 
-/// A release to dispose of data cannot authorize a managed rewind. A target exemption
+/// A statement about the end of data cannot authorize a rewind. A target exemption
 /// says nothing about a relative or an unreadable range.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(standalone, operation, evidence)))]
 pub(crate) fn admits(standalone: bool, operation: Operation, evidence: Evidence) -> bool {
     match evidence {
         Evidence::TargetOnly => standalone,
         Evidence::Suspension { by_owner } => is_restore(operation) && (standalone || by_owner),
-        Evidence::Read => !is_restore(operation),
-        Evidence::Release => !is_restore(operation) || standalone,
-        Evidence::ParentEnd => is_drop(operation),
-    }
-}
-
-/// Only a read of the target is comparable with its fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if of_target { Some(position) } else { None },
-))]
-pub(crate) fn target_read(of_target: bool, position: u64) -> Option<u64> {
-    if of_target { Some(position) } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reaches(read, at)))]
-pub(crate) fn read_reaches(read: Option<u64>, at: u64) -> bool {
-    match read {
-        Some(read) => at <= read,
-        None => true,
+        Evidence::Family | Evidence::EndedBranch => is_drop(operation),
     }
 }
 
@@ -154,11 +112,11 @@ pub(crate) fn is_current_fence(at: u64, head: Option<u64>) -> bool {
     }
 }
 
-/// An order that needs a fence names the current one, from a read that reached it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == answers(told, read, head)))]
-pub(crate) fn answers_fence(told: Option<u64>, read: Option<u64>, head: Option<u64>) -> bool {
+/// An order that needs a fence names the current one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == answers(told, head)))]
+pub(crate) fn answers_fence(told: Option<u64>, head: Option<u64>) -> bool {
     match told {
-        Some(at) => is_current_fence(at, head) && read_reaches(read, at),
+        Some(at) => is_current_fence(at, head),
         None => false,
     }
 }

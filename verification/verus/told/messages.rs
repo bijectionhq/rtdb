@@ -183,20 +183,17 @@ pub mod cell {
     }
 }
 
-pub mod admission {
+pub mod disposal {
     pub mod v1 {
-        pub struct HoldDecision {
+        pub struct DropStatement {
             pub dropped_database_id: Vec<u8>, pub listed_database_id: Vec<u8>, pub hidden_restore_id: Option<Vec<u8>>,
-            pub decision: Option<hold_decision::Decision>,
+            pub coverage: Option<drop_statement::Coverage>,
         }
-        pub mod hold_decision {
-            pub struct NoneStands { pub database_id: Vec<u8>, pub position: Option<u64>, pub fence_version: Option<u64> }
-            pub struct Released { pub statement_digest: Vec<u8>, pub fence_version: Option<u64> }
+        pub mod drop_statement {
+            pub struct Family { pub statement_digest: Vec<u8>, pub fence_version: Option<u64> }
             pub struct TargetOnly {}
-            pub struct ParentEnd { pub database_id: Vec<u8>, pub position: Option<u64> }
-            pub enum Decision {
-                NoneStands(NoneStands), Released(Released), TargetOnly(TargetOnly), ParentEnd(ParentEnd),
-            }
+            pub struct EndedBranch { pub parent_database_id: Vec<u8> }
+            pub enum Coverage { Family(Family), TargetOnly(TargetOnly), EndedBranch(EndedBranch) }
         }
     }
 }

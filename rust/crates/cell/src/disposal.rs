@@ -8,9 +8,9 @@ use rtdb_log::{DeadlineVerdict, KeeperTime, PoolLog, WitnessedDeadline, log_erro
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {bijection_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
-use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRecord, EndedAt, HoldDecision, HoldStatement};
+use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, DropCoverage, DropStatement};
 use rtdb_cell_records::registers_step::{HeadProof, RegistersNext, registers_next};
-use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, HoldRuling, OrderedHolds, RuledDrop};
+use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, StatementDigest, OrderedHolds, RuledDrop};
 
 use crate::databases::WriterDatabases;
 use rtdb_cell_due::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
@@ -90,9 +90,9 @@ enum SelectedOrder {
     Discard,
 }
 
-/// What a drop's order says about legal holds: its decision, but only from the stored record, and only where the End
-/// selected exactly that record. Everything else is unknown, which counts as a hold. So does `TargetOnly`: it refers to
-/// no list of holds, so nothing says that such a list was complete. A decision about another database than `dropped` was
+/// What a drop's order states for its family: its statement, but only from the stored record, and only where the End
+/// selected exactly that record. Everything else is unknown, which counts as a hold. So does `TargetOnly`: it says nothing
+/// about a relative or an unreadable range. A statement about another database than `dropped` was
 /// refused with its order, and here it is unknown as well. The writer epoch is the one that the drop was accepted under.
 fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
     let Some(stored) = stored.filter(|stored| match selected {
@@ -101,11 +101,11 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
     }) else {
         return OrderedHolds::Unknown;
     };
-    match &stored.holds {
+    match &stored.basis {
         // The drop of the root is judged for the whole family, and a descendant waits for that judgement as any branch does.
-        DropHolds::Unbound | DropHolds::Family { .. } => OrderedHolds::Unknown,
-        DropHolds::Ordered(statement) if statement.dropped != dropped || !statement.evidence().covers_family_member() => OrderedHolds::Unknown,
-        DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
+        DropBasis::Unbound | DropBasis::Family { .. } => OrderedHolds::Unknown,
+        DropBasis::Ordered(statement) if statement.dropped != dropped || !statement.evidence().covers_family_member() => OrderedHolds::Unknown,
+        DropBasis::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {
                 decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),
                 writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
@@ -115,26 +115,25 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
     }
 }
 
-/// The branch whose recorded end the decision names. A branch under any other decision is judged by the drop of its original.
-fn ended_branch(statement: &HoldStatement) -> Option<EndedBranch> {
-    match statement.decision {
-        HoldDecision::ParentEnd { database, .. } =>
-            Some(EndedBranch { branch: statement.dropped.0.as_u128(), original: database.0.as_u128() }),
-        HoldDecision::NoneStands { .. } | HoldDecision::Released { .. } | HoldDecision::TargetOnly => None,
+/// The branch whose recorded end the statement names. A branch under any other statement is judged by the drop of its original.
+fn ended_branch(statement: &DropStatement) -> Option<EndedBranch> {
+    match statement.coverage {
+        DropCoverage::EndedBranch { parent } =>
+            Some(EndedBranch { branch: statement.dropped.0.as_u128(), original: parent.0.as_u128() }),
+        DropCoverage::Family { .. } | DropCoverage::TargetOnly => None,
     }
 }
 
-/// The read of a list of holds that the decision rests on. The end of a branch is judged by the ids that it names.
-fn ruling(statement: &HoldStatement) -> Option<HoldRuling> {
-    match statement.decision {
-        HoldDecision::NoneStands { database, position, .. } => Some(HoldRuling::NoneStands { ledger: database.0.as_u128(), position }),
-        HoldDecision::Released { statement, .. } => {
+/// The owner's statement that the order rests on. The end of a branch is judged by the ids that it names.
+fn ruling(statement: &DropStatement) -> Option<StatementDigest> {
+    match statement.coverage {
+        DropCoverage::Family { statement, .. } => {
             let mut halves = [[0_u8; 16]; 2];
             for (half, byte) in halves.iter_mut().flatten().zip(statement) { *half = byte; }
             let [high, low] = halves.map(u128::from_be_bytes);
-            Some(HoldRuling::Released { high, low })
+            Some(StatementDigest { high, low })
         }
-        HoldDecision::ParentEnd { .. } | HoldDecision::TargetOnly => None,
+        DropCoverage::EndedBranch { .. } | DropCoverage::TargetOnly => None,
     }
 }
 
@@ -143,7 +142,7 @@ fn ruled_drop(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder
     let OrderedHolds::Clear { ruling: Some(ruling), writer_epoch, listed, .. } = ordered_holds(dropped, stored, selected) else { return None };
     // Only an original that founded its family tells its branches anything, and its own order lists it.
     if listed != Some(dropped.0.as_u128()) { return None; }
-    Some(RuledDrop { ruling, writer_epoch, fence: stored?.holds.fence_told().and_then(|told| told.fence).map(|at| at.0) })
+    Some(RuledDrop { ruling, writer_epoch, fence: stored?.basis.fence_told().and_then(|told| told.fence).map(|at| at.0) })
 }
 
 /// The drops of one pool, read from their Ends and their stored orders.
@@ -471,55 +470,54 @@ pub(crate) fn disposal_retry(step: DisposalStep, deferrals: u32, now: Millis) ->
 
 #[cfg(test)]
 #[test]
-fn only_the_stored_order_with_a_hold_decision_says_that_no_hold_applies() {
+fn only_the_stored_order_that_covers_the_family_says_that_no_hold_applies() {
     use rtdb_cell_records::records::DropOrigin;
 
-    let drop = |holds| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), holds };
-    let (dropped, ledger) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
-    let said = |decision| DropHolds::ordered(HoldStatement { dropped, listed: dropped, restore: None, decision }, dropped).unwrap();
+    let drop = |basis| DropRecord { admitted_at_micros: None, unreadable_by_micros: 7, counters: Default::default(), origin: DropOrigin::default(), basis };
+    let (dropped, parent) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
+    let said = |coverage| DropBasis::ordered(DropStatement { dropped, listed: dropped, restore: None, coverage }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
-    let ordered = drop(said(HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
+    let ordered = drop(said(DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
     assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Unnamed)), "an End that names no order");
     assert!(!clear(ordered_holds(None, &named(&ordered))), "a missing record");
     assert!(!clear(ordered_holds(Some(&ordered), &SelectedOrder::Discard)), "a discarded fork");
-    let unbound = drop(DropHolds::Unbound);
+    let unbound = drop(DropBasis::Unbound);
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
-    let outside = drop(said(HoldDecision::TargetOnly));
-    assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a decision that read no list of holds");
-    let other = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: Some(rtdb_value::coord::Version(40)) }));
-    assert!(clear(ordered_holds(Some(&other), &named(&other))), "the ledger that was read is not judged");
-    let foreign = drop(DropHolds::Ordered(HoldStatement { dropped: ledger, listed: ledger, restore: None, decision: HoldDecision::Released { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
-    assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a decision about another database");
-    assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another decision than the End selected");
+    let outside = drop(said(DropCoverage::TargetOnly));
+    assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a statement about the database alone");
+    let other = drop(said(DropCoverage::Family { statement: [9; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
+    assert!(clear(ordered_holds(Some(&other), &named(&other))), "what the digest names is not judged");
+    let foreign = drop(DropBasis::Ordered(DropStatement { dropped: parent, listed: parent, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
+    assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a statement about another database");
+    assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another statement than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),
         "it names neither an ended branch nor a writer");
     let scoped = DropRecord { origin: DropOrigin { scope_epoch: Some(6), ..DropOrigin::default() }, ..other.clone() };
     assert!(matches!(ordered_holds(Some(&scoped), &named(&scoped)), OrderedHolds::Clear { ended: None, writer_epoch: Some(6), .. }));
     assert!(!clear(ordered_holds(Some(&scoped), &named(&other))), "the End selected the order without a writer");
-    let retired = drop(said(HoldDecision::ParentEnd { database: ledger, position: 9 }));
+    let retired = drop(said(DropCoverage::EndedBranch { parent }));
     assert!(matches!(ordered_holds(Some(&retired), &named(&retired)),
         OrderedHolds::Clear { ended: Some(EndedBranch { branch: 1, original: 4 }), ruling: None, .. }));
 
     // What the drop tells the branches of the database.
     let told = |stored: Option<&DropRecord>, selected: &SelectedOrder| ruled_drop(dropped, stored, selected);
-    let none_stands = HoldRuling::NoneStands { ledger: 4, position: 9 };
-    assert_eq!(told(Some(&scoped), &named(&scoped)), Some(RuledDrop { ruling: none_stands, writer_epoch: Some(6), fence: Some(40) }));
-    let half = u128::from_be_bytes([3; 16]);
+    let digest = |byte| StatementDigest { high: u128::from_be_bytes([byte; 16]), low: u128::from_be_bytes([byte; 16]) };
+    assert_eq!(told(Some(&scoped), &named(&scoped)), Some(RuledDrop { ruling: digest(9), writer_epoch: Some(6), fence: Some(40) }));
     assert_eq!(told(Some(&ordered), &named(&ordered)),
-        Some(RuledDrop { ruling: HoldRuling::Released { high: half, low: half }, writer_epoch: None, fence: Some(40) }));
-    let quarantined = drop(said(HoldDecision::NoneStands { database: ledger, position: 9, fence_version: None }));
-    assert_eq!(told(Some(&quarantined), &named(&quarantined)), Some(RuledDrop { ruling: none_stands, writer_epoch: None, fence: None }));
+        Some(RuledDrop { ruling: digest(3), writer_epoch: None, fence: Some(40) }));
+    let quarantined = drop(said(DropCoverage::Family { statement: [9; 32], fence_version: None }));
+    assert_eq!(told(Some(&quarantined), &named(&quarantined)), Some(RuledDrop { ruling: digest(9), writer_epoch: None, fence: None }));
     assert_eq!(told(None, &named(&scoped)), None, "a record that is gone");
-    assert_eq!(told(Some(&scoped), &named(&other)), None, "another decision than the End selected");
+    assert_eq!(told(Some(&scoped), &named(&other)), None, "another statement than the End selected");
     let elsewhere = DropRecord {
-        holds: DropHolds::Ordered(HoldStatement { dropped, listed: ledger, restore: None, decision: HoldDecision::NoneStands { database: ledger, position: 9, fence_version: None } }),
+        basis: DropBasis::Ordered(DropStatement { dropped, listed: parent, restore: None, coverage: DropCoverage::Family { statement: [9; 32], fence_version: None } }),
         ..scoped.clone()
     };
     assert!(matches!(ordered_holds(Some(&elsewhere), &named(&elsewhere)), OrderedHolds::Clear { listed: Some(4), .. }));
-    assert_eq!(told(Some(&elsewhere), &named(&elsewhere)), None, "the decision was taken for another database");
+    assert_eq!(told(Some(&elsewhere), &named(&elsewhere)), None, "the statement was made for another database");
     for silent in [&unbound, &outside, &foreign, &retired] { assert_eq!(told(Some(silent), &named(silent)), None); }
 }
 
@@ -998,7 +996,7 @@ impl DatabaseHeads for Dropped {
         Ok(Some(ObservedHead::Head {
             head: test_head(pool, 2, drop_end()),
             drop: Some(DropRecord {
-                admitted_at_micros: Some(4), unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), holds: DropHolds::Unbound,
+                admitted_at_micros: Some(4), unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: DropBasis::Unbound,
             }),
         }))
     }
@@ -1072,7 +1070,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     timers.arm(&other, "node").await.unwrap();
     let claim = claimed(&node, &disposal, &node_id).await;
     let key = claim.marker.key();
-    let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let drop = DropRecord { admitted_at_micros: None, unreadable_by_micros: 10, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     records.record_drop(&pool, db, &drop).await.unwrap();
     assert!(RegisterDisposer(&node).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.is_err());
     let elsewhere = Pool::new("other");

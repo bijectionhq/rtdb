@@ -127,8 +127,8 @@ private def laterCode : RTDB.Reclaim.Kernel.LaterHolds → Int
   | .branchEndedFirst => 2
   | .originalDroppedFirst => 3
 
-/-- `original_dropped_first` is `originalDroppedFirst`. The rulings are compared as wholes on both sides. -/
-theorem link_dropped_code (source founder : Nat) (ruling : RTDB.Reclaim.Kernel.HoldRuling)
+/-- `original_dropped_first` is `originalDroppedFirst`. The statements are compared as wholes on both sides. -/
+theorem link_dropped_code (source founder : Nat) (ruling : RTDB.Reclaim.Kernel.StatementDigest)
     (original : RTDB.Reclaim.Kernel.DroppedOriginal) :
     dropped_code source founder original.database original.founder original.parent original.writerEpoch.isSome
         original.fence.isSome (decide (ruling = original.ruling)) =
@@ -145,7 +145,7 @@ theorem link_dropped_code (source founder : Nat) (ruling : RTDB.Reclaim.Kernel.H
         simp [dropped_code, RTDB.Reclaim.Kernel.originalDroppedFirst, named, first, itself, same]
 
 /-- What `later_holds_step` asks of `original_dropped_first`. Without every one of the four nothing is settled. -/
-private def settles (parent founder : Option Nat) (ruling : Option RTDB.Reclaim.Kernel.HoldRuling)
+private def settles (parent founder : Option Nat) (ruling : Option RTDB.Reclaim.Kernel.StatementDigest)
     (original : Option RTDB.Reclaim.Kernel.DroppedOriginal) : Bool :=
   match parent, founder, ruling, original with
   | some parent, some founder, some ruling, some original => RTDB.Reclaim.Kernel.originalDroppedFirst parent founder ruling original
@@ -153,7 +153,7 @@ private def settles (parent founder : Option Nat) (ruling : Option RTDB.Reclaim.
 
 /-- `later_holds_step` is `laterHolds` on an order that names no end. -/
 theorem link_later_code_without_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat)
-    (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
+    (ruling : Option RTDB.Reclaim.Kernel.StatementDigest) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
     later_code true database founder parent false writer.isSome branch original (settles parent founder ruling dropped) =
       laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, none, writer, ruling, dropped, true⟩) := by
   cases parent with
@@ -180,7 +180,7 @@ theorem link_later_code_without_an_end (database : Nat) (founder parent writer :
 
 /-- `later_holds_step` is `laterHolds` on an order that names the end of a branch. -/
 theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Option Nat) (branch original : Nat)
-    (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
+    (ruling : Option RTDB.Reclaim.Kernel.StatementDigest) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
     later_code true database founder parent true writer.isSome branch original (settles parent founder ruling dropped) =
       laterCode (RTDB.Reclaim.Kernel.laterHolds ⟨database, founder, parent, some ⟨branch, original⟩, writer, ruling, dropped, true⟩) := by
   cases parent with
@@ -191,7 +191,7 @@ theorem link_later_code_with_an_end (database : Nat) (founder parent writer : Op
 
 /-- `later_holds_step` is `laterHolds`. -/
 theorem link_later_code (listed : Bool) (database : Nat) (founder parent writer : Option Nat) (ended : Bool) (branch original : Nat)
-    (ruling : Option RTDB.Reclaim.Kernel.HoldRuling) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
+    (ruling : Option RTDB.Reclaim.Kernel.StatementDigest) (dropped : Option RTDB.Reclaim.Kernel.DroppedOriginal) :
     later_code listed database founder parent ended writer.isSome branch original (settles parent founder ruling dropped) =
       laterCode (RTDB.Reclaim.Kernel.laterHolds
         ⟨database, founder, parent, if ended then some ⟨branch, original⟩ else none, writer, ruling, dropped, listed⟩) := by
@@ -219,9 +219,9 @@ theorem link_writer_code (named current : Nat) (suspended : Option Nat) (barred 
       · cases barred <;> simp [writer_code, RTDB.Reclaim.Kernel.dropWriter, same, frozen, Ne.symm frozen]
 
 /-- `drop_fence_step` is `dropFence`. -/
-theorem link_fence_code (told read fence : Option Nat) (barred : Bool) :
-    fence_code told read fence barred = if RTDB.Reclaim.Kernel.dropFence told read fence barred then 1 else 0 := by
-  cases told <;> cases fence <;> cases read <;> cases barred <;> simp [fence_code, RTDB.Reclaim.Kernel.dropFence]
+theorem link_fence_code (told fence : Option Nat) (barred : Bool) :
+    fence_code told fence barred = if RTDB.Reclaim.Kernel.dropFence told fence barred then 1 else 0 := by
+  cases told <;> cases fence <;> cases barred <;> simp [fence_code, RTDB.Reclaim.Kernel.dropFence]
 
 private def suspendCode : RTDB.Reclaim.Kernel.SuspendWriter → Int
   | .frozen => 0

@@ -959,7 +959,7 @@ async fn an_act_finishes_the_resume_that_broke_off_before_it_reads_the_head() {
             "drop" => {
                 let order = rtdb_cell_records::records::DropRecord {
                     admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-                    holds: rtdb_cell_records::records::DropHolds::Unbound,
+                    basis: rtdb_cell_records::records::DropBasis::Unbound,
                 };
                 records.create_named(acts.cell(), db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
                 records.bind_name(acts.cell(), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
@@ -1023,7 +1023,7 @@ async fn a_resume_that_no_writer_can_finish_is_withdrawn_by_a_suspend_and_a_drop
     let (trace, acts) = stuck().await;
     let record = rtdb_cell_records::records::DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-        holds: rtdb_cell_records::records::DropHolds::Unbound,
+        basis: rtdb_cell_records::records::DropBasis::Unbound,
     };
     let dropped = acts.drop_database(db, &name("orders"), record, DropScope::Ordinary, None).await.unwrap();
     assert!(matches!(dropped, LifecycleOutcome::Dropped { database, end_position: 10, .. } if database == db));
@@ -1708,7 +1708,7 @@ async fn a_restore_runs_only_under_the_suspension_it_names_and_ends_it() {
 async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_the_standing_seal() {
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(40));
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
 
     let dropped = acts
@@ -1722,7 +1722,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
 
     trace.events.lock().clear();
     records.forget_drop(&Pool::new("p1"), db).await.unwrap();
-    let retry = DropRecord { admitted_at_micros: None, unreadable_by_micros: 999, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let retry = DropRecord { admitted_at_micros: None, unreadable_by_micros: 999, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
     let retried = tokio::time::timeout(
         Duration::from_secs(5),
         acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary, lost: None }),
@@ -1737,15 +1737,15 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
 /// that owner's decision and the answered id, and it must end nothing. The name records may say the same as the wrong answer.
 #[tokio::test]
 async fn a_drop_ends_only_the_database_that_its_owner_listed_or_what_continues_it() {
-    use rtdb_cell_records::records::{DropHolds, DropOrigin, HoldDecision, HoldStatement};
+    use rtdb_cell_records::records::{DropBasis, DropOrigin, DropCoverage, DropStatement};
 
     let [listed, next, last, foreign] = [50, 51, 52, 53].map(|id| Db(Uuid::from_u128(id)));
     let order = |dropped| LifecycleAct::Drop {
         name: name("orders"), db: dropped, scope: DropScope::Ordinary, lost: None,
         record: DropRecord {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(),
-            holds: DropHolds::ordered(HoldStatement {
-                dropped, listed, restore: None, decision: HoldDecision::ParentEnd { database: Db(Uuid::from_u128(49)), position: 7 },
+            basis: DropBasis::ordered(DropStatement {
+                dropped, listed, restore: None, coverage: DropCoverage::EndedBranch { parent: Db(Uuid::from_u128(49)) },
             }, dropped).unwrap(),
         },
     };
@@ -1769,10 +1769,10 @@ async fn a_drop_ends_only_the_database_that_its_owner_listed_or_what_continues_i
     assert!(trace.events.lock().is_empty());
     assert_eq!(*trace.standing.lock(), (4, 10, Standing::default()));
 
-    let exemption = HoldStatement { dropped: last, listed: last, restore: None, decision: HoldDecision::TargetOnly };
+    let exemption = DropStatement { dropped: last, listed: last, restore: None, coverage: DropCoverage::TargetOnly };
     let mut exempt = order(last);
     let LifecycleAct::Drop { record, .. } = &mut exempt else { unreachable!() };
-    record.holds = DropHolds::ordered(exemption, last).unwrap();
+    record.basis = DropBasis::ordered(exemption, last).unwrap();
     assert_eq!(acts.act(exempt).await.unwrap_err().code, rtdb_cell_records::errors::DROP_STATEMENT);
     assert!(trace.events.lock().is_empty());
     trace.signed_predecessors.lock().insert(next, listed);
@@ -1789,7 +1789,7 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         .unwrap();
     let (trace, acts, records, _) = harness((4, 10, quarantined));
     let db = Db(Uuid::from_u128(41));
-    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+    let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
 
     let refused = acts
         .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary, lost: None })
@@ -2821,7 +2821,7 @@ async fn an_act_settles_the_restore_another_caller_left() {
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
     let record = DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-        holds: rtdb_cell_records::records::DropHolds::Unbound,
+        basis: rtdb_cell_records::records::DropBasis::Unbound,
     };
     acts.act(LifecycleAct::Drop { name: name("orders"), db, record, scope: DropScope::Ordinary, lost: None }).await.unwrap();
 }
@@ -2907,7 +2907,7 @@ async fn a_drop_ends_a_database_under_a_restore_that_a_lost_erase_entry_keeps_fr
 
     let record = rtdb_cell_records::records::DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-        holds: rtdb_cell_records::records::DropHolds::Unbound,
+        basis: rtdb_cell_records::records::DropBasis::Unbound,
     };
     let order = async || acts.drop_database(db, &name("orders"), record.clone(), crate::lifecycle::desk::DropScope::Ordinary, None).await;
     let dropped = order().await.unwrap();
@@ -2928,7 +2928,7 @@ async fn a_drop_ends_a_database_under_a_stamp_only_with_evidence_of_its_lost_kee
     *trace.lost_restore_keepers.lock() = vec![1, 2];
     let record = rtdb_cell_records::records::DropRecord {
         admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-        holds: rtdb_cell_records::records::DropHolds::Unbound,
+        basis: rtdb_cell_records::records::DropBasis::Unbound,
     };
     let order = async |keepers: Option<Vec<u128>>| {
         let lost = keepers.map(|keepers| crate::decide::LossEvidence {
@@ -2965,7 +2965,7 @@ async fn the_statement_ends_a_database_under_a_restore_that_cannot_be_judged() {
     let order = async |abandoned| {
         let record = rtdb_cell_records::records::DropRecord {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_records::records::DropCounters::ordered(abandoned),
-            origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound,
+            origin: rtdb_cell_records::records::DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound,
         };
         acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
     };
@@ -2987,7 +2987,7 @@ async fn the_statement_ends_a_database_under_a_restore_over_a_damaged_root() {
     let order = async |abandoned| {
         let record = rtdb_cell_records::records::DropRecord {
             admitted_at_micros: None, unreadable_by_micros: 77, counters: rtdb_cell_records::records::DropCounters::ordered(abandoned),
-            origin: rtdb_cell_records::records::DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound,
+            origin: rtdb_cell_records::records::DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound,
         };
         acts.drop_database(db, &name("orders"), record, crate::lifecycle::desk::DropScope::Ordinary, None).await
     };

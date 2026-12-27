@@ -1144,8 +1144,8 @@ impl ControlPlane {
                 }, budget).await?;
                 self.created_reply(name, outcome)
             }
-            Request::Drop { name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned } => {
-                self.admin_drop(operator, caller, name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned, budget).await
+            Request::Drop { name, writer_epoch, statement, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned } => {
+                self.admin_drop(operator, caller, name, writer_epoch, statement, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned, budget).await
             }
             Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => {
                 self.admin_fork(operator, caller, parent, child, as_of_micros, valid_time_micros, window_secs, budget).await
@@ -1205,7 +1205,7 @@ impl ControlPlane {
     #[allow(clippy::too_many_arguments)]
     async fn admin_drop(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, writer_epoch: NonZeroU64,
-        holds: rtdb_cell_records::records::HoldStatement, holds_read_after_quarantine: Option<[u8; 32]>,
+        statement: rtdb_cell_records::records::DropStatement, holds_read_after_quarantine: Option<[u8; 32]>,
         lost_keepers: Option<crate::admin::LostKeepers>, owed_counters_abandoned: bool, budget: &DispatchBudget,
     ) -> Result<Reply> {
         let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
@@ -1214,13 +1214,13 @@ impl ControlPlane {
         let db_name = DatabaseName::parse(&name)?;
         let records = self.registers().control_records();
         let Some((pool, db)) = records.drop_target(&self.control.cell, &name).await? else { return Ok(Reply::Done) };
-        let holds = rtdb_cell_records::records::DropHolds::ordered(holds, db)?;
+        let basis = rtdb_cell_records::records::DropBasis::ordered(statement, db)?;
         let scope = self.admin_drop_scope(caller, &pool, db, holds_read_after_quarantine, budget).await?;
         let lo_micros = self.admin_drop_fork_time(caller, &pool, budget).await?;
         let origin = DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(writer_epoch.get()), cascade_forks: false,
         };
-        let record = self.desk.drop_record(lo_micros, origin, holds, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;
+        let record = self.desk.drop_record(lo_micros, origin, basis, rtdb_cell_records::records::DropCounters::ordered(owed_counters_abandoned))?;
         let (now, key) = self.receipt_key(operator).await?;
         match self.desk.admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope, lost }, budget).await? {
             LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),

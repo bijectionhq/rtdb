@@ -21,7 +21,7 @@ pub struct DropRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admitted_at_micros: Option<i64>,
     pub origin: DropOrigin,
-    pub holds: DropHolds,
+    pub basis: DropBasis,
     pub counters: DropCounters,
 }
 
@@ -45,27 +45,27 @@ impl DropCounters {
     pub fn ordered(abandoned: bool) -> Self { Self { abandoned, lost: None } }
 }
 
-/// Stored control records use the same authority as native and wire clients, with the register's database id.
-pub type HoldDecision = rtdb_history::disposal::Authority<Db>;
-pub type HoldStatement = rtdb_history::disposal::Statement<Db>;
+/// Stored control records keep the same statement as native and wire clients, with the register's database id.
+pub type DropCoverage = rtdb_history::disposal::Coverage<Db>;
+pub type DropStatement = rtdb_history::disposal::Statement<Db>;
 pub use rtdb_history::disposal::FenceTold;
 
-/// Why no legal hold keeps the dropped database.
+/// What a drop rests on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum DropHolds {
-    /// What the drop's order carried ([`DropHolds::ordered`]).
-    Ordered(HoldStatement),
-    /// The order that dropped `root` decided about its whole fork tree ([`DropOrigin::cascade_forks`]), and RTDB ends this
+pub enum DropBasis {
+    /// What the drop's order carried ([`DropBasis::ordered`]).
+    Ordered(DropStatement),
+    /// The order that dropped `root` ends its whole fork tree ([`DropOrigin::cascade_forks`]), and RTDB ends this
     /// descendant for it. `statement` is the one that the drop of `root` carried. Nobody suspended the descendant and nobody
     /// ordered its own drop.
-    Family { root: Db, statement: HoldStatement },
+    Family { root: Db, statement: DropStatement },
     /// RTDB itself ends a database that no name serves, such as an expired fork that was never attached. Nobody ordered
-    /// this drop, so nobody decided about holds. No order can claim this.
+    /// this drop, so nobody stated anything. No order can claim this.
     Unbound,
 }
 
-impl DropHolds {
+impl DropBasis {
     pub fn fence_told(&self) -> Option<FenceTold> {
         match self {
             Self::Ordered(statement) => statement.fence_told(),
@@ -73,8 +73,8 @@ impl DropHolds {
         }
     }
 
-    /// Refuses a drop of `database` unless its hold decision was taken over `hidden`, the restore that hides the head, or over
-    /// none if none does. A restore that was shown or given up since the decision left other holds than the ones it looked at.
+    /// Refuses a drop of `database` unless its statement was made over `hidden`, the restore that hides the head, or over
+    /// none if none does. A restore that was shown or given up since the statement left another state than the one its owner saw.
     /// A drop that nobody ordered names none. The end of a family covers a descendant whatever restore hides its head.
     pub fn require_restore(&self, database: Db, hidden: Option<[u8; 32]>) -> Result<()> {
         let named = match self {
@@ -85,32 +85,32 @@ impl DropHolds {
         let Err(current) = drop_step::check_restore(named, hidden) else { return Ok(()) };
         Err(Anomaly::from_code(crate::errors::DROP_RESTORE, match current {
             Some(restore) => format!(
-                "A restore that nobody can finish hides the head of {database}, and the hold decision does not name it. The restore \
-                 undoes commits, so a legal hold that was lifted can stand again. Decide about the holds as the restore leaves \
-                 them, and name the restore {} in the decision", rtdb_reclaim_ledger::collection::hex(&restore),
+                "A restore that nobody can finish hides the head of {database}, and the drop's statement does not name it. The restore \
+                 undoes commits, so what allowed the drop can be undone. Decide again over the state that the restore leaves, and \
+                 name the restore {} in the statement", rtdb_reclaim_ledger::collection::hex(&restore),
             ),
             None => format!(
-                "The hold decision for the drop of {database} was taken over a restore that no longer hides its head: the restore was \
-                 finished or given up. Look at the legal holds again, and name no restore"
+                "The statement for the drop of {database} was made over a restore that no longer hides its head: the restore was \
+                 finished or given up. Decide again, and name no restore"
             ),
         }).with_remedy(rtdb_value::error::Remedy::HoldsOverRestore { restore: current }))
     }
 
-    /// The holds of an order that drops `database`: `statement`, unless it names another database.
-    pub fn ordered(statement: HoldStatement, database: Db) -> Result<Self> {
+    /// The basis of an order that drops `database`: `statement`, unless it names another database.
+    pub fn ordered(statement: DropStatement, database: Db) -> Result<Self> {
         statement.require_dropped(database)?;
         Ok(Self::Ordered(statement))
     }
 }
 
 impl DropRecord {
-    /// The record under which RTDB ends a descendant of `root`, if this drop of `root` decided about its fork tree. The
+    /// The record under which RTDB ends a descendant of `root`, if this drop of `root` ends its fork tree. The
     /// descendant is unreadable by the same time as `root`, and gives up the owner counters that it owes.
     pub fn of_descendant(&self, root: Db) -> Option<Self> {
-        let DropHolds::Ordered(statement) = self.holds else { return None };
+        let DropBasis::Ordered(statement) = self.basis else { return None };
         self.origin.cascade_forks.then(|| Self {
             origin: DropOrigin { caller_label: self.origin.caller_label.clone(), ..DropOrigin::default() },
-            holds: DropHolds::Family { root, statement },
+            basis: DropBasis::Family { root, statement },
             counters: DropCounters::ordered(true),
             ..self.clone()
         })
@@ -121,20 +121,20 @@ impl DropRecord {
     /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
     /// of the setting never moves this drop's deadline (K11).
     /// The common arming rule rounds up to whole microseconds and refuses an unrepresentable deadline.
-    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, holds: DropHolds) -> Result<Self> {
+    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, basis: DropBasis) -> Result<Self> {
         let admitted = rtdb_value::timestamp::Timestamp(fork_time_lo_micros);
         let deadline = rtdb_history::erasure_time::legal_erase_by_bound(admitted, legal_erasure_bound)
             .ok_or_else(|| Anomaly::from_code(crate::errors::DROP_DEADLINE, "The drop deadline is outside the timestamp range"))?;
         Ok(Self {
             unreadable_by_micros: deadline.0, admitted_at_micros: Some(fork_time_lo_micros),
-            origin, holds, counters: DropCounters::default(),
+            origin, basis, counters: DropCounters::default(),
         })
     }
 
-    /// Refuses an order that names no writer epoch. Without one nothing ties its hold decision to a writer that stopped,
-    /// so a hold could follow the decision, and an original with a range that nobody can certify would wait for ever.
+    /// Refuses an order that names no writer epoch. Without one nothing ties its statement to a writer that stopped,
+    /// so a commit could follow the statement, and an original with a range that nobody can certify would wait for ever.
     pub fn require_writer(&self) -> Result<()> {
-        let ordered = matches!(self.holds, DropHolds::Ordered(_));
+        let ordered = matches!(self.basis, DropBasis::Ordered(_));
         if super::life_step::names_its_writer(ordered, self.origin.scope_epoch) { Ok(()) } else { Err(DropOrigin::without_writer()) }
     }
 }
@@ -158,7 +158,7 @@ impl DropOrigin {
     /// The refusal of an order that names no writer epoch.
     pub fn without_writer() -> Anomaly {
         Anomaly::from_code(crate::errors::DROP_WRITER,
-            "A drop names the writer epoch that was suspended before the legal holds were looked at (`writer_epoch`)")
+            "A drop names the writer epoch that was suspended before its owner decided (`writer_epoch`)")
     }
 }
 

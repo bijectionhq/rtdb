@@ -1,7 +1,7 @@
 syntax = "proto3";
 package rtdb.admin.v1;
 
-import "rtdb.admission.v1.proto";
+import "rtdb.disposal.v1.proto";
 import "rtdb.v1.proto";
 
 // A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
@@ -32,7 +32,7 @@ service Admin {
   // undoes commits ends the suspension. One to the head undoes nothing and leaves the suspension for a ResumeDatabase.
   rpc RestoreDatabase(RestoreDatabaseRequest) returns (RestoredDatabase);
   // Stops every commit but an erase until a resume, a restore or a delete. Reads go on. The answer names what a
-  // RestoreDatabase, a ResumeDatabase and the hold decision of a DeleteDatabase are ordered over.
+  // RestoreDatabase, a ResumeDatabase and the statement of a DeleteDatabase are ordered over.
   // Refused Suspended while another suspension stands.
   rpc SuspendDatabase(SuspendDatabaseRequest) returns (Suspension);
   // Lifts exactly the suspension that the request names, and admits a new writer epoch at the head.
@@ -140,9 +140,9 @@ message RestoredDatabase {
 }
 message DeleteDatabaseRequest {
   string name = 1;
-  // Required. A retry keeps the decision the first call recorded.
-  rtdb.admission.v1.HoldDecision holds = 2;
-  // Required: the writer epoch that SuspendDatabase stopped before the owner looked at the holds. A call without it is
+  // Required. A retry keeps the statement the first call recorded.
+  rtdb.disposal.v1.DropStatement statement = 2;
+  // Required: the writer epoch that SuspendDatabase stopped before the owner decided. A call without it is
   // refused `rtdb.cell/drop-writer`. The drop is refused if the epoch has moved.
   uint64 writer_epoch = 3;
   // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
@@ -152,7 +152,7 @@ message DeleteDatabaseRequest {
   // the drop of `name`. The answer comes once every member ended, and a call that was cut short is repeated as it was. RTDB
   // finishes the tree also if nobody repeats it.
   //
-  // The holds above are the decision about every member, and no member is suspended first. Each one gives up the owner
+  // The statement above is about every member, and no member is suspended first. Each one gives up the owner
   // counters that it owes. Suspend `name` first: from then on no fork of it is born.
   //
   // Refused `rtdb.cell/family-elsewhere` before anything ends while this pool cannot tell the state of a member, for example

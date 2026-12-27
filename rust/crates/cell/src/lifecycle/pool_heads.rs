@@ -451,15 +451,15 @@ async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evi
 }
 
 /// Whether the order in `evidence` can have been issued before a commit of the writer epoch it names. Without a suspension
-/// nothing else orders the holds it was issued over after the last commit. `tail` is the batch that ends the fenced segment,
+/// nothing else orders the statement that it carries after the last commit. `tail` is the batch that ends the fenced segment,
 /// and a roll keeps the epoch over the segments before this one.
 fn order_may_precede_commits(
     committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence, tail: Option<&BatchSeal>,
 ) -> bool {
     let DropEvidence::Named { record, .. } = evidence else { return false };
-    let read_holds = record.origin.scope_epoch.is_some() || record.holds.fence_told().is_some();
+    let decided = record.origin.scope_epoch.is_some() || record.basis.fence_told().is_some();
     let suspended = matches!(committed.standing.writer_admission(), WriterAdmission::Suspended { .. });
-    may_precede_commits(unparkable, suspended, read_holds, tail.is_some(), committed.sealed_at != committed.writer_epoch)
+    may_precede_commits(unparkable, suspended, decided, tail.is_some(), committed.sealed_at != committed.writer_epoch)
 }
 
 /// A Drop that was judged over the head in `committed`, for the acts that end it there.
@@ -890,7 +890,7 @@ impl PoolHeads {
 
     /// Refuses a Drop whose order was not made over the suspension that stands on `committed`. A head that no writer can open
     /// over a lost erase entry takes no suspension, so without one its order names the epoch of the head and no fence.
-    /// `hidden` is the restore that hides `committed`, and the hold decision has to name it.
+    /// `hidden` is the restore that hides `committed`, and the statement has to name it.
     fn judge_drop(
         &self, db: Db, version: u64, committed: &Committed, unparkable: Option<Unparkable>, evidence: &DropEvidence,
         hidden: Option<[u8; 32]>,
@@ -907,17 +907,17 @@ impl PoolHeads {
         };
         let barred = takes_no_suspension(committed.standing.is_quarantined(), unparkable, suspended.is_some());
         self.check_drop_freeze_and_writer(db, committed, unparkable, record, suspended, fence, barred, hidden)?;
-        if record.holds.fence_told().is_some_and(|told| {
-            !drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)
+        if record.basis.fence_told().is_some_and(|told| {
+            !drop_fence_step(told.fence.map(|at| at.0), fence.map(|at| at.0), barred)
         }) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, drop_epoch_for(suspended, committed.writer_epoch),
-                format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
-                    holds now, and carry the version of the suspension's fence in the decision{}",
+                format!("The statement for the drop of {db} was not made over the suspension that stands. Decide again now, \
+                    and carry the version of the suspension's fence in the statement{}",
                     restore_drop_detail(hidden, suspended, committed.writer_epoch, fence)),
             ));
         }
-        record.holds.require_restore(db, hidden)
+        record.basis.require_restore(db, hidden)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -934,15 +934,15 @@ impl PoolHeads {
     ) -> Result<()> {
         if names_no_freeze(
             unparkable, suspended.is_some(), record.origin.scope_epoch, committed.writer_epoch,
-            record.holds.fence_told().is_some_and(|told| told.fence.is_some()),
+            record.basis.fence_told().is_some_and(|told| told.fence.is_some()),
         ) {
             return Err(self.order_precedes_commits(db, committed.writer_epoch));
         }
         if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, drop_epoch_for(suspended, committed.writer_epoch),
-                format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
-                    its legal holds again and order the drop with the suspended epoch{}",
+                format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, decide \
+                    again and order the drop with the suspended epoch{}",
                     restore_drop_detail(hidden, suspended, committed.writer_epoch, fence)),
             ));
         }
@@ -1037,8 +1037,8 @@ impl PoolHeads {
     ///
     /// The private segment holds at most one record, of a rewind or a stamp, and that record places or lifts no legal hold
     /// itself. A rewind undoes the commits above its cut, though, and a hold and its lift are commits: a hold that was lifted
-    /// above the cut stands again after it. Nobody can read that head, and the base does not show it. So the hold decision has
-    /// to name the restore ([`DropHolds::require_restore`](rtdb_cell_records::records::DropHolds::require_restore)). The mark that
+    /// above the cut stands again after it. Nobody can read that head, and the base does not show it. So the statement has
+    /// to name the restore ([`DropBasis::require_restore`](rtdb_cell_records::records::DropBasis::require_restore)). The mark that
     /// hides the head carries the id beside the base, so a restore whose id cannot be read has no base that a Drop could end.
     pub(super) async fn drop_under_restore(
         &self, db: Db, version: u64, evidence: DropEvidence, ledgers: LedgerReads<'_>, lost: Option<&crate::decide::LossEvidence>,
@@ -1747,7 +1747,7 @@ fn restore_drop_detail(hidden: Option<[u8; 32]>, suspended: Option<u64>, writer_
     let fence_str = match fence { Some(fence) => fence.0.to_string(), None => "null".to_owned() };
     format!(
         ". While the restore hides the head, nobody can suspend it or read its suspension. The order names writer epoch {}, and the fence \
-         in the hold decision is {}", drop_epoch_for(suspended, writer_epoch), fence_str,
+         in the statement is {}", drop_epoch_for(suspended, writer_epoch), fence_str,
     )
 }
 
@@ -2262,7 +2262,7 @@ mod tests {
         let version = heads.read(db).await.unwrap().unwrap().version();
         let evidence = DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
-            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound },
+            record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound },
             scope: DropScope::Quarantined { version, evidence_digest },
         };
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -2346,7 +2346,7 @@ mod tests {
     /// over a segment that was written or rolled, no order of its epoch is known to be one.
     #[tokio::test(start_paused = true)]
     async fn a_drop_ends_a_hot_head_directly_once_no_writer_can_open_over_a_lost_erase_entry() {
-        use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+        use rtdb_cell_records::records::{DropBasis, DropCoverage, DropStatement};
 
         for (appended, resealed) in [(false, false), (false, true), (true, false), (true, true)] {
             let (store, db, log, cold, _) = delayed_end().await;
@@ -2361,8 +2361,8 @@ mod tests {
             let order = |epoch, fence| {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
-                record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, listed: db, restore: None, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(9)), position: 7, fence_version: fence },
+                record.basis = DropBasis::ordered(DropStatement {
+                    dropped: db, listed: db, restore: None, coverage: DropCoverage::Family { statement: [9; 32], fence_version: fence },
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -2542,12 +2542,12 @@ mod tests {
             drop(writer);
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 
-            use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+            use rtdb_cell_records::records::{DropBasis, DropCoverage, DropStatement};
             let decided = |epoch, restore| {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
-                record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, listed: db, restore, decision: HoldDecision::TargetOnly,
+                record.basis = DropBasis::ordered(DropStatement {
+                    dropped: db, listed: db, restore, coverage: DropCoverage::TargetOnly,
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -2610,15 +2610,15 @@ mod tests {
     /// The register reads the order in the record that this crate writes, and by types of its own.
     #[test]
     fn the_register_reads_the_order_of_every_drop_that_is_written_here() {
-        use rtdb_cell_records::records::{DropHolds, DropRecord, HoldDecision, HoldStatement};
+        use rtdb_cell_records::records::{DropBasis, DropRecord, DropCoverage, DropStatement};
         use rtdb_log::end_order::stated_order;
         use rtdb_value::end_order::EndOrder;
 
         let db = Db(uuid::Uuid::from_u128(1));
-        let evidence = |restore, decision, scope| DropEvidence::Named {
+        let evidence = |restore, coverage, scope| DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: DropRecord {
-                holds: DropHolds::Ordered(HoldStatement { dropped: db, listed: db, restore, decision }), ..Disputed::drop_record(77)
+                basis: DropBasis::Ordered(DropStatement { dropped: db, listed: db, restore, coverage }), ..Disputed::drop_record(77)
             },
             scope,
         };
@@ -2627,20 +2627,15 @@ mod tests {
             PreparedTerminal::HeldDrop { predecessor: 4, held: vec![1], sent: vec![2], evidence: evidence.clone() },
             PreparedTerminal::HotDrop { predecessor: 4, database: db, cut: 3, held: None, incident: None, evidence },
         ].map(|record| stated_order(&encode_terminal(&record).unwrap()).unwrap());
-        let released = HoldDecision::Released { statement: [5; 32], fence_version: None };
+        let family = DropCoverage::Family { statement: [5; 32], fence_version: None };
         let quarantined = DropScope::Quarantined { version: 3, evidence_digest: [6; 32] };
 
-        let order = EndOrder::on_release(&[5; 32], Some(&[4; 32]), Some(&[6; 32]));
-        assert_eq!(forms(evidence(Some([4; 32]), released, quarantined)), [Some(order); 3]);
-        let unread = forms(evidence(None, HoldDecision::TargetOnly, DropScope::Ordinary));
+        let order = EndOrder::on_statement(&[5; 32], Some(&[4; 32]), Some(&[6; 32]));
+        assert_eq!(forms(evidence(Some([4; 32]), family, quarantined)), [Some(order); 3]);
+        let unread = forms(evidence(None, DropCoverage::TargetOnly, DropScope::Ordinary));
         assert!(unread[0].is_some_and(|order| unread == [Some(order); 3]));
-        for decision in [
-            HoldDecision::NoneStands { database: db, position: 7, fence_version: None },
-            HoldDecision::ParentEnd { database: db, position: 7 },
-        ] {
-            let named = forms(evidence(None, decision, DropScope::Ordinary));
-            assert!(named[0].is_some() && named != unread);
-        }
+        let ended = forms(evidence(None, DropCoverage::EndedBranch { parent: db }, DropScope::Ordinary));
+        assert!(ended[0].is_some() && ended != unread);
         assert_eq!(forms(DropEvidence::Unbound { record: Disputed::drop_record(77) }), [None; 3]);
     }
 
@@ -2747,12 +2742,12 @@ mod tests {
                 let cut = rtdb_log::scoped_head::RecordedCut::parked(None, [3; 32]);
                 private.seal_parked_rewind(head.version, root, cut, None, None, &kept).await.unwrap();
             }
-            use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+            use rtdb_cell_records::records::{DropBasis, DropCoverage, DropStatement};
             let decided = |epoch, restore| {
                 let mut record = Disputed::drop_record(77);
                 record.origin.scope_epoch = Some(epoch);
-                record.holds = DropHolds::ordered(HoldStatement {
-                    dropped: db, listed: db, restore, decision: HoldDecision::TargetOnly,
+                record.basis = DropBasis::ordered(DropStatement {
+                    dropped: db, listed: db, restore, coverage: DropCoverage::TargetOnly,
                 }, db).unwrap();
                 DropEvidence::Named {
                     name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
@@ -2860,7 +2855,7 @@ mod tests {
             let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
             let pool = Pool::new("pool");
             let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), log.pool(), Arc::new(Local(log.pool())), records.clone());
-            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+            let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: DropOrigin::default(), basis: rtdb_cell_records::records::DropBasis::Unbound };
             let evidence = DropEvidence::Named {
                 name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
                 record: record.clone(), scope: DropScope::Ordinary,
@@ -2959,7 +2954,7 @@ mod tests {
         }
 
         fn drop_record(unreadable_by_micros: i64) -> rtdb_cell_records::records::DropRecord {
-            rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros, counters: Default::default(), origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound }
+            rtdb_cell_records::records::DropRecord { admitted_at_micros: None, unreadable_by_micros, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_records::records::DropBasis::Unbound }
         }
 
         fn evidence(&self, record: rtdb_cell_records::records::DropRecord) -> DropEvidence {
@@ -3200,25 +3195,23 @@ mod tests {
         assert_eq!((&moved.context["pool"], &moved.context["cell"]), (&log.db.pool.name.as_str().into(), &log.db.cell.as_str().into()));
         let unfrozen = heads.drop_selected(db, parked.version(), order(parked.writer_epoch), unmarked()).await.unwrap_err();
         assert_eq!(unfrozen.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "the suspension froze another epoch than the head's");
-        // The decision was taken over an earlier suspension, or over none, and its order names the epoch that is frozen now.
-        let read_in = |ledger: Db, position, fence: Option<u64>| {
-            use rtdb_cell_records::records::{DropHolds, HoldDecision, HoldStatement};
+        // The statement was made over an earlier suspension, or over none, and its order names the epoch that is frozen now.
+        let decided = |fence: Option<u64>| {
+            use rtdb_cell_records::records::{DropBasis, DropCoverage, DropStatement};
             let DropEvidence::Named { name, mut record, scope } = order(0) else { panic!("a named drop") };
-            record.holds = DropHolds::ordered(HoldStatement {
-                dropped: db, listed: db, restore: None, decision: HoldDecision::NoneStands { database: ledger, position, fence_version: fence.map(Version) },
+            record.basis = DropBasis::ordered(DropStatement {
+                dropped: db, listed: db, restore: None, coverage: DropCoverage::Family { statement: [9; 32], fence_version: fence.map(Version) },
             }, db).unwrap();
             DropEvidence::Named { name, record, scope }
         };
-        let decided = |fence| read_in(Db(uuid::Uuid::from_u128(9)), 7, fence);
-        // The fence is the version alone: its log position, 0, names nothing. Holds that were read in the dropped database itself
-        // count only from the fence on.
-        for order in [decided(None), decided(Some(0)), decided(Some(99)), decided(Some(101)), read_in(db, 0, Some(100)), read_in(db, 99, Some(100))] {
+        // The fence is the version alone: its log position, 0, names nothing.
+        for order in [decided(None), decided(Some(0)), decided(Some(99)), decided(Some(101))] {
             let stale = heads.drop_selected(db, parked.version(), order.clone(), unmarked()).await.unwrap_err();
             assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
             assert!(heads.rely_for_drop(db, parked.version(), &order, unmarked()).await.is_err());
         }
         let selected = heads.read(db).await.unwrap().unwrap();
-        assert!(heads.judge_drop(db, selected.version(), &selected, None, &read_in(db, 100, Some(100)), None).is_ok());
+        assert!(heads.judge_drop(db, selected.version(), &selected, None, &decided(Some(100)), None).is_ok());
         // A refused Drop leaves the suspension to the caller that began it. One that was judged keeps it, before the end is
         // sealed, so a Resume cannot come between.
         let resumable = |standing: &Standing| {
@@ -3651,7 +3644,7 @@ mod tests {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: rtdb_cell_records::records::DropRecord {
                 admitted_at_micros: None, unreadable_by_micros: 77, counters: Default::default(), origin: rtdb_cell_records::records::DropOrigin::default(),
-                holds: rtdb_cell_records::records::DropHolds::Unbound,
+                basis: rtdb_cell_records::records::DropBasis::Unbound,
             },
             scope: DropScope::Quarantined { version: 6, evidence_digest: [9; 32] },
         };

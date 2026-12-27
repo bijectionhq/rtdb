@@ -359,9 +359,9 @@ impl FenceCensus {
                 Ruling::Refuse(Blocked::Damaged) => Ruling::Refuse(damaged_member(database)),
                 Ruling::Refuse(Blocked::OtherCaller) => Ruling::Refuse(another_label()),
                 Ruling::Refuse(Blocked::NotFrozen) => Ruling::Refuse(census_unsettled(
-                    "The member is not frozen yet. Freeze it without a hold decision, and then look at its holds")),
+                    "The member is not frozen yet. Freeze it without a statement, and then decide")),
                 Ruling::Refuse(Blocked::OtherEpoch) => Ruling::Refuse(rebuild_conflict(
-                    "The hold decision names another writer epoch than the one that is frozen")),
+                    "The statement names another writer epoch than the one that is frozen")),
             }
         }).await?;
         Ok(member.ok_or_else(rebuild_unknown)?.value)
@@ -396,7 +396,7 @@ impl FenceCensus {
     }
 
     /// Orders the Drop of a frozen member once and answers its issuance time. `writer_epoch` is the frozen epoch that the
-    /// hold decision was taken over. A decision from before the freeze cannot name it.
+    /// statement was made over. One from before the freeze cannot name it.
     pub async fn order_drop(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
     ) -> Result<i64> {

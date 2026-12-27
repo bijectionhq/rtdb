@@ -41,7 +41,7 @@ impl ReceiptClaim {
 #[derive(Clone, Copy, Debug)]
 pub enum OwnOrder<'a> {
     Request(&'a LifecycleRequest),
-    /// Any Drop of this database: its receipt keeps the name and the hold decision of the first one.
+    /// Any Drop of this database: its receipt keeps the name and the statement of the first one.
     Drop(Db),
     /// The fork whose reservation the key holds.
     Fork { parent: Db, child: Db },
@@ -190,19 +190,19 @@ impl LifecycleDesk {
     }
 
     /// Opens an authenticated scope's original Drop before resolving a fresh name or deadline. A replay keeps the
-    /// original's hold decision. The decision must name `database`, also in a replay. A repeat that says something else about the
+    /// original's statement. The statement must name `database`, also in a replay. A repeat that says something else about the
     /// owner counters is another order, and needs a key of its own.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_scoped_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
-        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, holds: rtdb_cell_records::records::HoldStatement,
+        pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>, statement: rtdb_cell_records::records::DropStatement,
         counters_abandoned: bool,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         if caller.in_pool(&pool, Some(receipt_key)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this Drop receipt").into());
         }
-        let holds = rtdb_cell_records::records::DropHolds::ordered(holds, database)?;
+        let basis = rtdb_cell_records::records::DropBasis::ordered(statement, database)?;
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
         let origin = rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch), cascade_forks: false };
@@ -214,7 +214,7 @@ impl LifecycleDesk {
                 let name = self.recorded_name(database).await?;
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop").into()); };
-                (name, self.drop_record(lo_micros, origin, holds, counters)?)
+                (name, self.drop_record(lo_micros, origin, basis, counters)?)
             }
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
@@ -228,8 +228,8 @@ impl LifecycleDesk {
         DatabaseName::parse(&name)
     }
 
-    /// Suspends `identity`'s database before the owner of its legal holds looks at them, and answers the writer epoch that
-    /// the Drop must name and the version of the fence that its hold decision must carry. A database that another caller has
+    /// Suspends `identity`'s database before its owner decides, and answers the writer epoch that
+    /// the Drop must name and the version of the fence that its statement must carry. A database that another caller has
     /// suspended is frozen already, and its suspension is answered. It carries the mark that keeps that caller from resuming it.
     pub(crate) async fn freeze_for_drop(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, pool: Pool,
@@ -249,16 +249,16 @@ impl LifecycleDesk {
         }
     }
 
-    /// Refuses a drop whose hold decision names the end of a branch that another database than its parent recorded. The
+    /// Refuses a drop whose statement names the end of a branch that another database than its parent recorded. The
     /// successor of a declared loss continues the lost branch, so the parent of the first database of its line counts. A retry
     /// can come after the birth record was forgotten. Then nothing is compared here and nothing is at risk: the disposal
-    /// compares both ids itself before it uses the decision (`rtdb_reclaim::later_holds_step`).
-    async fn refuse_foreign_branch_end(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else { return Ok(()) };
+    /// compares both ids itself before it uses the statement (`rtdb_reclaim::later_holds_step`).
+    async fn refuse_foreign_branch_end(&self, db: Db, basis: &rtdb_cell_records::records::DropBasis) -> Result<()> {
+        let rtdb_cell_records::records::DropBasis::Ordered(statement) = basis else { return Ok(()) };
         self.refuse_foreign_branch(db, statement).await
     }
 
-    async fn refuse_foreign_branch(&self, db: Db, statement: &rtdb_cell_records::records::HoldStatement) -> Result<()> {
+    async fn refuse_foreign_branch(&self, db: Db, statement: &rtdb_cell_records::records::DropStatement) -> Result<()> {
         let Some(database) = statement.required_parent() else { return Ok(()) };
         let Some(mut born) = self.records.named(&self.cell, db).await?.map(|named| named.value) else { return Ok(()) };
         // A lost database keeps its record while its successor is linked to it.
@@ -269,7 +269,7 @@ impl LifecycleDesk {
         }
         if born.fork_source.is_none_or(|source| source.parent != database) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK,
-                "The hold decision must name the database that the dropped branch was forked from"));
+                "The statement must name the database that the dropped branch was forked from"));
         }
         Ok(())
     }
@@ -639,7 +639,7 @@ impl LifecycleDesk {
 
         if let LifecycleRequest::Drop { name, db, record, scope, lost, .. } = &request {
             record.require_writer()?;
-            self.refuse_foreign_branch_end(*db, &record.holds).await?;
+            self.refuse_foreign_branch_end(*db, &record.basis).await?;
             let mut selected = record.clone();
             selected.origin.retry = Some(rtdb_cell_records::records::RetryId::new(
                 caller.principal(), receipt_key.key.as_bytes(),

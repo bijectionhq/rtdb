@@ -174,10 +174,9 @@ structure EndedBranch where
   branch : Db
   original : Db
 
-/-- `kernel_step::HoldRuling`: which read of which list of holds a decision rests on. -/
-inductive HoldRuling where
-  | noneStands (ledger : Db) (position : Nat)
-  | released (statement : Nat)
+/-- `kernel_step::StatementDigest`: which statement of its owner an order rests on. What it says is the owner's. -/
+structure StatementDigest where
+  digest : Nat
   deriving DecidableEq
 
 /-- `kernel_step::DroppedOriginal`: the recorded drop of the database that a branch was forked from. -/
@@ -185,7 +184,7 @@ structure DroppedOriginal where
   database : Db
   founder : Option Db
   parent : Option Db
-  ruling : HoldRuling
+  ruling : StatementDigest
   writerEpoch : Option Nat
   fence : Option Nat
 
@@ -197,17 +196,17 @@ structure HoldOrigin where
   ended : Option EndedBranch
   /-- The writer epoch that the order names. -/
   writerEpoch : Option Nat
-  ruling : Option HoldRuling
+  ruling : Option StatementDigest
   original : Option DroppedOriginal
   /-- The lineage shows that the decision was taken for this database, or for one that it continues after declared losses. -/
   listed : Bool
 
 /-- `original_dropped_first`: whether the drop of the original settles the order of its branch. -/
-def originalDroppedFirst (parent founder : Db) (ruling : HoldRuling) (original : DroppedOriginal) : Bool :=
+def originalDroppedFirst (parent founder : Db) (ruling : StatementDigest) (original : DroppedOriginal) : Bool :=
   decide (original.database = parent ∧ founder = parent ∧ original.founder = some parent ∧ original.parent = none ∧
     original.writerEpoch.isSome = true ∧ original.fence.isSome = true ∧ ruling = original.ruling)
 
-/-- `later_holds_step`: the one decision that the hold decision of a drop's order is still true. A decision that was taken for
+/-- `later_holds_step`: the one decision that the statement of a drop's order is still true. A statement that was made for
 another database settles nothing. -/
 def laterHolds (o : HoldOrigin) : LaterHolds :=
   match o.listed, o.ended, o.parent, o.founder, o.writerEpoch with
@@ -226,14 +225,13 @@ def laterHolds (o : HoldOrigin) : LaterHolds :=
 def dropWriter (named current : Nat) (suspended : Option Nat) (barred : Bool) : Bool :=
   suspended == some named || (barred && named == current)
 
-/-- `drop_fence_step`: whether a hold decision was taken over the suspension that stands. `told` is the fence that the decision
-carries, `read` where the holds were read if that was the dropped database, and `fence` the one that the suspension keeps. -/
-def dropFence (told read fence : Option Nat) (barred : Bool) : Bool :=
-  match told, fence, read with
-  | none, _, _ => barred
-  | some _, none, _ => false
-  | some told, some fence, none => told == fence
-  | some told, some fence, some read => told == fence && decide (told ≤ read)
+/-- `drop_fence_step`: whether a statement was made over the suspension that stands. `told` is the fence that the statement
+carries, and `fence` the one that the suspension keeps. -/
+def dropFence (told fence : Option Nat) (barred : Bool) : Bool :=
+  match told, fence with
+  | none, _ => barred
+  | some _, none => false
+  | some told, some fence => told == fence
 
 /-- `kernel_step::SuspendWriter`. -/
 inductive SuspendWriter where

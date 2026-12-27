@@ -4720,7 +4720,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
 /// The same gap in a database without relatives. An unknown order counts as a retention hold and keeps it. An order with a hold
 /// decision destroys it, and the incident that names the lost range outlives it.
 #[tokio::test]
-async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_leaves_its_incident() {
+async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_its_incident() {
     use rtdb_erasure::{DropOrder, OrderedHolds};
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_lineage::lineage::unread::DisposedUnread;

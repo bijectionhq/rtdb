@@ -13,8 +13,8 @@ use vstd::prelude::*;
 use bytes::Bytes;
 use rtdb_typed::{fence::issued::IssuedForm, submit::Instant};
 use rtdb_wire::{
-    admission::v1::{hold_decision::{ParentEnd, Decision, TargetOnly, NoneStands, Released}, HoldDecision},
-    told::{holds::{RulingForm, StatementForm}, reach::{reach, Reach}},
+    disposal::v1::{drop_statement::{Coverage, EndedBranch, Family, TargetOnly}, DropStatement},
+    told::{disposal::{CoverageForm, StatementForm}, reach::{reach, Reach}},
 };
 
 use crate::{
@@ -260,39 +260,30 @@ pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
     IssuedForm { store_epoch: *store_epoch, generation: *generation, lineage }
 }
 
-/// The decision over a drop. The dropped database and the one that the owner lists are never each other.
+/// The statement over a drop. The dropped database and the one that the owner lists are never each other.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
     match wire.hidden_restore_id { Some(id) => out.restore matches Some(restore) && restore@ == id@, None => out.restore is None },
-    out.ruling is None <==> wire.decision is None,
-    wire.decision matches Some(Decision::NoneStands(none)) ==> (out.ruling matches Some(RulingForm::NoneStands {
-        database, position, fence_version,
-    }) && database@ == none.database_id@ && position == none.position && fence_version == none.fence_version),
-    wire.decision matches Some(Decision::Released(released)) ==> (out.ruling matches Some(RulingForm::Released {
+    out.coverage is None <==> wire.coverage is None,
+    wire.coverage matches Some(Coverage::Family(family)) ==> (out.coverage matches Some(CoverageForm::Family {
         statement, fence_version,
-    }) && statement@ == released.statement_digest@ && fence_version == released.fence_version),
-    wire.decision matches Some(Decision::TargetOnly(_)) ==> (out.ruling matches Some(RulingForm::TargetOnly)),
-    wire.decision matches Some(Decision::ParentEnd(retired)) ==> (out.ruling matches Some(RulingForm::ParentEnd {
-        database, position,
-    }) && database@ == retired.database_id@ && position == retired.position),
+    }) && statement@ == family.statement_digest@ && fence_version == family.fence_version),
+    wire.coverage matches Some(Coverage::TargetOnly(_)) ==> (out.coverage matches Some(CoverageForm::TargetOnly)),
+    wire.coverage matches Some(Coverage::EndedBranch(ended)) ==> (out.coverage matches Some(CoverageForm::EndedBranch { parent })
+        && parent@ == ended.parent_database_id@),
 ))]
-pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
-    let HoldDecision { dropped_database_id, listed_database_id, hidden_restore_id, decision } = wire;
+pub fn statement(wire: &DropStatement) -> StatementForm<'_> {
+    let DropStatement { dropped_database_id, listed_database_id, hidden_restore_id, coverage } = wire;
     StatementForm {
         dropped: dropped_database_id,
         listed: listed_database_id,
         restore: match hidden_restore_id { Some(id) => Some(id.as_slice()), None => None },
-        ruling: match decision {
-            Some(Decision::NoneStands(NoneStands { database_id, position, fence_version })) => Some(RulingForm::NoneStands {
-                database: database_id, position: *position, fence_version: *fence_version,
-            }),
-            Some(Decision::Released(Released { statement_digest, fence_version })) => Some(RulingForm::Released {
+        coverage: match coverage {
+            Some(Coverage::Family(Family { statement_digest, fence_version })) => Some(CoverageForm::Family {
                 statement: statement_digest, fence_version: *fence_version,
             }),
-            Some(Decision::TargetOnly(TargetOnly {})) => Some(RulingForm::TargetOnly),
-            Some(Decision::ParentEnd(ParentEnd { database_id, position })) => Some(RulingForm::ParentEnd {
-                database: database_id, position: *position,
-            }),
+            Some(Coverage::TargetOnly(TargetOnly {})) => Some(CoverageForm::TargetOnly),
+            Some(Coverage::EndedBranch(EndedBranch { parent_database_id })) => Some(CoverageForm::EndedBranch { parent: parent_database_id }),
             None => None,
         },
     }

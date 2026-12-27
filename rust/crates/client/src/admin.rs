@@ -167,38 +167,38 @@ pub struct Rewind {
     pub at: Version,
 }
 
-/// What the owner of the legal holds decided about the end of one database, read while the suspension stood.
+/// What the owner of one database states about its end, decided while the suspension stood. RTDB does not ask for the reason.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HoldDecision {
+pub struct DropStatement {
     pub dropped: DatabaseId,
     /// The id in the owner's own records. It differs from `dropped` where that database continues a lost one.
     pub listed: DatabaseId,
     /// The restore that hides the head, where one does.
     pub hidden_restore: Option<[u8; 32]>,
-    pub holds: Holds,
+    pub coverage: DropCoverage,
 }
 
+/// What the statement covers. The owner states it only if nothing obliges it to keep that data.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Holds {
-    /// None stood at `at` of the database that records them. `fence` is the version that the suspension fixed.
-    NoneStood { register: DatabaseId, at: Version, fence: Option<Version> },
-    /// A signed statement with this digest released those that stood.
-    Released { statement: [u8; 32], fence: Option<Version> },
-    /// None can apply to this database.
+pub enum DropCoverage {
+    /// The database, what was forked from it, and a range that nobody can certify. `statement` names the owner's statement by a
+    /// digest that RTDB compares and never opens. `fence` is the version that the suspension fixed.
+    Family { statement: [u8; 32], fence: Option<Version> },
+    /// This database alone.
     TargetOnly,
-    /// The parent of the branch recorded the end of the branch, and none stood at `at` of the parent.
-    ParentEnded { parent: DatabaseId, at: Version },
+    /// The parent of the branch recorded the end of the branch.
+    EndedBranch { parent: DatabaseId },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeleteDatabase {
     pub name: String,
-    pub holds: HoldDecision,
+    pub statement: DropStatement,
     /// The epoch that the suspension stopped.
     pub writer_epoch: u64,
     /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
     pub owed_counters_abandoned: bool,
-    /// Also ends every database that was forked from this one, their forks included, under the same decision about the holds.
+    /// Also ends every database that was forked from this one, their forks included, under the same statement.
     /// Each fork gives up the owner counters that it owes. One write decides about the whole tree.
     pub cascade_forks: bool,
 }
@@ -332,7 +332,7 @@ impl AdminClient {
     /// Ends a suspended database for good, and its forks where the order says so. Its name serves nothing afterwards.
     pub async fn delete_database(&self, order: &DeleteDatabase) -> Result<ErasureProof, Anomaly> {
         let message = messages::delete(order);
-        let session = DatabaseSession::new(order.holds.dropped);
+        let session = DatabaseSession::new(order.statement.dropped);
         let told = self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.delete_database(request).await })

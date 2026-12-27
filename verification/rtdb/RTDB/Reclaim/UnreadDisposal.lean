@@ -10,12 +10,12 @@ This file proves what an exemption needs, and gives a history for each condition
 `Kernel.owedStep` is `kernel_step::owed_step`, which admits the close of the mark before any of this is judged (`Owed`).
 The storage reads that supply the observations are premises. `ClosedMark` covers `MaskingMarkRegisters::close`,
 `Keepers` covers the `StoredNowhere` answer of `DatabaseLog::account_uncovered`, `Chain` covers its descent past a lost
-segment, `Orders` covers the hold decision an order carries, and `Records` covers `DisposedUnread::record`.
+segment, `Orders` covers the statement an order carries, and `Records` covers `DisposedUnread::record`.
 -/
 
 namespace RTDB.Reclaim.UnreadDisposal
 
-open Kernel (DroppedOriginal Evidence FamilyReaders HoldOrigin HoldRuling LaterHolds Unread UnreadStep laterHolds originalDroppedFirst unreadStep unreadOf verdict Db)
+open Kernel (DroppedOriginal Evidence FamilyReaders HoldOrigin LaterHolds StatementDigest Unread UnreadStep laterHolds originalDroppedFirst unreadStep unreadOf verdict Db)
 
 /-- An exemption is a drop's only, and needs every condition. -/
 theorem excused_needs {dropped staging : Bool} {u : Unread} (h : unreadStep dropped staging u = .excused) :
@@ -80,7 +80,7 @@ structure Listing where
   seen : List Nat
   complete : Bool
 
-/-- The owner's rule for `HoldDecision::NoneStands`. RTDB receives only the answer, so `complete` is the owner's duty. -/
+/-- The owner's own rule for a drop over an empty list. RTDB receives only its statement, so `complete` is the owner's duty. -/
 def noneStands (l : Listing) : Bool := l.complete && l.seen.isEmpty
 
 /-- `complete` means that every standing hold was seen. Then the answer is true. -/
@@ -103,13 +103,13 @@ theorem a_partial_empty_list_hides_a_hold :
     archive.seen.isEmpty = true ∧ 7 ∈ standing ∧ noneStands archive = false := by
   decide
 
-/-- `HoldStatement`: an answer with the database it allows to drop. The owner states that id where it decides. RTDB cannot
+/-- `DropStatement`: an answer with the database it allows to drop. The owner states that id where it decides. RTDB cannot
 relate the ledger that was read to a database, so it does not judge the ledger. -/
 structure Statement where
   dropped : Nat
   listing : Listing
 
-/-- `HoldStatement::require_dropped` and then the answer. -/
+/-- `DropStatement::require_dropped` and then the answer. -/
 def clears (s : Statement) (database : Nat) : Bool := s.dropped == database && noneStands s.listing
 
 /-- An order that is accepted for `database` rests on an answer about `database`, and no hold on it stands. -/
@@ -459,45 +459,39 @@ theorem a_writer_frozen_after_the_read_has_taken_a_hold :
     arrives 1 live = true ∧ 7 ∈ live.standing := by
   decide
 
-/-- An accepted decision carries the fence of the suspension that stands. If its owner read the holds in the dropped database,
-it read at that fence or later. -/
-theorem an_accepted_decision_was_taken_over_the_suspension {told read fence : Option Nat}
-    (accepted : Kernel.dropFence told read fence false = true) :
-    ∃ place, told = some place ∧ fence = some place ∧ ∀ seen, read = some seen → place ≤ seen := by
+/-- An accepted statement carries the fence of the suspension that stands. -/
+theorem an_accepted_statement_was_made_over_the_suspension {told fence : Option Nat}
+    (accepted : Kernel.dropFence told fence false = true) :
+    ∃ place, told = some place ∧ fence = some place := by
   cases told with
   | none => simp [Kernel.dropFence] at accepted
   | some told =>
     cases fence with
     | none => simp [Kernel.dropFence] at accepted
     | some fence =>
-      cases read with
-      | none =>
-        have same : told = fence := by simpa [Kernel.dropFence] using accepted
-        subst same
-        exact ⟨told, rfl, rfl, fun _ absent => nomatch absent⟩
-      | some place =>
-        have both : told = fence ∧ told ≤ place := by simpa [Kernel.dropFence] using accepted
-        obtain ⟨same, reached⟩ := both
-        subst same
-        exact ⟨told, rfl, rfl, fun _ found => Option.some.inj found ▸ reached⟩
+      have same : told = fence := by simpa [Kernel.dropFence] using accepted
+      subst same
+      exact ⟨told, rfl, rfl⟩
 
-/-- `holds` are the commit positions of the holds in the dropped database. A frozen writer commits none above the fence, so an
-accepted decision that was read there saw each of them. -/
-theorem a_decision_read_in_the_dropped_database_saw_every_hold {told : Option Nat} {seen fence : Nat} (holds : List Nat)
-    (frozen : ∀ hold ∈ holds, hold ≤ fence) (accepted : Kernel.dropFence told (some seen) (some fence) false = true) :
+/-- `holds` are the commit positions of the holds in the dropped database, and `seen` is how far its owner read before it
+decided. RTDB sees no read, so `reached` is the owner's duty. A frozen writer commits no hold above the fence, so an owner
+that kept to it saw each of them. -/
+theorem an_owner_that_read_through_the_fence_saw_every_hold {told : Option Nat} {seen fence : Nat} (holds : List Nat)
+    (frozen : ∀ hold ∈ holds, hold ≤ fence) (reached : ∀ place, told = some place → place ≤ seen)
+    (accepted : Kernel.dropFence told (some fence) false = true) :
     ∀ hold ∈ holds, hold ≤ seen := by
-  obtain ⟨place, _, stands, reached⟩ := an_accepted_decision_was_taken_over_the_suspension accepted
+  obtain ⟨place, named, stands⟩ := an_accepted_statement_was_made_over_the_suspension accepted
   have same : fence = place := Option.some.inj stands
   subst same
-  exact fun hold there => Nat.le_trans (frozen hold there) (reached seen rfl)
+  exact fun hold there => Nat.le_trans (frozen hold there) (reached fence named)
 
-/-- **Control.** The holds are read over the suspension with its fence at 3. The database is resumed, commits a hold at 7 and is
-suspended again. The order names the new epoch and carries the old decision: it is refused. So is a decision that carries no
-fence, and one that was read in the dropped database at 3. The last clause is what stays open: an owner that read the holds in
-its ledger before the hold and copies the new fence passes. Only who may order a drop stops that one. -/
-theorem a_decision_from_an_earlier_suspension_is_refused :
-    Kernel.dropFence (some 3) none (some 7) false = false ∧ Kernel.dropFence none none (some 7) false = false ∧
-      Kernel.dropFence (some 7) (some 3) (some 7) false = false ∧ Kernel.dropFence (some 7) none (some 7) false = true := by
+/-- **Control.** The owner decides over the suspension with its fence at 3. The database is resumed, commits a hold at 7 and is
+suspended again. The order names the new epoch and carries the old statement: it is refused. So is a statement that carries no
+fence. The last clause is what stays open: an owner that decided before the hold and copies the new fence passes. Only who may
+order a drop stops that one. -/
+theorem a_statement_from_an_earlier_suspension_is_refused :
+    Kernel.dropFence (some 3) (some 7) false = false ∧ Kernel.dropFence none (some 7) false = false ∧
+      Kernel.dropFence (some 7) (some 7) false = true := by
   decide
 
 /-- A decision is used only for an original whose order names a writer epoch, for a branch whose original was dropped first, or for a
@@ -555,7 +549,7 @@ theorem a_decision_is_final_only_with_its_origin {o : HoldOrigin} (settled : lat
 that the owner listed, and the order drops it at its present writer. **Control.** Without the comparison the order would be final. -/
 theorem a_decision_for_another_database_is_never_final :
     (∀ o : HoldOrigin, o.listed = false → laterHolds o = .possible) ∧
-      laterHolds ⟨5, some 5, none, none, some 4, some (.noneStands 8 5), none, true⟩ = .closedBeforeOrder := by
+      laterHolds ⟨5, some 5, none, none, some 4, some ⟨8⟩, none, true⟩ = .closedBeforeOrder := by
   refine ⟨fun o other => ?_, by decide⟩
   obtain ⟨database, founder, parent, ended, writerEpoch, ruling, dropped, listed⟩ := o
   subst other
@@ -571,20 +565,19 @@ theorem the_end_of_another_branch_says_nothing :
       laterHolds ⟨1, some 1, none, some ⟨2, 1⟩, some 1, none, none, true⟩ = .possible := by
   decide
 
-/-- The drop of original 1, decided over ledger 8 at position 5 under a suspension, settles its branch 2, whose order carries
-the same decision. **Control.** A Copy has the same place in the family, and it takes holds of its own. A rule that asked only for
-the drop of its source would destroy it under such a hold. Its order was decided over ledger 9, or over another read of
-ledger 8, or by a release, and then nothing is settled. -/
+/-- The drop of original 1 under statement 8 and a suspension settles its branch 2, whose order carries the same statement.
+**Control.** A Copy has the same place in the family, and it takes holds of its own. A rule that asked only for the drop of
+its source would destroy it under such a hold. Its owner decided about it by itself, under statement 9, and then nothing is
+settled. That the owner gives the two orders one statement only where one decision covers both is its duty. -/
 theorem a_copy_is_not_settled_by_the_drop_of_its_source :
-    let source : DroppedOriginal := ⟨1, some 1, none, .noneStands 8 5, some 3, some 7⟩
-    let after := fun ruling : HoldRuling => laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, some source, true⟩
-    after (.noneStands 8 5) = .originalDroppedFirst ∧ after (.noneStands 9 5) = .possible ∧
-      after (.noneStands 8 6) = .possible ∧ after (.released 5) = .possible := by
+    let source : DroppedOriginal := ⟨1, some 1, none, ⟨8⟩, some 3, some 7⟩
+    let after := fun ruling : StatementDigest => laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, some source, true⟩
+    after ⟨8⟩ = .originalDroppedFirst ∧ after ⟨9⟩ = .possible := by
   decide
 
 /-- Branch 3 of branch 2 of original 1, a parent that nobody froze, and a parent that lives: a later hold stays possible. -/
 theorem only_the_frozen_founder_settles_its_branches :
-    let ruling := HoldRuling.noneStands 8 5
+    let ruling : StatementDigest := ⟨8⟩
     laterHolds ⟨3, some 1, some 2, none, some 4, some ruling, some ⟨2, some 1, some 1, ruling, some 3, some 7⟩, true⟩ = .possible ∧
       laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, some ⟨1, some 1, none, ruling, some 3, none⟩, true⟩ = .possible ∧
       laterHolds ⟨2, some 1, some 1, none, some 4, some ruling, none, true⟩ = .possible := by

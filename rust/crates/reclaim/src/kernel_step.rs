@@ -309,12 +309,9 @@ pub open spec fn drop_writer_of(named: u64, current: u64, suspended: Option<u64>
 
 /// `dropFence`: a decision that read a list of holds carries the fence of the suspension that stands, and reaches it where the
 /// holds were read in the dropped database. Only over a head that nothing can suspend may it carry none.
-pub open spec fn drop_fence_of(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
+pub open spec fn drop_fence_of(told: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
     match told {
-        Some(told) => fence == Some(told) && match read {
-            Some(read) => told <= read,
-            None => true,
-        },
+        Some(told) => fence == Some(told),
         None => barred,
     }
 }
@@ -331,8 +328,8 @@ pub open spec fn suspend_writer_of(named: u64, current: u64, retired: u64) -> Su
 }
 
 /// `originalDroppedFirst`: the parent founded the family, was itself forked from nothing, and was dropped over a frozen writer
-/// under the same ruling as the branch.
-pub open spec fn original_dropped_first_of(parent: u128, founder: u128, ruling: HoldRuling, original: DroppedOriginal) -> bool {
+/// under the same statement as the branch.
+pub open spec fn original_dropped_first_of(parent: u128, founder: u128, ruling: StatementDigest, original: DroppedOriginal) -> bool {
     &&& original.database == parent
     &&& founder == parent
     &&& original.founder == Some(parent)
@@ -1185,13 +1182,13 @@ pub enum LaterHolds {
     /// after that record does not cover the branch, and one placed before it stops the record. This excuses the wait for
     /// later holds, so the drop is safe only if Bijection's recorded end is: it states that as its law `BranchEnd.order`.
     BranchEndedFirst,
-    /// The database is a branch, and the original it was forked from was dropped under the same hold decision over a frozen
+    /// The database is a branch, and the original it was forked from was dropped under the same statement of its owner over a frozen
     /// writer. RTDB's own records show that drop, and nothing can commit in the original after it. The rest is a premise about
     /// the owner of the holds, and nothing here checks it. It places a hold only by a commit of the original and refuses one in
     /// a branch and in what continues a lost branch, whose holds are copies of the original's. It decided after it froze the
-    /// original, over the whole list of holds there. A release was signed over every hold that still stood. No copy of the original in another cell takes a hold that covers this branch.
+    /// original, over the whole list of holds there. No copy of the original in another cell takes a hold that covers this branch.
     /// A database that takes holds of its own can be forked like a branch: Bijection's Copy is the original of another
-    /// installation. The same decision tells them apart ([`HoldRuling`]), because a Copy is decided over a list of its own.
+    /// installation. The same statement tells them apart ([`StatementDigest`]), because a Copy is decided about by itself.
     OriginalDroppedFirst,
     /// The disposal was admitted under one of the three answers above, and is not judged again.
     SettledAtAdmission,
@@ -1206,16 +1203,15 @@ pub struct EndedBranch {
     pub original: u128,
 }
 
-/// Which read of which list of holds a decision rests on. The orders of an original and of its branches carry one decision, so
-/// equal rulings mean one owner and one read. The fence is no part of it: each database has a suspension of its own.
+/// The two halves of the digest of the owner's statement that an order rests on. The orders of an original and of its branches
+/// carry one statement, so equal digests mean one owner and one decision. What it says is the owner's, and nothing here reads it.
+/// The fence is no part of it: each database has a suspension of its own.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum HoldRuling {
-    /// No hold stood at `position` of the database `ledger`.
-    NoneStands { ledger: u128, position: u64 },
-    /// The two halves of the digest of the statement that released the holds.
-    Released { high: u128, low: u128 },
+pub struct StatementDigest {
+    pub high: u128,
+    pub low: u128,
 }
 
 /// The recorded drop of the database that a branch was forked from, and where that database comes from.
@@ -1227,7 +1223,7 @@ pub struct DroppedOriginal {
     /// As in [`HoldOrigin`]. The original founded its own family.
     pub founder: Option<u128>,
     pub parent: Option<u128>,
-    pub ruling: HoldRuling,
+    pub ruling: StatementDigest,
     /// The writer epoch that its order named, and the fence of the suspension that its decision was taken over. A quarantined
     /// database has no suspension, and then nothing says that its writer was frozen.
     pub writer_epoch: Option<u64>,
@@ -1248,7 +1244,7 @@ pub struct HoldOrigin {
     pub ended: Option<EndedBranch>,
     /// The writer epoch that the order names. The drop was refused if it had moved ([`drop_writer_step`]).
     pub writer_epoch: Option<u64>,
-    pub ruling: Option<HoldRuling>,
+    pub ruling: Option<StatementDigest>,
     /// The drop of `parent`. `None` if that database was not dropped, or if anything about it cannot be read.
     pub original: Option<DroppedOriginal>,
     /// RTDB's lineage shows that this database is the one that the owner of the holds listed for the decision, or continues it
@@ -1261,7 +1257,7 @@ pub struct HoldOrigin {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == original_dropped_first_of(parent, founder, ruling, *original),
 ))]
-pub fn original_dropped_first(parent: u128, founder: u128, ruling: HoldRuling, original: &DroppedOriginal) -> bool {
+pub fn original_dropped_first(parent: u128, founder: u128, ruling: StatementDigest, original: &DroppedOriginal) -> bool {
     if original.database != parent {
         return false;
     }
@@ -1284,15 +1280,10 @@ pub fn original_dropped_first(parent: u128, founder: u128, ruling: HoldRuling, o
     if matches!(original.fence, None) {
         return false;
     }
-    match (ruling, original.ruling) {
-        (HoldRuling::NoneStands { ledger, position }, HoldRuling::NoneStands { ledger: read, position: at }) =>
-            ledger == read && position == at,
-        (HoldRuling::Released { high, low }, HoldRuling::Released { high: first, low: second }) => high == first && low == second,
-        (HoldRuling::NoneStands { .. }, HoldRuling::Released { .. }) | (HoldRuling::Released { .. }, HoldRuling::NoneStands { .. }) => false,
-    }
+    ruling.high == original.ruling.high && ruling.low == original.ruling.low
 }
 
-/// The one decision that the hold decision of a drop's order is still true. A missing answer means that it may not be.
+/// The one decision that the statement of a drop's order is still true. A missing answer means that it may not be.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == later_holds_of(*origin),
 ))]
@@ -1349,23 +1340,21 @@ pub fn drop_writer_step(named: u64, current: u64, suspended: Option<u64>, barred
     }
 }
 
-/// Whether the hold decision of a drop's order was taken over the suspension that stands. `told` is the fence that the decision
-/// carries, `fence` the one that the suspension keeps, also over erases. `read` is where the holds were read, if that was the
-/// dropped database: a position below the fence can miss a hold. A position of another database says nothing here.
+/// Whether the statement of a drop's order was made over the suspension that stands. `told` is the fence that the statement
+/// carries, and `fence` the one that the suspension keeps, also over erases.
 ///
-/// The epoch alone lets a decision from an earlier suspension through, if its order names the new epoch. An issuer that reads
-/// the holds first and copies the fence afterwards still passes: only who may order a drop stops that one.
+/// The epoch alone lets a statement from an earlier suspension through, if its order names the new epoch. An issuer that
+/// decides first and copies the fence afterwards still passes: only who may order a drop stops that one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == drop_fence_of(told, read, fence, barred),
+    ensures out == drop_fence_of(told, fence, barred),
 ))]
-pub fn drop_fence_step(told: Option<u64>, read: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
+pub fn drop_fence_step(told: Option<u64>, fence: Option<u64>, barred: bool) -> bool {
     let Some(told) = told else {
         return barred;
     };
-    match (fence, read) {
-        (Some(fence), Some(read)) => fence == told && told <= read,
-        (Some(fence), None) => fence == told,
-        (None, _) => false,
+    match fence {
+        Some(fence) => fence == told,
+        None => false,
     }
 }
 
@@ -1623,16 +1612,14 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_decision_belongs_to_the_suspension_that_stands() {
-        assert!(drop_fence_step(Some(40), None, Some(40), false), "the holds were read in the custody ledger");
-        assert!(!drop_fence_step(Some(30), None, Some(40), false), "it was resumed since, and a hold can lie between");
-        assert!(!drop_fence_step(None, None, Some(40), false), "the decision says nothing about a suspension");
-        assert!(!drop_fence_step(Some(40), None, None, false), "no suspension stands");
-        assert!(drop_fence_step(Some(40), Some(40), Some(40), false));
-        assert!(!drop_fence_step(Some(40), Some(39), Some(40), false), "the read can have missed the last commit");
-        assert!(drop_fence_step(None, None, None, true), "nothing can suspend a quarantined head");
-        assert!(drop_fence_step(Some(40), None, Some(40), true), "it was quarantined while suspended");
-        assert!(!drop_fence_step(Some(30), None, Some(40), true));
+    fn a_statement_belongs_to_the_suspension_that_stands() {
+        assert!(drop_fence_step(Some(40), Some(40), false));
+        assert!(!drop_fence_step(Some(30), Some(40), false), "it was resumed since, and its owner can be obliged since");
+        assert!(!drop_fence_step(None, Some(40), false), "the statement says nothing about a suspension");
+        assert!(!drop_fence_step(Some(40), None, false), "no suspension stands");
+        assert!(drop_fence_step(None, None, true), "nothing can suspend a quarantined head");
+        assert!(drop_fence_step(Some(40), Some(40), true), "it was quarantined while suspended");
+        assert!(!drop_fence_step(Some(30), Some(40), true));
     }
 
     #[test]
@@ -1668,25 +1655,20 @@ mod tests {
     }
 
     #[test]
-    fn the_drop_of_its_original_settles_a_branch_only_under_the_same_decision_and_a_frozen_writer() {
-        let none_stands = HoldRuling::NoneStands { ledger: 8, position: 5 };
-        let dropped = DroppedOriginal { database: 1, founder: Some(1), parent: None, ruling: none_stands, writer_epoch: Some(3), fence: Some(7) };
+    fn the_drop_of_its_original_settles_a_branch_only_under_the_same_statement_and_a_frozen_writer() {
+        let stated = StatementDigest { high: 6, low: 9 };
+        let dropped = DroppedOriginal { database: 1, founder: Some(1), parent: None, ruling: stated, writer_epoch: Some(3), fence: Some(7) };
         let branch = HoldOrigin {
-            database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(4), ruling: Some(none_stands), original: Some(dropped),
+            database: 2, founder: Some(1), parent: Some(1), ended: None, writer_epoch: Some(4), ruling: Some(stated), original: Some(dropped),
             listed: true,
         };
         assert_eq!(later_holds_step(&branch), LaterHolds::OriginalDroppedFirst);
-        let released = HoldRuling::Released { high: 6, low: 9 };
         let under = |own, original| HoldOrigin { ruling: Some(own), original: Some(DroppedOriginal { ruling: original, ..dropped }), ..branch };
-        assert_eq!(later_holds_step(&under(released, released)), LaterHolds::OriginalDroppedFirst);
-        for (own, original, why) in [
-            (HoldRuling::NoneStands { ledger: 9, position: 5 }, none_stands, "a Copy is decided over its own ledger"),
-            (HoldRuling::NoneStands { ledger: 8, position: 6 }, none_stands, "a Copy is decided at another position of one ledger"),
-            (HoldRuling::Released { high: 6, low: 8 }, released, "another release"),
-            (HoldRuling::Released { high: 5, low: 9 }, released, "another release"),
-            (released, none_stands, "a release and an empty list"), (none_stands, released, "an empty list and a release"),
+        for (own, why) in [
+            (StatementDigest { high: 6, low: 8 }, "a Copy is decided about by itself"),
+            (StatementDigest { high: 5, low: 9 }, "a Copy is decided about by itself"),
         ] {
-            assert_eq!(later_holds_step(&under(own, original)), LaterHolds::Possible, "{why}");
+            assert_eq!(later_holds_step(&under(own, stated)), LaterHolds::Possible, "{why}");
         }
         for (original, why) in [
             (DroppedOriginal { database: 9, ..dropped }, "the drop of another database"),

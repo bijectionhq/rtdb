@@ -1,4 +1,4 @@
-//! What a message says, for the messages where a slip destroys something: which holds were decided, which cut an order names,
+//! What a message says, for the messages where a slip destroys something: what an order may end, which cut it names,
 //! which generation is closed.
 //!
 //! The generated structs give a field that was left out as zero, as empty or as absent. Here each message has a form of our
@@ -7,6 +7,7 @@
 //! what was written is what is read, and that a form without a field that matters is read as nothing.
 
 pub mod cut;
+pub mod disposal;
 pub mod holds;
 pub mod reach;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

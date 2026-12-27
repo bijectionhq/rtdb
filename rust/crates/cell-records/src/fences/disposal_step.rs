@@ -34,7 +34,7 @@ pub(super) enum Blocked {
     /// The disposal belongs to another caller, or to none yet.
     OtherCaller,
     NotFrozen,
-    /// The hold decision was made about another epoch than the one that is frozen.
+    /// The statement was made about another epoch than the one that is frozen.
     OtherEpoch,
 }
 

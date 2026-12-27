@@ -209,7 +209,7 @@
       ]
     },
     "w21_c17_fence_rebuild_disposal_pending": {
-      "defect": "Loses a disposal waiting for a hold decision.",
+      "defect": "Loses a disposal waiting for a statement of its owner.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild_step.rs",

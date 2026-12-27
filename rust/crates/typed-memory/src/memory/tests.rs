@@ -79,7 +79,7 @@ mod managed_writers {
     use super::family::{self, ManagedFamilies, KeptCopy, register::WriterRegister, transition::{
         DropOrder, LifecycleWriter, MemberWriter, SealError, SealWriter, TerminalRetention,
     }};
-    use rtdb_history::disposal::{Authority, Custody, Statement};
+    use rtdb_history::disposal::{Coverage, Custody, Statement};
     use rtdb_typed::suspension::{Lift, Standing, Writer, WriterImage};
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -251,21 +251,19 @@ mod managed_writers {
         assert!(families.fresh([3; 16]));
 
         let target = uuid::Uuid::from_bytes(id);
-        let order = |decision| DropOrder {
+        let order = |coverage| DropOrder {
             custody: Custody::Managed, fence: Some(Version(1)),
-            statement: Statement { dropped: target, listed: target, restore: None, decision },
+            statement: Statement { dropped: target, listed: target, restore: None, coverage },
         };
-        let read = |at, through| Authority::NoneStands {
-            database: target, position: through, fence_version: Some(Version(at)),
-        };
-        for decision in [Authority::TargetOnly, read(0, 1), read(1, 0), Authority::ParentEnd { database: target, position: 1 }] {
+        let family = |at| Coverage::Family { statement: [7; 32], fence_version: Some(Version(at)) };
+        for coverage in [Coverage::TargetOnly, family(0), family(2), Coverage::EndedBranch { parent: target }] {
             let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-            assert!(families.drop_registered(writer, order(decision), |at| *at).is_err());
+            assert!(families.drop_registered(writer, order(coverage), |at| *at).is_err());
             assert_eq!(families.epoch(), epoch);
             assert!(families.published(id));
         }
         let writer = LifecycleWriter::from_standing(&mut db, &mut register, last).unwrap();
-        families.drop_registered(writer, order(read(1, 1)), |at| *at).unwrap();
+        families.drop_registered(writer, order(family(1)), |at| *at).unwrap();
         assert_eq!(families.epoch(), epoch + 1);
         assert!(families.retired_by_drop(id));
         assert!(db.require_live().is_err());

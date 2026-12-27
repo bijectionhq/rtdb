@@ -611,7 +611,7 @@
       ]
     },
     "drop_accepts_a_different_restore": {
-      "defect": "The hold decision names another restore with different effects on holds.",
+      "defect": "The statement names another restore, which leaves another state.",
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/drop/drop_step.rs",

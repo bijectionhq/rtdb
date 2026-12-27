@@ -16,7 +16,7 @@ fn a_damaged_member_is_never_disposed(own: bool, act: Act) {
     assert(ruling is Refuse);
 }
 
-/// CENSUS-DISPOSAL-3: a hold decision about another epoch orders no Drop, and neither does one from before the freeze.
+/// CENSUS-DISPOSAL-3: a statement over another epoch orders no Drop, and neither does one from before the freeze.
 fn an_old_decision_orders_nothing(own: bool, sound: bool, ordered: bool) {
     let other = disposing(Stage::Frozen { same_epoch: false, ordered }, own, sound, Act::OrderDrop);
     let early = disposing(Stage::Disposing, own, sound, Act::OrderDrop);

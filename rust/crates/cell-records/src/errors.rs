@@ -22,11 +22,11 @@ pub const LINEAGE_POLICY_UNRECORDED: Code = Code::new("rtdb.multi/lineage-policy
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-/// A drop order whose hold decision allows the drop of another database.
+/// A drop order whose statement allows the drop of another database.
 pub use rtdb_history::errors::DROP_STATEMENT;
 /// A drop cannot promise a time outside the keeper's timestamp range.
 pub const DROP_DEADLINE: Code = Code::new("rtdb.cell/drop-deadline", Kind::Incorrect(IncorrectKind::Invalid));
-/// A drop order whose hold decision does not name the restore that hides the head, or names one that no longer does.
+/// A drop order whose statement does not name the restore that hides the head, or names one that no longer does.
 pub const DROP_RESTORE: Code = Code::new("rtdb.cell/drop-restore", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order that names no writer epoch.
 pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
@@ -174,7 +174,7 @@ pub const REQUEST_FINGERPRINT: Code = Code::new("rtdb.multi/request-fingerprint"
 pub const RESERVED_POOL: Code = Code::new("rtdb.multi/reserved-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const RESTORE_EPOCH: Code = Code::new("rtdb.multi/restore-epoch", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_SCOPE: Code = Code::new("rtdb.multi/restore-scope", Kind::Fault(FaultKind::Internal));
-/// A restore order whose hold decision allows the restore of another database.
+/// A restore order whose statement allows the restore of another database.
 pub const RESTORE_STATEMENT: Code = Code::new("rtdb.cell/restore-statement", Kind::Incorrect(IncorrectKind::Invalid));
 /// A scoped-erase job's owner has work left a later fire does (SHARD-v2 §5.1 R56): a compaction whose erase has not purged yet,
 /// a scan that deferred a file, a switch waiting on another owner's scan, or a freeze younger than its bound.

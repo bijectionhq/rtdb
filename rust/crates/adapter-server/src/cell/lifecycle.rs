@@ -16,7 +16,7 @@ pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
 use verb_step::{FreshCopy, Gate, copies_to_fresh_audience, gate, needed};
 use crate::protocol::decode::admin::DecodedDatabaseFork;
-use crate::protocol::decode::cell::{hold_decision, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{drop_statement, DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
 
@@ -368,8 +368,8 @@ impl DatabaseLifecycle for PoolLifecycle {
         self.api.require_current_administrator(actor).await?;
         let caller = self.administrator(actor);
         if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_records::records::DropOrigin::without_writer()); }
-        let holds = hold_decision(request.holds.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
-        let response = match self.api.delete_database(&caller, &request, holds).await {
+        let statement = drop_statement(request.statement.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
+        let response = match self.api.delete_database(&caller, &request, statement).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),

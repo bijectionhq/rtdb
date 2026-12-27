@@ -221,8 +221,8 @@ class ProtocolsShellTests(ShellCase):
     def test_commit_hold_and_clock_wire_projections(self):
         write = "Only an empty commit proof is omitted and all other proofs carry their four fields"
         read = "Absence supplies the default and present evidence goes through the full decoder"
-        identity = "A hold carries distinct dropped and listed databases and the optional restore identity"
-        ruling = "All four hold authorities keep their matching evidence and explicit zero positions"
+        identity = "A drop statement carries distinct dropped and listed databases and the optional restore identity"
+        ruling = "All three coverages keep their own evidence"
         for law, original, mutant in (
             (write, "if *proof == CommitProof::default()", "if proof.links.is_empty()"),
             (write, "held: held.into(),", "held: Default::default(),"),
@@ -230,10 +230,10 @@ class ProtocolsShellTests(ShellCase):
             (read, "&wire.held)", "&[])"),
             (identity, "statement.dropped.as_bytes()", "statement.listed.as_bytes()"),
             (identity, "statement.restore.map(|id| id.to_vec())", "None"),
-            (ruling, "position: Some(position), fence_version:", "position: None, fence_version:"),
+            (ruling, "fence_version: fence_version.map(|at| at.0),", "fence_version: None,"),
             (ruling, "statement_digest: statement.to_vec()", "statement_digest: Vec::new()"),
-            (ruling, "Authority::TargetOnly =>", "Authority::ParentEnd { .. } =>"),
-            (ruling, "position: Some(position),\n            }),", "position: None,\n            }),"),
+            (ruling, "Coverage::TargetOnly => drop_statement::Coverage::TargetOnly(TargetOnly {}),", "Coverage::TargetOnly => drop_statement::Coverage::Family(Family::default()),"),
+            (ruling, "parent_database_id: parent.as_bytes().to_vec(),", "parent_database_id: statement.listed.as_bytes().to_vec(),"),
             ("Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal",
              "Refusal::Unbound =>", "Refusal::Unexpected =>"),
         ):
@@ -724,8 +724,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "drop records the caller label and admitted writer epoch",
-            "req.scope.writer_epoch, req.caller_label.to_vec(), req.holds,",
-            ("0, req.caller_label.to_vec(), req.holds,", "req.scope.writer_epoch, Vec::new(), req.holds,"),
+            "req.scope.writer_epoch, req.caller_label.to_vec(), req.statement,",
+            ("0, req.caller_label.to_vec(), req.statement,", "req.scope.writer_epoch, Vec::new(), req.statement,"),
         )
 
     def test_retained_footprint_decodes_each_query_and_rejects_malformed_identities(self):
@@ -1137,11 +1137,11 @@ class ProtocolsShellTests(ShellCase):
             ("the exact annex and held seal reach the End CAS",
              "matches!(&current.head, Head::End { .. }), stated.map(", "false, stated.map("),
             ("the selected record supplies the exact inputs of the terminal order",
-             "choice::source(record.holds, scope)", "choice::source(record.holds, Scope::Ordinary)"),
+             "choice::source(record.basis, scope)", "choice::source(record.basis, Scope::Ordinary)"),
             ("the selected record supplies the exact inputs of the terminal order",
              "EndOrder::recorded(kept.get().as_bytes())", "EndOrder::recorded(&[])"),
             ("the selected record supplies the exact inputs of the terminal order",
-             "on_release(&statement, restore.as_ref(), quarantine.as_ref())", "on_release(&statement, None, quarantine.as_ref())"),
+             "on_statement(&statement, restore.as_ref(), quarantine.as_ref())", "on_statement(&statement, None, quarantine.as_ref())"),
             ("order readback compares both optional digests and returns the selected order",
              "shown.map(|order| *order.bytes())", "stated.map(|order| *order.bytes())"),
             ("order readback compares both optional digests and returns the selected order",

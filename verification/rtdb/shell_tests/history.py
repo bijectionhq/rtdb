@@ -1456,8 +1456,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)",
-            "self.drop_record(lo_micros, origin, holds, counters)",
-            ("self.drop_record(0, origin, holds, counters)",),
+            "self.drop_record(lo_micros, origin, basis, counters)",
+            ("self.drop_record(0, origin, basis, counters)",),
         )
 
     def test_admitted_rows_keep_history_time_and_the_row_fold_boundary(self):

@@ -990,14 +990,14 @@ impl FamilySet<Registered> {
         if statement.listed != statement.dropped { return Err(invalid("Local families have no loss successors")); }
         let held = standing.held().map(position);
         if !step::fence_stands(fence.map(|at| at.0), held.map(|at| at.0)) {
-            return Err(invalid("The hold decision was not taken over the suspension that stands"));
+            return Err(invalid("The drop statement was not made over the suspension that stands"));
         }
         let parent = self.parent_cut(database.id).map(|cut| uuid::Uuid::from_bytes(cut.database));
         statement.check_local_head(custody, parent, held).map_err(|reason| invalid(match reason {
-            LocalRefusal::Custody => "Managed data requires a custody decision before drop",
+            LocalRefusal::Custody => "Managed data requires its owner's statement before drop",
             LocalRefusal::Restore => "Local families have no hidden restore",
-            LocalRefusal::Fence => "The hold decision did not read through the suspension fence",
-            LocalRefusal::Parent => "The hold decision names a database that is not the branch's parent",
+            LocalRefusal::Fence => "The drop statement does not name the fence of the suspension",
+            LocalRefusal::Parent => "The drop statement names a database that is not the branch's parent",
         }))?;
         self.drop_published(database)
     }

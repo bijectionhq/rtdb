@@ -3,10 +3,10 @@
 //! An answer about another database, or one without what the schema requires, settles nothing.
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
-use rtdb_wire::admission::v1::{HoldDecision as WireHolds, hold_decision::{Decision, NoneStands, ParentEnd, Released, TargetOnly}};
+use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
-    CreateDatabase, DeleteDatabase, ErasureProof, FailoverCertificate, FailoverRegion, ForkDatabase, HoldDecision, Holds, Restored,
+    CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverCertificate, FailoverRegion, ForkDatabase, Restored,
     RestoreDatabase, ResumeDatabase, Resumed, Rewind, Serving, Standing, SuspendDatabase, Suspension, TakeOverEnd, proto,
 };
 use crate::answers::malformed;
@@ -47,7 +47,7 @@ pub(super) fn restore(order: &RestoreDatabase) -> proto::RestoreDatabaseRequest 
 
 pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
     proto::DeleteDatabaseRequest {
-        name: order.name.clone(), holds: Some(holds(&order.holds)), writer_epoch: order.writer_epoch,
+        name: order.name.clone(), statement: Some(statement(&order.statement)), writer_epoch: order.writer_epoch,
         owed_counters_abandoned: order.owed_counters_abandoned, cascade_forks: order.cascade_forks,
     }
 }
@@ -61,20 +61,18 @@ pub(super) fn failover(order: &FailoverRegion) -> proto::FailoverRegionRequest {
     }
 }
 
-fn holds(decided: &HoldDecision) -> WireHolds {
-    let decision = match &decided.holds {
-        Holds::NoneStood { register, at, fence } => Decision::NoneStands(NoneStands {
-            database_id: register.0.to_vec(), position: Some(at.0), fence_version: fence.map(|version| version.0),
-        }),
-        Holds::Released { statement, fence } => Decision::Released(Released {
+fn statement(stated: &DropStatement) -> disposal::DropStatement {
+    use disposal::drop_statement::{Coverage, EndedBranch, Family, TargetOnly};
+    let coverage = match &stated.coverage {
+        DropCoverage::Family { statement, fence } => Coverage::Family(Family {
             statement_digest: statement.to_vec(), fence_version: fence.map(|version| version.0),
         }),
-        Holds::TargetOnly => Decision::TargetOnly(TargetOnly {}),
-        Holds::ParentEnded { parent, at } => Decision::ParentEnd(ParentEnd { database_id: parent.0.to_vec(), position: Some(at.0) }),
+        DropCoverage::TargetOnly => Coverage::TargetOnly(TargetOnly {}),
+        DropCoverage::EndedBranch { parent } => Coverage::EndedBranch(EndedBranch { parent_database_id: parent.0.to_vec() }),
     };
-    WireHolds {
-        dropped_database_id: decided.dropped.0.to_vec(), listed_database_id: decided.listed.0.to_vec(),
-        hidden_restore_id: decided.hidden_restore.map(|id| id.to_vec()), decision: Some(decision),
+    disposal::DropStatement {
+        dropped_database_id: stated.dropped.0.to_vec(), listed_database_id: stated.listed.0.to_vec(),
+        hidden_restore_id: stated.hidden_restore.map(|id| id.to_vec()), coverage: Some(coverage),
     }
 }
 
@@ -258,10 +256,11 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_decision_names_the_version_zero() {
-        let decided = |holds| super::holds(&HoldDecision { dropped: DB, listed: DB, hidden_restore: None, holds });
-        let none = decided(Holds::NoneStood { register: DB, at: Version(0), fence: Some(Version(0)) });
-        assert!(matches!(none.decision, Some(Decision::NoneStands(NoneStands { position: Some(0), fence_version: Some(0), .. }))));
-        assert!(matches!(decided(Holds::TargetOnly).decision, Some(Decision::TargetOnly(_))));
+    fn a_drop_statement_names_the_version_zero() {
+        use rtdb_wire::disposal::v1::drop_statement::{Coverage, Family};
+        let stated = |coverage| super::statement(&DropStatement { dropped: DB, listed: DB, hidden_restore: None, coverage });
+        let family = stated(DropCoverage::Family { statement: [5; 32], fence: Some(Version(0)) });
+        assert!(matches!(family.coverage, Some(Coverage::Family(Family { fence_version: Some(0), statement_digest })) if statement_digest == [5; 32]));
+        assert!(matches!(stated(DropCoverage::TargetOnly).coverage, Some(Coverage::TargetOnly(_))));
     }
 }

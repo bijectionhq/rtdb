@@ -144,14 +144,6 @@ pub enum RegionHoldDecision {
 
 impl RegionHoldDecision {
     fn check(&self) -> Result<()> {
-        use rtdb_history::disposal::Evidence;
-        let evidence = match self {
-            Self::NoneStands { .. } => Evidence::Read,
-            Self::Released { .. } => Evidence::Release,
-        };
-        if !evidence.covers_region() {
-            return Err(invalid("A lost region requires a reading or release covering every affected family"));
-        }
         let named = match self {
             Self::NoneStands { readings, .. } => step::names_digest(readings),
             Self::Released { statement } => step::names_digest(statement),
