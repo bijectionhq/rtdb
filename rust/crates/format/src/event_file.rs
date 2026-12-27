@@ -12,17 +12,19 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     ipc::ArrowFile,
-    parquet::ParquetEventFile,
     magic::detect_format,
     table_keys::DataFormat,
 };
+#[cfg(feature = "parquet")]
+use crate::parquet::ParquetEventFile;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod event_file_step;
 
-/// A read-only event data file backed by either Arrow IPC or Apache Parquet.
+/// A read-only event data file backed by either Arrow IPC or, with the `parquet` feature, Apache Parquet.
 pub enum EventFile {
     Arrow(ArrowFile),
+    #[cfg(feature = "parquet")]
     Parquet(ParquetEventFile),
 }
 
@@ -31,6 +33,7 @@ impl EventFile {
     pub fn format(&self) -> DataFormat {
         match self {
             Self::Arrow(_) => DataFormat::ArrowIpc,
+            #[cfg(feature = "parquet")]
             Self::Parquet(_) => DataFormat::Parquet,
         }
     }
@@ -45,7 +48,10 @@ impl EventFile {
     pub fn open_with_format(bytes: Arc<[u8]>, format: DataFormat) -> Result<Self> {
         match format {
             DataFormat::ArrowIpc => Ok(Self::Arrow(ArrowFile::open(bytes, None)?)),
+            #[cfg(feature = "parquet")]
             DataFormat::Parquet => Ok(Self::Parquet(ParquetEventFile::open(bytes)?)),
+            #[cfg(not(feature = "parquet"))]
+            DataFormat::Parquet => Err(parquet_unsupported()),
         }
     }
 
@@ -59,7 +65,10 @@ impl EventFile {
     pub fn from_buffer_with_format(buffer: Buffer, format: DataFormat) -> Result<Self> {
         match format {
             DataFormat::ArrowIpc => Ok(Self::Arrow(ArrowFile::from_buffer(buffer, None)?)),
+            #[cfg(feature = "parquet")]
             DataFormat::Parquet => Ok(Self::Parquet(ParquetEventFile::from_buffer(buffer)?)),
+            #[cfg(not(feature = "parquet"))]
+            DataFormat::Parquet => Err(parquet_unsupported()),
         }
     }
 
@@ -76,7 +85,10 @@ impl EventFile {
     ) -> Result<Self> {
         match format {
             DataFormat::ArrowIpc => Ok(Self::Arrow(ArrowFile::from_reader(reader, None)?)),
+            #[cfg(feature = "parquet")]
             DataFormat::Parquet => Ok(Self::Parquet(ParquetEventFile::from_reader(reader)?)),
+            #[cfg(not(feature = "parquet"))]
+            DataFormat::Parquet => Err(parquet_unsupported()),
         }
     }
 
@@ -84,6 +96,7 @@ impl EventFile {
     pub fn schema(&self) -> SchemaRef {
         match self {
             Self::Arrow(file) => file.schema(),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.schema(),
         }
     }
@@ -93,6 +106,7 @@ impl EventFile {
     pub fn project_event_payload(&mut self, columns: &[String]) {
         match self {
             Self::Arrow(file) => file.project_event_payload(columns),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.project_event_payload(columns),
         }
     }
@@ -101,6 +115,7 @@ impl EventFile {
     pub fn page_count(&self) -> usize {
         match self {
             Self::Arrow(file) => file.page_count(),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.page_count(),
         }
     }
@@ -110,6 +125,7 @@ impl EventFile {
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
         match self {
             Self::Arrow(file) => file.encoded_page_size(page),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.encoded_page_size(page),
         }
     }
@@ -118,6 +134,7 @@ impl EventFile {
     pub fn page_allocation_bound(&self, page: usize) -> Result<usize> {
         match self {
             Self::Arrow(file) => file.page_allocation_bound(page),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.page_allocation_bound(page),
         }
     }
@@ -126,6 +143,7 @@ impl EventFile {
     pub fn page_range(&self, page: usize) -> Result<Range<u64>> {
         match self {
             Self::Arrow(file) => file.page_range(page),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.page_range(page),
         }
     }
@@ -134,6 +152,7 @@ impl EventFile {
     pub fn read_page(&mut self, page: usize) -> Result<RecordBatch> {
         match self {
             Self::Arrow(file) => file.read_page(page),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.read_page(page),
         }
     }
@@ -142,6 +161,7 @@ impl EventFile {
     pub fn read_event_page(&mut self, page: usize, put_columns: &[String]) -> Result<RecordBatch> {
         match self {
             Self::Arrow(file) => file.read_event_page(page, put_columns),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.read_page_projected(page, put_columns),
         }
     }
@@ -155,6 +175,7 @@ impl EventFile {
     ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
         match self {
             Self::Arrow(file) => file.read_event_page_reserved(page, put_columns, memory),
+            #[cfg(feature = "parquet")]
             Self::Parquet(file) => file.read_page_projected_reserved(page, put_columns, memory),
         }
     }
@@ -162,6 +183,7 @@ impl EventFile {
     pub fn as_arrow(&self) -> Option<&ArrowFile> {
         match self {
             Self::Arrow(file) => Some(file),
+            #[cfg(feature = "parquet")]
             Self::Parquet(_) => None,
         }
     }
@@ -181,6 +203,11 @@ pub fn sniff_reader_format<R: Read + Seek + ?Sized>(reader: &mut R) -> Result<Da
     }
     reader.seek(SeekFrom::Start(0)).map_err(unread)?;
     detect_format(prefix.get(..filled).unwrap_or(&prefix)).ok_or_else(unknown_format)
+}
+
+#[cfg(not(feature = "parquet"))]
+fn parquet_unsupported() -> Anomaly {
+    Anomaly::from_code(crate::errors::PARQUET_UNSUPPORTED, "This build reads no Parquet event file")
 }
 
 /// The refusal of a data file whose leading bytes name no format ([`detect_format`]).

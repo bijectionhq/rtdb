@@ -38,6 +38,7 @@ pub mod kind_summary;
 pub mod hll;
 pub mod ipc;
 mod ipc_decimal;
+#[cfg(feature = "parquet")]
 pub mod parquet;
 pub mod table_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
