@@ -77,3 +77,24 @@ pub(super) fn read_mask(bytes: &[u8]) -> Result<Option<[u8; 32]>, MaskWidth> {
     digest.copy_from_slice(bytes);
     Ok(Some(digest))
 }
+
+/// Purge surfaces reserve wire numbers 6 through 11. The table has no placeholders for them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (1 <= tag <= 5 || 12 <= tag <= 15),
+    out matches Some(slot) ==> slot < 9 && tag == (if slot < 5 { slot as int + 1 } else { slot as int + 7 }),
+))]
+pub(super) const fn surface_slot(tag: i32) -> Option<usize> {
+    if 1 <= tag && tag <= 5 { return Some((tag - 1) as usize); }
+    if 12 <= tag && tag <= 15 { return Some((tag - 7) as usize); }
+    None
+}
+
+/// Log holds have contiguous, one-based wire numbers. Zero establishes no reason.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 1 <= tag <= 11,
+    out matches Some(slot) ==> slot < 11 && tag == slot as int + 1,
+))]
+pub(super) const fn hold_slot(tag: i32) -> Option<usize> {
+    if tag < 1 || tag > 11 { return None; }
+    Some((tag - 1) as usize)
+}

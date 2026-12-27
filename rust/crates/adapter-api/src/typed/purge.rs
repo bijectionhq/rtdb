@@ -69,18 +69,63 @@ fn surface_to_wire(line: &SurfaceLine) -> proto::SurfacePurge {
     }
 }
 
+// Keep one exhaustive name table in wire order for both directions.
+// Pin the numbers here so a schema edit cannot silently change the slot contracts.
+macro_rules! surface_tags {
+    ($apply:ident, $value:expr) => {
+        $apply!($value, StoreSurface, PurgeSurface, surface_slot, [
+            Pages = 1, Log = 2, Objects = 3, Backups = 4, Derived = 5,
+            IndexSections = 12, IndexHead = 13, IndexRouters = 14, Replica = 15,
+        ])
+    };
+}
+
+macro_rules! hold_tags {
+    ($apply:ident, $value:expr) => {
+        $apply!($value, FramesHeld, LogHoldReason, hold_slot, [
+            Unlogged = 1, Unreviewed = 2, Unrewritten = 3, Unpublished = 4, OpenSegment = 5,
+            Undropped = 6, HistoryUnread = 7, KeyTombstone = 8, KeyLease = 9,
+            LossUnreleased = 10, DeclaredLoss = 11,
+        ])
+    };
+}
+
+macro_rules! encode_tag {
+    ($value:expr, $native:ident, $wire:ident, $slot:ident, [$($name:ident = $number:literal,)*]) => {{
+        const _: () = {
+            let mut slot = 0;
+            $(
+                assert!(proto::$wire::$name as i32 == $number);
+                assert!(matches!(purge_step::$slot($number), Some(at) if at == slot));
+                slot += 1;
+            )*
+            assert!(slot > 0);
+        };
+        match $value { $($native::$name => proto::$wire::$name,)* }
+    }};
+}
+
+macro_rules! decode_tag {
+    ($tag:expr, $native:ident, $wire:ident, $slot:ident, [$($name:ident = $number:literal,)*]) => {{
+        const VALUES: &[$native] = &[$($native::$name,)*];
+        VALUES.get(purge_step::$slot($tag)?).copied()
+    }};
+}
+
 fn surface_kind(surface: StoreSurface) -> proto::PurgeSurface {
-    match surface {
-        StoreSurface::Pages => proto::PurgeSurface::Pages,
-        StoreSurface::Log => proto::PurgeSurface::Log,
-        StoreSurface::Objects => proto::PurgeSurface::Objects,
-        StoreSurface::Backups => proto::PurgeSurface::Backups,
-        StoreSurface::Derived => proto::PurgeSurface::Derived,
-        StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
-        StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
-        StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
-        StoreSurface::Replica => proto::PurgeSurface::Replica,
-    }
+    surface_tags!(encode_tag, surface)
+}
+
+fn stored_surface(tag: i32) -> Option<StoreSurface> {
+    surface_tags!(decode_tag, tag)
+}
+
+fn hold_reason(held: FramesHeld) -> proto::LogHoldReason {
+    hold_tags!(encode_tag, held)
+}
+
+fn held_frames(tag: i32) -> Option<FramesHeld> {
+    hold_tags!(decode_tag, tag)
 }
 
 fn kept_total_to_wire(total: &KeptTotalIdentity) -> proto::purge_receipt::KeptTotal {
@@ -139,40 +184,6 @@ fn assurance_to_wire(assurance: Option<ErasureAssurance>) -> proto::ErasureAssur
     }
 }
 
-fn hold_reason(held: FramesHeld) -> proto::LogHoldReason {
-    match held {
-        FramesHeld::Unlogged => proto::LogHoldReason::Unlogged,
-        FramesHeld::Unreviewed => proto::LogHoldReason::Unreviewed,
-        FramesHeld::Unrewritten => proto::LogHoldReason::Unrewritten,
-        FramesHeld::Unpublished => proto::LogHoldReason::Unpublished,
-        FramesHeld::OpenSegment => proto::LogHoldReason::OpenSegment,
-        FramesHeld::Undropped => proto::LogHoldReason::Undropped,
-        FramesHeld::HistoryUnread => proto::LogHoldReason::HistoryUnread,
-        FramesHeld::KeyTombstone => proto::LogHoldReason::KeyTombstone,
-        FramesHeld::KeyLease => proto::LogHoldReason::KeyLease,
-        FramesHeld::LossUnreleased => proto::LogHoldReason::LossUnreleased,
-        FramesHeld::DeclaredLoss => proto::LogHoldReason::DeclaredLoss,
-    }
-}
-
-fn held_frames(reason: proto::LogHoldReason) -> Option<FramesHeld> {
-    use proto::LogHoldReason;
-    Some(match reason {
-        LogHoldReason::Unspecified => return None,
-        LogHoldReason::Unlogged => FramesHeld::Unlogged,
-        LogHoldReason::Unreviewed => FramesHeld::Unreviewed,
-        LogHoldReason::Unrewritten => FramesHeld::Unrewritten,
-        LogHoldReason::Unpublished => FramesHeld::Unpublished,
-        LogHoldReason::OpenSegment => FramesHeld::OpenSegment,
-        LogHoldReason::Undropped => FramesHeld::Undropped,
-        LogHoldReason::HistoryUnread => FramesHeld::HistoryUnread,
-        LogHoldReason::KeyTombstone => FramesHeld::KeyTombstone,
-        LogHoldReason::KeyLease => FramesHeld::KeyLease,
-        LogHoldReason::LossUnreleased => FramesHeld::LossUnreleased,
-        LogHoldReason::DeclaredLoss => FramesHeld::DeclaredLoss,
-    })
-}
-
 /// The holds of a pending log line: one per database, in order, each a database the receipt names. A receipt whose log
 /// line settled names none.
 fn log_holds_from_wire(
@@ -188,8 +199,7 @@ fn log_holds_from_wire(
 
 fn log_hold_from_wire(hold: &proto::purge_receipt::LogHold, databases: &[DatabaseId]) -> Result<LogHold, Status> {
     let database = DatabaseId::from_slice(&hold.database_id).filter(|database| databases.contains(database)).ok_or_else(invalid_hold)?;
-    let reason = proto::LogHoldReason::try_from(hold.reason).map_err(|_| invalid_hold())?;
-    let held = held_frames(reason).ok_or_else(invalid_hold)?;
+    let held = held_frames(hold.reason).ok_or_else(invalid_hold)?;
     Ok(LogHold { database, held, since: hold.since_micros.map(Timestamp) })
 }
 
@@ -381,8 +391,7 @@ fn discharge_from_wire(discharge: &Discharge) -> MemberDischarge {
 
 fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> {
     use proto::surface_purge::Status as WireState;
-    let surface = proto::PurgeSurface::try_from(line.surface).map_err(|_| invalid_surface())?;
-    let surface = stored_surface(surface).ok_or_else(invalid_surface)?;
+    let surface = stored_surface(line.surface).ok_or_else(invalid_surface)?;
     let state = match line.status.as_ref().ok_or_else(invalid_surface)? {
         WireState::Pending(_) => SurfaceState::Pending,
         WireState::Deleted(_) => SurfaceState::Deleted,
@@ -395,25 +404,21 @@ fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> 
     })
 }
 
-fn stored_surface(surface: proto::PurgeSurface) -> Option<StoreSurface> {
-    use proto::PurgeSurface;
-    Some(match surface {
-        PurgeSurface::Pages => StoreSurface::Pages,
-        PurgeSurface::Log => StoreSurface::Log,
-        PurgeSurface::Objects => StoreSurface::Objects,
-        PurgeSurface::Backups => StoreSurface::Backups,
-        PurgeSurface::Derived => StoreSurface::Derived,
-        PurgeSurface::IndexSections => StoreSurface::IndexSections,
-        PurgeSurface::IndexHead => StoreSurface::IndexHead,
-        PurgeSurface::IndexRouters => StoreSurface::IndexRouters,
-        PurgeSurface::Replica => StoreSurface::Replica,
-        PurgeSurface::Unspecified => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn purge_tags_round_trip_only_assigned_numbers() {
+        for tag in -1..=16 {
+            let surface = stored_surface(tag);
+            assert_eq!(surface.is_some(), matches!(tag, 1..=5 | 12..=15));
+            assert_eq!(surface.map(|value| surface_kind(value) as i32), surface.map(|_| tag));
+            let held = held_frames(tag);
+            assert_eq!(held.is_some(), (1..=11).contains(&tag));
+            assert_eq!(held.map(|value| hold_reason(value) as i32), held.map(|_| tag));
+        }
+    }
 
     #[test]
     fn a_present_zero_mask_survives_and_partial_masks_are_refused() {
@@ -434,9 +439,9 @@ mod tests {
             StoreSurface::Derived, StoreSurface::IndexSections, StoreSurface::IndexHead,
             StoreSurface::IndexRouters, StoreSurface::Replica,
         ] {
-            assert_eq!(stored_surface(surface_kind(surface)), Some(surface));
+            assert_eq!(stored_surface(surface_kind(surface) as i32), Some(surface));
         }
-        assert_eq!(stored_surface(proto::PurgeSurface::Unspecified), None);
+        assert_eq!(stored_surface(proto::PurgeSurface::Unspecified as i32), None);
         let mut line = proto::SurfacePurge {
             surface: proto::PurgeSurface::Pages as i32,
             status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),

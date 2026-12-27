@@ -817,7 +817,7 @@ rust/crates/adapter-api/src/typed/purge.rs	discharge_to_wire	shell	names each di
 rust/crates/adapter-api/src/typed/purge.rs	evidence_from_wire	shell	decodes each part of the evidence and passes on its refusal
 rust/crates/adapter-api/src/typed/purge.rs	family_from_wire	shell	purge_step::leads_family decides; decodes the databases
 rust/crates/adapter-api/src/typed/purge.rs	from_wire	shell	decodes the cut and the evidence, and refuses a receipt that does not stand
-rust/crates/adapter-api/src/typed/purge.rs	held_frames	shell	maps each protobuf hold reason to its typed variant and leaves Unspecified absent
+rust/crates/adapter-api/src/typed/purge.rs	held_frames	shell	Looks up the hold reason at the contracted hold_slot and refuses unassigned wire numbers.
 rust/crates/adapter-api/src/typed/purge.rs	hold_reason	shell	names each typed hold reason with its corresponding protobuf variant
 rust/crates/adapter-api/src/typed/purge.rs	invalid_hold	shell	names the refusal of a log hold
 rust/crates/adapter-api/src/typed/purge.rs	invalid_receipt	shell	names the refusal of a receipt
@@ -836,7 +836,7 @@ rust/crates/adapter-api/src/typed/purge.rs	receipt_bytes	shell	converts bytes in
 rust/crates/adapter-api/src/typed/purge.rs	retirement_from_wire	shell	decodes the retirement digest for native admission
 rust/crates/adapter-api/src/typed/purge.rs	settlement_from_wire	shell	shredded_positions and DurableSettlement::settles decide; refuses members that are out of order
 rust/crates/adapter-api/src/typed/purge.rs	settlement_to_wire	shell	copies the members of a settlement and its shredded positions
-rust/crates/adapter-api/src/typed/purge.rs	stored_surface	shell	maps a decoded protobuf surface to its typed variant and leaves Unspecified absent
+rust/crates/adapter-api/src/typed/purge.rs	stored_surface	shell	Looks up the surface at the contracted surface_slot and refuses reserved and unassigned wire numbers.
 rust/crates/adapter-api/src/typed/purge.rs	surface_from_wire	shell	decodes one surface line; an unknown surface or a missing status is refused
 rust/crates/adapter-api/src/typed/purge.rs	surface_kind	shell	names each typed store surface with its corresponding protobuf variant
 rust/crates/adapter-api/src/typed/purge.rs	surface_to_wire	shell	copies one surface line, and names its state on the wire
