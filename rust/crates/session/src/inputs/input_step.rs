@@ -50,6 +50,16 @@ pub(super) fn flight_page<T, E>(decoded: Result<Option<T>, E>) -> Option<Result<
     }
 }
 
+/// Both the canonical row constructor and single-row binding supply one Arrow page.
+#[allow(clippy::expect_used, reason = "The bound portal constructors establish the single-page invariant.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires page is Some,
+    ensures page == Some(out),
+))]
+pub(super) fn bound_page<T>(page: Option<T>) -> T {
+    page.expect("a bound portal owns one argument page")
+}
+
 #[cfg(test)]
 #[test]
 fn decoding_failure_cannot_select_another_layout() {

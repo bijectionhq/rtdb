@@ -83,3 +83,18 @@ pub(super) fn parameter_status<K, V>(name: K, value: Option<V>) -> Option<(K, V)
 pub(super) fn require_zone<T>(zone: Option<T>) -> Result<T, ()> {
     match zone { Some(text) => Ok(text), None => Err(()) }
 }
+
+/// Catalog-free expressions must not open a read on the session database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if required { Some(database) } else { None },
+))]
+pub(super) fn inspection_target<D>(required: bool, database: D) -> Option<D> {
+    if required { Some(database) } else { None }
+}
+
+#[cfg(test)]
+#[test]
+fn catalog_free_controls_skip_inspection() {
+    assert_eq!(inspection_target(false, "db"), None);
+    assert_eq!(inspection_target(true, "db"), Some("db"));
+}

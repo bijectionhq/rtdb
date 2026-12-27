@@ -24,7 +24,7 @@ use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_
 use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
-use placement_step::{Absent, absent, takes};
+use placement_step::takes;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attached_connection_step;
@@ -66,11 +66,14 @@ impl Node {
             Err(_) => {
                 let placement = {
                     let previous = expected.and_then(Weak::upgrade);
-                    let previous = match (absent(expected.is_some(), previous.as_ref().map(|previous| previous.name() == database)), previous) {
-                        (Absent::NotAdmitted, _) => return Err(catalog_not_admitted()),
-                        (Absent::Follows, Some(previous)) => previous,
-                        (Absent::Follows | Absent::Lost, _) => return Err(lost_placement(database)),
-                    };
+                    let candidate = previous.map(|previous| {
+                        let same = previous.name() == database;
+                        (previous, same)
+                    });
+                    let previous = placement_step::reopen_target(expected.is_some(), candidate).map_err(|why| match why {
+                        placement_step::Refusal::NotAdmitted => catalog_not_admitted(),
+                        placement_step::Refusal::Lost => lost_placement(database),
+                    })?;
                     self.authorize_attachment(&previous, needed, principal)?;
                     Arc::clone(previous.attachment_generation())
                 };
@@ -536,7 +539,7 @@ impl SessionPlacement {
             }
             catalog.reopen_settled(database, token, self.node.monotonic().as_ref(), logkeeper_effects::Tick::from_std(deadline.into_std())).await
         });
-        self.node.cancellation().run_until_cancelled(wait).await.is_some_and(|result| result.unwrap_or(false))
+        attached_connection_step::reopen_completed(self.node.cancellation().run_until_cancelled(wait).await)
     }
 
     async fn query_admission_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, selector: Option<ReadSelector>,

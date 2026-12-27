@@ -192,11 +192,13 @@ async fn decide(
                 rtdb_effects::yield_now().await;
             }
             let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
-            match rtdb_tx_contract::receipt_status::optional_receipt(status) {
-                Ok(Some(receipt)) if receipt.key != key => return Err(wrong_receipt()),
-                Ok(Some(_)) => { submitting.unasked(); }
-                Ok(None) => submitting.missed(before),
-                Err(error) => return Err(error.with_prior_use_unknown()),
+            let observed = rtdb_tx_contract::receipt_status::optional_receipt(status)
+                .map(|receipt| receipt.map(|receipt| receipt.key == key));
+            match step::retry_status(observed) {
+                step::RetryStatus::WrongKey => return Err(wrong_receipt()),
+                step::RetryStatus::Occupied => { submitting.unasked(); }
+                step::RetryStatus::Missed => submitting.missed(before),
+                step::RetryStatus::Unknown(error) => return Err(error.with_prior_use_unknown()),
             }
             asked = true;
         }

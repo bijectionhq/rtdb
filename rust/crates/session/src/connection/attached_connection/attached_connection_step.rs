@@ -187,3 +187,21 @@ pub fn scheduled_placement_mode(same_database: bool) -> ScheduledPlacementMode {
 pub fn log_sql_lost_placement(is_linearizable: bool, is_no_writer: bool) -> bool {
     is_linearizable && is_no_writer
 }
+
+/// Cancellation and deadline expiry both rule out another admission attempt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> result == Some(Ok(true))))]
+pub(super) fn reopen_completed<E>(result: Option<Result<bool, E>>) -> bool {
+    match result {
+        Some(Ok(settled)) => settled,
+        Some(Err(_)) | None => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reopening_requires_a_settled_wait_before_cancellation_or_timeout() {
+    assert!(!reopen_completed::<()>(None));
+    assert!(!reopen_completed(Some(Err(()))));
+    assert!(!reopen_completed::<()>(Some(Ok(false))));
+    assert!(reopen_completed::<()>(Some(Ok(true))));
+}

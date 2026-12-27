@@ -44,6 +44,26 @@ pub(super) fn takes(own: Option<bool>) -> bool {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Refusal { NotAdmitted, Lost }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !bound { Err(Refusal::NotAdmitted) } else {
+        match candidate {
+            Some((prior, true)) => Ok(prior),
+            _ => Err(Refusal::Lost),
+        }
+    },
+))]
+pub(super) fn reopen_target<A>(bound: bool, candidate: Option<(A, bool)>) -> Result<A, Refusal> {
+    let same = match &candidate { Some((_, same)) => Some(*same), None => None };
+    match (absent(bound, same), candidate) {
+        (Absent::NotAdmitted, _) => Err(Refusal::NotAdmitted),
+        (Absent::Follows, Some((prior, _))) => Ok(prior),
+        (Absent::Follows, None) | (Absent::Lost, _) => Err(Refusal::Lost),
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn only_a_bound_request_hears_that_its_placement_is_gone() {
@@ -52,4 +72,13 @@ fn only_a_bound_request_hears_that_its_placement_is_gone() {
     assert_eq!(absent(true, Some(false)), Absent::Lost);
     assert_eq!(absent(true, Some(true)), Absent::Follows);
     assert!(takes(None) && takes(Some(true)) && !takes(Some(false)));
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_live_same_name_binding_can_follow_a_reopen() {
+    assert!(matches!(reopen_target(false, Some((7, true))), Err(Refusal::NotAdmitted)));
+    assert!(matches!(reopen_target::<u8>(true, None), Err(Refusal::Lost)));
+    assert!(matches!(reopen_target(true, Some((7, false))), Err(Refusal::Lost)));
+    assert!(matches!(reopen_target(true, Some((7, true))), Ok(7)));
 }

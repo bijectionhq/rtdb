@@ -93,3 +93,31 @@ pub(crate) fn public_reason<T>(fate: Disclosure, refusal: T, unknown: T, deadlin
         Disclosure::Deadline => deadline,
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RetryStatus<E> { WrongKey, Occupied, Missed, Unknown(E) }
+
+/// A matching key establishes occupancy only. The writer still has to compare the intent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is WrongKey <==> observed == Ok(Some(false)),
+    out is Occupied <==> observed == Ok(Some(true)),
+    out is Missed <==> observed == Ok(None),
+    observed matches Err(error) ==> out == RetryStatus::Unknown(error),
+))]
+pub(super) fn retry_status<E>(observed: Result<Option<bool>, E>) -> RetryStatus<E> {
+    match observed {
+        Ok(Some(false)) => RetryStatus::WrongKey,
+        Ok(Some(true)) => RetryStatus::Occupied,
+        Ok(None) => RetryStatus::Missed,
+        Err(error) => RetryStatus::Unknown(error),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_definite_miss_restores_the_prior_standing() {
+    assert!(matches!(retry_status::<u8>(Ok(None)), RetryStatus::Missed));
+    assert!(matches!(retry_status::<u8>(Ok(Some(false))), RetryStatus::WrongKey));
+    assert!(matches!(retry_status::<u8>(Ok(Some(true))), RetryStatus::Occupied));
+    assert!(matches!(retry_status(Err(7)), RetryStatus::Unknown(7)));
+}

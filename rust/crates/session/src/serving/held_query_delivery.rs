@@ -49,17 +49,21 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
     /// the same placement, waited for up to [`REOPEN_WAIT`]. A roll does not change masking, which
     /// production bound; any other attachment, or none, is refused as not held here.
     pub async fn delivering(&self) -> Result<Arc<A>> {
-        if let Some(attachment) = self.attachment.upgrade()
-            && self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok()
-        {
+        let producer = self.attachment.upgrade().map(|attachment| {
+            let current = self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok();
+            (attachment, current)
+        });
+        if let Some(attachment) = step::delivery_candidate(producer) {
             return Ok(attachment);
         }
         let token = &self.token;
         let deadline = self.monotonic.now().saturating_add(REOPEN_WAIT);
         loop {
-            if let Ok(current) = self.catalog.database(&self.name)
-                && current.attachment_generation().continues(token)
-            {
+            let replacement = self.catalog.database(&self.name).ok().map(|current| {
+                let continues = current.attachment_generation().continues(token);
+                (current, continues)
+            });
+            if let Some(current) = step::delivery_candidate(replacement) {
                 return Ok(current);
             }
             if !self.catalog.reopen_settled(&self.name, token, self.monotonic.as_ref(), deadline).await {

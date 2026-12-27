@@ -67,9 +67,10 @@ impl Session {
     async fn control_catalog(
         &self, expressions: Vec<&Expr>, arguments: Parameters<'_>, cancellation: &CancellationToken,
     ) -> Result<Option<Arc<QueryContext>>> {
-        if !expressions.into_iter().any(|expression| control_requires_catalog(expression, arguments)) { return Ok(None); }
+        let required = expressions.into_iter().any(|expression| control_requires_catalog(expression, arguments));
+        let Some(database) = step::inspection_target(required, self.state.database()) else { return Ok(None); };
         let basis = self.state.inspection_basis()?;
-        self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await.map(Some)
+        self.state.service.inspection_context(database, &basis, self.state.application_name(), cancellation).await.map(Some)
     }
 
     async fn evaluate_control<'s>(

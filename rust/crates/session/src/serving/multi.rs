@@ -229,7 +229,7 @@ impl QueryPort<'_> {
             let head = admission.mask(&head);
             let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
             admission.require_cut(raw.position())?;
-            if let Some(valid_at) = track {
+            if let Some((raw, valid_at)) = cut_step::tracked_cut(raw, track) {
                 query.claim = Some(placed.read_tokens().seal_scoped_claim(raw, valid_at, &scope.labels).await?);
             }
             Ok(query)

@@ -113,3 +113,25 @@ pub(crate) fn report<E>(finding: Finding<E>) -> Result<bool, E> {
         Finding::Known(usage) => Ok(still_used(usage)),
     }
 }
+
+/// A stale producer or a replacement outside the held placement cannot deliver.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match candidate {
+        Some((attachment, valid)) => if valid { Some(attachment) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn delivery_candidate<A>(candidate: Option<(A, bool)>) -> Option<A> {
+    match candidate {
+        Some((attachment, true)) => Some(attachment),
+        Some((_, false)) | None => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn delivery_keeps_only_a_valid_candidate() {
+    assert_eq!(delivery_candidate::<u8>(None), None);
+    assert_eq!(delivery_candidate(Some((7, false))), None);
+    assert_eq!(delivery_candidate(Some((7, true))), Some(7));
+}

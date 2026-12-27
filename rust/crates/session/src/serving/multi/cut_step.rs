@@ -58,6 +58,17 @@ pub(crate) fn micros(elapsed: u128) -> u64 {
     if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }
 }
 
+/// Only tracked reads seal a claim, at the raw cut and the requested valid time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match track { Some(time) => Some((cut, time)), None => None },
+))]
+pub(super) fn tracked_cut<C, T>(cut: C, track: Option<T>) -> Option<(C, T)> {
+    match track {
+        Some(valid_at) => Some((cut, valid_at)),
+        None => None,
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_local_read_never_claims_confirmation_and_its_failure_never_falls_back() {
@@ -66,4 +77,11 @@ fn a_local_read_never_claims_confirmation_and_its_failure_never_falls_back() {
     assert!(matches!(from_local::<u64, u8>(Ok(None)), Ok(None)));
     assert!(matches!(from_local::<u64, _>(Err(9)), Err(9)));
     assert_eq!(micros(u64::MAX as u128 + 1), u64::MAX);
+}
+
+#[cfg(test)]
+#[test]
+fn tracking_pairs_the_original_cut_with_valid_time() {
+    assert_eq!(tracked_cut(7, Some(11)), Some((7, 11)));
+    assert_eq!(tracked_cut(7, None::<u8>), None);
 }
