@@ -119,7 +119,7 @@ use engine_step::{CountAction, Covered, PriorSight};
 use memory_w29_step::GapTouch;
 use memory_w40_step::Likeness;
 use table_versions::version_change;
-use rtdb_history::certificate::CutEvidence;
+use rtdb_frame_evidence::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
@@ -165,7 +165,7 @@ pub struct MemoryRead {
     pub fuse_records: BTreeMap<usize, Vec<Option<AnswerObservation>>>,
     /// Erasure-family dependency of this retained cut and its applied masks.
     pub custody_edep: Option<u64>,
-    /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):
+    /// The read's cut evidence, which a client judges with the one verifier (`rtdb_frame_evidence::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`]. Use [`MemoryDatabase::admit_read`] to check local issuance.
     pub evidence: CutEvidence,
     cut_token: Vec<u8>,

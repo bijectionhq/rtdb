@@ -218,9 +218,9 @@ impl Unfolded {
 
     /// The round an idle Beacon carries. An append asks under no nonce, which its votes may also spell as the zero nonce.
     /// The opening has one form for both, so the round takes the one a reader decodes.
-    fn round(&self) -> rtdb_history::frame_header::IdleRound {
+    fn round(&self) -> rtdb_frame_evidence::frame_header::IdleRound {
         let stamps = Stamps { nonce: self.stamps.nonce.filter(|nonce| *nonce != ZERO_NONCE), ..self.stamps.clone() };
-        rtdb_history::frame_header::IdleRound { through: self.folded.through, stamps }
+        rtdb_frame_evidence::frame_header::IdleRound { through: self.folded.through, stamps }
     }
 }
 
@@ -340,7 +340,7 @@ impl WitnessedTime {
         self.carry_unfolded(at, |unfolded| unfolded.folded_under(policy_floor))
     }
 
-    pub(crate) fn peek_unfolded_rounds(&self) -> Vec<rtdb_history::frame_header::IdleRound> {
+    pub(crate) fn peek_unfolded_rounds(&self) -> Vec<rtdb_frame_evidence::frame_header::IdleRound> {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         state.unfolded.iter().map(Unfolded::round).collect()
     }

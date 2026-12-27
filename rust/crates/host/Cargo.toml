@@ -88,6 +88,7 @@ verus = [
     "rtdb-value/verus",
     "rtdb-wire/verus",
     "rtdb-writer/verus",
+    "rtdb-frame-evidence/verus",
 ]
 
 [dependencies]
@@ -99,6 +100,7 @@ rcgen = { version = "=0.14.10", optional = true }
 tempfile = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 libc = "0.2"
+rtdb-frame-evidence.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true

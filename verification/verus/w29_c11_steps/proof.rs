@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/history/src/commit_proof_step.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/commit_proof_step.rs"]
 mod commit_proof_step;
 #[path = "../../../rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs"]
 mod checkpoint_w29_step;

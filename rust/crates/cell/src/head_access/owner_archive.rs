@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::cut_views::CutView;
 use logkeeper_contract::Head;
 use rtdb_database::{delivery::cleared::Cleared, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles};
-use rtdb_history::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
+use rtdb_frame_evidence::certificate::{SealedFrame, Selection, SingleLogTimeWitness, VerifiedOwnerPage};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange, placement::PoolId};

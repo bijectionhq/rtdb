@@ -4,7 +4,7 @@
 //! It then appends one `Publish` per table, with which that table's rows leave the live index, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};

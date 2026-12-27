@@ -9,15 +9,9 @@ use commitment_step::Representation;
 use crate::sealed_frame::{FrameProof, SealedFrame};
 use crate::{log_address, writer_seal::WriterSeal};
 use logkeeper_contract::{AcceptedPage, BatchSeal, Lsn, PlainBatch, Predecessor, Record, Replication, SegmentRef};
-use rtdb_history::{
-    fork_scope::ForkScopeFilter,
-    frame_header::{
-        CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields,
-    },
-    lineage::FilterDigest,
-};
-use rtdb_history::frame_facts::VerifiedOpening;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_history::{fork_scope::ForkScopeFilter, lineage::FilterDigest}, rtdb_frame_evidence::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields}};
+use rtdb_frame_evidence::frame_facts::VerifiedOpening;
+use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
 use super::{charge, frame_step, nomination_step::{Gap, Told, told}, packet};
 
@@ -72,7 +66,7 @@ pub trait RecordProtection: Send + Sync {
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
 
     /// Keeps both votes of `found` until an operator has seen them. The Beacon that shows them stands at `at`.
-    async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory);
+    async fn split_history(&self, at: Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory);
 }
 
 pub struct StoredFrame<'a> {

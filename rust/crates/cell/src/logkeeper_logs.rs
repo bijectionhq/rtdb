@@ -329,7 +329,7 @@ impl LogkeeperLogs {
         segment_keys: Arc<dyn SegmentKeys>,
         recovery_history: Option<RecoveryHistory>,
         cell_write_fence: Option<Arc<dyn CellWriteFence>>,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         effects: &Effects,
         readers: Option<Arc<dyn PoolClaims>>,
     ) -> Result<Arc<Self>> {

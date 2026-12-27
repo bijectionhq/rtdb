@@ -90,7 +90,7 @@ impl MemoryDatabase {
     /// including the placeholder at genesis. This does not sign answer bytes
     /// or establish replicated durability.
     pub fn admit_read(&self, read: &MemoryRead) -> Result<AdmittedRead> {
-        use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
+        use rtdb_frame_evidence::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
         let position = read.cut.basis.position();
         let verdict = judge(&read.evidence, self.id, position, &Selection::default(), &ReadKind::Head,
             &mut ClientState::default(), None).map_err(|why| why.anomaly())?;

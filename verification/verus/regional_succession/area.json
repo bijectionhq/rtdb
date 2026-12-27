@@ -2,7 +2,7 @@
   "summary": "Which cut of a lost region's database its replacement takes over, and that the versions of the replacement follow it. The two callers compare the certificate digest and the identities themselves.",
   "caller_sources": [
     "rust/crates/recovery-proof/src/cell.rs",
-    "rust/crates/history/src/frame_header.rs"
+    "rust/crates/frame-evidence/src/frame_header.rs"
   ],
   "flags": [
     "--no-external-by-default"

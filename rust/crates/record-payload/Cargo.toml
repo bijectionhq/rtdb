@@ -10,12 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects.workspace = true
+rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-layout.workspace = true

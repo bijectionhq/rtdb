@@ -16,11 +16,7 @@ use logkeeper_contract::{
     SealEnvelope, SegmentReads as _, SegmentRef, WriteError, Writer, root_digest,
 };
 use logkeeper_local::{InstallationId, LocalLog};
-use rtdb_history::{
-    certificate::SealedFrame,
-    decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip},
-    frame_header::{DecisionKind, FrameOpening, LocalPlace},
-};
+use rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::{DecisionKind, FrameOpening, LocalPlace}};
 use zeroize::Zeroizing;
 
 use crate::{

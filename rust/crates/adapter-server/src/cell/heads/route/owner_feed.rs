@@ -173,10 +173,10 @@ impl OwnerSnapshot {
         live_hold(database, self.head.named_feed_hold(name, after, witnessed, bound))
     }
 
-    fn selection(&self, scope: &DecodedOwnerScope) -> Reply<rtdb_history::certificate::Selection> {
+    fn selection(&self, scope: &DecodedOwnerScope) -> Reply<rtdb_frame_evidence::certificate::Selection> {
         let oid = self.archive.home().state().snapshot().table_entry(&scope.table.table_ref())
             .ok_or(Reason::Unindexed(Empty {}))?.oid;
-        Ok(rtdb_history::certificate::Selection { tables: vec![oid], windows: vec![scope.cells] })
+        Ok(rtdb_frame_evidence::certificate::Selection { tables: vec![oid], windows: vec![scope.cells] })
     }
 }
 

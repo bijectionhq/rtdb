@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as logkeeper_contract;
+extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
@@ -68,24 +69,22 @@ pub mod error {
 }
 mod idle { pub use crate::carried::IdleRound; }
 
-#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
-#[path = "../../../rust/crates/history/src/frame_header/coordinates.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/coordinates.rs"]
 mod coordinates;
-#[path = "../../../rust/crates/history/src/frame_header/commitment.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/line_place.rs"]
+mod line_place;
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/commitment.rs"]
 mod commitment;
-#[path = "../../../rust/crates/history/src/frame_header/header.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/header.rs"]
 mod header;
-#[path = "../../../rust/crates/history/src/frame_header/decision_kind.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs"]
 mod decision_kind;
-#[path = "../../../rust/crates/history/src/frame_header/local.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/local.rs"]
 mod local;
-#[path = "../../../rust/crates/history/src/frame_header/layout.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/layout.rs"]
 mod layout;
-mod frame_header {
-    pub use crate::coordinates::{FrameCoordinates, FrameStream};
-    pub(crate) use crate::version_line::alignment;
-}
 
 #[path = "../../../rust/crates/history/src/lineage/statement.rs"]
 mod statement;
@@ -93,7 +92,7 @@ mod statement;
 mod imported;
 #[path = "../../../rust/crates/history/src/lineage/birth.rs"]
 mod birth;
-mod lineage { pub use crate::birth::Birth; }
+mod lineage { pub use crate::birth::{Birth, LinePlace}; }
 
 mod laws;
 

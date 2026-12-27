@@ -4,7 +4,7 @@
 //! with its server certificate. [`CellAuthority`] decides both from the cell's CAs alone. It takes no name and no key from
 //! the evidence, and it reads the names of a certificate with Logkeeper's own reader, so a client reads no subject itself.
 //!
-//! It is an [`EvidenceVerifier`], which is what `rtdb_history::writer_evidence::WriterSegment::decode_history` and the
+//! It is an [`EvidenceVerifier`], which is what `rtdb_frame_evidence::writer_evidence::WriterSegment::decode_history` and the
 //! judges of `rtdb_adapter_api::evidence` ask. A server that knows when a CA was retired uses the bounded verifier of its
 //! deployment instead.
 

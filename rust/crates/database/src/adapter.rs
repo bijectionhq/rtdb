@@ -155,7 +155,7 @@ impl DatabaseHandle {
     /// not that an erase in it was acknowledged in time.
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
-        requirement: rtdb_history::commit_proof::CommitRequirement,
+        requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
         let receipt = self.writes.tx_status(&rtdb_typed::submit::receipt_key(principal, retry_key)).await?;
         let frame = self.writes.reopen_adapter_frame(receipt.clone(), requirement).await?;

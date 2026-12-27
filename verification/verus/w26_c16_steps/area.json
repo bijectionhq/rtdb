@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell/src/peer/control_entries.rs",
     "rust/crates/database/src/place_census.rs",
-    "rust/crates/history/src/certificate.rs",
+    "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/index-witness/src/spans.rs",
     "rust/crates/tx/src/transact/receipts/vacant.rs",
     "rust/crates/typed/src/judge/stage_rights.rs"
@@ -32,14 +32,14 @@
     "proof::place_census_step::valid_word": "rust/crates/database/src/place_census_step.rs",
     "proof::hosted::cap_tag": "rust/crates/database/src/place_census/hosted.rs",
     "proof::place_census_step::cap_fields": "rust/crates/database/src/place_census_step.rs",
-    "proof::certificate_step::same_segment": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::wire_segment": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::first_batch": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::predecessor_allowed": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::plain_read": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::frame_route": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::embedded_allowed": "rust/crates/history/src/certificate_step.rs",
-    "proof::certificate_step::anomaly_kind": "rust/crates/history/src/certificate_step.rs",
+    "proof::certificate_step::same_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::wire_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::first_batch": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::predecessor_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::plain_read": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::frame_route": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::embedded_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::anomaly_kind": "rust/crates/frame-evidence/src/certificate_step.rs",
     "proof::spans_step::has_ranges": "rust/crates/index-witness/src/spans_step.rs",
     "proof::spans_step::needs_sort": "rust/crates/index-witness/src/spans_step.rs",
     "proof::spans_step::has_work": "rust/crates/index-witness/src/spans_step.rs",
@@ -346,14 +346,14 @@
       "defect": "Accepts a substituted segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    actual == expected\n",
           "replace": "    actual != expected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "same_segment",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "Accepts a segment identifier of the wrong width.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "wire_segment",
           "category": "postcondition not satisfied"
         }
@@ -380,14 +380,14 @@
       "defect": "Ignores the preceding batch boundary.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base && previous == predecessor\n",
           "replace": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "first_batch",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "Rejects a creation on an empty predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    !created || empty\n",
           "replace": "    !created && empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "predecessor_allowed",
           "category": "postcondition not satisfied"
         }
@@ -414,14 +414,14 @@
       "defect": "Allows a scan to rely on plain evidence.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    !(owner || scan)\n",
           "replace": "    !owner\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "plain_read",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "Answers a strict scan with a plain single-log frame.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "        Route::Downgrade\n",
           "replace": "        Route::Frame\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "frame_route",
           "category": "postcondition not satisfied"
         }
@@ -448,14 +448,14 @@
       "defect": "Allows embedded evidence for an owner page.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    plain_read(owner, scan)\n",
           "replace": "    plain_read(false, scan)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "embedded_allowed",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "Turns a replication policy difference into invalid evidence.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    else if replication { AnomalyKind::Replication }\n",
           "replace": "    else if replication { AnomalyKind::Invalid }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/certificate_step.rs",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "anomaly_kind",
           "category": "postcondition not satisfied"
         }

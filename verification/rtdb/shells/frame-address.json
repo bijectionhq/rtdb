@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/frame_header/coordinates.rs"
+        "rust/crates/frame-evidence/src/frame_header/coordinates.rs"
       ],
       "require": {
         "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s+match\\s+version_line::version\\(at\\.0,\\s+self\\.offset\\)\\s+\\{\\s+Some\\(version\\)\\s+=>\\s+Ok\\(Version\\(version\\)\\),\\s+None\\s+=>\\s+Err\\(super::unmapped_version\\(\\)\\),",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header/header.rs"
+        "rust/crates/frame-evidence/src/frame_header/header.rs"
       ],
       "require": {
         "a header's address is its coordinates' address, the ones either kind was built with": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(\\*coordinates\\),\\s+Self::Continuing\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\),\\s+Self::Extension\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(super::extension_unsupported\\(\\)\\),[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s+match\\s+self\\.coordinates\\(\\)\\s+\\{\\s+Ok\\(coordinates\\)\\s+=>\\s+coordinates\\.address\\(at\\),"
@@ -35,7 +35,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "sealing names the coordinates' address and builds the header from those coordinates": "let\\s*segment\\s*=\\s*genesis\\.id\\(\\);\\s*let\\s*address\\s*=\\s*coordinates\\.address\\(lsn\\)\\?;\\s*let\\s*\\(opening,\\s*ciphertext,\\s*restore_opening\\)\\s*=\\s*match\\s*header\\s*\\{\\s*HeaderInput::Genesis\\s*\\{\\s*birth,\\s*filter\\s*\\}\\s*=>\\s*\\{\\s*let\\s*filter\\s*=\\s*match\\s*filter\\s*\\{\\s*Some\\(filter\\)\\s*=>\\s*\\{\\s*let\\s*staged\\s*=\\s*self\\.fork_birth\\.as_ref\\(\\)\\.and_then\\(\\|\\(_,\\s*staged\\)\\|\\s*staged\\.as_deref\\(\\)\\)\\s*\\.ok_or_else\\(crate::seal_pack::malformed\\)\\?;\\s*Some\\(\\(filter,\\s*staged\\)\\)\\s*\\}\\s*None\\s*=>\\s*None,\\s*\\};\\s*let\\s*encode\\s*=\\s*\\|digest,\\s*derived\\|\\s*\\{\\s*if\\s*birth\\.filter_digest\\(\\)\\s*!=\\s*derived\\s*\\{\\s*return\\s*Err\\(crate::seal_pack::malformed\\(\\)\\);\\s*\\}\\s*Ok\\(FrameHeader::Genesis\\s*\\{\\s*segment,\\s*birth,\\s*coordinates,\\s*digest\\s*\\}\\)\\s*\\};\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Genesis\\s*\\{\\s*filter,\\s*encode:\\s*&encode\\s*\\},\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}[\\s\\S]*?HeaderInput::Continuing\\s*\\{\\s*time,\\s*decision\\s*\\}\\s*=>\\s*\\{\\s*let\\s*encode\\s*=\\s*\\|digest\\|\\s*Ok\\(FrameHeader::Continuing\\(ContinuingHeader\\s*\\{\\s*segment,\\s*idle_rounds:\\s*Vec::new\\(\\),\\s*time,\\s*coordinates,\\s*digest,\\s*commitment:\\s*rtdb_history::frame_header::commitment::of_decision\\(decision\\),\\s*\\}\\)\\);\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Continuing\\(&encode\\),\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}\\s*HeaderInput::Restored\\s*\\{\\s*fields\\s*\\}\\s*=>\\s*\\{\\s*let\\s*encode\\s*=\\s*\\|digest,\\s*restore\\|\\s*Ok\\(FrameHeader::Continuing\\(ContinuingHeader\\s*\\{\\s*segment,\\s*idle_rounds:\\s*Vec::new\\(\\),\\s*time:\\s*ContinuingTime::Untimed,\\s*coordinates,\\s*digest,\\s*commitment:\\s*Some\\(HeaderCommitment::Restore\\(restore\\)\\),\\s*\\}\\)\\);\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Restored\\s*\\{\\s*fields,\\s*encode:\\s*&encode\\s*\\},\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}\\s*\\};\\s*plain\\.finish_frame\\(opening,\\s*ciphertext,\\s*restore_opening\\)"
+        "sealing names the coordinates' address and builds the header from those coordinates": "let\\s*segment\\s*=\\s*genesis\\.id\\(\\);\\s*let\\s*address\\s*=\\s*coordinates\\.address\\(lsn\\)\\?;\\s*let\\s*\\(opening,\\s*ciphertext,\\s*restore_opening\\)\\s*=\\s*match\\s*header\\s*\\{\\s*HeaderInput::Genesis\\s*\\{\\s*birth,\\s*filter\\s*\\}\\s*=>\\s*\\{\\s*let\\s*filter\\s*=\\s*match\\s*filter\\s*\\{\\s*Some\\(filter\\)\\s*=>\\s*\\{\\s*let\\s*staged\\s*=\\s*self\\.fork_birth\\.as_ref\\(\\)\\.and_then\\(\\|\\(_,\\s*staged\\)\\|\\s*staged\\.as_deref\\(\\)\\)\\s*\\.ok_or_else\\(crate::seal_pack::malformed\\)\\?;\\s*Some\\(\\(filter,\\s*staged\\)\\)\\s*\\}\\s*None\\s*=>\\s*None,\\s*\\};\\s*let\\s*encode\\s*=\\s*\\|digest,\\s*derived\\|\\s*\\{\\s*if\\s*birth\\.filter_digest\\(\\)\\s*!=\\s*derived\\s*\\{\\s*return\\s*Err\\(crate::seal_pack::malformed\\(\\)\\);\\s*\\}\\s*Ok\\(FrameHeader::Genesis\\s*\\{\\s*segment,\\s*birth,\\s*coordinates,\\s*digest\\s*\\}\\)\\s*\\};\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Genesis\\s*\\{\\s*filter,\\s*encode:\\s*&encode\\s*\\},\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}[\\s\\S]*?HeaderInput::Continuing\\s*\\{\\s*time,\\s*decision\\s*\\}\\s*=>\\s*\\{\\s*let\\s*encode\\s*=\\s*\\|digest\\|\\s*Ok\\(FrameHeader::Continuing\\(ContinuingHeader\\s*\\{\\s*segment,\\s*idle_rounds:\\s*Vec::new\\(\\),\\s*time,\\s*coordinates,\\s*digest,\\s*commitment:\\s*rtdb_frame_evidence::frame_header::commitment::of_decision\\(decision\\),\\s*\\}\\)\\);\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Continuing\\(&encode\\),\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}\\s*HeaderInput::Restored\\s*\\{\\s*fields\\s*\\}\\s*=>\\s*\\{\\s*let\\s*encode\\s*=\\s*\\|digest,\\s*restore\\|\\s*Ok\\(FrameHeader::Continuing\\(ContinuingHeader\\s*\\{\\s*segment,\\s*idle_rounds:\\s*Vec::new\\(\\),\\s*time:\\s*ContinuingTime::Untimed,\\s*coordinates,\\s*digest,\\s*commitment:\\s*Some\\(HeaderCommitment::Restore\\(restore\\)\\),\\s*\\}\\)\\);\\s*protection\\.seal\\(lsn,\\s*address,\\s*SealHeader::Restored\\s*\\{\\s*fields,\\s*encode:\\s*&encode\\s*\\},\\s*plain\\.bytes\\(\\)\\)\\.await\\?\\s*\\}\\s*\\};\\s*plain\\.finish_frame\\(opening,\\s*ciphertext,\\s*restore_opening\\)"
       }
     },
     {
@@ -62,7 +62,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the birth record of a fork is sealed on the line of its root": "pub\\s+fn\\s+birth_address\\(&self\\)\\s+->\\s+Result<rtdb_history::frame_header::FrameAddress>\\s+\\{\\s+self\\.line\\(\\)\\?\\.address\\(Lsn\\(1\\)\\)\\s+\\}"
+        "the birth record of a fork is sealed on the line of its root": "pub\\s+fn\\s+birth_address\\(&self\\)\\s+->\\s+Result<rtdb_frame_evidence::frame_header::FrameAddress>\\s+\\{\\s+self\\.line\\(\\)\\?\\.address\\(Lsn\\(1\\)\\)\\s+\\}"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "every genesis is sealed at offset 0, but a fork's on a line above what the child inherits, and an import's at the point it names": "let\\s+at_birth\\s+=\\s+match\\s+birth\\.forked\\(\\)\\s+\\{\\s+None\\s+=>\\s+coordinates\\.version\\(lsn\\)\\?\\.0\\s+==\\s+lsn\\.0,\\s+Some\\(fork\\)\\s+=>\\s+fork\\.open_import\\(lsn\\.0,\\s+coordinates\\)\\.is_some\\(\\)\\s+\\|\\|\\s+fork\\.opens_line\\(lsn\\.0,\\s+coordinates\\),\\s+\\};\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
+        "every genesis is sealed at offset 0, but a fork's on a line above what the child inherits, and an import's at the point it names": "let\\s+at_birth\\s+=\\s+match\\s+birth\\.forked\\(\\)\\s+\\{\\s+None\\s+=>\\s+coordinates\\.version\\(lsn\\)\\?\\.0\\s+==\\s+lsn\\.0,\\s+Some\\(fork\\)\\s+=>\\s+fork\\.open_import\\(lsn\\.0,\\s+coordinates\\.place\\(\\)\\)\\.is_some\\(\\)\\s+\\|\\|\\s+fork\\.opens_line\\(lsn\\.0,\\s+coordinates\\.place\\(\\)\\),\\s+\\};\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
       }
     },
     {

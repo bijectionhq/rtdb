@@ -87,7 +87,7 @@ fn an_import_goes_on_after_the_surviving_cut(
         assert(kept matches Some(own) && own@ == root@);
         let line = FrameCoordinates::aligned_at(Lsn(0), point.cut.basis.version);
         if let Ok(line) = line {
-            let opened = fork.open_import(1, line);
+            let opened = fork.open_import(1, line.place());
             assert(opened is Some);
             let first = line.version(Lsn(1));
             assert(first matches Ok(version) && version.0 == point.cut.basis.version.0 + 1);

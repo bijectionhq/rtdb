@@ -1,8 +1,8 @@
 {
   "summary": "The bytes of an idle Beacon's rounds. What was written reads back field by field, no two bodies share their bytes, and every other byte string is refused: one without a round, with a byte too many or missing, or with a count beyond the bytes. Counts and lengths of one, two and four bytes have one proof.",
   "caller_sources": [
-    "rust/crates/history/src/frame_header/idle.rs",
-    "rust/crates/history/src/frame_header/wire.rs"
+    "rust/crates/frame-evidence/src/frame_header/idle.rs",
+    "rust/crates/frame-evidence/src/frame_header/wire.rs"
   ],
   "macros": [
     "codec-derive"
@@ -19,24 +19,24 @@
     "laws"
   ],
   "required_functions": {
-    "proof::stored::counted_exact": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::limit": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::put_count": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::take_count": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::put_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::take_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Listed::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Listed::into_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Listed::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Listed::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Text::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Text::into_bytes": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Text::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Text::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Rounds::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Rounds::into_parts": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Rounds::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-    "proof::stored::Rounds::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::counted_exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::limit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::put_count": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::take_count": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::put_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::take_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::into_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::into_bytes": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::into_parts": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
     "proof::laws::a_beacon_reads_back": "verification/verus/idle_codec/laws.rs",
     "proof::laws::one_image_is_of_one_beacon": "verification/verus/idle_codec/laws.rs",
     "proof::laws::a_longer_beacon_is_refused": "verification/verus/idle_codec/laws.rs"
@@ -46,14 +46,14 @@
       "defect": "A chain of 256 certificates is written with the count 0, and the bytes of the vote are read as something else.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    if W == 1 { 255 } else if W == 2 { 65_535 } else { u32::MAX as usize }",
           "replace": "    if W == 1 { 256 } else if W == 2 { 65_535 } else { u32::MAX as usize }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "limit",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "The length of a signature takes four bytes, and no stored Beacon reads back.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        (n as u16).commit(out);\n",
           "replace": "        (n as u32).commit(out);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "put_count",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "The byte of a count is read again as the first byte of the first item.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "            Some((n, rest)) => Ok((n as usize, rest)),",
           "replace": "            Some((n, _)) => Ok((n as usize, bytes)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "take_count",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "The certificates of a vote are counted and not written.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    while at < items.len() {\n",
           "replace": "    while at < items.len().saturating_sub(1) {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "put_items",
           "category": "assertion failed"
         }
@@ -114,14 +114,14 @@
       "defect": "A round is read without its last vote.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    while items.len() < count {\n",
           "replace": "    while items.len() < count.saturating_sub(1) {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "take_items",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "A list with as many items as its count can say is refused.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        if items.len() > limit::<W>() { return None; }",
           "replace": "        if items.len() >= limit::<W>() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "A string with as many bytes as its length can say is refused.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        if bytes.len() > limit::<W>() { return None; }",
           "replace": "        if bytes.len() >= limit::<W>() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "A round that was read has no votes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    pub fn into_items(self) -> Vec<T> { self.0 }",
           "replace": "    pub fn into_items(self) -> Vec<T> { Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "into_items",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "A certificate that was read is empty.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    pub fn into_bytes(self) -> Vec<u8> { self.0 }",
           "replace": "    pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "into_bytes",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "A Beacon that was read has only the round that was asked for it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "    pub fn into_parts(self) -> (Vec<Append>, Asked) { (self.appends, self.asked) }",
           "replace": "    pub fn into_parts(self) -> (Vec<Append>, Asked) { (Vec::new(), self.asked) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "into_parts",
           "category": "postcondition not satisfied"
         }
@@ -216,19 +216,19 @@
       "defect": "One round less than the count can say is taken.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        if appends.len() >= limit::<4>() { return None; }",
           "replace": "        if appends.len() + 1 >= limit::<4>() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "new",
           "category": "possible arithmetic underflow/overflow"
         }
@@ -238,14 +238,14 @@
       "defect": "The count leaves out the round that was asked for the Beacon, and that round is read as an append.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "put_count::<4>(out, self.appends.len() + 1);",
           "replace": "put_count::<4>(out, self.appends.len());"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "commit",
           "category": "assertion failed"
         }
@@ -255,24 +255,24 @@
       "defect": "A length beyond the bytes is taken, and the reader stops the process.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        if body.len() < count {\n",
           "replace": "        if false {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "precondition not satisfied"
         },
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "postcondition not satisfied"
         }
@@ -282,19 +282,19 @@
       "defect": "Listed::commit writes the count and omits every element.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        put_items(self.0.as_slice(), out);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "commit",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "commit",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +304,14 @@
       "defect": "Text::commit writes the length prefix and omits the payload bytes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        out.fixed(self.0.as_slice());\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "commit",
           "category": "precondition not satisfied"
         }
@@ -321,19 +321,19 @@
       "defect": "Listed::restore reads zero items regardless of the encoded count.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        match take_items::<T>(body, count) {",
           "replace": "        match take_items::<T>(body, 0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
       "defect": "Rounds::restore accepts a count of zero instead of refusing an empty beacon.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "find": "        if count == 0 {\n",
           "replace": "        if false && count == 0 {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "possible arithmetic underflow/overflow"
         }

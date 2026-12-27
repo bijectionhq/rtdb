@@ -5,14 +5,8 @@ use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod chain_page;
-pub mod retained;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod retained_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod birth_image;
+pub mod birth_image;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_genesis;
 pub mod fork_pins;
@@ -27,7 +21,7 @@ mod audience;
 mod statement;
 mod statement_text;
 
-pub use birth::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LineagePolicy, LossStart};
+pub use birth::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LinePlace, LineagePolicy, LossStart};
 pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
@@ -237,7 +231,7 @@ impl ForkGenesis {
     pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkBirthProof>)> {
         let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
         let opening: Option<ForkBirthProof> = body.section(ForkBirthProof::NAME).map(|section| section.decode()).transpose()?;
-        if !crate::frame_header::commitment::genesis_section_count_valid(body.sections().len(), opening.is_some()) {
+        if !fork_genesis::genesis_section_count_valid(body.sections().len(), opening.is_some()) {
             return Err(invalid("A fork genesis contains an unexpected section"));
         }
         let genesis = Self::check(origin, catalog, shown(opening.as_ref())?)?;
@@ -281,7 +275,7 @@ impl Birth {
     /// A loss has either a filter commitment or an imported root, each a 32-byte field.
     /// Its Protobuf tags fit in one byte, as do its length prefixes except that of the whole fork, which takes two.
     /// Each point varint can take ten bytes.
-    pub(crate) const MAX_CANONICAL_BYTES: usize = {
+    pub const MAX_CANONICAL_BYTES: usize = {
         let database = 2 + 16;
         let point = database + (1 + 10) + (1 + 10) + (2 + 32);
         let loss = database + 2 + point;
@@ -560,22 +554,22 @@ mod tests {
         assert!(ForkedBirth::imported(child, lost, point, [0; 32], terms()).is_err());
         assert!(ForkedBirth::imported(lost, lost, point, [3; 32], terms()).is_err());
         assert!(ForkedBirth::imported(child, DatabaseId([4; 16]), point, [3; 32], terms()).is_err());
-        let aligned = crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version()).unwrap();
+        let aligned = LinePlace { home: true, offset: 4, ordinal: 0 };
         assert_eq!(signed.open_import(1, aligned), Some(imported));
         assert!(signed.open_import(2, aligned).is_none());
-        assert!(signed.open_import(1, crate::frame_header::FrameCoordinates::default()).is_none());
+        assert!(signed.open_import(1, LinePlace { offset: 0, ..aligned }).is_none());
         let mut wrong = aligned;
         wrong.ordinal = 1;
         assert!(signed.open_import(1, wrong).is_none());
         wrong = aligned;
-        wrong.stream = crate::frame_header::FrameStream::Control;
+        wrong.home = false;
         assert!(signed.open_import(1, wrong).is_none());
         assert!(!signed.opens_line(1, aligned), "an import is placed by its own root");
         for version in [i64::MAX as u64, (i64::MAX as u64) + 1, u64::MAX] {
             let mut last = point;
             last.cut.basis = Cut::new(lost.0, version);
             let signed = ForkedBirth::imported(child, lost, last, [3; 32], terms()).unwrap();
-            let at_limit = crate::frame_header::FrameCoordinates::aligned(i64::MAX);
+            let at_limit = LinePlace { offset: i64::MAX, ..aligned };
             assert_eq!(signed.open_import(1, at_limit).is_some(), version == i64::MAX as u64);
         }
         point.filter = Some(FilterDigest([5; 32]));
@@ -587,19 +581,19 @@ mod tests {
 
     #[test]
     fn an_ordinary_child_opens_its_own_log_above_the_versions_it_inherits() {
-        use crate::frame_header::{FrameCoordinates, FrameStream};
+        let line = |offset| LinePlace { home: true, offset, ordinal: 0 };
         let (child, parent) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
         let from = ForkPoint { cut: TimedCut { basis: Cut::new(parent.0, 4), system_time: Timestamp(10) }, filter: None };
         let branch = ForkedBirth::new(child, ForkOrigin::Branch { from }, terms()).unwrap();
         for (offset, opens) in [(4, true), (9, true), (3, false), (0, false), (-1, false)] {
-            assert_eq!(branch.opens_line(1, FrameCoordinates::aligned(offset)), opens, "{offset}");
+            assert_eq!(branch.opens_line(1, line(offset)), opens, "{offset}");
         }
-        assert!(!branch.opens_line(5, FrameCoordinates::aligned(4)), "the child's log begins at one");
-        assert!(!branch.opens_line(1, FrameCoordinates { ordinal: 1, ..FrameCoordinates::aligned(4) }));
-        assert!(!branch.opens_line(1, FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::aligned(4) }));
+        assert!(!branch.opens_line(5, line(4)), "the child's log begins at one");
+        assert!(!branch.opens_line(1, LinePlace { ordinal: 1, ..line(4) }));
+        assert!(!branch.opens_line(1, LinePlace { home: false, ..line(4) }));
         let empty = ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost: parent, start: LossStart::Empty }, terms()).unwrap();
-        assert!(empty.opens_line(1, FrameCoordinates::default()));
-        assert!(!empty.opens_line(1, FrameCoordinates::aligned(1)));
+        assert!(empty.opens_line(1, line(0)));
+        assert!(!empty.opens_line(1, line(1)));
     }
 
     #[test]

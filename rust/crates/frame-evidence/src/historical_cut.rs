@@ -9,12 +9,7 @@ use historical_cut_step as step;
 mod historical_cut_w35_step;
 use historical_cut_w35_step as receipt_step;
 
-use crate::{
-    certificate::{Invalid, OpenedFrame},
-    frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderCommitment},
-    lineage::{Birth, ForkOrigin, ForkedBirth},
-    writer_evidence::{VerifiedBatch, WriterSegment, genesis_chain},
-};
+use {crate::{certificate::{Invalid, OpenedFrame}, frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderCommitment}, writer_evidence::{VerifiedBatch, WriterSegment, genesis_chain}}, rtdb_history::lineage::{Birth, ForkOrigin, ForkedBirth}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cut {
@@ -236,8 +231,8 @@ fn committed(scope: Scope<'_>, cut: Cut, proof: Frame<'_>) -> Result<OpenedFrame
 fn recorded_fork(frame: &OpenedFrame, created: bool) -> Result<ForkedBirth, Invalid> {
     let Some(Birth::Forked(birth)) = frame.header.birth() else { return Err(Invalid::Identity) };
     let address = frame.header.coordinates().map_err(|_| Invalid::Malformed)?;
-    if !step::birth_is_placed(birth.imported_root().is_some(), created, birth.open_import(frame.at, address).is_some(),
-        birth.opens_line(frame.at, address))
+    if !step::birth_is_placed(birth.imported_root().is_some(), created, birth.open_import(frame.at, address.place()).is_some(),
+        birth.opens_line(frame.at, address.place()))
     {
         return Err(Invalid::Identity);
     }

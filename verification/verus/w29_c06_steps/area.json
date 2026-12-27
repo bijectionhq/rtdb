@@ -2,7 +2,7 @@
   "summary": "Pure decisions for feed coverage, fork discards, binding tables, the seals of a writer burst and the pages of the adapter change feed.",
   "caller_sources": [
     "rust/crates/history/src/feed_coverage.rs",
-    "rust/crates/history/src/fence_evidence.rs",
+    "rust/crates/frame-evidence/src/fence_evidence.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/database/src/feeds/adapter_changes.rs"
@@ -22,10 +22,10 @@
     "proof::decision::accepted": "rust/crates/history/src/feed_coverage/decision.rs",
     "proof::decision::continues": "rust/crates/history/src/feed_coverage/decision.rs",
     "proof::decision::share_size": "rust/crates/history/src/feed_coverage/decision.rs",
-    "proof::fence_evidence_w29_step::names_fork": "rust/crates/history/src/fence_evidence_w29_step.rs",
-    "proof::fence_evidence_w29_step::resolves": "rust/crates/history/src/fence_evidence_w29_step.rs",
-    "proof::fence_evidence_w29_step::order_stands": "rust/crates/history/src/fence_evidence_w29_step.rs",
-    "proof::fence_evidence_w29_step::claim_answers": "rust/crates/history/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::names_fork": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::submit_w29_step::binding_tables": "rust/crates/typed/src/submit/submit_w29_step.rs",
     "proof::submission_w29_step::first_window": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
     "proof::submission_w29_step::spent": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
@@ -166,14 +166,14 @@
       "defect": "A fork without a child is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "find": "    !same && !no_parent && !no_child\n}",
           "replace": "    !same && !no_parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "function": "names_fork",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "A resolution of the target answers for no fork.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "find": "    exact && fork\n}",
           "replace": "    exact\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "function": "resolves",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "An order passes under the digests of another.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "find": "    !no_cell && !no_pool && fork && own_digests\n}",
           "replace": "    !no_cell && !no_pool && fork\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "function": "order_stands",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "A claim that names no feed is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
           "function": "claim_answers",
           "category": "postcondition not satisfied"
         }

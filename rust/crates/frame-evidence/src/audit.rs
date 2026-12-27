@@ -26,13 +26,7 @@ use logkeeper_contract::EvidenceVerifier;
 use rtdb_value::codec::image;
 use sha2::{Digest as _, Sha256};
 
-use crate::{
-    certificate::{Invalid, OpenedFrame, SealedFrame},
-    fence_evidence::{FenceClaim, VerifiedFence},
-    frame_header::{audit_row_salt, verify_record_opening},
-    merkle::{self, Hash, RangeProof, TreeRoot, stored::{DirectoryCommitment, PageLeaf, RowLeaf}},
-    writer_evidence::admit_segment,
-};
+use {crate::{certificate::{Invalid, OpenedFrame, SealedFrame}, fence_evidence::{FenceClaim, VerifiedFence}, frame_header::{audit_row_salt, verify_record_opening}, writer_evidence::admit_segment}, rtdb_history::merkle::{self, Hash, RangeProof, TreeRoot, stored::{DirectoryCommitment, PageLeaf, RowLeaf}}};
 
 /// Domain separator for a salted row leaf inside a persisted page or live batch Merkle tree.
 pub const AUDIT_ROW_DOMAIN: &[u8] = b"rtdb/audit-row/v1\0";

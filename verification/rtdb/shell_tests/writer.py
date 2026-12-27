@@ -3091,7 +3091,7 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "frame-address", "the birth record of a fork is sealed on the line of its root",
             "self.line()?.address(Lsn(1))",
-            ("Ok(rtdb_history::frame_header::FrameAddress::birth(Lsn(1)))",),
+            ("Ok(rtdb_frame_evidence::frame_header::FrameAddress::birth(Lsn(1)))",),
         )
         self.check_rejected_replacements(
             "frame-address", "the puncture of a staged selection names the address it was staged at",
@@ -3125,9 +3125,9 @@ class WriterShellTests(ShellCase):
         for original, replacement in (
             ("|| !at_birth {", "|| (!at_birth && birth.forked().is_none()) {"),
             ("None => coordinates.version(lsn)?.0 == lsn.0,", "None => coordinates.version(lsn)?.0 >= lsn.0,"),
-            ("fork.open_import(lsn.0, coordinates).is_some() ||", "true ||"),
+            ("fork.open_import(lsn.0, coordinates.place()).is_some() ||", "true ||"),
             # A line that starts elsewhere than right above the version of the root.
-            ("fork.opens_line(lsn.0, coordinates)", "true"),
+            ("fork.opens_line(lsn.0, coordinates.place())", "true"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3376,8 +3376,8 @@ class WriterShellTests(ShellCase):
              "admits_placed_family: head.placed()",
              ("admits_placed_family: !head.admitted_schemas().is_empty()", "admits_placed_family: true")),
             ("a factory without the placed implementation refuses placed openings",
-             "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",
-             ("if false {\n            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,",)),
+             "if self.admits_placed_family() {\n            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,",
+             ("if false {\n            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,",)),
             ("fork decisions use the selected lifecycle pipeline",
              "let at = runtime.lifecycle.fork(ForkRequest::Position {",
              ("let at = rtdb_shard::fork(ForkRequest::Position {",)),

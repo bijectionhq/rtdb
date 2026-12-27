@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use futures::StreamExt;
-use rtdb_history::commit_proof::CommitRequirement;
+use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::names::CellName;
 use rtdb_dr_recovery::family_head::{
     FamilyAddress, FamilyHeader,
@@ -327,7 +327,7 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
     replacement.apply_transaction(&put(4, 4, "own")).await.unwrap();
 
     let Some(CutOpening::Birth(birth)) = replacement.write_view().read_cut_opening(born).await.unwrap() else { panic!("the birth record") };
-    let forked = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let forked = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     let point = forked.point().unwrap();
     assert_eq!((point.cut.basis.database_id(), point.cut.basis.position()), (DATABASE.into_bytes(), born));
     assert!(forked.imported_root().is_some());
@@ -348,7 +348,7 @@ async fn a_replacement_opens_the_cut_it_was_born_at_by_its_birth_record() {
 /// states the versions, also from a writer that has written nothing itself.
 #[tokio::test]
 async fn the_signed_tip_of_a_replacement_reaches_its_versions() {
-    use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
+    use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameFacts};
 
     let (_, image, _) = source().await;
     let cell = partner().await;

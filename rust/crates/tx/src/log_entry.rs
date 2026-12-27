@@ -5,7 +5,7 @@ use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use rtdb_log::physical::Lsn;
-use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
+use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkBirthProof, ForkCatalog, ForkGenesis}};
 use crate::log_entry_step::{self, HoldMask, WalCompactRoute};
@@ -95,7 +95,7 @@ impl GenesisAppend {
         // Every log begins at position one. A child's line starts at the version after its root's, above that position.
         let at_birth = match birth.forked() {
             None => coordinates.version(lsn)?.0 == lsn.0,
-            Some(fork) => fork.open_import(lsn.0, coordinates).is_some() || fork.opens_line(lsn.0, coordinates),
+            Some(fork) => fork.open_import(lsn.0, coordinates.place()).is_some() || fork.opens_line(lsn.0, coordinates.place()),
         };
         if !matches!(entry.record, Record::Beacon) || !at_birth { return Err(invalid_genesis()); }
         Ok(())
@@ -182,7 +182,7 @@ impl RecordLog for SegmentLog {
             GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None, sections, None),
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                if birth.open_import(lsn.0, coordinates).is_none() {
+                if birth.open_import(lsn.0, coordinates.place()).is_none() {
                     return Err(invalid_genesis());
                 }
                 (Birth::Forked(birth), None, sections, None)
@@ -488,7 +488,7 @@ fn decode_fork_body(
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
         .partition(|section| SectionFamily::of(section.family()).is_some_and(SectionFamily::qualifies_genesis));
     if lineage.is_empty() {
-        let cut = birth.open_import(at.0, coordinates).ok_or_else(invalid_genesis)?;
+        let cut = birth.open_import(at.0, coordinates.place()).ok_or_else(invalid_genesis)?;
         return Ok(OpenedBody::Imported(cut, genesis_qualifiers(&entry, false)?));
     }
     let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
@@ -506,12 +506,12 @@ pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch,
 }
 
 pub fn invalid_genesis() -> Anomaly {
-    Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
+    Anomaly::from_code(rtdb_frame_evidence::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
 }
 
 pub fn restored_control_fields(
     marker_position: Lsn, coordinates: FrameCoordinates, sections: &HistoryEntry,
-) -> Result<Option<rtdb_history::frame_header::RestoredControlFields>> {
+) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredControlFields>> {
     let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else {
         return Ok(None);
     };
@@ -521,7 +521,7 @@ pub fn restored_control_fields(
     } else {
         rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())
     };
-    Ok(Some(rtdb_history::frame_header::RestoredControlFields {
+    Ok(Some(rtdb_frame_evidence::frame_header::RestoredControlFields {
         marker_position,
         marker_version: coordinates.version(marker_position)?,
         cap_position: restored.position,
@@ -535,7 +535,7 @@ pub fn agrees_with_header(
     database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
     purpose: rtdb_log::segment_log::commitment::OpeningPurpose,
     fork_salt: impl FnOnce() -> [u8; 32],
-    restore_digest: impl FnOnce(&rtdb_history::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
+    restore_digest: impl FnOnce(&rtdb_frame_evidence::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     match (body, header) {
         (OpenedBody::Created(_), FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
@@ -549,11 +549,11 @@ pub fn agrees_with_header(
         ),
         (OpenedBody::Imported(cut, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
             header_birth.child().0 == database.into_bytes()
-                && header_birth.open_import(at, header.coordinates()?) == Some(*cut),
+                && header_birth.open_import(at, header.coordinates()?.place()) == Some(*cut),
         ),
         (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
-                && birth.opens_line(at, header.coordinates()?)
+                && birth.opens_line(at, header.coordinates()?.place())
                 && opening.as_ref().is_none_or(|opening| *opening.salt() == fork_salt()),
         ),
         (OpenedBody::Sections(sections), FrameHeader::Continuing(next)) => {
@@ -1130,7 +1130,7 @@ mod tests {
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
-        assert!(unrelated.open_import(1, aligned).is_none());
+        assert!(unrelated.open_import(1, aligned.place()).is_none());
         // At position one above the cut the birth is valid, and sealing requires a seat.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
@@ -1159,12 +1159,12 @@ mod tests {
 
     #[test]
     fn a_beacon_does_not_carry_a_system_time() {
-        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::segment_log::commitment::frame_digest;
 
         let beacon = Record::Beacon;
         let time = sections_facts(&HistoryEntry::default(), Basis::new([1; 16], 1)).unwrap().0;
-        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
+        let header = FrameHeader::Continuing(rtdb_frame_evidence::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
@@ -1280,7 +1280,7 @@ mod tests {
     /// without placement flags or a control trailer.
     #[test]
     fn an_unplaced_database_seals_the_single_log_header() {
-        use rtdb_history::frame_header::ContinuingHeader;
+        use rtdb_frame_evidence::frame_header::ContinuingHeader;
         let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
             digest: [3; 32], commitment: None,
@@ -1332,7 +1332,7 @@ mod tests {
     #[test]
     fn a_flush_control_opens_only_under_the_untimed_header_its_sections_determine() {
         use rtdb_fold_persisted::sections::{FlushCut, RootCovered};
-        use rtdb_history::frame_header::ContinuingHeader;
+        use rtdb_frame_evidence::frame_header::ContinuingHeader;
         use rtdb_log::segment_log::commitment::OpeningPurpose;
 
         let database = uuid::Uuid::from_u128(7);
@@ -1761,13 +1761,7 @@ mod idle_witness_tests {
     };
     use rtdb_fold_persisted::sections::HistoryPinReleased;
     use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
-    use rtdb_history::{
-        Entry as HistoryEntry,
-        frame_header::{
-            ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment,
-            IdleRound,
-        },
-    };
+    use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment, IdleRound}};
     use rtdb_log::segment_log::{
         SegmentLog, commitment::OpeningPurpose, unframe_frame_payload,
     };

@@ -129,7 +129,7 @@ pub struct BoundLifecycle {
 
 impl BoundLifecycle {
 
-    pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+    pub fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts {
         self.api.frame_facts
     }
 
@@ -261,14 +261,14 @@ pub struct PoolLifecycle {
 impl PoolLifecycle {
     pub fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     ) -> Self {
         Self::with_replication(desk, pool, wall, placement, frame_facts, rtdb_log::physical::Replication::Standard)
     }
 
     pub fn with_replication(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         replication: rtdb_log::physical::Replication,
     ) -> Self {
         Self { api: LifecycleApi::with_replication(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts, replication), pool, wall }

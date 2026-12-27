@@ -466,7 +466,7 @@ Before it asks the keepers, the writer looks for the frame among the openings of
 Those openings take at most 512 KiB of the writer's memory budget, and an evicted one costs a keeper read.
 Logkeeper signs that seal only once the writer's commit covers the batch, and the openings enter only after the group's quorum acknowledgement is installed.
 A keeper or archive read can return a seal the writer signed before its commit covered the batch.
-`WriteView::commit_shown` then signs that seal again if this writer still holds the segment's key, or adds later seals that link onto it, or a commit of the segment that continues it (`rtdb_history::commit_proof`, `rtdb.data.v1.CommitEvidence`).
+`WriteView::commit_shown` then signs that seal again if this writer still holds the segment's key, or adds later seals that link onto it, or a commit of the segment that continues it (`rtdb_frame_evidence::commit_proof`, `rtdb.data.v1.CommitEvidence`).
 By default the writer returns the first proof that reaches the record, consulting stored keeper votes last.
 A fresh decision without a proof fails with `SUBMIT_UNSEALED`, while a signed replay can still return `SignedOnly`.
 With `require_keeper_quorum` the writer skips those writer-only proofs and looks directly for live or stored keeper votes, even on a replay.

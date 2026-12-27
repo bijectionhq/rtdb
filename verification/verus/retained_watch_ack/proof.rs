@@ -97,7 +97,7 @@ mod applied;
 mod adoption;
 mod apply;
 
-#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
 
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/reply.rs"]

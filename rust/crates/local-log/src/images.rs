@@ -11,7 +11,7 @@ use logkeeper_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Checkpoint, Digest32, root_digest};
 use logkeeper_local::{PayloadError, PayloadId, SealedPayload};
-use rtdb_history::decision_log::Tip;
+use rtdb_frame_evidence::decision_log::Tip;
 use rtdb_value::{coord::Version, ordered_hex::hex_bytes};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;

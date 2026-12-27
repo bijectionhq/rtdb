@@ -16,7 +16,7 @@ use logkeeper_contract::{
     SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
-use rtdb_history::writer_evidence::segment_genesis_digest;
+use rtdb_frame_evidence::writer_evidence::segment_genesis_digest;
 use rtdb_effects::plan::{MayStop, drive};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
@@ -2663,7 +2663,7 @@ mod tests {
     ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<CountedJudge>, Seat) {
         use bytes::Bytes;
         use logkeeper_contract::Record;
-        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
 
         let open = scoped_test_logs(effects);
         let (source, _) = open(1);
@@ -2698,7 +2698,7 @@ mod tests {
         assert_eq!(code, "FRAME_EXTENSION_UNSUPPORTED");
         assert!(!detail.is_empty());
         let anomaly = crate::write_error(error);
-        assert_eq!(anomaly.code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(anomaly.code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(anomaly.retry(), rtdb_value::error::Retry::Never);
         assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
     }
@@ -2888,7 +2888,7 @@ mod tests {
     #[test]
     fn split_append_refills_a_two_slot_seat_before_draining_the_prefix() {
         use crate::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog, commitment::StoredFrame};
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(0),
@@ -4623,7 +4623,7 @@ mod tests {
     fn two_cancelled_registrations_keep_the_first_installed_cut() {
         run_scoped_test(async |effects| {
             use crate::segment_log::commitment::StoredFrame;
-            use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+            use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
             use rtdb_value::timestamp::Timestamp;
 
             let open = scoped_test_logs(effects);

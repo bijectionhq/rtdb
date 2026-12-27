@@ -246,8 +246,8 @@ impl SuspensionCut {
 
     /// How far the versions of this database lie above its log positions. This record states both numbers, and the distance never
     /// changes.
-    pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
-        rtdb_history::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(self.head_position), self.cut_version)
+    pub fn line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(self.head_position), self.cut_version)
     }
 
     /// The cut as callers are told it.

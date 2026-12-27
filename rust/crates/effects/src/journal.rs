@@ -1,7 +1,7 @@
 //! A passive writer receives a journal from its host. The host chooses the
 //! installation and media. The journal orders opaque decisions and completes
 //! physical retirement before acknowledging the replacement checkpoint.
-//! A standalone database keeps typed decisions through `rtdb_history::decision_log` instead.
+//! A standalone database keeps typed decisions through `rtdb_frame_evidence::decision_log` instead.
 use std::io;
 
 use rtdb_value::timestamp::Timestamp;

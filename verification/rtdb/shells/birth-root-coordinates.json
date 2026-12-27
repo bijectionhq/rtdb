@@ -67,7 +67,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the line of a child follows both coordinates of its root": "pub\\s*fn\\s*line\\(\\&self\\)\\s*\\->\\s*Result<rtdb_history::frame_header::FrameCoordinates>\\s*\\{\\s*rtdb_history::frame_header::FrameCoordinates::aligned_at\\(Lsn\\(0\\),\\s*self\\.frontier\\)",
+        "the line of a child follows both coordinates of its root": "pub\\s*fn\\s*line\\(\\&self\\)\\s*\\->\\s*Result<rtdb_frame_evidence::frame_header::FrameCoordinates>\\s*\\{\\s*rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at\\(Lsn\\(0\\),\\s*self\\.frontier\\)",
         "a birth is refused where its parent's root covers another version": "if\\s*fork\\.frontier\\s*!=\\s*frontier\\s*\\{\\s*return\\s*Err\\(",
         "the version line of a stored root is that of its publication, its birth or its fork": "pub fn version_line\\(&self\\)[^{]*\\{[\\s\\S]*?Self::Root\\(root\\)\\s*=>\\s*FrameCoordinates::aligned_at\\(Lsn\\(root\\.root_publish\\.through\\.0\\),\\s*root\\.root_publish\\.frontier\\),[\\s\\S]*?Self::Fork\\(fork\\)\\s*=>\\s*fork\\.line\\(\\),\\s*Self::Empty \\{ \\.\\. \\}\\s*=>\\s*Ok\\(FrameCoordinates::default\\(\\)\\),"
       }

@@ -56,7 +56,7 @@ mod boundary;
 #[path = "../../../rust/crates/fold-persisted/src/live/event_revision.rs"]
 mod event_revision;
 
-#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
 
 #[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]

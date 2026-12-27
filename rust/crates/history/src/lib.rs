@@ -7,26 +7,18 @@
 
 pub mod admission;
 pub mod archive;
-pub mod audit;
 pub mod basis;
-pub mod certificate;
 pub mod change_positions;
-pub mod commit_proof;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod continuation;
-pub mod decision_log;
 pub mod disposal;
 mod entry;
 pub mod erasure_time;
 pub mod errors;
 pub mod feed_coverage;
-pub mod fence_evidence;
-pub mod historical_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fork_filter;
 pub mod fork_scope;
-pub mod frame_facts;
-pub mod frame_header;
 pub mod history_pin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_step;
@@ -42,8 +34,6 @@ mod section_family;
 pub mod settle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
-pub mod unborn;
-pub mod writer_evidence;
 
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.history.rs"));

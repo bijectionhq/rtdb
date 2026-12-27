@@ -63,7 +63,7 @@ pub async fn seal_with_hold(
     assert_eq!(recorded.head.version, parked.version);
     let frame = rtdb_fold_persisted::history::evidence::live_frame(&log, &recorded, through).await.unwrap()
         .expect("the keepers hold the frame at the parked end");
-    let version = frame.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let version = frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     let cut = TerminalCut { position: version.0, time_micros: recorded.cut.time_micros };
     let evidence = TerminalSealEvidenceRecord {
         database: db,

@@ -60,7 +60,7 @@ Consumption checks stand identity, fencing and uncertainty before advancing the 
 An interval that no longer covers the lower bound is discarded.
 
 `rtdb-log` owns ordered database segment operations, witnessed keeper time (`KeeperTime`), sealed frame headers, evidence verification, head feeds, declared loss (`lost_end`), restorable floor publication, and terminal records over the `LogContract` premise.
-`rtdb-history` shares writer signature, span and chain checks between native log operations and clients.
+`rtdb-frame-evidence` shares writer signature, span and chain checks between native log operations and clients.
 Keeper checkpoint recovery selects a local WAL suffix and preserves its order under the storage assumptions in Logkeeper SPEC.
 A successful reopen gives no evidence that RTDB published a catalog.
 For handover and declared loss, `durable_roots::select_image` compares the catalog digest and its publication position against the requested cut before preferring a publisher.
@@ -441,7 +441,7 @@ Across successful checkpoint steps each removed interval leaves the stack once.
 Scoped publication truncates the opened vector in place and appends the previous signed marker only if it survives.
 Writing the retained bytes still takes work proportional to their length.
 
-The [signed restore plaintext](../../rust/crates/history/src/frame_header/restored.rs) starts with that same compact marker.
+The [signed restore plaintext](../../rust/crates/frame-evidence/src/frame_header/restored.rs) starts with that same compact marker.
 Three big-endian words follow it.
 They carry the physical log slot, the previous logical marker version (zero at birth), and the signed commit instant.
 The slot can differ from the logical marker.
@@ -863,7 +863,7 @@ A name strictly below that floor ends the page as `Floor`, even when the page is
 The [Verus comparison](../../verification/verus/restore_spans/pages.rs) checks two disjoint slices of an arbitrary history split at any index.
 The second slice receives the issued boundary.
 Reading back to birth accepts exactly the histories admitted by forward checkpoint validation's `legal` predicate and strict physical order.
-The [receipt lifetime proof](../../verification/rtdb/dependencies/receipt_lifetime/proof.rs) also checks the actual projection from [opened records](../../rust/crates/history/src/frame_header/restored.rs).
+The [receipt lifetime proof](../../verification/rtdb/dependencies/receipt_lifetime/proof.rs) also checks the actual projection from [opened records](../../rust/crates/frame-evidence/src/frame_header/restored.rs).
 It uses the Logkeeper position type from the shared revision and verifies that the predecessor names a version even when its physical slot differs.
 
 The [paged walk proof](../../verification/rtdb/dependencies/restore_pages/walk.rs) runs the client's own page verifier over any number of replies of any size.

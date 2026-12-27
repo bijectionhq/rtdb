@@ -6,7 +6,7 @@ set_option warningAsError true
 /-!
 # A commit shown by signatures is in the journal
 
-`shown` (rust/crates/history/src/writer_evidence/commit.rs) reads the commit fields that certified writers signed. It
+`shown` (rust/crates/frame-evidence/src/writer_evidence/commit.rs) reads the commit fields that certified writers signed. It
 answers true for a position when a seal of the segment `S`, linked from the batch that holds the position, states a
 commit at or above it, or when the writer of the segment that continues `S` from past the position states a commit of its
 own first record, or when a quorum's votes hold the batch. `Claims.shown` is that answer as the function's Verus contract

@@ -5,11 +5,11 @@
 //! A frame's own seal proves only that it agrees with the key in the genesis beside it, so each check also requires that
 //! authority to have certified the writer ([`SealedFrame::verify_writer`]).
 
-use rtdb_history::certificate::{EvidenceVerifier, Invalid, SealedFrame};
-use rtdb_history::frame_facts::AlignedFacts;
+use rtdb_frame_evidence::certificate::{EvidenceVerifier, Invalid, SealedFrame};
+use rtdb_frame_evidence::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, LineagePolicy};
-pub use rtdb_history::writer_evidence::CommitEvidence;
-use rtdb_history::writer_evidence::{admit_segment, attests, check};
+pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
+use rtdb_frame_evidence::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use super::reply_step::{self as step, ErasedForm, Refusal, UnsignedHeader};
@@ -306,7 +306,7 @@ impl<'a> ReplyVerifier<'a> {
             },
             replayed, Invalid::Ack.anomaly(), Invalid::Downgrade.anomaly(),
         )?;
-        let strict = request.requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum;
+        let strict = request.requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum;
         if !step::proof_suffices(strict, evidence == CommitEvidence::KeeperQuorum) {
             return Err(Invalid::Downgrade.anomaly());
         }

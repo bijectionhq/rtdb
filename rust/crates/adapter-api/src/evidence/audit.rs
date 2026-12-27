@@ -1,6 +1,6 @@
 //! Decoding and offline checking of the proofs of an audited read, from the reply alone.
 //!
-//! No server sends such proofs today. [`rtdb_history::audit`] says what an accepted page shows and what it does not.
+//! No server sends such proofs today. [`rtdb_frame_evidence::audit`] says what an accepted page shows and what it does not.
 
 use std::io::Cursor;
 
@@ -11,15 +11,7 @@ use arrow_array::{
 };
 use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
-use rtdb_history::{
-    audit::{
-        AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor,
-        ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit,
-    },
-    certificate::{Invalid, SealedFrame},
-    fence_evidence::FenceClaim,
-    merkle::{Hash, RangeProof, TreeRoot},
-};
+use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_history::merkle::{Hash, RangeProof, TreeRoot}};
 use rtdb_typed::model::{EXPIRES, ID, PLACE, Row, UNITS, VALID_FROM, VALID_TO, Value};
 use rtdb_value::error::Result;
 

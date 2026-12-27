@@ -7,10 +7,7 @@ use std::future::Future;
 use logkeeper_contract::Lsn;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 
-use super::{
-    chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd},
-    retained_step as step,
-};
+use crate::{chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd}, retained_step as step};
 use crate::frame_header::RestoredControlFields as Fields;
 
 /// Both ends of the restore protocol bound the number of openings before decoding them.
@@ -71,7 +68,7 @@ pub struct Page<R, B> {
 }
 
 fn discontinuous() -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_RESTORE, "A restore page does not continue the authenticated history")
+    Anomaly::from_code(rtdb_history::errors::INVALID_RESTORE, "A restore page does not continue the authenticated history")
 }
 
 fn verify_page<R, E: From<Anomaly>>(

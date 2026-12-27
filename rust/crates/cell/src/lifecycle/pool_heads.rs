@@ -2246,7 +2246,7 @@ mod tests {
     }
 
     fn frame(writer: &dyn logkeeper_contract::Writer, position: u64) -> logkeeper_contract::Record {
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
         use rtdb_log::segment_log::commitment::StoredFrame;
         use rtdb_value::timestamp::Timestamp;
 

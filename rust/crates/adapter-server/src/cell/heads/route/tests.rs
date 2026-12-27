@@ -10,7 +10,7 @@ use logkeeper_contract::{EMPTY_CHAIN, Head, Lsn, NO_ROOT, Next, NodeId, Refusal,
 use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_records::records::NamedRecord;
@@ -270,7 +270,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let keys = rtdb_record_payload::RecordKeys::new(
         storage.units().keys().clone(), rtdb_keys::names::LineageId(parent.into_bytes()), child,
     );
-    keys.puncture(rtdb_history::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
+    keys.puncture(rtdb_frame_evidence::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
     assert_eq!(backend.fork_filter_opening(child_id).await.map(|(page, _)| page),
         Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None, inherited_through: None })));
@@ -542,7 +542,7 @@ async fn private_restore_retry() {
     let keys = Arc::new(MemorySegmentKeys::new());
     memory.read_keys(keys.copies());
     let connect = |node| {
-        let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
+        let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_frame_evidence::frame_facts::AlignedFacts));
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), group.cluster.clone(), group.owner.clone()),
             registers.clone(), keys.clone(), KeeperSet::new(memory.members()), group.cluster.clone(), group.owner.clone(),
@@ -787,7 +787,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         let header = crate::protocol::seal_evidence::verify_frame(
             &entry.frames[0], entry.sealed.as_ref().unwrap(), Lsn(at),
         ).unwrap();
-        let rtdb_history::frame_header::FrameHeader::Continuing(header) = &header.opening().header else { panic!("continuing frame") };
+        let rtdb_frame_evidence::frame_header::FrameHeader::Continuing(header) = &header.opening().header else { panic!("continuing frame") };
         assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
     }
 
@@ -2228,7 +2228,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
 async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use crate::protocol::seal_evidence::verify_fork_birth;
     use proto::restorable_floor::Evidence;
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
     use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
@@ -2287,7 +2287,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
 
 /// A database of this cell that continues version 4 of a database of another cell, open and with its signed birth.
 async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
-    use rtdb_history::{frame_header::FrameCoordinates, lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkPoint, ForkedBirth}};
+    use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkPoint, ForkedBirth}};
     use rtdb_log::sealed_frame::SealedBirth;
     use rtdb_value::coord::{Cut, TimedCut, Version};
 
@@ -2574,7 +2574,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let at = Lsn(succ_hot.value.recorded().0 + 1);
     succ_writer.send(at, vec![evidence_record_at(
         succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)),
-        rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(0), rtdb_value::coord::Version(1)).unwrap(),
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), rtdb_value::coord::Version(1)).unwrap(),
     )]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
     successor_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
@@ -3204,7 +3204,7 @@ async fn a_footprint_read_asks_the_audience_unless_the_configuration_names_the_r
 async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     use proto::seals_after_request::Start;
     use rtdb_cell_bridge::seal_history::SealHistory;
-    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_frame_evidence::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 
     let store = rtdb_unit_store::memory::writer_for(Uuid::from_u128(42));

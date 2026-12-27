@@ -679,7 +679,7 @@ fn decode_kept_counts(entries: Vec<proto::erasure_snapshot::KeptCount>) -> Resul
             SNAPSHOT.required(count.admitted_version, "a kept count's admission version")?);
         let rows = SNAPSHOT.required(count.rows, "a kept count's rows")?;
         if snapshots_step::kept_count_has_unsupported_origin(count.origin_shard.is_some(), count.origin_version.is_some()) {
-            return Err(rtdb_history::frame_header::extension_unsupported());
+            return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
         }
         let dup = kept_counts.insert((key, place, at), rows).is_some();
         if !snapshots_step::kept_count_rows_valid(rows, dup) {

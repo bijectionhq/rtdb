@@ -27,7 +27,7 @@ mod receipt;
 #[path = "../../../rust/crates/principal/src/receipt_owner/layout.rs"]
 mod owner;
 
-#[path = "../../../rust/crates/history/src/frame_header/plain_commitment.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/plain_commitment.rs"]
 mod plain_commitment;
 
 #[path = "../../../rust/crates/domain/src/tenant/layout.rs"]

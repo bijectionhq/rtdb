@@ -12,7 +12,7 @@ use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scope
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
 use rtdb_domain::region_answer::RegionServed;
-use rtdb_history::commit_proof::CommitRequirement;
+use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;

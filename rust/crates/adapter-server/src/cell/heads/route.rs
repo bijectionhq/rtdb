@@ -88,7 +88,7 @@ pub struct NodeHeads {
     census_client_roots: BTreeSet<RootId>,
     unjudged: unjudged::UnjudgedDatabases,
 
-    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 }
 
 impl NodeHeads {
@@ -98,7 +98,7 @@ impl NodeHeads {
     /// then, and a second binding changes nothing.
     pub fn bind_seal_history(&self, history: rtdb_cell_bridge::seal_history::SealHistory) { let _ = self.seal_history.set(history); }
 
-    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts { self.frame_facts }
 
     pub fn route_view_follower(&self) -> rtdb_cell::head_access::RouteViewFollower {
         self.access.route_view_follower()
@@ -106,7 +106,7 @@ impl NodeHeads {
 
     pub fn new(
         access: HeadAccess,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         collaborators: CellHeadsCollaborators,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -401,7 +401,7 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
-    pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
+    pub fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts { self.heads.frame_facts() }
 
     /// The watch of this node's pool, for a feed. No feed is of one writer epoch.
     fn feed_watch(&self) -> Reply<&PoolWatch> {

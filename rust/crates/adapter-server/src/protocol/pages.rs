@@ -918,7 +918,7 @@ pub fn strict_scan_evidence(
     read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,
 ) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
-    use rtdb_history::certificate::{Invalid, SealedFrame};
+    use rtdb_frame_evidence::certificate::{Invalid, SealedFrame};
     let position = read.cut.basis.position();
     let frame = read.frame.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;
     let witness = read.exact_seal.as_ref().ok_or_else(|| Invalid::SingleLog.anomaly())?;

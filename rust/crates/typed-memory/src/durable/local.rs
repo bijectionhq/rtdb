@@ -1,15 +1,11 @@
 //! Single-process RTDB. No background task, network, clock or implicit retention policy.
-//! The host supplies the log ([`rtdb_history::decision_log`]), and every decision goes into it whole.
+//! The host supplies the log ([`rtdb_frame_evidence::decision_log`]), and every decision goes into it whole.
 use std::{io, sync::Arc};
 #[cfg(test)]
 use std::fs;
 
 use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
-use rtdb_history::{
-    certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip},
-    frame_header::DecisionKind, history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
-};
+use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::DecisionKind}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
 use rtdb_typed::{
     changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
     submit::{Evidence, Head, Refusal, Submit},

@@ -44,7 +44,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
-use rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}, frame_header::{FrameCoordinates, FrameStream}};
+use {rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
@@ -201,7 +201,7 @@ enum CensusTransition {
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
-    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     replication: rtdb_log::physical::Replication,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
@@ -1183,7 +1183,7 @@ impl Committed {
         ));
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory)).with_adapter_receipt_retention(receipt_retention),
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts, replication: rtdb_log::physical::Replication::Standard,
+            frame_facts: &rtdb_frame_evidence::frame_facts::AlignedFacts, replication: rtdb_log::physical::Replication::Standard,
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?, wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
             wal_emitted: Arc::new(std::sync::RwLock::new(std::collections::BTreeSet::new())),
@@ -2372,7 +2372,7 @@ impl Committed {
                             }
                             crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts, self.replication)
                                 .map_err(|error| {
-                                    if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error }
+                                    if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED { error }
                                     else { invalid("A restore frame disagrees with its scope or cut") }
                                 })?;
                         }
@@ -2676,10 +2676,10 @@ fn missing_census_snapshot() -> Anomaly {
 
 fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
-        return Err(rtdb_history::frame_header::extension_unsupported());
+        return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
     }
     if !replay_step::base_entry_coordinates_valid(entry.coordinates.stream == FrameStream::Home, entry.coordinates.ordinal.into()) {
-        return Err(rtdb_history::frame_header::extension_unsupported());
+        return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
     }
     entry.coordinates.require_aligned()?;
     if matches!(entry.record, Record::Extension(_)) {
@@ -3334,14 +3334,14 @@ mod schema_admission_tests {
         let mut negative = root.clone();
         negative.root_publish.frontier = Version(9);
         assert_eq!(Committed::over(head.clone(), &catalogs, duration, Lsn(11), Some(negative)).await.err().unwrap().code,
-            rtdb_history::errors::VERSION_UNMAPPED);
+            rtdb_frame_evidence::errors::VERSION_UNMAPPED);
 
         let mut offset = root.clone();
         offset.root_publish.frontier = Version(50);
         let mut mapped = Committed::over(head.clone(), &catalogs, duration, Lsn(4), Some(offset)).await?;
         for (end, coordinates, expected) in [
             (43, FrameCoordinates::aligned(40), Some(crate::errors::MULTI_REPLAY)),
-            (3, FrameCoordinates::aligned(41), Some(rtdb_history::errors::STREAM_MISALIGNED)),
+            (3, FrameCoordinates::aligned(41), Some(rtdb_frame_evidence::errors::STREAM_MISALIGNED)),
             (3, FrameCoordinates::aligned(40), None),
         ] {
             let cut = rtdb_fold_persisted::sections::FlushCut::Boundary {
@@ -3357,7 +3357,7 @@ mod schema_admission_tests {
         assert_eq!(mapped.version_at(mapped.head)?, Version(44));
         let mut control = beacon(observation.clone());
         control.coordinates = FrameCoordinates::aligned(41);
-        assert_eq!(mapped.read_stream(Lsn(5), &control).unwrap_err().code, rtdb_history::errors::STREAM_MISALIGNED);
+        assert_eq!(mapped.read_stream(Lsn(5), &control).unwrap_err().code, rtdb_frame_evidence::errors::STREAM_MISALIGNED);
         control.coordinates = FrameCoordinates::aligned(40);
         let checked = mapped.check_entry(Lsn(5), &control, Some(&enrolled), Some("cell"))?;
         assert!(mapped.apply_checked(Lsn(5), control, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await?.is_none());
@@ -3861,7 +3861,7 @@ mod stream_index_tests {
 
         let mut shifted = entries(parent_version, system_time);
         shifted.coordinates = FrameCoordinates::aligned(41);
-        assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_history::errors::STREAM_MISALIGNED);
+        assert_eq!(state.apply(lsn, shifted, 0).await.unwrap_err().code, rtdb_frame_evidence::errors::STREAM_MISALIGNED);
         assert_eq!(state.apply(lsn, entries(Version(7), system_time), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
         for wrong in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
             assert_eq!(state.apply(lsn, entries(parent_version, wrong), 0).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
@@ -3927,10 +3927,7 @@ mod idle_witness_replay_tests {
         ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,
         PositionState, SegmentId, SignKind, SignedPosition, Signer, Stamps,
     };
-    use rtdb_history::{
-        Entry as HistoryEntry,
-        frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound},
-    };
+    use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound}};
     use rtdb_log::segment_log::{Entry, SegmentLog, unframe_frame_payload};
     use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
     use uuid::Uuid;
@@ -4024,7 +4021,7 @@ mod idle_witness_replay_tests {
                 time: ContinuingTime::Idle(lo),
                 coordinates,
                 digest: [0x22; 32],
-                commitment: rtdb_history::frame_header::HeaderCommitment::idle(floor, Default::default()),
+                commitment: rtdb_frame_evidence::frame_header::HeaderCommitment::idle(floor, Default::default()),
             });
             let plain = log.prepare_plain(at, epoch, &beacon_bytes, false, false).unwrap();
             let framed = unframe_frame_payload(plain.bytes(), &header).unwrap();

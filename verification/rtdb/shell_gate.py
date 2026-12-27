@@ -135,7 +135,7 @@ def frame_stream_matches(root, sources):
         if path.name == "replay.rs":
             guard = (
                 r"if entry\.coordinates\.stream != FrameStream::Home \|\| entry\.coordinates\.ordinal != 0 \{"
-                r"\s*return Err\(rtdb_history::frame_header::extension_unsupported\(\)\);\s*\}"
+                r"\s*return Err\(rtdb_frame_evidence::frame_header::extension_unsupported\(\)\);\s*\}"
             )
         else:
             guard = r"if header\.requires_extension\(\) \{\s*return Err\(Anomaly::from_code\(crate::errors::FRAME_EXTENSION_UNSUPPORTED,"

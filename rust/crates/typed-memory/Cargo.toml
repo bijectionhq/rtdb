@@ -25,6 +25,7 @@ verus = [
     "rtdb-typed/verus",
     "rtdb-value/verus",
     "rtdb-scalar/verus",
+    "rtdb-frame-evidence/verus",
 ]
 
 [dependencies]
@@ -38,6 +39,7 @@ rtdb-derivation.workspace = true
 rtdb-effects.workspace = true
 # By path: a dependency that inherits from the workspace cannot turn its default features off.
 rtdb-format = { path = "../format", default-features = false }
+rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true

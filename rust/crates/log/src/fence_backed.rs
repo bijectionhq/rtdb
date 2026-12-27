@@ -1,5 +1,5 @@
 use logkeeper_contract::{Checkpoint, Digest32, EvidenceVerifier, Lsn};
-use rtdb_history::fence_evidence::{FenceClaim, FencedCheckpoint};
+use rtdb_frame_evidence::fence_evidence::{FenceClaim, FencedCheckpoint};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

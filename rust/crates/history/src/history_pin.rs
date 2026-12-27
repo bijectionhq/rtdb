@@ -733,7 +733,7 @@ impl CursorPinWindow {
         started_lower: WitnessedLower,
         witnessed_upper: WitnessedUpper,
         cut_time: Option<Timestamp>,
-        bounds: logkeeper_contract::ClockBounds,
+        bounds: rtdb_domain::lapse::ClockBounds,
     ) -> Result<Self> {
         let window = Self::starting(started_lower.as_timestamp(), cut_time)?;
         if !pin_charge::enrollment_notice_valid(
@@ -1923,14 +1923,14 @@ mod tests {
     fn cursor_pin_starting_for_rejects_enrollment_whose_warning_is_already_passed_by_upper_bound() {
         let started = Timestamp(10_000_000);
         let (lower, upper) = (WitnessedLower::from_persisted_widened(started), WitnessedUpper::from_widened);
-        let bounds = logkeeper_contract::ClockBounds::DEFAULT;
+        let bounds = rtdb_domain::lapse::ClockBounds::DEFAULT;
         let ok = CursorPinWindow::starting_for(lower, upper(Timestamp(started.0 + 2_000_000)), None, bounds).unwrap();
         assert!(ok.warn_at > Timestamp(started.0 + 2_000_000));
         // If witnessed_upper already reaches warn_at (e.g. wide skew or cut near MAX_HISTORY_WINDOW), refuse.
         let refused = CursorPinWindow::starting_for(lower, upper(ok.warn_at), None, bounds).unwrap_err();
         assert_eq!(refused.code, OUT_OF_WINDOW);
         // Invalid or excessive clock bounds whose uncertainty band covers the notice window are rejected.
-        let invalid = logkeeper_contract::ClockBounds {
+        let invalid = rtdb_domain::lapse::ClockBounds {
             max_behind_us: 2_000_000,
             max_ahead_us: 1_000_000,
             max_rate_ppm: 500,

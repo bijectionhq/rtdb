@@ -1,6 +1,6 @@
 use super::*;
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::system_time::TimeRefusal;
 
 #[test]

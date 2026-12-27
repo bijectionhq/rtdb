@@ -10,7 +10,7 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal, SegmentRef};
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
-use rtdb_history::commit_proof::CommitRequirement;
+use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx::transact::GuardedWrite;
 use rtdb_typed::submit::AdapterHandoff;

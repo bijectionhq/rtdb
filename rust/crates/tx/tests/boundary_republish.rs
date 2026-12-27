@@ -15,7 +15,7 @@ use rtdb_format::{
     log_record::ContinuingRecord as Record,
     table_keys::TableSlug,
 };
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::Committed;
 use rtdb_value::{

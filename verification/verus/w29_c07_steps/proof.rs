@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/history/src/historical_cut/historical_cut_step.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs"]
 mod historical_cut_step;
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;

@@ -4,6 +4,7 @@
 // the commit selected jointly by Cargo and Lake.
 extern crate self as logkeeper_law;
 extern crate self as logkeeper_contract;
+extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_history;
 mod acceptance;
 mod acknowledged;
@@ -69,13 +70,13 @@ mod selection;
 mod clock_envelope;
 #[path = "../../../../rust/crates/log/src/segment_continuity/carried.rs"]
 mod carried;
-#[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/path.rs"]
 mod path;
 use path as writer_evidence;
-#[path = "../../../../rust/crates/history/src/writer_evidence/commit.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/commit.rs"]
 mod commit;
 use commit::{Standing, Unsettled, settle};
-#[path = "../../../../rust/crates/history/src/writer_evidence/check.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/writer_evidence/check.rs"]
 mod check;
 #[path = "../../../../rust/crates/pool-feed/src/advance.rs"]
 mod advance;

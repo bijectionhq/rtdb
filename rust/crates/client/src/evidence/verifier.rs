@@ -12,11 +12,7 @@ use rtdb_client_api::evidence::{
     PastRestore, Purge, PurgeReceipt, Recovered, Recovery, RecoveryCertificate, RecoveryEnd, UndoneFloor, VerifiedDatabaseEnd,
     VerifiedFloorInventory, VerifiedLineage, VerifiedPurgeReceipt, VerifiedRecoveryCertificate,
 };
-use rtdb_history::{
-    certificate::Invalid,
-    frame_header::RestoredControlFields,
-    lineage::{Birth, ForkOrigin, ForkPoint, LineagePolicy, LossStart},
-};
+use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LineagePolicy, LossStart}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 

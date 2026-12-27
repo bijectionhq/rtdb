@@ -1164,7 +1164,7 @@ impl WriteCall {
     /// decision cannot be read back the submit stays unsettled, and a retry under the key asks again.
     async fn erased_late(
         &self, database: DatabaseId, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity, late: &Anomaly,
-        requirement: rtdb_history::commit_proof::CommitRequirement,
+        requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> SubmitResult {
         use crate::protocol::status::indeterminate_submit;
 
@@ -1200,10 +1200,10 @@ impl WriteCall {
     async fn submit_receipt(
         &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
         exact: Option<rtdb_log::sealed_frame::SealedFrame>,
-        requirement: rtdb_history::commit_proof::CommitRequirement,
+        requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     ) -> Outcome<SubmitResult> {
         let result = receipt_submit(database, receipt)?;
-        if requirement == rtdb_history::commit_proof::CommitRequirement::KeeperQuorum
+        if requirement == rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum
             && matches!(result, SubmitResult::Applied(_) | SubmitResult::Refused { recorded_at: Some(_), .. })
             && (receipt.decision.is_none() || exact.as_ref().is_none_or(|frame| frame.commit.held.is_none()))
         {
@@ -1677,7 +1677,7 @@ fn erased_frame_time(
     position: u64,
     exact: &rtdb_log::sealed_frame::SealedFrame,
 ) -> std::result::Result<Timestamp, ()> {
-    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
+    use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
     let exact_pos = exact.position().map_err(|_| ())?;
     let opening = exact.require_home_cut(rtdb_value::coord::Cut::new(database.0, position), exact_pos, &AlignedFacts).map_err(|_| ())?;
     match AlignedFacts.clock(&opening).map_err(|_| ())? {

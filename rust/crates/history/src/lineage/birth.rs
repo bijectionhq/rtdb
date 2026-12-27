@@ -14,10 +14,31 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use super::{imported::{self, Imported}, statement::{AudienceDigest, BirthStatement, BirthTerms}};
-use crate::frame_header::{FrameCoordinates, FrameStream};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Where the first frame of a database stands on its version line, as the frame itself says it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct LinePlace {
+    /// Home's stream holds the frame.
+    pub home: bool,
+    /// Its version, less its log position.
+    pub offset: i64,
+    pub ordinal: u32,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl LinePlace {
+    /// Home's only stream while no shard was split from it, on a line that never runs behind the log.
+    pub open spec fn one_line(self) -> bool { self.home && self.ordinal == 0 && self.offset >= 0 }
+}
+
+} // verus!
 
 /// The lineage policy a database is created with, signed in its birth and fixed for its life.
 ///
@@ -251,34 +272,32 @@ impl ForkedBirth {
 
     /// Only catalog-free imports start at physical one with the surviving version as offset.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Some) == (self.import() matches Some(cut) && position == 1 && coordinates.one_line()
-            && coordinates.offset as int == cut.identity().3 as int),
+        (out is Some) == (self.import() matches Some(cut) && position == 1 && place.one_line()
+            && place.offset as int == cut.identity().3 as int),
         out is Some ==> out == self.import(),
     ))]
-    pub fn open_import(self, position: u64, coordinates: FrameCoordinates) -> Option<Imported> {
-        self.import_cut()?.placed(
-            position, matches!(coordinates.stream, FrameStream::Home), coordinates.offset, coordinates.ordinal,
-        )
+    pub fn open_import(self, position: u64, place: LinePlace) -> Option<Imported> {
+        self.import_cut()?.placed(position, place.home, place.offset, place.ordinal)
     }
 
     /// Whether the birth of an ordinary child stands first in the child's own log, on a line above every version that the
     /// child inherits. The root that it is born on can cover more than the selected cut, and then the line starts higher.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|origin: ForkOrigin| #[trigger] self.comes_from(origin) ==> out == (self.import() is None && position == 1
-            && coordinates.one_line() && match origin.cut_at() {
-                Some(point) => coordinates.offset as int >= point.cut.basis.version.0 as int,
-                None => coordinates.offset == 0,
+            && place.one_line() && match origin.cut_at() {
+                Some(point) => place.offset as int >= point.cut.basis.version.0 as int,
+                None => place.offset == 0,
             }),
     ))]
-    pub fn opens_line(self, position: u64, coordinates: FrameCoordinates) -> bool {
-        if self.import_cut().is_some() || position != 1 || coordinates.ordinal != 0 || coordinates.offset < 0
-            || !matches!(coordinates.stream, FrameStream::Home)
+    pub fn opens_line(self, position: u64, place: LinePlace) -> bool {
+        if self.import_cut().is_some() || position != 1 || place.ordinal != 0 || place.offset < 0
+            || !place.home
         {
             return false;
         }
         match self.point() {
-            Some(point) => coordinates.offset as u64 >= point.cut.basis.version.0,
-            None => coordinates.offset == 0,
+            Some(point) => place.offset as u64 >= point.cut.basis.version.0,
+            None => place.offset == 0,
         }
     }
 

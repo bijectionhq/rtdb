@@ -292,7 +292,7 @@ impl LogTier {
     }
 
     #[allow(clippy::expect_used, reason = "It runs while the node is built, before a log or a head read shares the registers.")]
-    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts) -> Self {
         Arc::get_mut(&mut self.registers).expect("the tier has not opened a log").facts = facts;
         self
     }

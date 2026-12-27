@@ -20,7 +20,7 @@ pub mod judge;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ancestry;
 
-use rtdb_history::certificate::{CertifiedSegment, Invalid};
+use rtdb_frame_evidence::certificate::{CertifiedSegment, Invalid};
 use rtdb_trust::capability::PoolSignerSlot;
 use rtdb_value::error::Result;
 

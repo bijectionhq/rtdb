@@ -1330,7 +1330,7 @@ impl DatabaseLog {
     }
 
     /// The version line that the first frame of `genesis`'s segment states, `None` when the segment holds none that reads.
-    pub async fn first_frame_line(&self, genesis: &SegmentGenesis) -> Result<Option<rtdb_history::frame_header::FrameCoordinates>> {
+    pub async fn first_frame_line(&self, genesis: &SegmentGenesis) -> Result<Option<rtdb_frame_evidence::frame_header::FrameCoordinates>> {
         let segment = SegmentRef::new(genesis.clone());
         let page = match self.segments().read(&segment, genesis.base, 1).await {
             Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
@@ -1339,11 +1339,11 @@ impl DatabaseLog {
         };
         let frame = crate::segment_log::commitment::verify_opening(&segment, &page, genesis.base, self.verifier.now().replication())?;
         let version = self.facts().home_version(&frame)?;
-        rtdb_history::frame_header::FrameCoordinates::aligned_at(genesis.base, version).map(Some)
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(genesis.base, version).map(Some)
     }
 
-    pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
-        self.scoped_heads().map_or(&rtdb_history::frame_facts::AlignedFacts, |registers| registers.facts)
+    pub fn facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts {
+        self.scoped_heads().map_or(&rtdb_frame_evidence::frame_facts::AlignedFacts, |registers| registers.facts)
     }
 
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }

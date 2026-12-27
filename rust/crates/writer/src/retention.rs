@@ -39,7 +39,7 @@ pub(crate) async fn standing(head: &HeadState, buffers: &Arc<BufferPool>, moment
 pub(crate) struct RetentionSnapshot {
     pub(crate) head: HeadState,
     pub(crate) buffers: Arc<BufferPool>,
-    pub(crate) stream: rtdb_history::frame_header::FrameCoordinates,
+    pub(crate) stream: rtdb_frame_evidence::frame_header::FrameCoordinates,
     pub(crate) end: Lsn,
     /// The fence of the suspension that stands over the database.
     pub(crate) fence: Option<SuspensionFence>,

@@ -391,7 +391,7 @@ async fn logs_of_node(
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_domain::storage_domain::StorageDomain::new(logkeeper_testkit::TEST_SCOPE).unwrap(), keepers_boundary, store.clone(), records, LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, None, None, &rtdb_history::frame_facts::AlignedFacts,
+        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, None, None, &rtdb_frame_evidence::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -530,7 +530,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_domain::storage_domain::StorageDomain::new(logkeeper_testkit::TEST_SCOPE).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), None, None, &rtdb_history::frame_facts::AlignedFacts,
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), None, None, &rtdb_frame_evidence::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).err().unwrap();
     assert_eq!(refused.code, crate::errors::WRITER_KEY_MISMATCH);
 }
@@ -573,7 +573,7 @@ async fn pool_feed_authenticates_the_predecessor_roster_and_tip() {
 
 #[tokio::test]
 async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
     use rtdb_log::append_capacity::AppendKind;
     use rtdb_log::segment_log::{Claim, SealedRows, SeatedLog, SegmentLog, commitment::StoredFrame};
     use rtdb_observe::{CatalogMetric, CatalogMetrics};

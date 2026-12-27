@@ -10,7 +10,7 @@ use rtdb_tx::log_entry::OpenedBody;
 use rtdb_lineage::birth_records;
 use rtdb_record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
-use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
 
 #[path = "record_protection_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -116,7 +116,7 @@ pub struct LogRecordProtection {
 }
 
 pub fn invalid_opening() -> Anomaly {
-    Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame")
+    Anomaly::from_code(rtdb_frame_evidence::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame")
 }
 
 impl LogRecordProtection {
@@ -245,7 +245,7 @@ impl RecordProtection for LogRecordProtection {
             "A committed log record does not open its writer's plaintext commitment");
     }
 
-    async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+    async fn split_history(&self, at: Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
         use rtdb_lineage::lineage::split_history::SplitHistory;
 
         let db = self.keys.database();
@@ -275,7 +275,7 @@ mod tests {
     use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
     use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::{AlignedRecordFacts, ContinuingRecord as Record};
-    use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
+    use rtdb_frame_evidence::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_value::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;
     use uuid::Uuid;
@@ -285,11 +285,11 @@ mod tests {
     ) -> (FrameOpening, Bytes, Option<RestoredRecordOpening>) {
         let plain = log.prepare_plain(at, WriterEpoch(1), record, false, false).unwrap();
         let address = FrameCoordinates::default().address(at).unwrap();
-        let encode = |digest, restore| Ok(rtdb_history::frame_header::FrameHeader::Continuing(
-            rtdb_history::frame_header::ContinuingHeader {
+        let encode = |digest, restore| Ok(rtdb_frame_evidence::frame_header::FrameHeader::Continuing(
+            rtdb_frame_evidence::frame_header::ContinuingHeader {
                 segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(),
-                time: rtdb_history::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
-                digest, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore)),
+                time: rtdb_frame_evidence::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
+                digest, commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restore)),
             },
         ));
         let protection = log.protection().unwrap();
@@ -411,7 +411,7 @@ mod tests {
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),
         });
-        let rtdb_history::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
+        let rtdb_frame_evidence::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
         next.segment = genesis.id();
         let commit = opening.commitment().unwrap();
         let commits = vec![commit];
@@ -487,7 +487,7 @@ mod tests {
             chain: [chain; 32], at_us: 1, clock_bounds: ClockBounds::EXACT, nonce: ZERO_NONCE,
             signature: IdentitySignature::new(vec![vec![1]], 0x0403, vec![1]).unwrap(),
         };
-        let found = rtdb_history::frame_header::SplitHistory { segment: SegmentId(7), one: vote(1, 0xa), other: vote(2, 0xb) };
+        let found = rtdb_frame_evidence::frame_header::SplitHistory { segment: SegmentId(7), one: vote(1, 0xa), other: vote(2, 0xb) };
         protection.split_history(Lsn(9), &found).await;
         protection.split_history(Lsn(12), &found).await;
 

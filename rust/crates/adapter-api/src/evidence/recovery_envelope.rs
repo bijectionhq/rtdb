@@ -12,11 +12,7 @@ mod recovery_envelope_step;
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_history::{
-    certificate::{EvidenceVerifier, Invalid},
-    frame_header::LOCAL_CELL,
-    writer_evidence::admit_segment,
-};
+use rtdb_frame_evidence::{certificate::{EvidenceVerifier, Invalid}, frame_header::LOCAL_CELL, writer_evidence::admit_segment};
 use rtdb_recovery_proof::{cell::{CellCertificate, DatabaseCut}, verified::{VerifiedCellCut, verify_cell_cut}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;

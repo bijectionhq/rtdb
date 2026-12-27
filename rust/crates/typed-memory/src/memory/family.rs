@@ -1549,10 +1549,10 @@ mod tests {
         assert!(directory.fork(&branch, cut.position, next_copy(), ForkShare::Branch(None)).is_ok());
     }
 
-    fn genesis_claim(key: [u8; 32]) -> rtdb_history::fence_evidence::ForkClaim {
-        rtdb_history::fence_evidence::ForkClaim {
+    fn genesis_claim(key: [u8; 32]) -> rtdb_frame_evidence::fence_evidence::ForkClaim {
+        rtdb_frame_evidence::fence_evidence::ForkClaim {
             key, feed_key: Some([9; 32]),
-            source: rtdb_history::fence_evidence::ForkSource {
+            source: rtdb_frame_evidence::fence_evidence::ForkSource {
                 parent: [1; 16], filtered: false,
                 cut: rtdb_value::coord::TerminalCut { position: 0, time_micros: None },
             },
@@ -1586,7 +1586,7 @@ mod tests {
         wrong = claim;
         wrong.source.cut = rtdb_value::coord::TerminalCut { position: 1, time_micros: Some(0) };
         assert!(opened.fork_closure(child, Some(wrong)).is_none());
-        assert!(opened.fork_closure(child, Some(rtdb_history::fence_evidence::ForkClaim { feed_key: None, ..claim })).is_none());
+        assert!(opened.fork_closure(child, Some(rtdb_frame_evidence::fence_evidence::ForkClaim { feed_key: None, ..claim })).is_none());
         let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
         let mut missing = image.clone();
         let (_, (_, _, Some((_, _, _, target)))) = &mut missing.1[0] else { panic!("missing retirement") };

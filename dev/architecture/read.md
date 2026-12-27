@@ -99,7 +99,7 @@ A caller supplies value representability and checks issuance and disclosure afte
 ## Admission of strict scans
 
 [ReplyVerifier::strict_scan](../../rust/crates/adapter-api/src/evidence/certificate.rs) opens the signed pool selection and verifies the writer and cursor cut for one physical page.
-[ScanRequest::admit_page](../../rust/crates/history/src/certificate.rs) checks the frame, original request, incarnation and coverage before issuing an immutable continuation at the next cell.
+[ScanRequest::admit_page](../../rust/crates/frame-evidence/src/certificate.rs) checks the frame, original request, incarnation and coverage before issuing an immutable continuation at the next cell.
 A consumer holds that value with the opaque transport cursor for the lifetime of the read.
 It checks the returned rows against its own projection and disclosure rules before publishing the next hold.
 

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records.",
   "caller_sources": [
-    "rust/crates/history/src/historical_cut.rs",
+    "rust/crates/frame-evidence/src/historical_cut.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
@@ -15,19 +15,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::historical_cut_step::frame_in_scope": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::stands_in_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::scope_binds": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::cut_is_formed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::genesis_stands": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::record_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::begins_past": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::loss_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::reads_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::is_birth_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::birth_is_placed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::names_other_parent": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-    "proof::historical_cut_step::point_is_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::frame_in_scope": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::stands_in_batch": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::scope_binds": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::cut_is_formed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::genesis_stands": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::record_restores": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::begins_past": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::loss_restores": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::reads_cut": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::is_birth_batch": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::birth_is_placed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::names_other_parent": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+    "proof::historical_cut_step::point_is_cut": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
     "proof::encounters_w29_step::is_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
     "proof::encounters_w29_step::reaches_pole": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
     "proof::encounters_w29_step::spans_world": "rust/crates/geometry/src/encounters/encounters_w29_step.rs",
@@ -58,14 +58,14 @@
       "defect": "Opens a frame of another database under the same Cell.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    same_cell && same_database\n",
           "replace": "    same_cell\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "frame_in_scope",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "Takes a frame that stands past the end of its batch.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "at - previous_end - 1 == index && at <= end\n",
           "replace": "at - previous_end - 1 == index\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "stands_in_batch",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Binds a cut to a scope without a pool.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    same_database && !unnamed && !no_cell && !no_pool\n",
           "replace": "    same_database && !unnamed && !no_cell\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "scope_binds",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Lets an empty cut state a time.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    if version == 0 { !timed } else { !genesis }\n}\n\n/// Whether a segment",
           "replace": "    if version == 0 { true } else { !genesis }\n}\n\n/// Whether a segment"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "cut_is_formed",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Takes a genesis under the chain of another segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    !unnamed && own_chain\n",
           "replace": "    !unnamed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "genesis_stands",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Restores from a record past the point that is restored.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    at <= through && same_digest && !empty_digest\n",
           "replace": "    same_digest && !empty_digest\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "record_restores",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Counts a segment that begins right after the restored point as past it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    before_first > through\n",
           "replace": "    before_first >= through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "begins_past",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Takes a birth past the restored point as evidence of a loss.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "birth_position != 0 && birth_position <= through\n",
           "replace": "birth_position != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "loss_restores",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Lets the head assert another time than the frame states.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "        (Some(time), Some(asserted)) => time == asserted,\n",
           "replace": "        (Some(_), Some(_)) => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "reads_cut",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Takes a first batch with more than the birth record.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    begins && end == first\n",
           "replace": "    begins\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "is_birth_batch",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Takes an import in a segment that no database was created with.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "{ created && placed_import }",
           "replace": "{ placed_import }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "birth_is_placed",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Lets a database be its own parent.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "    child_is_own && !unnamed_parent && !parent_is_own && !source_is_own\n",
           "replace": "    child_is_own && !unnamed_parent && !source_is_own\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "names_other_parent",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Takes a point without a time for a cut that states the least one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "find": "=> time == asserted && time != i64::MIN,",
           "replace": "=> time == asserted,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
           "function": "point_is_cut",
           "category": "postcondition not satisfied"
         }

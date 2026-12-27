@@ -564,7 +564,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
 fn a_trust_batch_opens_its_exact_singleton_bytes_as_an_untimed_observation() -> Result<()> {
     use rtdb_fold_persisted::history::TrustRevocations;
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_history::{Entry, frame_header::ContinuingTime};
+    use {rtdb_history::Entry, rtdb_frame_evidence::frame_header::ContinuingTime};
     use rtdb_value::{schema::Schema};
     use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
@@ -1876,7 +1876,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
-            coordinates: rtdb_history::frame_header::FrameCoordinates::default(),
+            coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::default(),
         })
     };
 

@@ -287,7 +287,7 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
 async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     use crate::{scoped_head::RecordedCut, segment_log::commitment::StoredFrame};
     use logkeeper_contract::{Birth, Lsn, Record};
-    use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = cell_named("cell");

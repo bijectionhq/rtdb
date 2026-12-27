@@ -18,6 +18,7 @@ parking_lot.workspace = true
 rtdb-client-api.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
+rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true
 rtdb-typed.workspace = true

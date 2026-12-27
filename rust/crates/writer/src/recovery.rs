@@ -9,7 +9,7 @@ use rtdb_log::{
     segment_continuity::SegmentContinuation,
 };
 use rtdb_reclaim_ledger::collection::{CollectionRecords, SegmentExtent};
-use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
+use rtdb_frame_evidence::writer_evidence::{BatchEnd, VerifiedSeal, admits_replay};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use rtdb_effects::plan::{drive, lent};
 use std::convert::Infallible;

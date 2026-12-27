@@ -13,7 +13,7 @@ use logkeeper_contract::{ClockBounds, Lsn, SegmentHeader, SegmentId};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound, local::LocalHeader};
-use crate::lineage::Birth;
+use rtdb_history::lineage::Birth;
 
 #[cfg(verus_keep_ghost)]
 use super::{commitment::{named, recorded}, coordinates::has_own_number, decision_kind::DecisionKind, local::LocalPlace};

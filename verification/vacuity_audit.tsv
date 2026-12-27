@@ -7,7 +7,7 @@ control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	accep
 control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	accepted	RootSearch::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/fold-persisted/src/history/value_line.rs	accepted	ValueLine::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/fold-persisted/src/live/install.rs	accepted	ByTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
-control	rust/crates/history/src/writer_evidence/path.rs	accepted	VerifiedSeal::seal		It lends the only value of that type that it holds, so no body here has another one to lend.
+control	rust/crates/frame-evidence/src/writer_evidence/path.rs	accepted	VerifiedSeal::seal		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/index/src/kept_total/coverage.rs	accepted	SumColumn::name		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/log-release/src/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/maintenance/src/merge/dealt.rs	accepted	Dealt::none		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.

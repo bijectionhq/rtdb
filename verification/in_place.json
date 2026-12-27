@@ -55069,6 +55069,886 @@
         }
       }
     },
+    "rust/crates/frame-evidence": {
+      "required": {
+        "rtdb_frame_evidence::audit::bound_step::anchor_for_database": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::anchor_holds": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::canonical_f32_bits": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::canonical_f64_bits": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::catalog_path_links_ok": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::frame_shows": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::proof_starts_at": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::proves_every_row": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::bound_step::row_matches_slot": "rust/crates/frame-evidence/src/audit/bound_step.rs",
+        "rtdb_frame_evidence::audit::placed::contains_at": "rust/crates/frame-evidence/src/audit/placed.rs",
+        "rtdb_frame_evidence::audit::placed::placed_step::has_room": "rust/crates/frame-evidence/src/audit/placed_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::anomaly_kind": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::embedded_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::first_batch": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::frame_route": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::plain_read": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::predecessor_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::same_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::wire_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::embedded_cut": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::hold_stands": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::holds_a_cell": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::is_of_one_table": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::is_within": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::same_end": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::scan_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::shows_version": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::page_continues": "rust/crates/frame-evidence/src/certificate.rs",
+        "rtdb_frame_evidence::chain_page::ChainPage::finish": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ChainPage::open": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ChainPage::read": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ChainPage::take": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ChainPage::unanchored": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_step::counters_after": "rust/crates/frame-evidence/src/decision_log_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_step::movement": "rust/crates/frame-evidence/src/decision_log_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_step::next_ordinal": "rust/crates/frame-evidence/src/decision_log_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_w35_step::is_claimable": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_w35_step::positions_to": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_w35_step::sequence_after": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+        "rtdb_frame_evidence::decision_log::decision_log_w35_step::shows_tip": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::names_fork": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::frame_header::commitment::birth_matches_database": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::certified_segment_fits": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::commit_proof_sizes_ok": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::commits_through_position": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::decision": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::holds_exact_position": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::is_create_segment": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::names_decision": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::of_decision": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::owner_frame_witness_valid": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::record_opening_matches": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::segment_identity_matches": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::commitment::segment_starts_with": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameAddress::birth": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::address": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::aligned_at": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::check_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::earlier_cut": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::own_lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::require_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::version": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::decision_kind::DecisionKind::stands_at": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
+        "rtdb_frame_evidence::frame_header::extension_unsupported": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_only_commitment": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_tail": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::address": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::birth": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::extension_bytes": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::idle_witness": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::is_genesis": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::requires_extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::segment": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::witnesses_version": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::asked_stands": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::digest_follows": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::is_append": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::is_asked": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::is_older": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::is_own": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::is_whole": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::rounds_step::memberships_named": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Listed::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Listed::into_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Listed::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Listed::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Rounds::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Rounds::into_parts": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Rounds::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Rounds::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Text::commit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Text::into_bytes": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Text::new": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::Text::restore": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::counted_exact": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::limit": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::put_count": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::put_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::take_count": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle::stored::take_items": "rust/crates/frame-evidence/src/frame_header/idle/stored.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::crossing": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_append": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_fresh": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_named": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_needed": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_unasked": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::is_whole": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::joined_both_ways": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::lower_bound": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::same": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::signed_bounds": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::strictly_ascending_segment": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::two_histories": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::vote_count_valid": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::layout::Sheet::is_admitted": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::Sheet::write": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::front_binds": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::is_extension": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::is_plain": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::one_sheet": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::places_bind": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::read": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::read_body": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::read_front": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::read_places": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::read_sheet": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::layout::without_a_front": "rust/crates/frame-evidence/src/frame_header/layout.rs",
+        "rtdb_frame_evidence::frame_header::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::digest": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::encode": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::ordinal": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::place": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::segment": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalHeader::witnesses_version": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalPlace::admits": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalPlace::of_tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::LocalPlace::tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::distance": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::local::read": "rust/crates/frame-evidence/src/frame_header/local.rs",
+        "rtdb_frame_evidence::frame_header::malformed": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::misaligned": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::placement::open_receipt": "rust/crates/frame-evidence/src/frame_header/placement.rs",
+        "rtdb_frame_evidence::frame_header::placement::origin": "rust/crates/frame-evidence/src/frame_header/placement.rs",
+        "rtdb_frame_evidence::frame_header::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::backlink": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::link": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::predecessor": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::read": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::same": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::timestamp": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::valid": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::write": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+        "rtdb_frame_evidence::frame_header::restored_opening_step::has_opening": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+        "rtdb_frame_evidence::frame_header::restored_opening_step::opened": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+        "rtdb_frame_evidence::frame_header::restored_opening_step::opening_bytes": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+        "rtdb_frame_evidence::frame_header::restored_opening_step::opening_len": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+        "rtdb_frame_evidence::frame_header::restored_opening_step::salt_of": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+        "rtdb_frame_evidence::frame_header::unaligned_cut": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::unheld_version": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::unmapped_version": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::unsupported_stream": "rust/crates/frame-evidence/src/frame_header.rs",
+        "rtdb_frame_evidence::frame_header::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+        "rtdb_frame_evidence::frame_header::version_line::earlier_cut": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+        "rtdb_frame_evidence::frame_header::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+        "rtdb_frame_evidence::frame_header::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::begins_past": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::birth_is_placed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::cut_is_formed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::frame_in_scope": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::genesis_stands": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::is_birth_batch": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::loss_restores": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::names_other_parent": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::point_is_cut": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::reads_cut": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::record_restores": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::scope_binds": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_step::stands_in_batch": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::created_is_placed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::genesis_is_bound": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::leaves_parent": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::marker_is_formed": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::position_is_asked": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::restore_is_asked": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::stands_alone": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::version_is_asked": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+        "rtdb_frame_evidence::retained_step::above_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::binds_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::covering_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::floor_expired": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::unborn::unborn_step::is_whole": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+        "rtdb_frame_evidence::unborn::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+        "rtdb_frame_evidence::unborn::unborn_step::length_of": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+        "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::certifies": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::check": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::commit::shown": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+        "rtdb_frame_evidence::writer_evidence::path::BatchEnd::covers_image": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::BatchEnd::reaches": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::checked": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::committed": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::end": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::equivocates_with": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::holds": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::opens_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::seal": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::writer_evidence::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs"
+      },
+      "areas_only": [
+        "rust/crates/frame-evidence/src/frame_header/opening.rs",
+        "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
+        "rust/crates/frame-evidence/src/frame_header/wire.rs"
+      ],
+      "in_part": [
+        "rust/crates/frame-evidence/src/certificate.rs",
+        "rust/crates/frame-evidence/src/frame_header.rs",
+        "rust/crates/frame-evidence/src/writer_evidence/path.rs"
+      ],
+      "controls": {
+        "a-cut-past-the-range-is-a-malformed-header": {
+          "function": "rtdb_frame_evidence::frame_header::unaligned_cut",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "VERSION_UNMAPPED, \"The predecessor cut",
+          "replace": "FRAME_HEADER, \"The predecessor cut"
+        },
+        "a-first-marker-names-an-earlier-one": {
+          "function": "rtdb_frame_evidence::frame_header::restored::RestoredControlFields::predecessor",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
+          "replace": "match self.previous_marker { Some(p) => Some(p.0), None => Some(0) }"
+        },
+        "a-frame-without-a-decision-shows-one": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::attests",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "        None => None,\n        Some(_)",
+          "replace": "        None => Some(Standing::SignedOnly),\n        Some(_)"
+        },
+        "a-malformed-header-is-an-unmapped-version": {
+          "function": "rtdb_frame_evidence::frame_header::malformed",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "FRAME_HEADER, \"Invalid committed",
+          "replace": "VERSION_UNMAPPED, \"Invalid committed"
+        },
+        "a-misaligned-record-is-a-malformed-header": {
+          "function": "rtdb_frame_evidence::frame_header::misaligned",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "STREAM_MISALIGNED, format!(",
+          "replace": "FRAME_HEADER, format!("
+        },
+        "a-reply-at-no-batch-is-taken": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::at_cut",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "databases && stated.version > 0 && signed",
+          "replace": "databases && signed"
+        },
+        "a-version-of-no-record-is-a-malformed-header": {
+          "function": "rtdb_frame_evidence::frame_header::unheld_version",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "VERSION_UNMAPPED, \"A version names",
+          "replace": "FRAME_HEADER, \"A version names"
+        },
+        "a-version-past-the-range-is-a-malformed-header": {
+          "function": "rtdb_frame_evidence::frame_header::unmapped_version",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "VERSION_UNMAPPED, \"A log position",
+          "replace": "FRAME_HEADER, \"A log position"
+        },
+        "a_page_leaves_the_asked_window": {
+          "function": "rtdb_frame_evidence::certificate::page_continues",
+          "file": "rust/crates/frame-evidence/src/certificate.rs",
+          "find": " && requested.covers(&window)\n",
+          "replace": "\n"
+        },
+        "a_seal_ends_before_its_batch": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::end",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.last, chain",
+          "replace": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.previous_last, chain"
+        },
+        "a_seal_holds_what_it_does_not": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::holds",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        self.seal.holds(at)",
+          "replace": "        !self.seal.holds(at)"
+        },
+        "a_seal_names_another_segment": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::segment_id",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        self.segment\n",
+          "replace": "        SegmentId(0)\n"
+        },
+        "an-extension-is-a-malformed-header": {
+          "function": "rtdb_frame_evidence::frame_header::extension_unsupported",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "FRAME_EXTENSION_UNSUPPORTED, \"The frame requires",
+          "replace": "FRAME_HEADER, \"The frame requires"
+        },
+        "another_stream_is_an_invalid_birth": {
+          "function": "rtdb_frame_evidence::frame_header::unsupported_stream",
+          "file": "rust/crates/frame-evidence/src/frame_header.rs",
+          "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_BIRTH, format!("
+        },
+        "bytes_at_another_place_are_found": {
+          "function": "rtdb_frame_evidence::audit::placed::contains_at",
+          "file": "rust/crates/frame-evidence/src/audit/placed.rs",
+          "find": "haystack[start + at] != needle[at]",
+          "replace": "haystack[at] != needle[at]"
+        },
+        "decision_kind_a_submit_stands_behind_another": {
+          "function": "rtdb_frame_evidence::frame_header::decision_kind::DecisionKind::stands_at",
+          "file": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
+          "find": "            Self::Submit => ordinal == 0,\n            Self::Register => true,",
+          "replace": "            Self::Submit => true,\n            Self::Register => true,",
+          "defect": "A submit that made no version passes for one behind the decision that made it."
+        },
+        "half_a_commitment_is_found": {
+          "function": "rtdb_frame_evidence::audit::placed::contains_at",
+          "file": "rust/crates/frame-evidence/src/audit/placed.rs",
+          "find": "    while at < needle.len() {",
+          "replace": "    while at < needle.len() / 2 {"
+        },
+        "local_header_a_register_is_evidence_of_a_version": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalHeader::witnesses_version",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "matches!(kind, DecisionKind::Submit)",
+          "replace": "matches!(kind, DecisionKind::Submit | DecisionKind::Register)",
+          "defect": "A register, which changed no row, passes for evidence that its version was committed."
+        },
+        "retained_ancestry_policy__covering_floor_keeps_the_floor_of_an_expired_incarnation": {
+          "function": "rtdb_frame_evidence::retained_step::covering_floor",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { own } else { floor }",
+          "replace": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { floor } else { floor }"
+        },
+        "retained_ancestry_policy__floor_expired_expires_a_floor_with_a_linked_child": {
+          "function": "rtdb_frame_evidence::retained_step::floor_expired",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "targets == 0 && cap < own",
+          "replace": "cap < own"
+        },
+        "retained_evidence_ancestry_policy__above_floor_restores_below_the_floor": {
+          "function": "rtdb_frame_evidence::retained_step::above_floor",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "{\n    marker_version >= floor\n}",
+          "replace": "{\n    marker_version <= floor\n}"
+        },
+        "retained_evidence_ancestry_policy__binds_birth_admits_a_marker_at_the_birth": {
+          "function": "rtdb_frame_evidence::retained_step::binds_birth",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "position > birth_position",
+          "replace": "position >= birth_position"
+        },
+        "retained_evidence_ancestry_policy__keeps_floor_same_position_of_another_cut": {
+          "function": "rtdb_frame_evidence::retained_step::keeps_floor",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "{\n    position > sampled || (position == sampled && same_cut)\n}",
+          "replace": "{\n    position >= sampled || (position == sampled && same_cut)\n}"
+        },
+        "retained_evidence_ancestry_policy__marker_observed_marker_beyond_the_cut_of_a_parked_head": {
+          "function": "rtdb_frame_evidence::retained_step::marker_observed",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "{\n    marker <= recorded || in_awake_segment\n}",
+          "replace": "{\n    marker >= recorded || in_awake_segment\n}"
+        },
+        "retained_evidence_ancestry_policy__tip_agrees_named_digest_may_differ": {
+          "function": "rtdb_frame_evidence::retained_step::tip_agrees",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "(!digest_named || same_digest)",
+          "replace": "(digest_named || same_digest)"
+        },
+        "retained_evidence_ancestry_policy__versions_follow_birth_previous_at_the_birth": {
+          "function": "rtdb_frame_evidence::retained_step::versions_follow_birth",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "previous > birth",
+          "replace": "previous >= birth"
+        },
+        "w12_chain_page_finish_allows_empty_more": {
+          "function": "rtdb_frame_evidence::chain_page::ChainPage::finish",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "                if entries.is_empty() || marker != boundary.marker() { return None; }",
+          "replace": "                if marker != boundary.marker() { return None; }",
+          "defect": "ChainPage::finish issues a More continuation with empty entries."
+        },
+        "w22_c08_restored_opening_has_opening": {
+          "function": "rtdb_frame_evidence::frame_header::restored_opening_step::has_opening",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+          "find": "    bytes.len() >= 33 && bytes[0] == version\n}\n\n/// The salt behind",
+          "replace": "    bytes.len() >= 33\n}\n\n/// The salt behind",
+          "defect": "Opens the bytes of any version."
+        },
+        "w22_c08_restored_opening_opened": {
+          "function": "rtdb_frame_evidence::frame_header::restored_opening_step::opened",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+          "find": "    if !has_opening(bytes, version) { return None; }\n",
+          "replace": "    if !has_opening(bytes, version) || bytes.len() >= 33 { return None; }\n",
+          "defect": "Refuses an opening with nothing wrong."
+        },
+        "w22_c08_restored_opening_opening_bytes": {
+          "function": "rtdb_frame_evidence::frame_header::restored_opening_step::opening_bytes",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+          "find": "    bytes.extend_from_slice(fields);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(bytes@ =~= written(version, salt@, fields@)); }\n    bytes\n",
+          "replace": "    bytes\n",
+          "defect": "Writes an opening without its fields."
+        },
+        "w22_c08_restored_opening_opening_len": {
+          "function": "rtdb_frame_evidence::frame_header::restored_opening_step::opening_len",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+          "find": "{ fields + 33 } else { usize::MAX }\n}",
+          "replace": "{ fields + 32 } else { usize::MAX }\n}",
+          "defect": "Leaves the version byte out of the length."
+        },
+        "w22_c08_restored_opening_salt_of": {
+          "function": "rtdb_frame_evidence::frame_header::restored_opening_step::salt_of",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored_opening_step.rs",
+          "find": "        head[25], head[26], head[27], head[28], head[29], head[30], head[31], head[32],\n    ];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(salt@ =~= head@.subrange(1, 33)); }\n",
+          "replace": "        head[25], head[26], head[27], head[28], head[29], head[30], head[31], head[0],\n    ];\n",
+          "defect": "Reads the salt from the version byte on."
+        },
+        "w26_c16_certificate_anomaly_kind": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::anomaly_kind",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    else if replication { AnomalyKind::Replication }\n",
+          "replace": "    else if replication { AnomalyKind::Invalid }\n"
+        },
+        "w26_c16_certificate_embedded_allowed": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::embedded_allowed",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    plain_read(owner, scan)\n",
+          "replace": "    plain_read(false, scan)\n"
+        },
+        "w26_c16_certificate_first_batch": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::first_batch",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base && previous == predecessor\n",
+          "replace": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base\n"
+        },
+        "w26_c16_certificate_frame_route": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::frame_route",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "        Route::Downgrade\n",
+          "replace": "        Route::Frame\n"
+        },
+        "w26_c16_certificate_plain_read": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::plain_read",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    !(owner || scan)\n",
+          "replace": "    !owner\n"
+        },
+        "w26_c16_certificate_predecessor_allowed": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::predecessor_allowed",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    !created || empty\n",
+          "replace": "    !created && empty\n"
+        },
+        "w26_c16_certificate_same_segment": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::same_segment",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "    actual == expected\n",
+          "replace": "    actual != expected\n"
+        },
+        "w26_c16_certificate_wire_segment": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::wire_segment",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        },
+        "w27_c02_rounds_asked_stands": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::asked_stands",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    is_own(segment, own) && is_asked(Some(zero))",
+          "replace": "    is_own(segment, own)"
+        },
+        "w27_c02_rounds_digest_follows": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::digest_follows",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "        None | Some(Ordering::Less) => true,\n        Some(Ordering::Equal | Ordering::Greater) => false,",
+          "replace": "        None | Some(Ordering::Less | Ordering::Equal) => true,\n        Some(Ordering::Greater) => false,"
+        },
+        "w27_c02_rounds_is_append": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::is_append",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    !is_asked(zero)",
+          "replace": "    is_asked(zero) || !is_asked(zero)"
+        },
+        "w27_c02_rounds_is_asked": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::is_asked",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "Some(zero) => !zero, None => false",
+          "replace": "Some(_) => true, None => false"
+        },
+        "w27_c02_rounds_is_older": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::is_older",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    !is_own(segment, own)",
+          "replace": "    is_own(segment, own)"
+        },
+        "w27_c02_rounds_is_own": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::is_own",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    segment == own\n",
+          "replace": "    true\n"
+        },
+        "w27_c02_rounds_is_whole": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::is_whole",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    same_headers && !unused_certificate\n",
+          "replace": "    same_headers\n"
+        },
+        "w27_c02_rounds_memberships_named": {
+          "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::memberships_named",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle/rounds_step.rs",
+          "find": "    is_own(asked, own) && same_headers",
+          "replace": "    is_own(asked, own)"
+        },
+        "w28_c13_placed_has_room": {
+          "function": "rtdb_frame_evidence::audit::placed::placed_step::has_room",
+          "file": "rust/crates/frame-evidence/src/audit/placed_step.rs",
+          "find": "    start <= held && part <= held - start\n",
+          "replace": "    start <= held && part <= held\n",
+          "defect": "Lets a part reach past the end."
+        },
+        "w29_c06_fence_claim_answers": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::claim_answers",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        },
+        "w29_c06_fence_names_fork": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::names_fork",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "    !same && !no_parent && !no_child\n}",
+          "replace": "    !same && !no_parent\n}"
+        },
+        "w29_c06_fence_order_stands": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::order_stands",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "    !no_cell && !no_pool && fork && own_digests\n}",
+          "replace": "    !no_cell && !no_pool && fork\n}"
+        },
+        "w29_c06_fence_resolves": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::resolves",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "    exact && fork\n}",
+          "replace": "    exact\n}"
+        },
+        "w29_c07_cut_begins_past": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::begins_past",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    before_first > through\n",
+          "replace": "    before_first >= through\n"
+        },
+        "w29_c07_cut_birth_is_placed": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::birth_is_placed",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "{ created && placed_import }",
+          "replace": "{ placed_import }"
+        },
+        "w29_c07_cut_cut_is_formed": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::cut_is_formed",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    if version == 0 { !timed } else { !genesis }\n}\n\n/// Whether a segment",
+          "replace": "    if version == 0 { true } else { !genesis }\n}\n\n/// Whether a segment"
+        },
+        "w29_c07_cut_frame_in_scope": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::frame_in_scope",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    same_cell && same_database\n",
+          "replace": "    same_cell\n"
+        },
+        "w29_c07_cut_genesis_stands": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::genesis_stands",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    !unnamed && own_chain\n",
+          "replace": "    !unnamed\n"
+        },
+        "w29_c07_cut_is_birth_batch": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::is_birth_batch",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    begins && end == first\n",
+          "replace": "    begins\n"
+        },
+        "w29_c07_cut_loss_restores": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::loss_restores",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "birth_position != 0 && birth_position <= through\n",
+          "replace": "birth_position != 0\n"
+        },
+        "w29_c07_cut_names_other_parent": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::names_other_parent",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    child_is_own && !unnamed_parent && !parent_is_own && !source_is_own\n",
+          "replace": "    child_is_own && !unnamed_parent && !source_is_own\n"
+        },
+        "w29_c07_cut_point_is_cut": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::point_is_cut",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "=> time == asserted && time != i64::MIN,",
+          "replace": "=> time == asserted,"
+        },
+        "w29_c07_cut_reads_cut": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::reads_cut",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "        (Some(time), Some(asserted)) => time == asserted,\n",
+          "replace": "        (Some(_), Some(_)) => true,\n"
+        },
+        "w29_c07_cut_record_restores": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::record_restores",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    at <= through && same_digest && !empty_digest\n",
+          "replace": "    same_digest && !empty_digest\n"
+        },
+        "w29_c07_cut_scope_binds": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::scope_binds",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "    same_database && !unnamed && !no_cell && !no_pool\n",
+          "replace": "    same_database && !unnamed && !no_cell\n"
+        },
+        "w29_c07_cut_stands_in_batch": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_step::stands_in_batch",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
+          "find": "at - previous_end - 1 == index && at <= end\n",
+          "replace": "at - previous_end - 1 == index\n"
+        },
+        "w29_c11_budget": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::budget",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most - used) } else { None }\n}\n",
+          "replace": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most) } else { None }\n}\n"
+        },
+        "w29_c11_graded": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::graded",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => if votes { None } else { Some(signed) },\n    }\n}\n",
+          "replace": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => Some(signed),\n    }\n}\n"
+        },
+        "w29_c11_links_fit": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => links <= room,\n        None => false,\n    }\n}\n",
+          "replace": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => room <= links,\n        None => false,\n    }\n}\n"
+        },
+        "w29_c11_requirement": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::requirement",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { keepers } else { standard }\n}\n",
+          "replace": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { standard } else { keepers }\n}\n"
+        },
+        "w29_c11_successor_form": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis || no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n",
+          "replace": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis && no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n"
+        },
+        "w29_c11_writer_refusal": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { writer } else { refused }\n}\n",
+          "replace": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { refused } else { writer }\n}\n"
+        },
+        "w32_c03_decision_log_counters_after": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::counters_after",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "Some((sequence + 1, behind))",
+          "replace": "Some((sequence, behind))",
+          "defect": "Gives two decisions one place in the log."
+        },
+        "w32_c03_decision_log_movement": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::movement",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "        Movement::Stays\n    } else {",
+          "replace": "        Movement::Forward\n    } else {",
+          "defect": "Takes a decision that leaves the version as it was for one that makes a new one."
+        },
+        "w32_c03_decision_log_next_ordinal": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_step::next_ordinal",
+          "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
+          "find": "Movement::Forward => Some(0),",
+          "replace": "Movement::Forward => Some(ordinal),",
+          "defect": "Goes on with the count of the version before."
+        },
+        "w32_c08_certificate_embedded_cut": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::embedded_cut",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held != asked {",
+          "replace": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held > asked {",
+          "defect": "The cut of another version stands."
+        },
+        "w32_c08_certificate_hold_stands": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::hold_stands",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    same_request && held == current && same_token\n",
+          "replace": "    same_request && held <= current && same_token\n",
+          "defect": "A hold of an earlier incarnation still stands."
+        },
+        "w32_c08_certificate_holds_a_cell": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::holds_a_cell",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    (start as u128) < end\n",
+          "replace": "    (start as u128) <= end\n",
+          "defect": "An empty window counts as holding a cell."
+        },
+        "w32_c08_certificate_is_of_one_table": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::is_of_one_table",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    tables == 1\n",
+          "replace": "    tables >= 1\n",
+          "defect": "A page of several tables counts as one of a single table."
+        },
+        "w32_c08_certificate_is_within": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::is_within",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    after <= through\n",
+          "replace": "    after < through\n",
+          "defect": "A cursor at the very end of the shown prefix is refused."
+        },
+        "w32_c08_certificate_page_turn": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "(_, None) => if complete { Turn::Last } else { Turn::Refused },",
+          "replace": "(_, None) => if complete { Turn::Last } else { Turn::Last },",
+          "defect": "A page that stops early without a token ends the scan."
+        },
+        "w32_c08_certificate_same_end": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::same_end",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => false,",
+          "replace": "(Some(_), None) | (None, Some(_)) => true,",
+          "defect": "A window without an end counts as ending where a bounded one does."
+        },
+        "w32_c08_certificate_scan_start": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::scan_start",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "if after && bound { Some(start) }",
+          "replace": "if bound { Some(start) }",
+          "defect": "A held boundary restarts a scan that does not resume it."
+        },
+        "w32_c08_certificate_shows_version": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::shows_version",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "    same_database && held == asked && witnesses\n",
+          "replace": "    same_database && held == asked\n",
+          "defect": "A stationary decision counts as the commit of its version."
+        },
+        "w35_c07_decision_log_is_claimable": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_w35_step::is_claimable",
+          "file": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+          "find": "    at > base && same_segment && decides\n",
+          "replace": "    at > base && same_segment\n"
+        },
+        "w35_c07_decision_log_positions_to": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_w35_step::positions_to",
+          "file": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+          "find": "{ Some(last - base) } else { None }\n}",
+          "replace": "{ Some(last - base) } else { Some(0) }\n}"
+        },
+        "w35_c07_decision_log_sequence_after": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_w35_step::sequence_after",
+          "file": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+          "find": "{ Some(sequence + more) } else",
+          "replace": "{ Some(sequence) } else"
+        },
+        "w35_c07_decision_log_shows_tip": {
+          "function": "rtdb_frame_evidence::decision_log::decision_log_w35_step::shows_tip",
+          "file": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+          "find": "=> same_commitment && reached == claimed,",
+          "replace": "=> reached == claimed,"
+        },
+        "w35_c08_receipt_created_is_placed": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::created_is_placed",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    created && writer_epoch != 0 && at_origin\n",
+          "replace": "    created && at_origin\n"
+        },
+        "w35_c08_receipt_genesis_is_bound": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::genesis_is_bound",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    alone && same_database && !unnamed\n",
+          "replace": "    alone && !unnamed\n"
+        },
+        "w35_c08_receipt_leaves_parent": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::leaves_parent",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "        Some(own) => own,\n",
+          "replace": "        Some(_) => false,\n"
+        },
+        "w35_c08_receipt_marker_is_formed": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::marker_is_formed",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    !restore || (untimed && home)\n",
+          "replace": "    !restore || untimed\n"
+        },
+        "w35_c08_receipt_position_is_asked": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::position_is_asked",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    at == asked\n",
+          "replace": "    at >= asked\n"
+        },
+        "w35_c08_receipt_restore_is_asked": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::restore_is_asked",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    restore && alone && at == asked\n",
+          "replace": "    restore && at == asked\n"
+        },
+        "w35_c08_receipt_stands_alone": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::stands_alone",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    birth_batch && index == 0\n",
+          "replace": "    birth_batch\n"
+        },
+        "w35_c08_receipt_version_is_asked": {
+          "function": "rtdb_frame_evidence::historical_cut::historical_cut_w35_step::version_is_asked",
+          "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
+          "find": "    asked > 0 && version == asked\n",
+          "replace": "    version == asked\n"
+        },
+        "w39_c09_unborn_is_whole": {
+          "function": "rtdb_frame_evidence::unborn::unborn_step::is_whole",
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "    left == 0\n",
+          "replace": "    true\n",
+          "defect": "Takes a receipt with bytes behind its end."
+        },
+        "w39_c09_unborn_length_bytes": {
+          "function": "rtdb_frame_evidence::unborn::unborn_step::length_bytes",
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "    [(short / 256) as u8, (short % 256) as u8]\n",
+          "replace": "    [(short % 256) as u8, (short / 256) as u8]\n",
+          "defect": "Writes the less significant byte of a length first."
+        },
+        "w39_c09_unborn_length_of": {
+          "function": "rtdb_frame_evidence::unborn::unborn_step::length_of",
+          "file": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
+          "find": "    high as usize * 256 + low as usize\n",
+          "replace": "    low as usize\n",
+          "defect": "Reads only the last byte of a length."
+        }
+      }
+    },
     "rust/crates/geometry": {
       "left_out": {
         "rust/crates/geometry/src/arcs/signs.rs": 4,
@@ -59759,17 +60639,6 @@
         "rtdb_history::archive::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
         "rtdb_history::archive::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
         "rtdb_history::archive::archive_w38_step::prefix_of": "rust/crates/history/src/archive/archive_w38_step.rs",
-        "rtdb_history::audit::bound_step::anchor_for_database": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::anchor_holds": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::canonical_f32_bits": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::canonical_f64_bits": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::catalog_path_links_ok": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::frame_shows": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::proof_starts_at": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::proves_every_row": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::bound_step::row_matches_slot": "rust/crates/history/src/audit/bound_step.rs",
-        "rtdb_history::audit::placed::contains_at": "rust/crates/history/src/audit/placed.rs",
-        "rtdb_history::audit::placed::placed_step::has_room": "rust/crates/history/src/audit/placed_step.rs",
         "rtdb_history::basis::interval::RestoreLink::below_floor": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
@@ -59786,6 +60655,7 @@
         "rtdb_history::basis::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
         "rtdb_history::basis::line_start::line_start": "rust/crates/history/src/basis/line_start.rs",
         "rtdb_history::basis::marker_bytes::append": "rust/crates/history/src/basis/marker_bytes.rs",
+        "rtdb_history::basis::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs",
         "rtdb_history::basis::marker_bytes::recover": "rust/crates/history/src/basis/marker_bytes.rs",
         "rtdb_history::basis::marker_bytes::split": "rust/crates/history/src/basis/marker_bytes.rs",
         "rtdb_history::basis::restored_at::cap_time": "rust/crates/history/src/basis/restored_at.rs",
@@ -59812,24 +60682,6 @@
         "rtdb_history::basis::time_search::LastSeen::told": "rust/crates/history/src/basis/time_search.rs",
         "rtdb_history::basis::time_span::first_surviving": "rust/crates/history/src/basis/time_span.rs",
         "rtdb_history::basis::time_span::surviving_span": "rust/crates/history/src/basis/time_span.rs",
-        "rtdb_history::certificate::certificate_step::anomaly_kind": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::embedded_allowed": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::first_batch": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::frame_route": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::plain_read": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::predecessor_allowed": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::same_segment": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_step::wire_segment": "rust/crates/history/src/certificate_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::embedded_cut": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::hold_stands": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::holds_a_cell": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::is_of_one_table": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::is_within": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::page_turn": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::same_end": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::scan_start": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::certificate_w32_step::shows_version": "rust/crates/history/src/certificate_w32_step.rs",
-        "rtdb_history::certificate::page_continues": "rust/crates/history/src/certificate.rs",
         "rtdb_history::change_positions::positions_step::block_start": "rust/crates/history/src/change_positions/positions_step.rs",
         "rtdb_history::change_positions::positions_step::levels": "rust/crates/history/src/change_positions/positions_step.rs",
         "rtdb_history::change_positions::positions_step::passed": "rust/crates/history/src/change_positions/positions_step.rs",
@@ -59840,21 +60692,8 @@
         "rtdb_history::change_positions::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",
         "rtdb_history::change_positions::prefix::prefix_step::widened": "rust/crates/history/src/change_positions/prefix_step.rs",
         "rtdb_history::change_positions::prefix::prefix_step::widens": "rust/crates/history/src/change_positions/prefix_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::budget": "rust/crates/history/src/commit_proof_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::graded": "rust/crates/history/src/commit_proof_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::links_fit": "rust/crates/history/src/commit_proof_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::requirement": "rust/crates/history/src/commit_proof_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::successor_form": "rust/crates/history/src/commit_proof_step.rs",
-        "rtdb_history::commit_proof::commit_proof_step::writer_refusal": "rust/crates/history/src/commit_proof_step.rs",
         "rtdb_history::continuation::continuation": "rust/crates/history/src/continuation.rs",
         "rtdb_history::continuation::same_opening": "rust/crates/history/src/continuation.rs",
-        "rtdb_history::decision_log::decision_log_step::counters_after": "rust/crates/history/src/decision_log_step.rs",
-        "rtdb_history::decision_log::decision_log_step::movement": "rust/crates/history/src/decision_log_step.rs",
-        "rtdb_history::decision_log::decision_log_step::next_ordinal": "rust/crates/history/src/decision_log_step.rs",
-        "rtdb_history::decision_log::decision_log_w35_step::is_claimable": "rust/crates/history/src/decision_log_w35_step.rs",
-        "rtdb_history::decision_log::decision_log_w35_step::positions_to": "rust/crates/history/src/decision_log_w35_step.rs",
-        "rtdb_history::decision_log::decision_log_w35_step::sequence_after": "rust/crates/history/src/decision_log_w35_step.rs",
-        "rtdb_history::decision_log::decision_log_w35_step::shows_tip": "rust/crates/history/src/decision_log_w35_step.rs",
         "rtdb_history::disposal::disposal_step::admits": "rust/crates/history/src/disposal_step.rs",
         "rtdb_history::disposal::disposal_step::answers_fence": "rust/crates/history/src/disposal_step.rs",
         "rtdb_history::disposal::disposal_step::covers_member": "rust/crates/history/src/disposal_step.rs",
@@ -59901,10 +60740,6 @@
         "rtdb_history::feed_coverage::feed_coverage_step::takes_turns": "rust/crates/history/src/feed_coverage_step.rs",
         "rtdb_history::feed_coverage::feed_coverage_step::tenth": "rust/crates/history/src/feed_coverage_step.rs",
         "rtdb_history::feed_coverage::feed_coverage_step::told": "rust/crates/history/src/feed_coverage_step.rs",
-        "rtdb_history::fence_evidence::fence_evidence_w29_step::claim_answers": "rust/crates/history/src/fence_evidence_w29_step.rs",
-        "rtdb_history::fence_evidence::fence_evidence_w29_step::names_fork": "rust/crates/history/src/fence_evidence_w29_step.rs",
-        "rtdb_history::fence_evidence::fence_evidence_w29_step::order_stands": "rust/crates/history/src/fence_evidence_w29_step.rs",
-        "rtdb_history::fence_evidence::fence_evidence_w29_step::resolves": "rust/crates/history/src/fence_evidence_w29_step.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::check": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::leaves_room_for": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_filter::ForkFilterEntry::new": "rust/crates/history/src/fork_filter.rs",
@@ -59927,168 +60762,6 @@
         "rtdb_history::fork_filter::fork_filter_step::summary_answer": "rust/crates/history/src/fork_filter_step.rs",
         "rtdb_history::fork_filter::nothing_is_before_the_empty_id": "rust/crates/history/src/fork_filter.rs",
         "rtdb_history::fork_scope::fork_scope_step::descriptors_align": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
-        "rtdb_history::frame_header::commitment::birth_matches_database": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::certified_segment_fits": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::commit_proof_sizes_ok": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::commits_through_position": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::decision": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::genesis_section_count_valid": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::holds_exact_position": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::is_create_segment": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::names_decision": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::nonzero_predecessor_marker": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::of_decision": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::owner_frame_witness_valid": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::record_opening_matches": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::segment_identity_matches": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::commitment::segment_starts_with": "rust/crates/history/src/frame_header/commitment.rs",
-        "rtdb_history::frame_header::coordinates::FrameAddress::birth": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::address": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::aligned_at": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::check_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::earlier_cut": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::lsn": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::own_lsn": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::require_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameCoordinates::version": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::FrameStream::ordinal": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::coordinates::streams_have_their_numbers": "rust/crates/history/src/frame_header/coordinates.rs",
-        "rtdb_history::frame_header::decision_kind::DecisionKind::stands_at": "rust/crates/history/src/frame_header/decision_kind.rs",
-        "rtdb_history::frame_header::extension_unsupported": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::idle_only_commitment": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::idle_tail": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::ContinuingHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::address": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::birth": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::coordinates": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::digest": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::extension": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::extension_bytes": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::idle_witness": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::is_genesis": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::requires_extension": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::segment": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::header::FrameHeader::witnesses_version": "rust/crates/history/src/frame_header/header.rs",
-        "rtdb_history::frame_header::idle::rounds_step::asked_stands": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::digest_follows": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::is_append": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::is_asked": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::is_older": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::is_own": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::is_whole": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::rounds_step::memberships_named": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-        "rtdb_history::frame_header::idle::stored::Listed::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Listed::into_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Listed::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Listed::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Rounds::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Rounds::into_parts": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Rounds::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Rounds::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Text::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Text::into_bytes": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Text::new": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::Text::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::counted_exact": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::limit": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::put_count": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::put_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::take_count": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle::stored::take_items": "rust/crates/history/src/frame_header/idle/stored.rs",
-        "rtdb_history::frame_header::idle_bound::crossing": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_append": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_fresh": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_named": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_needed": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_unasked": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::is_whole": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::joined_both_ways": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::lower_bound": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::same": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::signed_bounds": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::strictly_ascending_segment": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::two_histories": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::idle_bound::vote_count_valid": "rust/crates/history/src/frame_header/idle_bound.rs",
-        "rtdb_history::frame_header::layout::Sheet::is_admitted": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::Sheet::write": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::front_binds": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::is_extension": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::is_plain": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::one_sheet": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::places_bind": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::read": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::read_body": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::read_front": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::read_places": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::read_sheet": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::layout::without_a_front": "rust/crates/history/src/frame_header/layout.rs",
-        "rtdb_history::frame_header::local::LocalHeader::coordinates": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::digest": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::encode": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::ordinal": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::place": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::segment": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalHeader::witnesses_version": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalPlace::admits": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalPlace::of_tag": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::LocalPlace::tag": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::distance": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::local::read": "rust/crates/history/src/frame_header/local.rs",
-        "rtdb_history::frame_header::malformed": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::misaligned": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::placement::open_receipt": "rust/crates/history/src/frame_header/placement.rs",
-        "rtdb_history::frame_header::placement::origin": "rust/crates/history/src/frame_header/placement.rs",
-        "rtdb_history::frame_header::placement::position": "rust/crates/history/src/frame_header/placement.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::backlink": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::link": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::predecessor": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::read": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::same": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::timestamp": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::valid": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored::RestoredControlFields::write": "rust/crates/history/src/frame_header/restored.rs",
-        "rtdb_history::frame_header::restored_opening_step::has_opening": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-        "rtdb_history::frame_header::restored_opening_step::opened": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-        "rtdb_history::frame_header::restored_opening_step::opening_bytes": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-        "rtdb_history::frame_header::restored_opening_step::opening_len": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-        "rtdb_history::frame_header::restored_opening_step::salt_of": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-        "rtdb_history::frame_header::unaligned_cut": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::unheld_version": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::unmapped_version": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::unsupported_stream": "rust/crates/history/src/frame_header.rs",
-        "rtdb_history::frame_header::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
-        "rtdb_history::frame_header::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
-        "rtdb_history::frame_header::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
-        "rtdb_history::frame_header::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
-        "rtdb_history::historical_cut::historical_cut_step::begins_past": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::birth_is_placed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::cut_is_formed": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::frame_in_scope": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::genesis_stands": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::is_birth_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::loss_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::names_other_parent": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::point_is_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::reads_cut": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::record_restores": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::scope_binds": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_step::stands_in_batch": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::created_is_placed": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::genesis_is_bound": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::leaves_parent": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::marker_is_formed": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::position_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::restore_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::stands_alone": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-        "rtdb_history::historical_cut::historical_cut_w35_step::version_is_asked": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
         "rtdb_history::history_pin::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::HistoryPinState::holds": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::PinClass::from_limit": "rust/crates/history/src/history_pin.rs",
@@ -60212,18 +60885,13 @@
         "rtdb_history::lineage::birth_image::continues_by_name": "rust/crates/history/src/lineage/birth_image.rs",
         "rtdb_history::lineage::birth_image::digest_reads": "rust/crates/history/src/lineage/birth_image.rs",
         "rtdb_history::lineage::birth_image::terms_read": "rust/crates/history/src/lineage/birth_image.rs",
-        "rtdb_history::lineage::chain_page::ChainPage::finish": "rust/crates/history/src/lineage/chain_page.rs",
-        "rtdb_history::lineage::chain_page::ChainPage::open": "rust/crates/history/src/lineage/chain_page.rs",
-        "rtdb_history::lineage::chain_page::ChainPage::read": "rust/crates/history/src/lineage/chain_page.rs",
-        "rtdb_history::lineage::chain_page::ChainPage::take": "rust/crates/history/src/lineage/chain_page.rs",
-        "rtdb_history::lineage::chain_page::ChainPage::unanchored": "rust/crates/history/src/lineage/chain_page.rs",
-        "rtdb_history::lineage::chain_page::RestoreContinuation::marker": "rust/crates/history/src/lineage/chain_page.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::catalog": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::check": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::filter": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::origin": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::parent": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_genesis::ForkGenesis::selected_version": "rust/crates/history/src/lineage/fork_genesis.rs",
+        "rtdb_history::lineage::fork_genesis::genesis_section_count_valid": "rust/crates/history/src/lineage/fork_genesis.rs",
         "rtdb_history::lineage::fork_wire::ForkCatalogRecord::decode": "rust/crates/history/src/lineage/fork_wire.rs",
         "rtdb_history::lineage::fork_wire::ForkCatalogRecord::encode": "rust/crates/history/src/lineage/fork_wire.rs",
         "rtdb_history::lineage::fork_wire::ForkCatalogRecord::injective": "rust/crates/history/src/lineage/fork_wire.rs",
@@ -60263,14 +60931,6 @@
         "rtdb_history::lineage::restore::restore_step::records_frame": "rust/crates/history/src/lineage/restore/restore_step.rs",
         "rtdb_history::lineage::restore::restore_step::whole_identity": "rust/crates/history/src/lineage/restore/restore_step.rs",
         "rtdb_history::lineage::restore::restore_step::whole_scope": "rust/crates/history/src/lineage/restore/restore_step.rs",
-        "rtdb_history::lineage::retained_step::above_floor": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::binds_birth": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::covering_floor": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::floor_expired": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::keeps_floor": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::marker_observed": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::tip_agrees": "rust/crates/history/src/lineage/retained_step.rs",
-        "rtdb_history::lineage::retained_step::versions_follow_birth": "rust/crates/history/src/lineage/retained_step.rs",
         "rtdb_history::lineage::statement::AdmittedDigest::admits": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AdmittedDigest::bytes": "rust/crates/history/src/lineage/statement.rs",
         "rtdb_history::lineage::statement::AdmittedDigest::new": "rust/crates/history/src/lineage/statement.rs",
@@ -60371,99 +61031,20 @@
         "rtdb_history::succession::Succession::takes_over": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::Timers::with": "rust/crates/history/src/succession.rs",
         "rtdb_history::succession::inherit": "rust/crates/history/src/succession.rs",
-        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs",
-        "rtdb_history::unborn::unborn_step::is_whole": "rust/crates/history/src/unborn/unborn_step.rs",
-        "rtdb_history::unborn::unborn_step::length_bytes": "rust/crates/history/src/unborn/unborn_step.rs",
-        "rtdb_history::unborn::unborn_step::length_of": "rust/crates/history/src/unborn/unborn_step.rs",
-        "rtdb_history::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::admit_segment": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::at_cut": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::certifies": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::check": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::open_at_cut": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::check::sealed_at": "rust/crates/history/src/writer_evidence/check.rs",
-        "rtdb_history::writer_evidence::commit::attests": "rust/crates/history/src/writer_evidence/commit.rs",
-        "rtdb_history::writer_evidence::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs",
-        "rtdb_history::writer_evidence::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
-        "rtdb_history::writer_evidence::path::BatchEnd::covers_image": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::BatchEnd::reaches": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::checked": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::committed": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::end": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::equivocates_with": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::holds": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::seal": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/history/src/writer_evidence/path.rs",
-        "rtdb_history::writer_evidence::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs"
+        "rtdb_history::succession::timers": "rust/crates/history/src/succession.rs"
       },
       "areas_only": [
-        "rust/crates/history/src/frame_header/opening.rs",
-        "rust/crates/history/src/frame_header/plain_commitment.rs",
-        "rust/crates/history/src/frame_header/wire.rs",
         "rust/crates/history/src/lineage/audience/layout.rs",
         "rust/crates/history/src/lineage/restore_fields.rs"
       ],
       "in_part": [
-        "rust/crates/history/src/certificate.rs",
         "rust/crates/history/src/fork_filter.rs",
-        "rust/crates/history/src/frame_header.rs",
         "rust/crates/history/src/history_pin.rs",
         "rust/crates/history/src/lineage.rs",
         "rust/crates/history/src/lineage/restore.rs",
-        "rust/crates/history/src/section_family.rs",
-        "rust/crates/history/src/writer_evidence/path.rs"
+        "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
-        "a-cut-past-the-range-is-a-malformed-header": {
-          "function": "rtdb_history::frame_header::unaligned_cut",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "VERSION_UNMAPPED, \"The predecessor cut",
-          "replace": "FRAME_HEADER, \"The predecessor cut"
-        },
-        "a-first-marker-names-an-earlier-one": {
-          "function": "rtdb_history::frame_header::restored::RestoredControlFields::predecessor",
-          "file": "rust/crates/history/src/frame_header/restored.rs",
-          "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
-          "replace": "match self.previous_marker { Some(p) => Some(p.0), None => Some(0) }"
-        },
-        "a-frame-without-a-decision-shows-one": {
-          "function": "rtdb_history::writer_evidence::commit::attests",
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
-          "find": "        None => None,\n        Some(_)",
-          "replace": "        None => Some(Standing::SignedOnly),\n        Some(_)"
-        },
-        "a-malformed-header-is-an-unmapped-version": {
-          "function": "rtdb_history::frame_header::malformed",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "FRAME_HEADER, \"Invalid committed",
-          "replace": "VERSION_UNMAPPED, \"Invalid committed"
-        },
-        "a-misaligned-record-is-a-malformed-header": {
-          "function": "rtdb_history::frame_header::misaligned",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "STREAM_MISALIGNED, format!(",
-          "replace": "FRAME_HEADER, format!("
-        },
-        "a-reply-at-no-batch-is-taken": {
-          "function": "rtdb_history::writer_evidence::check::at_cut",
-          "file": "rust/crates/history/src/writer_evidence/check.rs",
-          "find": "databases && stated.version > 0 && signed",
-          "replace": "databases && signed"
-        },
-        "a-version-of-no-record-is-a-malformed-header": {
-          "function": "rtdb_history::frame_header::unheld_version",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "VERSION_UNMAPPED, \"A version names",
-          "replace": "FRAME_HEADER, \"A version names"
-        },
-        "a-version-past-the-range-is-a-malformed-header": {
-          "function": "rtdb_history::frame_header::unmapped_version",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "VERSION_UNMAPPED, \"A log position",
-          "replace": "FRAME_HEADER, \"A log position"
-        },
         "a_birth_names_no_database": {
           "function": "rtdb_history::lineage::birth::Birth::database",
           "file": "rust/crates/history/src/lineage/birth.rs",
@@ -60729,12 +61310,6 @@
           "find": "later && reads_on(held, pin) && held.expires.0 <= pin.expires.0",
           "replace": "later && reads_on(held, pin)"
         },
-        "a_page_leaves_the_asked_window": {
-          "function": "rtdb_history::certificate::page_continues",
-          "file": "rust/crates/history/src/certificate.rs",
-          "find": " && requested.covers(&window)\n",
-          "replace": "\n"
-        },
         "a_pin_changes_its_request": {
           "function": "rtdb_history::history_pin::owns_hold",
           "file": "rust/crates/history/src/history_pin.rs",
@@ -60935,24 +61510,6 @@
           "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
-        "a_seal_ends_before_its_batch": {
-          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::end",
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.last, chain",
-          "replace": "    pub fn end(&self) -> BatchEnd {\n        BatchEnd { segment: self.segment, last: self.seal.previous_last, chain"
-        },
-        "a_seal_holds_what_it_does_not": {
-          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::holds",
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "        self.seal.holds(at)",
-          "replace": "        !self.seal.holds(at)"
-        },
-        "a_seal_names_another_segment": {
-          "function": "rtdb_history::writer_evidence::path::VerifiedSeal::segment_id",
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "        self.segment\n",
-          "replace": "        SegmentId(0)\n"
-        },
         "a_seed_is_made_zero": {
           "function": "rtdb_history::lineage::statement::AudienceSeed::new",
           "file": "rust/crates/history/src/lineage/statement.rs",
@@ -61006,12 +61563,6 @@
           "file": "rust/crates/history/src/fork_filter.rs",
           "find": "matches!(compare(end.as_slice(), next.start.as_slice()), Ordering::Less)",
           "replace": "!matches!(compare(end.as_slice(), next.start.as_slice()), Ordering::Greater)"
-        },
-        "an-extension-is-a-malformed-header": {
-          "function": "rtdb_history::frame_header::extension_unsupported",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "FRAME_EXTENSION_UNSUPPORTED, \"The frame requires",
-          "replace": "FRAME_HEADER, \"The frame requires"
         },
         "an_acknowledgement_makes_the_hold_longer": {
           "function": "rtdb_history::history_pin::acknowledges",
@@ -61122,25 +61673,6 @@
           "find": "same_version(held.after, Some(after)) && held.class",
           "replace": "held.after.is_some() && held.class"
         },
-        "another_stream_is_an_invalid_birth": {
-          "function": "rtdb_history::frame_header::unsupported_stream",
-          "file": "rust/crates/history/src/frame_header.rs",
-          "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
-          "replace": "Anomaly::from_code(crate::errors::INVALID_BIRTH, format!("
-        },
-        "bytes_at_another_place_are_found": {
-          "function": "rtdb_history::audit::placed::contains_at",
-          "file": "rust/crates/history/src/audit/placed.rs",
-          "find": "haystack[start + at] != needle[at]",
-          "replace": "haystack[at] != needle[at]"
-        },
-        "decision_kind_a_submit_stands_behind_another": {
-          "function": "rtdb_history::frame_header::decision_kind::DecisionKind::stands_at",
-          "file": "rust/crates/history/src/frame_header/decision_kind.rs",
-          "find": "            Self::Submit => ordinal == 0,\n            Self::Register => true,",
-          "replace": "            Self::Submit => true,\n            Self::Register => true,",
-          "defect": "A submit that made no version passes for one behind the decision that made it."
-        },
         "entries_of_one_place_leave_room": {
           "function": "rtdb_history::fork_filter::ForkFilterEntry::leaves_room_for",
           "file": "rust/crates/history/src/fork_filter.rs",
@@ -61219,24 +61751,11 @@
           "find": "if opening || !swept { Observation::Read }",
           "replace": "if !swept { Observation::Read }"
         },
-        "half_a_commitment_is_found": {
-          "function": "rtdb_history::audit::placed::contains_at",
-          "file": "rust/crates/history/src/audit/placed.rs",
-          "find": "    while at < needle.len() {",
-          "replace": "    while at < needle.len() / 2 {"
-        },
         "imported_catalog_has_another_code": {
           "function": "rtdb_history::lineage::imported_catalog",
           "file": "rust/crates/history/src/lineage.rs",
           "find": "invalid(\"An imported genesis cannot carry a fork catalog\")",
           "replace": "Anomaly::from_code(crate::errors::FORK_RANGE, \"An imported genesis cannot carry a fork catalog\")"
-        },
-        "local_header_a_register_is_evidence_of_a_version": {
-          "function": "rtdb_history::frame_header::local::LocalHeader::witnesses_version",
-          "file": "rust/crates/history/src/frame_header/local.rs",
-          "find": "matches!(kind, DecisionKind::Submit)",
-          "replace": "matches!(kind, DecisionKind::Submit | DecisionKind::Register)",
-          "defect": "A register, which changed no row, passes for evidence that its version was committed."
         },
         "no_frame_is_written": {
           "function": "rtdb_history::entry::wire::encode",
@@ -61249,54 +61768,6 @@
           "file": "rust/crates/history/src/lineage.rs",
           "find": "    invalid(\"A fork cannot continue its own history\")",
           "replace": "    Anomaly::from_code(crate::errors::FORK_RANGE, \"A fork cannot continue its own history\")"
-        },
-        "retained_ancestry_policy__covering_floor_keeps_the_floor_of_an_expired_incarnation": {
-          "function": "rtdb_history::lineage::retained_step::covering_floor",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { own } else { floor }",
-          "replace": "pub(super) fn covering_floor(expired: bool, own: u64, floor: u64) -> u64 {\n    if expired { floor } else { floor }"
-        },
-        "retained_ancestry_policy__floor_expired_expires_a_floor_with_a_linked_child": {
-          "function": "rtdb_history::lineage::retained_step::floor_expired",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "targets == 0 && cap < own",
-          "replace": "cap < own"
-        },
-        "retained_evidence_ancestry_policy__above_floor_restores_below_the_floor": {
-          "function": "rtdb_history::lineage::retained_step::above_floor",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "{\n    marker_version >= floor\n}",
-          "replace": "{\n    marker_version <= floor\n}"
-        },
-        "retained_evidence_ancestry_policy__binds_birth_admits_a_marker_at_the_birth": {
-          "function": "rtdb_history::lineage::retained_step::binds_birth",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "position > birth_position",
-          "replace": "position >= birth_position"
-        },
-        "retained_evidence_ancestry_policy__keeps_floor_same_position_of_another_cut": {
-          "function": "rtdb_history::lineage::retained_step::keeps_floor",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "{\n    position > sampled || (position == sampled && same_cut)\n}",
-          "replace": "{\n    position >= sampled || (position == sampled && same_cut)\n}"
-        },
-        "retained_evidence_ancestry_policy__marker_observed_marker_beyond_the_cut_of_a_parked_head": {
-          "function": "rtdb_history::lineage::retained_step::marker_observed",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "{\n    marker <= recorded || in_awake_segment\n}",
-          "replace": "{\n    marker >= recorded || in_awake_segment\n}"
-        },
-        "retained_evidence_ancestry_policy__tip_agrees_named_digest_may_differ": {
-          "function": "rtdb_history::lineage::retained_step::tip_agrees",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "(!digest_named || same_digest)",
-          "replace": "(digest_named || same_digest)"
-        },
-        "retained_evidence_ancestry_policy__versions_follow_birth_previous_at_the_birth": {
-          "function": "rtdb_history::lineage::retained_step::versions_follow_birth",
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
-          "find": "previous > birth",
-          "replace": "previous >= birth"
         },
         "the_end_of_an_id_range_is_selected": {
           "function": "rtdb_history::fork_filter::ForkIdRange::contains",
@@ -61472,13 +61943,6 @@
           "replace": "pub const fn window_refusal_adds_remedy(early: bool) -> bool {\n    !early\n}",
           "defect": "window_refusal_adds_remedy omits remedy when early."
         },
-        "w12_chain_page_finish_allows_empty_more": {
-          "function": "rtdb_history::lineage::chain_page::ChainPage::finish",
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
-          "find": "                if entries.is_empty() || marker != boundary.marker() { return None; }",
-          "replace": "                if marker != boundary.marker() { return None; }",
-          "defect": "ChainPage::finish issues a More continuation with empty entries."
-        },
         "w14_c01_pin_bound_bounded_window": {
           "function": "rtdb_history::history_pin::history_pin_bound_step::bounded_window",
           "file": "rust/crates/history/src/history_pin_bound_step.rs",
@@ -61641,41 +62105,6 @@
           "find": "    if !any { Some(false) } else if whole { Some(true) } else { None }\n",
           "replace": "    if !any { Some(false) } else if whole { Some(true) } else { Some(false) }\n"
         },
-        "w22_c08_restored_opening_has_opening": {
-          "function": "rtdb_history::frame_header::restored_opening_step::has_opening",
-          "file": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-          "find": "    bytes.len() >= 33 && bytes[0] == version\n}\n\n/// The salt behind",
-          "replace": "    bytes.len() >= 33\n}\n\n/// The salt behind",
-          "defect": "Opens the bytes of any version."
-        },
-        "w22_c08_restored_opening_opened": {
-          "function": "rtdb_history::frame_header::restored_opening_step::opened",
-          "file": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-          "find": "    if !has_opening(bytes, version) { return None; }\n",
-          "replace": "    if !has_opening(bytes, version) || bytes.len() >= 33 { return None; }\n",
-          "defect": "Refuses an opening with nothing wrong."
-        },
-        "w22_c08_restored_opening_opening_bytes": {
-          "function": "rtdb_history::frame_header::restored_opening_step::opening_bytes",
-          "file": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-          "find": "    bytes.extend_from_slice(fields);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(bytes@ =~= written(version, salt@, fields@)); }\n    bytes\n",
-          "replace": "    bytes\n",
-          "defect": "Writes an opening without its fields."
-        },
-        "w22_c08_restored_opening_opening_len": {
-          "function": "rtdb_history::frame_header::restored_opening_step::opening_len",
-          "file": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-          "find": "{ fields + 33 } else { usize::MAX }\n}",
-          "replace": "{ fields + 32 } else { usize::MAX }\n}",
-          "defect": "Leaves the version byte out of the length."
-        },
-        "w22_c08_restored_opening_salt_of": {
-          "function": "rtdb_history::frame_header::restored_opening_step::salt_of",
-          "file": "rust/crates/history/src/frame_header/restored_opening_step.rs",
-          "find": "        head[25], head[26], head[27], head[28], head[29], head[30], head[31], head[32],\n    ];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(salt@ =~= head@.subrange(1, 33)); }\n",
-          "replace": "        head[25], head[26], head[27], head[28], head[29], head[30], head[31], head[0],\n    ];\n",
-          "defect": "Reads the salt from the version byte on."
-        },
         "w23_c02_restore_both": {
           "function": "rtdb_history::lineage::restore::restore_step::both",
           "file": "rust/crates/history/src/lineage/restore/restore_step.rs",
@@ -61724,54 +62153,6 @@
           "find": "Some((predecessor, successor, pool, cell))",
           "replace": "Some((successor, predecessor, pool, cell))"
         },
-        "w26_c16_certificate_anomaly_kind": {
-          "function": "rtdb_history::certificate::certificate_step::anomaly_kind",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "    else if replication { AnomalyKind::Replication }\n",
-          "replace": "    else if replication { AnomalyKind::Invalid }\n"
-        },
-        "w26_c16_certificate_embedded_allowed": {
-          "function": "rtdb_history::certificate::certificate_step::embedded_allowed",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "    plain_read(owner, scan)\n",
-          "replace": "    plain_read(false, scan)\n"
-        },
-        "w26_c16_certificate_first_batch": {
-          "function": "rtdb_history::certificate::certificate_step::first_batch",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base && previous == predecessor\n",
-          "replace": "fn first_batch(last: u64, base: u64, previous: u64, predecessor: u64) -> bool {\n    last == base\n"
-        },
-        "w26_c16_certificate_frame_route": {
-          "function": "rtdb_history::certificate::certificate_step::frame_route",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "        Route::Downgrade\n",
-          "replace": "        Route::Frame\n"
-        },
-        "w26_c16_certificate_plain_read": {
-          "function": "rtdb_history::certificate::certificate_step::plain_read",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "    !(owner || scan)\n",
-          "replace": "    !owner\n"
-        },
-        "w26_c16_certificate_predecessor_allowed": {
-          "function": "rtdb_history::certificate::certificate_step::predecessor_allowed",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "    !created || empty\n",
-          "replace": "    !created && empty\n"
-        },
-        "w26_c16_certificate_same_segment": {
-          "function": "rtdb_history::certificate::certificate_step::same_segment",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "    actual == expected\n",
-          "replace": "    actual != expected\n"
-        },
-        "w26_c16_certificate_wire_segment": {
-          "function": "rtdb_history::certificate::certificate_step::wire_segment",
-          "file": "rust/crates/history/src/certificate_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        },
         "w27_c01_opening_is_before": {
           "function": "rtdb_history::merkle::opening::opening_step::is_before",
           "file": "rust/crates/history/src/merkle/opening_step.rs",
@@ -61789,61 +62170,6 @@
           "file": "rust/crates/history/src/merkle/opening_step.rs",
           "find": "    if used < held { Some(used) }",
           "replace": "    if used <= held { Some(used) }"
-        },
-        "w27_c02_rounds_asked_stands": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::asked_stands",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    is_own(segment, own) && is_asked(Some(zero))",
-          "replace": "    is_own(segment, own)"
-        },
-        "w27_c02_rounds_digest_follows": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::digest_follows",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "        None | Some(Ordering::Less) => true,\n        Some(Ordering::Equal | Ordering::Greater) => false,",
-          "replace": "        None | Some(Ordering::Less | Ordering::Equal) => true,\n        Some(Ordering::Greater) => false,"
-        },
-        "w27_c02_rounds_is_append": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::is_append",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    !is_asked(zero)",
-          "replace": "    is_asked(zero) || !is_asked(zero)"
-        },
-        "w27_c02_rounds_is_asked": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::is_asked",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "Some(zero) => !zero, None => false",
-          "replace": "Some(_) => true, None => false"
-        },
-        "w27_c02_rounds_is_older": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::is_older",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    !is_own(segment, own)",
-          "replace": "    is_own(segment, own)"
-        },
-        "w27_c02_rounds_is_own": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::is_own",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    segment == own\n",
-          "replace": "    true\n"
-        },
-        "w27_c02_rounds_is_whole": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::is_whole",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    same_headers && !unused_certificate\n",
-          "replace": "    same_headers\n"
-        },
-        "w27_c02_rounds_memberships_named": {
-          "function": "rtdb_history::frame_header::idle::rounds_step::memberships_named",
-          "file": "rust/crates/history/src/frame_header/idle/rounds_step.rs",
-          "find": "    is_own(asked, own) && same_headers",
-          "replace": "    is_own(asked, own)"
-        },
-        "w28_c13_placed_has_room": {
-          "function": "rtdb_history::audit::placed::placed_step::has_room",
-          "file": "rust/crates/history/src/audit/placed_step.rs",
-          "find": "    start <= held && part <= held - start\n",
-          "replace": "    start <= held && part <= held\n",
-          "defect": "Lets a part reach past the end."
         },
         "w28_c14_positions_block_start": {
           "function": "rtdb_history::change_positions::positions_step::block_start",
@@ -62041,144 +62367,6 @@
           "find": "        Some(LocalRefusal::Parent)\n    } else {",
           "replace": "        None\n    } else {"
         },
-        "w29_c06_fence_claim_answers": {
-          "function": "rtdb_history::fence_evidence::fence_evidence_w29_step::claim_answers",
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        },
-        "w29_c06_fence_names_fork": {
-          "function": "rtdb_history::fence_evidence::fence_evidence_w29_step::names_fork",
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
-          "find": "    !same && !no_parent && !no_child\n}",
-          "replace": "    !same && !no_parent\n}"
-        },
-        "w29_c06_fence_order_stands": {
-          "function": "rtdb_history::fence_evidence::fence_evidence_w29_step::order_stands",
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
-          "find": "    !no_cell && !no_pool && fork && own_digests\n}",
-          "replace": "    !no_cell && !no_pool && fork\n}"
-        },
-        "w29_c06_fence_resolves": {
-          "function": "rtdb_history::fence_evidence::fence_evidence_w29_step::resolves",
-          "file": "rust/crates/history/src/fence_evidence_w29_step.rs",
-          "find": "    exact && fork\n}",
-          "replace": "    exact\n}"
-        },
-        "w29_c07_cut_begins_past": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::begins_past",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    before_first > through\n",
-          "replace": "    before_first >= through\n"
-        },
-        "w29_c07_cut_birth_is_placed": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::birth_is_placed",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "{ created && placed_import }",
-          "replace": "{ placed_import }"
-        },
-        "w29_c07_cut_cut_is_formed": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::cut_is_formed",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    if version == 0 { !timed } else { !genesis }\n}\n\n/// Whether a segment",
-          "replace": "    if version == 0 { true } else { !genesis }\n}\n\n/// Whether a segment"
-        },
-        "w29_c07_cut_frame_in_scope": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::frame_in_scope",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    same_cell && same_database\n",
-          "replace": "    same_cell\n"
-        },
-        "w29_c07_cut_genesis_stands": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::genesis_stands",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    !unnamed && own_chain\n",
-          "replace": "    !unnamed\n"
-        },
-        "w29_c07_cut_is_birth_batch": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::is_birth_batch",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    begins && end == first\n",
-          "replace": "    begins\n"
-        },
-        "w29_c07_cut_loss_restores": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::loss_restores",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "birth_position != 0 && birth_position <= through\n",
-          "replace": "birth_position != 0\n"
-        },
-        "w29_c07_cut_names_other_parent": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::names_other_parent",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    child_is_own && !unnamed_parent && !parent_is_own && !source_is_own\n",
-          "replace": "    child_is_own && !unnamed_parent && !source_is_own\n"
-        },
-        "w29_c07_cut_point_is_cut": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::point_is_cut",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "=> time == asserted && time != i64::MIN,",
-          "replace": "=> time == asserted,"
-        },
-        "w29_c07_cut_reads_cut": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::reads_cut",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "        (Some(time), Some(asserted)) => time == asserted,\n",
-          "replace": "        (Some(_), Some(_)) => true,\n"
-        },
-        "w29_c07_cut_record_restores": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::record_restores",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    at <= through && same_digest && !empty_digest\n",
-          "replace": "    same_digest && !empty_digest\n"
-        },
-        "w29_c07_cut_scope_binds": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::scope_binds",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "    same_database && !unnamed && !no_cell && !no_pool\n",
-          "replace": "    same_database && !unnamed && !no_cell\n"
-        },
-        "w29_c07_cut_stands_in_batch": {
-          "function": "rtdb_history::historical_cut::historical_cut_step::stands_in_batch",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_step.rs",
-          "find": "at - previous_end - 1 == index && at <= end\n",
-          "replace": "at - previous_end - 1 == index\n"
-        },
-        "w29_c11_budget": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::budget",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most - used) } else { None }\n}\n",
-          "replace": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most) } else { None }\n}\n"
-        },
-        "w29_c11_graded": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::graded",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => if votes { None } else { Some(signed) },\n    }\n}\n",
-          "replace": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => Some(signed),\n    }\n}\n"
-        },
-        "w29_c11_links_fit": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::links_fit",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => links <= room,\n        None => false,\n    }\n}\n",
-          "replace": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => room <= links,\n        None => false,\n    }\n}\n"
-        },
-        "w29_c11_requirement": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::requirement",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { keepers } else { standard }\n}\n",
-          "replace": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { standard } else { keepers }\n}\n"
-        },
-        "w29_c11_successor_form": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::successor_form",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis || no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n",
-          "replace": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis && no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n"
-        },
-        "w29_c11_writer_refusal": {
-          "function": "rtdb_history::commit_proof::commit_proof_step::writer_refusal",
-          "file": "rust/crates/history/src/commit_proof_step.rs",
-          "find": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { writer } else { refused }\n}\n",
-          "replace": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { refused } else { writer }\n}\n"
-        },
         "w29_c15_pin_earliest_end": {
           "function": "rtdb_history::history_pin::history_pin_w29_step::earliest_end",
           "file": "rust/crates/history/src/history_pin_w29_step.rs",
@@ -62256,90 +62444,6 @@
           "replace": "    point < target\n}",
           "defect": "Leaves out the point at the target itself."
         },
-        "w32_c03_decision_log_counters_after": {
-          "function": "rtdb_history::decision_log::decision_log_step::counters_after",
-          "file": "rust/crates/history/src/decision_log_step.rs",
-          "find": "Some((sequence + 1, behind))",
-          "replace": "Some((sequence, behind))",
-          "defect": "Gives two decisions one place in the log."
-        },
-        "w32_c03_decision_log_movement": {
-          "function": "rtdb_history::decision_log::decision_log_step::movement",
-          "file": "rust/crates/history/src/decision_log_step.rs",
-          "find": "        Movement::Stays\n    } else {",
-          "replace": "        Movement::Forward\n    } else {",
-          "defect": "Takes a decision that leaves the version as it was for one that makes a new one."
-        },
-        "w32_c03_decision_log_next_ordinal": {
-          "function": "rtdb_history::decision_log::decision_log_step::next_ordinal",
-          "file": "rust/crates/history/src/decision_log_step.rs",
-          "find": "Movement::Forward => Some(0),",
-          "replace": "Movement::Forward => Some(ordinal),",
-          "defect": "Goes on with the count of the version before."
-        },
-        "w32_c08_certificate_embedded_cut": {
-          "function": "rtdb_history::certificate::certificate_w32_step::embedded_cut",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held != asked {",
-          "replace": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held > asked {",
-          "defect": "The cut of another version stands."
-        },
-        "w32_c08_certificate_hold_stands": {
-          "function": "rtdb_history::certificate::certificate_w32_step::hold_stands",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "    same_request && held == current && same_token\n",
-          "replace": "    same_request && held <= current && same_token\n",
-          "defect": "A hold of an earlier incarnation still stands."
-        },
-        "w32_c08_certificate_holds_a_cell": {
-          "function": "rtdb_history::certificate::certificate_w32_step::holds_a_cell",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "    (start as u128) < end\n",
-          "replace": "    (start as u128) <= end\n",
-          "defect": "An empty window counts as holding a cell."
-        },
-        "w32_c08_certificate_is_of_one_table": {
-          "function": "rtdb_history::certificate::certificate_w32_step::is_of_one_table",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "    tables == 1\n",
-          "replace": "    tables >= 1\n",
-          "defect": "A page of several tables counts as one of a single table."
-        },
-        "w32_c08_certificate_is_within": {
-          "function": "rtdb_history::certificate::certificate_w32_step::is_within",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "    after <= through\n",
-          "replace": "    after < through\n",
-          "defect": "A cursor at the very end of the shown prefix is refused."
-        },
-        "w32_c08_certificate_page_turn": {
-          "function": "rtdb_history::certificate::certificate_w32_step::page_turn",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "(_, None) => if complete { Turn::Last } else { Turn::Refused },",
-          "replace": "(_, None) => if complete { Turn::Last } else { Turn::Last },",
-          "defect": "A page that stops early without a token ends the scan."
-        },
-        "w32_c08_certificate_same_end": {
-          "function": "rtdb_history::certificate::certificate_w32_step::same_end",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "(Some(_), None) | (None, Some(_)) => false,",
-          "replace": "(Some(_), None) | (None, Some(_)) => true,",
-          "defect": "A window without an end counts as ending where a bounded one does."
-        },
-        "w32_c08_certificate_scan_start": {
-          "function": "rtdb_history::certificate::certificate_w32_step::scan_start",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "if after && bound { Some(start) }",
-          "replace": "if bound { Some(start) }",
-          "defect": "A held boundary restarts a scan that does not resume it."
-        },
-        "w32_c08_certificate_shows_version": {
-          "function": "rtdb_history::certificate::certificate_w32_step::shows_version",
-          "file": "rust/crates/history/src/certificate_w32_step.rs",
-          "find": "    same_database && held == asked && witnesses\n",
-          "replace": "    same_database && held == asked\n",
-          "defect": "A stationary decision counts as the commit of its version."
-        },
         "w33_c07_row_deadline_one_slot_too_many": {
           "function": "rtdb_history::row_deadline::row_deadline_w33_step::is_full",
           "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
@@ -62351,78 +62455,6 @@
           "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
           "find": "        Some(marker) => marker,\n",
           "replace": "        Some(_marker) => restore_at,\n"
-        },
-        "w35_c07_decision_log_is_claimable": {
-          "function": "rtdb_history::decision_log::decision_log_w35_step::is_claimable",
-          "file": "rust/crates/history/src/decision_log_w35_step.rs",
-          "find": "    at > base && same_segment && decides\n",
-          "replace": "    at > base && same_segment\n"
-        },
-        "w35_c07_decision_log_positions_to": {
-          "function": "rtdb_history::decision_log::decision_log_w35_step::positions_to",
-          "file": "rust/crates/history/src/decision_log_w35_step.rs",
-          "find": "{ Some(last - base) } else { None }\n}",
-          "replace": "{ Some(last - base) } else { Some(0) }\n}"
-        },
-        "w35_c07_decision_log_sequence_after": {
-          "function": "rtdb_history::decision_log::decision_log_w35_step::sequence_after",
-          "file": "rust/crates/history/src/decision_log_w35_step.rs",
-          "find": "{ Some(sequence + more) } else",
-          "replace": "{ Some(sequence) } else"
-        },
-        "w35_c07_decision_log_shows_tip": {
-          "function": "rtdb_history::decision_log::decision_log_w35_step::shows_tip",
-          "file": "rust/crates/history/src/decision_log_w35_step.rs",
-          "find": "=> same_commitment && reached == claimed,",
-          "replace": "=> reached == claimed,"
-        },
-        "w35_c08_receipt_created_is_placed": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::created_is_placed",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    created && writer_epoch != 0 && at_origin\n",
-          "replace": "    created && at_origin\n"
-        },
-        "w35_c08_receipt_genesis_is_bound": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::genesis_is_bound",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    alone && same_database && !unnamed\n",
-          "replace": "    alone && !unnamed\n"
-        },
-        "w35_c08_receipt_leaves_parent": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::leaves_parent",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "        Some(own) => own,\n",
-          "replace": "        Some(_) => false,\n"
-        },
-        "w35_c08_receipt_marker_is_formed": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::marker_is_formed",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    !restore || (untimed && home)\n",
-          "replace": "    !restore || untimed\n"
-        },
-        "w35_c08_receipt_position_is_asked": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::position_is_asked",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    at == asked\n",
-          "replace": "    at >= asked\n"
-        },
-        "w35_c08_receipt_restore_is_asked": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::restore_is_asked",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    restore && alone && at == asked\n",
-          "replace": "    restore && at == asked\n"
-        },
-        "w35_c08_receipt_stands_alone": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::stands_alone",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    birth_batch && index == 0\n",
-          "replace": "    birth_batch\n"
-        },
-        "w35_c08_receipt_version_is_asked": {
-          "function": "rtdb_history::historical_cut::historical_cut_w35_step::version_is_asked",
-          "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
-          "find": "    asked > 0 && version == asked\n",
-          "replace": "    version == asked\n"
         },
         "w38_c05_fork_descriptors_align": {
           "function": "rtdb_history::fork_scope::fork_scope_step::descriptors_align",
@@ -62458,27 +62490,6 @@
           "find": "    high as u16 * 256 + low as u16\n",
           "replace": "    low as u16\n",
           "defect": "Reads only the second byte of a unit."
-        },
-        "w39_c09_unborn_is_whole": {
-          "function": "rtdb_history::unborn::unborn_step::is_whole",
-          "file": "rust/crates/history/src/unborn/unborn_step.rs",
-          "find": "    left == 0\n",
-          "replace": "    true\n",
-          "defect": "Takes a receipt with bytes behind its end."
-        },
-        "w39_c09_unborn_length_bytes": {
-          "function": "rtdb_history::unborn::unborn_step::length_bytes",
-          "file": "rust/crates/history/src/unborn/unborn_step.rs",
-          "find": "    [(short / 256) as u8, (short % 256) as u8]\n",
-          "replace": "    [(short % 256) as u8, (short / 256) as u8]\n",
-          "defect": "Writes the less significant byte of a length first."
-        },
-        "w39_c09_unborn_length_of": {
-          "function": "rtdb_history::unborn::unborn_step::length_of",
-          "file": "rust/crates/history/src/unborn/unborn_step.rs",
-          "find": "    high as usize * 256 + low as usize\n",
-          "replace": "    low as usize\n",
-          "defect": "Reads only the last byte of a length."
         },
         "w40-c01-event-leading-id": {
           "function": "rtdb_history::row_deadline::row_deadline_w40_step::leading_id",

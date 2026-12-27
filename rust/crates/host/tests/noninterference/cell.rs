@@ -159,7 +159,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let heads = |registers, logs: Arc<CountedPoolLogs>, sealed_changes_reader| {
         NodeHeads::new(
             HeadAccess::new(registers, logs, None, cell.clone()),
-            &rtdb_history::frame_facts::AlignedFacts,
+            &rtdb_frame_evidence::frame_facts::AlignedFacts,
             CellHeadsCollaborators {
                 pool_watch: Some(PoolWatch::new(
                     pool.to_string(), Arc::clone(&monotonic), Arc::clone(&wall), Arc::clone(&current),

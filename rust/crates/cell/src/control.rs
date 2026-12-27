@@ -459,7 +459,7 @@ impl ControlPlane {
         Ok(match forked {
             Some(LifecycleOutcome::Forked { child: recorded, birth_bytes, .. }) if recorded == child =>
                 rtdb_log::sealed_frame::SealedBirth::births_range(
-                    &birth_bytes, child.0.into_bytes(), &rtdb_history::frame_facts::AlignedFacts,
+                    &birth_bytes, child.0.into_bytes(), &rtdb_frame_evidence::frame_facts::AlignedFacts,
                 ).unwrap_or(false),
             _ => false,
         })

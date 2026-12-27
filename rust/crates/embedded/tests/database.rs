@@ -7,7 +7,7 @@ use common::*;
 use rtdb_embedded::{
     Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
-use rtdb_history::certificate::single_log;
+use rtdb_frame_evidence::certificate::single_log;
 use rtdb_typed::{model::TableName, purge::ErasureState, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
 use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};

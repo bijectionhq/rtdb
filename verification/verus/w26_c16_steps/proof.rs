@@ -7,7 +7,7 @@ mod place_census_step;
 
 #[path = "../../../rust/crates/cell/src/peer/control_entries_step.rs"]
 mod control_entries_step;
-#[path = "../../../rust/crates/history/src/certificate_step.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/certificate_step.rs"]
 mod certificate_step;
 #[path = "../../../rust/crates/index-witness/src/spans_step.rs"]
 mod spans_step;

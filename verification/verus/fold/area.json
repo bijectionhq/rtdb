@@ -6,10 +6,10 @@
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
-    "rust/crates/history/src/certificate.rs",
-    "rust/crates/history/src/frame_header.rs",
-    "rust/crates/history/src/frame_facts.rs",
-    "rust/crates/history/src/writer_evidence.rs",
+    "rust/crates/frame-evidence/src/certificate.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/frame_facts.rs",
+    "rust/crates/frame-evidence/src/writer_evidence.rs",
     "rust/crates/log/src/seal_pack.rs",
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/log/src/segment_log.rs",
@@ -117,8 +117,8 @@
     "proof::readback::same_digest": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::same_image": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::placement::origin": "rust/crates/history/src/frame_header/placement.rs",
-    "proof::placement::position": "rust/crates/history/src/frame_header/placement.rs",
+    "proof::placement::origin": "rust/crates/frame-evidence/src/frame_header/placement.rs",
+    "proof::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
     "proof::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -137,10 +137,10 @@
     "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_span": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::chain::fold": "rust/crates/tx/src/replay/chain.rs",
-    "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::earlier_cut": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::charges::empty": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::add": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::bytes": "rust/crates/tx/src/replay/charges.rs",
@@ -1020,14 +1020,14 @@
       "defect": "Read the first member for every path.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "Some(previous + 1 + index)",
           "replace": "Some(previous + 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -1037,14 +1037,14 @@
       "defect": "Permit a path from before the start of this segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "previous < base - 1 || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -1054,14 +1054,14 @@
       "defect": "Accept a seal beyond the writer's authorized cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": " || last > allowed",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -1071,14 +1071,14 @@
       "defect": "Refuse the last signed member of every batch.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "index >= last - previous",
           "replace": "index >= last - previous - 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -1088,12 +1088,12 @@
       "defect": "Accept a birth in a later singleton in both the position routine and its contract.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "(!birth || last == base)",
           "replace": "(!birth || last == previous + 1)"
         },
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "(birth && last != base)",
           "replace": "(birth && last != previous + 1)"
         }
@@ -1110,14 +1110,14 @@
       "defect": "Allow a commitment naming another database.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "if database != child { return false; }",
           "replace": "if database != child && empty { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "origin",
           "category": "postcondition not satisfied"
         }
@@ -1127,14 +1127,14 @@
       "defect": "Accept a creation with no writer epoch.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "child != 0 && epoch != 0",
           "replace": "child != 0 && epoch != u64::MAX"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "function": "origin",
           "category": "postcondition not satisfied"
         }
@@ -1144,12 +1144,12 @@
       "defect": "Accept fresh creation over a predecessor in both the implementation and its contract.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "empty && database != 0",
           "replace": "database != 0"
         },
         {
-          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/placement.rs",
           "find": "empty && child != 0",
           "replace": "child != 0"
         }
@@ -2501,14 +2501,14 @@
       "defect": "Use a log position as its own version despite a signed offset.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "at.checked_add_signed(offset)",
           "replace": "Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -2518,14 +2518,14 @@
       "defect": "Add the stream offset twice when mapping a version back to its log position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "(version as i128) - (offset as i128)",
           "replace": "(version as i128) + (offset as i128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -2535,14 +2535,14 @@
       "defect": "Reject the largest representable aligned stream offset.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "offset > i64::MAX as u64",
           "replace": "offset >= i64::MAX as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "function": "alignment",
           "category": "postcondition not satisfied"
         }
@@ -2552,14 +2552,14 @@
       "defect": "Test the frontier at the announcement instead of the earlier image cut.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "Some(version(through, offset)? == frontier)",
           "replace": "Some(version(publication, offset)? == frontier)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "function": "earlier_cut",
           "category": "postcondition not satisfied"
         }
@@ -2569,22 +2569,22 @@
       "defect": "Admit the publication itself as the covered cut in the implementation and both clauses of its contract.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "if through >= publication",
           "replace": "if through > publication"
         },
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "through < publication && through + offset",
           "replace": "through <= publication && through + offset"
         },
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "through < publication && (through + offset",
           "replace": "through <= publication && (through + offset"
         },
         {
-          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
           "find": "        out == names_earlier(publication, through, frontier, offset),\n",
           "replace": ""
         }

@@ -1,10 +1,10 @@
 {
   "summary": "What the signed header of a frame says to a reader who holds nothing else of it. The address that its unit and its associated data bind is that of one frame alone, although it never names the log position: streams have distinct ordinals, and on one line two positions have two versions. An extension that nobody interprets is refused and is never told to be without a time, a restore or a place. A fork never continues its own history, and an import starts right after the surviving cut.",
   "caller_sources": [
-    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/history/src/lineage.rs",
-    "rust/crates/history/src/certificate.rs",
-    "rust/crates/history/src/frame_facts.rs",
+    "rust/crates/frame-evidence/src/certificate.rs",
+    "rust/crates/frame-evidence/src/frame_facts.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/replay.rs"
   ],
@@ -17,36 +17,36 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::coordinates::FrameStream::ordinal": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::aligned_at": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::require_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::version": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::lsn": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::earlier_cut": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::own_lsn": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::check_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameCoordinates::address": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::coordinates::FrameAddress::birth": "rust/crates/history/src/frame_header/coordinates.rs",
-    "proof::header::ContinuingHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::ContinuingHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::ContinuingHeader::idle_only_commitment": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::ContinuingHeader::idle_tail": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::ContinuingHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::ContinuingHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::is_genesis": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::requires_extension": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::extension_bytes": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::birth": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::coordinates": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::address": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::digest": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::idle_witness": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::segment": "rust/crates/history/src/frame_header/header.rs",
-    "proof::header::FrameHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
+    "proof::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::aligned_at": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::require_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::version": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::earlier_cut": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::own_lsn": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::check_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::address": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameAddress::birth": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::header::ContinuingHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_only_commitment": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_tail": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::is_genesis": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::requires_extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::extension_bytes": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::birth": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::address": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::idle_witness": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::segment": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::birth::ForkedBirth::new": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::ForkedBirth::imported": "rust/crates/history/src/lineage/birth.rs",
     "proof::birth::ForkedBirth::terms": "rust/crates/history/src/lineage/birth.rs",
@@ -73,21 +73,22 @@
     "proof::laws::an_unread_extension_is_refused": "verification/verus/signed_header/laws.rs",
     "proof::laws::a_header_says_one_thing": "verification/verus/signed_header/laws.rs",
     "proof::laws::a_child_is_not_its_own_parent": "verification/verus/signed_header/laws.rs",
-    "proof::laws::an_import_goes_on_after_the_surviving_cut": "verification/verus/signed_header/laws.rs"
+    "proof::laws::an_import_goes_on_after_the_surviving_cut": "verification/verus/signed_header/laws.rs",
+    "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
     "a_genesis_lies_on_no_segment": {
       "defect": "The segment of a genesis is read as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "            Self::Genesis { segment, .. } => *segment,",
           "replace": "            Self::Genesis { .. } => SegmentId(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "segment",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +98,14 @@
       "defect": "A frame asks for a newer reader iff this one reads it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "        matches!(self, Self::Extension { .. })",
           "replace": "        !matches!(self, Self::Extension { .. })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "requires_extension",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +115,14 @@
       "defect": "A frame counts as a genesis iff it is none.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "        matches!(self, Self::Genesis { .. })",
           "replace": "        !matches!(self, Self::Genesis { .. })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "is_genesis",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +132,14 @@
       "defect": "An idle frame says that it witnessed no time.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "ContinuingTime::Idle(time) => Some(time),\n            ContinuingTime::Untimed | ContinuingTime::Committed(_) => None,",
           "replace": "ContinuingTime::Idle(_) => None,\n            ContinuingTime::Untimed | ContinuingTime::Committed(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "idle_witness",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +149,14 @@
       "defect": "An idle frame says that it has no floor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "ContinuingTime::Idle(_) => Some(header.idle_floor()),",
           "replace": "ContinuingTime::Idle(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "idle_floor",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +166,14 @@
       "defect": "A header that cannot be read shows no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Extension { bytes, .. } => Some(bytes.encoded.as_slice()),",
           "replace": "Self::Extension { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "extension_bytes",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +183,14 @@
       "defect": "The digest of a genesis is read as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "            Self::Genesis { digest, .. } => *digest,",
           "replace": "            Self::Genesis { .. } => [0; 32],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "digest",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +200,14 @@
       "defect": "A frame that names a decision says that it has none.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Continuing(header) => header.decision_digest(),",
           "replace": "Self::Continuing(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "decision_digest",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +217,14 @@
       "defect": "The coordinates of a genesis are refused as those of an extension.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Genesis { coordinates, .. } => Ok(*coordinates),",
           "replace": "Self::Genesis { .. } => Err(super::extension_unsupported()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "coordinates",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +234,14 @@
       "defect": "A genesis says that it has no birth.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Genesis { birth, .. } => Some(*birth),",
           "replace": "Self::Genesis { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "birth",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +251,14 @@
       "defect": "A position on a readable header has no address.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Ok(coordinates) => coordinates.address(at),",
           "replace": "Ok(_) => Err(super::extension_unsupported()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "address",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +268,14 @@
       "defect": "A header that names a restore says that it has none.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Some(Commitment::Restore(digest)) => Some(*digest),",
           "replace": "Some(Commitment::Restore(_)) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "restore_digest",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +285,14 @@
       "defect": "An idle header without a tail shows an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "if evidence.tail.is_empty() { None } else { Some(&evidence.tail) }",
           "replace": "Some(&evidence.tail)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "idle_tail",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +302,14 @@
       "defect": "The floor that an idle header records is read as exact.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "            Some(Commitment::IdleTail(evidence)) => evidence.floor,\n            _ => ClockBounds::EXACT,\n        }\n    }",
           "replace": "            Some(Commitment::IdleTail(_)) => ClockBounds::EXACT,\n            _ => ClockBounds::EXACT,\n        }\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "idle_floor",
           "category": "postcondition not satisfied"
         }
@@ -318,14 +319,14 @@
       "defect": "A header that names a decision says that it has none.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "        commitment::decision(&self.commitment)\n",
           "replace": "        None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "decision_digest",
           "category": "postcondition not satisfied"
         }
@@ -335,14 +336,14 @@
       "defect": "A line refuses the version of a position that it holds.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Some(version) => Ok(Version(version)),",
           "replace": "Some(_) => Err(super::unmapped_version()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -352,14 +353,14 @@
       "defect": "A line refuses a version of its own.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "            Some(at) => Ok(at),\n            None => Err(super::unheld_version()),",
           "replace": "            Some(_) => Err(super::unheld_version()),\n            None => Err(super::unheld_version()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "own_lsn",
           "category": "postcondition not satisfied"
         }
@@ -369,14 +370,14 @@
       "defect": "A version that the line holds is read as one without a position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Some(at) => Some(Lsn(at)),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "lsn",
           "category": "postcondition not satisfied"
         }
@@ -386,14 +387,14 @@
       "defect": "Whether a cut is the earlier one is turned round.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Some(earlier) => Ok(earlier),",
           "replace": "Some(earlier) => Ok(!earlier),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "earlier_cut",
           "category": "postcondition not satisfied"
         }
@@ -403,14 +404,14 @@
       "defect": "A line without an ordinal starts at the second event of a batch.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Self { stream: FrameStream::Home, offset, ordinal: 0 }",
           "replace": "Self { stream: FrameStream::Home, offset, ordinal: 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "aligned",
           "category": "postcondition not satisfied"
         }
@@ -420,14 +421,14 @@
       "defect": "The first event of a line has the place of a second one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "version: Version(at.0), ordinal: 0 }",
           "replace": "version: Version(at.0), ordinal: 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "birth",
           "category": "postcondition not satisfied"
         }
@@ -437,14 +438,14 @@
       "defect": "The control stream has the ordinal of home.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Self::Control => Self::CONTROL_ORDINAL,",
           "replace": "Self::Control => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "ordinal",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +455,14 @@
       "defect": "A shard that bears the reserved number gets the addresses of the control stream.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "FrameStream::Shard { shard, .. } if shard.get() == FrameStream::CONTROL_ORDINAL =>",
           "replace": "FrameStream::Shard { shard, .. } if shard.get() == 0 =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "address",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +472,14 @@
       "defect": "Two frames at one version share an address.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "stream: stream.ordinal(), version, ordinal: self.ordinal }",
           "replace": "stream: stream.ordinal(), version, ordinal: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "address",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +489,14 @@
       "defect": "One-stream replay takes a line whose versions run behind the log.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "if self.offset >= 0 && self.ordinal == 0",
           "replace": "if self.ordinal == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "require_aligned",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +506,14 @@
       "defect": "The line of a cut is fixed with its version and its position exchanged.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "version_line::alignment(at.0, version.0)",
           "replace": "version_line::alignment(version.0, at.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "aligned_at",
           "category": "postcondition not satisfied"
         }
@@ -522,14 +523,14 @@
       "defect": "A record is taken wherever its position has some version.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "find": "Ok(held) if held.0 == version.0 => Ok(()),",
           "replace": "Ok(held) if held.0 >= version.0 => Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "check_aligned",
           "category": "postcondition not satisfied"
         }
@@ -539,14 +540,14 @@
       "defect": "A reader without the interpreter is told that an extension has no commit time.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Continuing(header) => Ok(header.system_time()),\n            Self::Extension { .. } => Err(super::extension_unsupported()),",
           "replace": "Self::Continuing(header) => Ok(header.system_time()),\n            Self::Extension { .. } => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "system_time",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +557,14 @@
       "defect": "A reader without the interpreter is told that an extension commits to no restore.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "Self::Continuing(header) => Ok(header.restore_digest()),\n            Self::Extension { .. } => Err(super::extension_unsupported()),",
           "replace": "Self::Continuing(header) => Ok(header.restore_digest()),\n            Self::Extension { .. } => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "restore_digest",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +574,14 @@
       "defect": "The lower bound of an idle Beacon is told as the time of a commit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "            ContinuingTime::Committed(time) => Some(time),\n            ContinuingTime::Untimed | ContinuingTime::Idle(_) => None,",
           "replace": "            ContinuingTime::Committed(time) | ContinuingTime::Idle(time) => Some(time),\n            ContinuingTime::Untimed => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "system_time",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +591,14 @@
       "defect": "A header that commits to a decision passes for one with idle evidence only.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "find": "None | Some(Commitment::IdleTail(_)) => true,\n            Some(Commitment::Restore(_) | Commitment::Decision(_)) => false,",
           "replace": "None | Some(Commitment::IdleTail(_) | Commitment::Decision(_)) => true,\n            Some(Commitment::Restore(_)) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/header.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "idle_only_commitment",
           "category": "postcondition not satisfied"
         }
@@ -659,8 +660,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "position, matches!(coordinates.stream, FrameStream::Home), coordinates.offset,",
-          "replace": "position, true, coordinates.offset,"
+          "find": "placed(position, place.home, place.offset,",
+          "replace": "placed(position, true, place.offset,"
         }
       ],
       "expect": [

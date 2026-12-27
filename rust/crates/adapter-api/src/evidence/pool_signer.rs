@@ -3,7 +3,7 @@
 //! No authority certifies this key. It is worth as much as the connection that `Cell/GrantRoots` was asked over, so whoever
 //! judges evidence that was kept keeps the key apart from it.
 
-use rtdb_history::certificate::Invalid;
+use rtdb_frame_evidence::certificate::Invalid;
 use rtdb_trust::capability::{PoolSignerSlot, RootRule};
 use rtdb_value::error::Result;
 

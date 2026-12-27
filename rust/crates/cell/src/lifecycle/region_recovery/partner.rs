@@ -574,12 +574,12 @@ fn require_genesis(
 ) -> Result<()> {
     let genesis = &birth.witness.genesis;
     let coordinates = birth.frame.opening.header.coordinates()?;
-    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
+    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts)?;
     let matches = partner_step::genesis_matches(
         genesis.log_ref == rtdb_log::log_address::log_ref(db),
         matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }), fork == Some(expected),
     );
-    if !partner_step::opens_import(matches, expected.open_import(genesis.base.0, coordinates).is_some()) {
+    if !partner_step::opens_import(matches, expected.open_import(genesis.base.0, coordinates.place()).is_some()) {
         return Err(fault("The observed replacement genesis disagrees with the installed root"));
     }
     Ok(())

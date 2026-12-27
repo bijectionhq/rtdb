@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/writer_evidence.rs"
+        "rust/crates/frame-evidence/src/writer_evidence.rs"
       ],
       "require": {
         "registration and signed evidence share the canonical genesis digest (R79 \u00a73.2, S1)": "fn segment_genesis_digest\\(genesis: &\\[u8\\]\\) -> Digest32 \\{[\\s\\S]*?Sha256::new_with_prefix\\(b\"rtdb/owner-genesis/v1\\\\0\"\\);\\s*hash\\.update\\(genesis\\);\\s*hash\\.finalize\\(\\)\\.into\\(\\)"

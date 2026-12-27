@@ -24,7 +24,7 @@ use rtdb_pool_feed::{
 };
 use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
-use rtdb_history::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
+use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
     rights::Right,

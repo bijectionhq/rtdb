@@ -1,7 +1,7 @@
 //! Optional retained evidence of a quorum holding an acknowledged append.
 //!
 //! A decision's commit rests on a signed commit field, which is the writer's word, unless its reply carries these votes
-//! (`rtdb_history::commit_proof`). Keepers sign them only while the segment is open, and they stay valid after the fence.
+//! (`rtdb_frame_evidence::commit_proof`). Keepers sign them only while the segment is open, and they stay valid after the fence.
 //! A seat keeps the latest set in memory ([`KeptVotes`]) and tries to store it before it rolls, parks or gives up its capability.
 //! A takeover asks the keepers of a segment that is still open for a fresh round ([`DatabaseLog::keep_open_votes`]).
 //! A drop of an open log and a declared loss collect none.
@@ -16,7 +16,7 @@ use std::{future::Future, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::{Head, HeldVotes, Lsn, ReadResult, SegmentId, SegmentRef, VerifiedAppend};
 use rtdb_domain::placement::DbRef;
-use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS, link_budget};
+use rtdb_frame_evidence::commit_proof::{MAX_HELD_BYTES, MAX_LINKS, link_budget};
 
 use crate::DatabaseLog;
 use ledger::MAX_SEGMENTS;

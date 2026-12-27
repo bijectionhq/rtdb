@@ -837,10 +837,10 @@ mod tests {
         for (stream, head, reserve, expected) in [
             (home, limit, 0, rtdb_log::errors::LOG_EXHAUSTED),
             (home, 0, limit, rtdb_log::errors::LOG_EXHAUSTED),
-            (shifted, limit, limit, rtdb_history::errors::VERSION_UNMAPPED),
-            (shifted, limit - 40, 0, rtdb_history::errors::VERSION_UNMAPPED),
-            (shifted, 0, limit, rtdb_history::errors::VERSION_UNMAPPED),
-            (FrameCoordinates::aligned(-1), limit, limit, rtdb_history::errors::SHARD_FRAME_UNSUPPORTED),
+            (shifted, limit, limit, rtdb_frame_evidence::errors::VERSION_UNMAPPED),
+            (shifted, limit - 40, 0, rtdb_frame_evidence::errors::VERSION_UNMAPPED),
+            (shifted, 0, limit, rtdb_frame_evidence::errors::VERSION_UNMAPPED),
+            (FrameCoordinates::aligned(-1), limit, limit, rtdb_frame_evidence::errors::SHARD_FRAME_UNSUPPORTED),
         ] {
             assert_eq!(resume_position(stream, Lsn(head), Version(reserve)).unwrap_err().code, expected);
         }

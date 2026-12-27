@@ -81,7 +81,7 @@ impl Imported {
     ))]
     pub(super) fn placed(self, position: u64, home: bool, offset: i64, ordinal: u32) -> Option<Self> {
         if position != 1 || !home || ordinal != 0 { return None; }
-        if crate::frame_header::alignment(0, self.version) != Some(offset) { return None; }
+        if offset < 0 || offset as u64 != self.version { return None; }
         Some(self)
     }
 

@@ -243,12 +243,12 @@ impl SealedFrame {
         Ok(Self { genesis, seal, opening, path })
     }
 
-    pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::ForkedBirth> {
+    pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<rtdb_history::lineage::ForkedBirth> {
         if !self.opening.header.is_genesis() {
             return Err(Invalid::Seal.anomaly());
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
-        let birth = facts.birth(&verified)?.and_then(crate::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let birth = facts.birth(&verified)?.and_then(rtdb_history::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
         if !crate::frame_header::commitment::birth_matches_database(&birth.child().0, &self.genesis.log_ref.log.0.to_be_bytes()) {
             return Err(Invalid::Identity.anomaly());
         }
@@ -285,7 +285,7 @@ impl SealedFrame {
     /// Opens a database's singleton birth: the first frame of its first segment, alone in its batch.
     ///
     /// The genesis brings its own key: [`Self::verify_writer`] says whether the cell certified it.
-    pub fn birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::Birth> {
+    pub fn birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<rtdb_history::lineage::Birth> {
         if !self.opening.header.is_genesis() { return Err(Invalid::Seal.anomaly()); }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
         let birth = facts.birth(&verified)?.ok_or_else(|| Invalid::Malformed.anomaly())?;
@@ -294,7 +294,7 @@ impl SealedFrame {
     }
 
     /// `birth` is this segment's database's, alone in the first batch of the segment. A created database continues nothing.
-    fn require_birth_place(&self, birth: crate::lineage::Birth) -> Result<(), Invalid> {
+    fn require_birth_place(&self, birth: rtdb_history::lineage::Birth) -> Result<(), Invalid> {
         if !step::first_batch(self.seal.last.0, self.genesis.base.0, self.seal.previous_last.0, self.genesis.predecessor_end().0) {
             return Err(Invalid::Seal);
         }
@@ -302,7 +302,7 @@ impl SealedFrame {
             return Err(Invalid::Identity);
         }
         if !step::predecessor_allowed(
-            matches!(birth, crate::lineage::Birth::Created { .. }),
+            matches!(birth, rtdb_history::lineage::Birth::Created { .. }),
             matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
         ) {
             return Err(Invalid::Seal);
@@ -610,10 +610,7 @@ mod tests {
         CertifiedSegment, ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
         Verdict, judge, single_log, verify_single_log_owner_cut,
     };
-    use crate::frame_header::{
-        ContinuingHeader, ContinuingTime, DecisionKind, FrameCoordinates, FrameHeader, FrameOpening,
-        HeaderCommitment, IdleRound, LOCAL_CELL, LocalHeader, LocalPlace,
-    };
+    use crate::frame_header::{ContinuingHeader, ContinuingTime, DecisionKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, IdleRound, LOCAL_CELL, LocalHeader, LocalPlace};
 
     struct TestKeeper {
         id: KeeperId,
@@ -1635,7 +1632,7 @@ mod tests {
     }
     #[test]
     fn writer_receipts_open_the_birth_and_agree_with_continuing_certificates() {
-        use crate::{lineage::Birth, writer_evidence::WriterSegment};
+        use {rtdb_history::lineage::Birth, crate::writer_evidence::WriterSegment};
         use rtdb_value::coord::{DatabaseId, WriterEpoch};
         let signer = Signer::from_seed(&[34u8; 32]);
         let genesis = test_genesis(31, Lsn(1), Lsn(1000), 3, &signer, TestVerifier::standard().members());
@@ -1644,7 +1641,7 @@ mod tests {
         let writer = WriterSegment::decode(database, segment.0.to_be_bytes(), &genesis.bytes()).unwrap();
         let birth = FrameHeader::Genesis {
             segment,
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(1), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             coordinates: FrameCoordinates::default(),
             digest: [0x88; 32],
         };

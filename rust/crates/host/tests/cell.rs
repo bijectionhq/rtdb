@@ -50,7 +50,7 @@ async fn head(node: &Node, db: Db) -> Head {
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     use rtdb_cell::{head_access::{AdmittedDatabase, IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, peer::Dialer, pool_reads::HomeRoute};
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
-    use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
+    use rtdb_frame_evidence::certificate::{Selection, SingleLogTimeWitness};
     use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
     use rtdb_domain::{cell::CellRange};
 
@@ -464,7 +464,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let marker = receipt.restored.unwrap();
     assert_eq!(marker.mark.cap, rtdb_value::coord::Version(to.position));
     assert_eq!(node.serving_scope(db).await.unwrap(), receipt.successor);
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     let sealed = rtdb_log::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
     assert_eq!(sealed.genesis.base, signed.marker_position());
     assert_eq!(marker.mark.at, signed.marker_version());
@@ -521,7 +521,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     };
     birth.verify().unwrap();
     assert_eq!(birth.witness.genesis.log_ref.owner.group.as_str(), POOL);
-    let inherited = birth.branch(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let inherited = birth.branch(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     let to = TerminalCut { position: inherited.cut.basis.version.0, time_micros: inherited.time_micros() };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
@@ -533,7 +533,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     let restored = receipt.restored.as_ref().unwrap();
     assert_eq!(restored.mark.cap, rtdb_value::coord::Version(position));
     assert_eq!(restored.proof, RestoreCutProof::ForkBirth(birth.encode().unwrap()));
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&restored.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(exact_seal(Some(restored.marker.sealed.clone()), signed.marker_position().0).last, signed.marker_position());
     assert_eq!(restored.mark.at, signed.marker_version());
     assert_eq!(serving.restore(child, to.position, retry).await.unwrap(), Some(receipt));
@@ -897,7 +897,7 @@ async fn an_uncheckpointed_fork_loss_keeps_the_selected_parent_prefix_on_wake() 
     let rtdb_cell::head_evidence::ConfirmedKind::Awake {
         restorable_floor: rtdb_cell_bridge::floor_evidence::FloorEvidence::Fork(birth), ..
     } = observed.kind else { panic!("expected the signed loss birth") };
-    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
         lost, start: rtdb_history::lineage::LossStart::At(point),
     } = fork.origin() else { panic!("expected loss origin") };
@@ -941,7 +941,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
     let rtdb_cell::head_evidence::ConfirmedKind::Awake {
         restorable_floor: rtdb_cell_bridge::floor_evidence::FloorEvidence::Fork(birth), ..
     } = observed.kind else { panic!("expected the signed loss birth") };
-    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss {
         lost, start: rtdb_history::lineage::LossStart::At(point),
     } = fork.origin() else { panic!("expected loss origin") };
@@ -1069,7 +1069,7 @@ async fn rewind_loss_floor(move_pools: bool) {
         ConfirmedKind::Parked { restorable_floor: FloorEvidence::Fork(birth), .. } if move_pools => birth,
         _ => panic!("Heads reports the signed loss birth"),
     };
-    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().expect("declared-loss birth");
+    let fork = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().expect("declared-loss birth");
     let rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost: predecessor, start: rtdb_history::lineage::LossStart::At(point) } = fork.origin()
         else { panic!("expected SucceedsLoss birth") };
     assert_eq!(predecessor.0, lost.0.into_bytes());
@@ -1672,7 +1672,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     assert_eq!(boundary.position(), Lsn(position));
     assert_eq!(boundary.cut().version(), rtdb_value::coord::Version(position));
     assert_eq!(boundary.frame().position().unwrap(), boundary.position());
-    assert_eq!(boundary.frame().home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), boundary.cut().version());
+    assert_eq!(boundary.frame().home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), boundary.cut().version());
     first.kill().await;
     second.kill().await;
 }
@@ -4105,7 +4105,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 fn kept_seal(kept: Option<rtdb_cell_records::standing::KeptSeal>, at: u64) -> logkeeper_contract::BatchSeal {
     let kept = kept.expect("a kept seal and its frame");
     let frame = kept.opened(rtdb_log::physical::Replication::Standard).unwrap();
-    assert_eq!(frame.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), rtdb_value::coord::Version(at), "the frame at the cut");
+    assert_eq!(frame.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), rtdb_value::coord::Version(at), "the frame at the cut");
     frame.verify().unwrap();
     exact_seal(Some(kept.seal), frame.position().unwrap().0)
 }
@@ -4643,7 +4643,7 @@ async fn a_fork_that_no_writer_opened_ends_at_the_head_that_the_refused_order_wa
 // Must NOT happen: an end without a seal, an end over a write that no child has, or a counter that nobody owes any more.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_split_ends_an_awake_parent_past_the_cut_unless_it_was_written_to() {
-    use rtdb_history::{fork_scope::ForkScopeFilter, frame_facts::AlignedFacts};
+    use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_frame_evidence::frame_facts::AlignedFacts};
     use rtdb_log::sealed_frame::SealedBirth;
 
     let cell = Cell::new();
@@ -4717,7 +4717,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     let to = TerminalCut { position, time_micros: Some(cap) };
     let receipt = node.restore(parent, to.position, None).await.unwrap().unwrap();
     let marker = receipt.restored.unwrap();
-    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let signed = rtdb_log::sealed_frame::SealedRestore::decode(&marker.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     let observed = node.head_evidence(parent).await.unwrap();
     assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
     assert_eq!(observed.position, signed.marker_position().0);
@@ -4828,7 +4828,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else { panic!("expected Forked outcome") };
     assert_eq!(prepared_child, child);
     let birth = SealedBirth::decode(&birth_bytes).unwrap();
-    let header = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let header = birth.forked(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     let point = header.branch().unwrap();
     assert_eq!((point.cut.basis.database.0, header.child().0, point.cut.basis.version.0, point.time_micros()),
         (parent.0.into_bytes(), child.0.into_bytes(), position, Some(time)));
@@ -4857,7 +4857,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap() else { panic!("expected Forked outcome") };
     assert_eq!(prepared_end, end_child);
-    let end_birth = SealedBirth::decode(&end_birth_bytes).unwrap().branch(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
+    let end_birth = SealedBirth::decode(&end_birth_bytes).unwrap().branch(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap().unwrap();
     assert_eq!((end_birth.cut.basis.version.0, end_birth.time_micros()), (end, expected.time_micros));
     assert_eq!(log.head().await.unwrap(), sealed);
 

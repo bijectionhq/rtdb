@@ -129,7 +129,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_lineage::lineage::fork_fence::FenceGate;
 
-use rtdb_history::{SectionFamily, frame_header::FrameCoordinates};
+use {rtdb_history::SectionFamily, rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_value::error::AfterApply;
@@ -4241,7 +4241,7 @@ impl Writes<'_> {
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
         rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
-    ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+    ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let sections = RecordSections::plain(sections)?;
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;

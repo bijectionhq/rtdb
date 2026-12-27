@@ -13,6 +13,7 @@ futures.workspace = true
 rtdb-derivation.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
+rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-typed.workspace = true

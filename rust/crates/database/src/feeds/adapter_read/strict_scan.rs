@@ -151,7 +151,7 @@ pub(crate) async fn read_strict_scan_at(
 fn scan_binding(head: &CapturedHead, query: &Query, cut: Cut, cells: CellRange) -> Result<ReadBinding> {
     let meta = &head.fold().meta;
     let snapshot = head.state().snapshot();
-    let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED,
+    let required = || Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED,
         "The selected table identity is unavailable at the certified cut")
         .with_context("cut", cut.basis.position().into());
     let tables = query.predicate.selected_tables().into_iter().map(|name| {

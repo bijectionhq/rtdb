@@ -1,7 +1,7 @@
 //! A discard names the original fork key, child and feed in the reservation pool.
 //! These inputs come from the request and its authenticated route, including on replay.
 
-use rtdb_history::{certificate::Invalid, fence_evidence::{DiscardOrder, Digests, verify_unborn}};
+use rtdb_frame_evidence::{certificate::Invalid, fence_evidence::{DiscardOrder, Digests, verify_unborn}};
 use rtdb_value::error::Result;
 
 use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_consistent_discard_under_another_fork_key_is_no_receipt_for_this_order() {
-        use rtdb_history::fence_evidence::ForkSource;
+        use rtdb_frame_evidence::fence_evidence::ForkSource;
         let cut = rtdb_value::coord::TerminalCut { position: 7, time_micros: Some(12) };
         let source = ForkSource { parent: [8; 16], cut, filtered: false };
         let order = DiscardOrder { source, cell: "cell", pool: "pool", child: [7; 16], feed_key: b"feed", retry_key: [1; 32] };

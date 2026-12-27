@@ -293,7 +293,7 @@ impl CellLogs {
     /// Records what `lost` lost, as the pass that releases its log does, so what is left of it may go.
     pub async fn record_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
-            .record_lost_cut(lost, rtdb_history::frame_header::FrameCoordinates::default()).await
+            .record_lost_cut(lost, rtdb_frame_evidence::frame_header::FrameCoordinates::default()).await
     }
 
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a

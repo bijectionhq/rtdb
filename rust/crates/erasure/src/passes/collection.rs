@@ -845,7 +845,7 @@ pub(super) fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRo
 
 async fn archive_floor_bound(
     archive: &rtdb_reclaim_ledger::seal_archive::Archive<'_>, head: Option<&Versioned<Head>>,
-    facts: &dyn rtdb_history::frame_facts::FrameFacts,
+    facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 ) -> Result<Option<Lsn>> {
     let Some(head) = head else { return Ok(None); };
     if let Some(at) = RestorableFloor::recorded_lsn(head).map_err(rtdb_log::log_error)? {

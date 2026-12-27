@@ -4,9 +4,9 @@ use std::ops::Range;
 
 use bytes::Bytes;
 use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, Replication, SegmentGenesis};
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 
-use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -240,9 +240,7 @@ pub(crate) mod tests {
     use rtdb_history::lineage::Birth;
     use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
-    use rtdb_history::frame_header::{
-        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, hiding_digest, record_leaf,
-    };
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, hiding_digest, record_leaf};
 
     use super::*;
     use super::header::MAGIC;
@@ -584,7 +582,7 @@ pub(crate) mod tests {
         exact.verify().unwrap();
         assert_eq!(exact.frame.opening, openings[0]);
         assert_eq!(exact.frame.opening.header.system_time().unwrap_err().code,
-            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+            rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
 
         let stored = |opening| StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
         assert_eq!(frame_digest(&stored(openings[0].clone())).unwrap(), [1; 32]);

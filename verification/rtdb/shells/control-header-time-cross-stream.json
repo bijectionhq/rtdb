@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/frame_facts.rs"
+        "rust/crates/frame-evidence/src/frame_facts.rs"
       ],
       "require": {
         "HC3 an aligned fence counts only a committed batch": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?require_aligned\\(header\\)\\?;\\s+Ok\\(match header \\{\\s+FrameHeader::Continuing\\(ContinuingHeader \\{ time: ContinuingTime::Committed\\(time\\), \\.\\. \\}\\) => FenceTime::Batch\\(time\\.0\\),\\s+_ => FenceTime::Skip,"

@@ -24,7 +24,7 @@ pub use line_start::line_start;
 pub mod marker_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod reverse;
+pub mod reverse;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod restored_at;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

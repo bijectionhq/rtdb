@@ -260,12 +260,12 @@ impl ForkRoot {
 
 impl ForkRoot {
     /// The line of a child born on this root: its log begins at one and its versions follow `frontier`.
-    pub fn line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
-        rtdb_history::frame_header::FrameCoordinates::aligned_at(Lsn(0), self.frontier)
+    pub fn line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), self.frontier)
     }
 
     /// Where the birth record of a child born on this root is sealed, and with it the child's staged selection.
-    pub fn birth_address(&self) -> Result<rtdb_history::frame_header::FrameAddress> {
+    pub fn birth_address(&self) -> Result<rtdb_frame_evidence::frame_header::FrameAddress> {
         self.line()?.address(Lsn(1))
     }
 
@@ -820,8 +820,8 @@ impl ColdRoot {
     }
 
     /// How far the versions of a database on this root lie above its log positions.
-    pub fn version_line(&self) -> Result<rtdb_history::frame_header::FrameCoordinates> {
-        use rtdb_history::frame_header::FrameCoordinates;
+    pub fn version_line(&self) -> Result<rtdb_frame_evidence::frame_header::FrameCoordinates> {
+        use rtdb_frame_evidence::frame_header::FrameCoordinates;
         match self {
             Self::Root(root) => FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier),
             // A regional replacement's stream is aligned at its certified cut from its birth.

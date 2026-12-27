@@ -914,7 +914,7 @@ async fn a_root_that_could_not_be_read_is_not_taken_for_a_replaced_one() {
 
 #[tokio::test]
 async fn a_frame_whose_masking_bit_disagrees_with_its_record_is_refused() {
-    use rtdb_history::frame_header::{ContinuingTime, HeaderInput};
+    use rtdb_frame_evidence::frame_header::{ContinuingTime, HeaderInput};
     use rtdb_tx::log_entry::RecordLog;
 
     let cell = Cell::new();
@@ -1681,7 +1681,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(recorded.marker.frame_digest, rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap());
     let opened = restorer.db_log.open_frame(&page, at, &segment).await.unwrap().expect("unpunctured restore frame");
     let restore_opening = restorer.db_log.open_restore_opening(&page, at, &segment).await.unwrap().expect("authenticated restore opening");
-    let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore, &rtdb_history::frame_facts::AlignedFacts).unwrap();
+    let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode(&recorded.sealed_restore, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(sealed_restore.opening, restore_opening);
     let entry = restorer.db_log.decode(at, &opened).unwrap();
     let rtdb_history::lineage::Restored { scope_change: Some(bound), position, .. } = entry.sections
@@ -5357,7 +5357,7 @@ impl FrontLog {
 }
 
 async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, after: u64) -> (Version, Timestamp) {
-    use rtdb_history::certificate::{ClientState, ReadKind, SealedFrame, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
+    use rtdb_frame_evidence::certificate::{ClientState, ReadKind, SealedFrame, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
 
     let mark = writer.advance_idle_owner_time(Version(after), Version(u64::MAX)).await.unwrap().unwrap();
     let at = mark.at;
@@ -7827,10 +7827,7 @@ async fn a_replaced_writer_refuses_to_judge_its_restores_by_a_successors_head() 
 /// The evidence of one restore record under two seals of its batch, the second signed at a later commit.
 fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
     use logkeeper_contract::{FeedKey, KeeperId, LOG_FORMAT, Member, SegmentGenesis, Signer, Zone, chain_base, plain_root};
-    use rtdb_history::frame_header::{
-        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
-        RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt,
-    };
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     use rtdb_log::{sealed_frame::{SealedFrames, SealedRestore}, writer_seal::WriterSeal};
 
     let signer = Signer::generate().unwrap();
@@ -7874,7 +7871,7 @@ fn rival_restore_evidence() -> [rtdb_log::sealed_frame::SealedRestore; 2] {
 
 #[tokio::test]
 async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_kept_first() {
-    use rtdb_history::frame_facts::AlignedFacts;
+    use rtdb_frame_evidence::frame_facts::AlignedFacts;
     use rtdb_reclaim_ledger::receipt_seals::{keep_restore_opening, restore_marker};
 
     let cell = Cell::new();
@@ -8002,7 +7999,7 @@ async fn submitted_exactly(
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let receipt = writer.writes()
         .adapter_submit(epoch, [4; 32], request.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
-    let sealed = writer.write_view().adapter_exact_seal(&receipt, rtdb_history::commit_proof::CommitRequirement::Standard).await.map_err(rtdb_value::error::Anomaly::from);
+    let sealed = writer.write_view().adapter_exact_seal(&receipt, rtdb_frame_evidence::commit_proof::CommitRequirement::Standard).await.map_err(rtdb_value::error::Anomaly::from);
     (receipt, sealed)
 }
 

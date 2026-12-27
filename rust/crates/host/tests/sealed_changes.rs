@@ -31,7 +31,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{PoolLogs, head_access::{AdmittedDatabase, HeadAccess}};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, cas_at};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
@@ -295,7 +295,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
 async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_adapter_api::evidence::certificate::ClientState;
-    use rtdb_history::certificate::Selection;
+    use rtdb_frame_evidence::certificate::Selection;
     use rtdb_domain::cell::CellRange;
 
     let clock = Arc::new(AtomicI64::new(100));

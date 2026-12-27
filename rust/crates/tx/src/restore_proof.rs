@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_history::frame_facts::FrameFacts;
+use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof};
 use rtdb_log::{physical::Replication, sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
@@ -57,7 +57,7 @@ use rtdb_history::lineage::restore::RestoredCutSeal;
 fn a_structural_restore_record_still_requires_log_evidence() {
     let database = [3; 16];
     let genesis = RestoreCutProof::Genesis;
-    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
     assert!(authenticates_restore(&genesis, database, Version(0), None, facts, Replication::Standard).is_ok());
     assert!(authenticates_restore(&genesis, database, Version(1), None, facts, Replication::Standard).is_err());
     let broken_seal = RestoreCutProof::Exact(ExactRestoreCut {

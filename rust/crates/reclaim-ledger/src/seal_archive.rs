@@ -13,7 +13,7 @@ use {
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
-use rtdb_history::frame_header::FrameHeader;
+use rtdb_frame_evidence::frame_header::FrameHeader;
 use uuid::Uuid;
 
 use super::receipt_seals;
@@ -370,7 +370,7 @@ impl<'a> Archive<'a> {
 
     /// Looks up a logical home version within the physical bound of the observed head.
     pub async fn signed_floor(
-        &self, version: Version, through: Lsn, facts: &dyn rtdb_history::frame_facts::FrameFacts,
+        &self, version: Version, through: Lsn, facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
         for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
@@ -412,7 +412,7 @@ impl<'a> Archive<'a> {
 
     async fn page<T>(
         &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
-        open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
+        open: impl Fn(WriterSeal, Vec<rtdb_frame_evidence::frame_header::FrameOpening>, Replication) -> Result<T>,
     ) -> Result<Option<Vec<T>>> {
         match self.read_page(range, key, at, through, max, open).await {
             Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
@@ -422,7 +422,7 @@ impl<'a> Archive<'a> {
 
     async fn read_page<T>(
         &self, range: SegmentRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize,
-        open: impl Fn(WriterSeal, Vec<rtdb_history::frame_header::FrameOpening>, Replication) -> Result<T>,
+        open: impl Fn(WriterSeal, Vec<rtdb_frame_evidence::frame_header::FrameOpening>, Replication) -> Result<T>,
     ) -> Result<Vec<T>> {
         let reader = self.store.unit_reader(key).await?;
         let prefix = reader.read(0..seal_pack::HEADER_BYTES).await?;
@@ -505,7 +505,7 @@ mod tests {
         assert_eq!(last_committed([&first, &second].into_iter()).unwrap(), Some(Timestamp(20)));
         assert_eq!(last_committed([&unknown, &second].into_iter()).unwrap(), Some(Timestamp(20)));
         assert_eq!(last_committed([&first, &unknown].into_iter()).unwrap_err().code,
-            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+            rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[test]

@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/fence_evidence.rs"
+        "rust/crates/frame-evidence/src/fence_evidence.rs"
       ],
       "require": {
         "an unborn retirement names the ordered home child feed and decision": "fence\\.child\\.cell\\.as_str\\(\\) != cell\\s*\\|\\| fence\\.child\\.pool\\.name\\.as_str\\(\\) != pool\\s*\\|\\| fence\\.child\\.db\\.into_bytes\\(\\) != child\\s*\\|\\| fence\\.feed_key\\.as_bytes\\(\\) != feed_key\\s*\\|\\| fence\\.reservation != reservation\\s*\\|\\| fence\\.decision != decision",
@@ -69,7 +69,7 @@
       ],
       "require": {
         "the hosted discard passes its routed child and original feed and retry keys": "Request::DiscardFork\\(req\\) => \\{\\s*if req\\.mode != Some\\(proto::ForkMode::Order\\) \\{\\s*return Err\\(before\\(Reason::Unsupported\\(Unsupported \\{ feature: \"mode\"\\.into\\(\\) \\}\\)\\)\\);\\s*\\}\\s*let child = req\\.child;[^{}]*?let order = fork_discard_order\\(self\\.desk\\.cell\\(\\), &self\\.pool, &req\\);\\s*let target = ForkDiscardTarget \\{\\s*parent: req\\.parent,\\s*cut: req\\.cut,\\s*filtered: req\\.filter\\.is_some\\(\\),\\s*feed_key: req\\.feed_key\\.clone\\(\\),\\s*\\};\\s*let named = target\\.clone\\(\\);\\s*let cell_req = LifecycleRequest::DiscardFork \\{\\s*child: child_name,\\s*pool: self\\.pool\\.clone\\(\\),\\s*db: child,\\s*order,\\s*target,\\s*\\};",
-        "both hosted order digests come from the same reservation inputs": "fn fork_discard_order\\(cell: &Cell, pool: &Pool, req: &crate::protocol::decode::cell::DecodedFork\\) -> ForkDiscard \\{\\s*use rtdb_history::fence_evidence::\\{DiscardOrder, ForkSource\\};\\s*let order = DiscardOrder \\{\\s*cell: cell\\.as_str\\(\\), pool: pool\\.as_str\\(\\), child: \\*req\\.child\\.0\\.as_bytes\\(\\),\\s*feed_key: &req\\.feed_key, retry_key: req\\.retry_key\\.wire_bytes\\(\\),\\s*source: ForkSource \\{ parent: \\*req\\.parent\\.0\\.as_bytes\\(\\), cut: req\\.cut, filtered: req\\.filter\\.is_some\\(\\) \\},\\s*\\};\\s*let digests = order\\.digests\\(\\);\\s*ForkDiscard \\{ reservation: digests\\.reservation, decision: digests\\.decision \\}\\s*\\}"
+        "both hosted order digests come from the same reservation inputs": "fn fork_discard_order\\(cell: &Cell, pool: &Pool, req: &crate::protocol::decode::cell::DecodedFork\\) -> ForkDiscard \\{\\s*use rtdb_frame_evidence::fence_evidence::\\{DiscardOrder, ForkSource\\};\\s*let order = DiscardOrder \\{\\s*cell: cell\\.as_str\\(\\), pool: pool\\.as_str\\(\\), child: \\*req\\.child\\.0\\.as_bytes\\(\\),\\s*feed_key: &req\\.feed_key, retry_key: req\\.retry_key\\.wire_bytes\\(\\),\\s*source: ForkSource \\{ parent: \\*req\\.parent\\.0\\.as_bytes\\(\\), cut: req\\.cut, filtered: req\\.filter\\.is_some\\(\\) \\},\\s*\\};\\s*let digests = order\\.digests\\(\\);\\s*ForkDiscard \\{ reservation: digests\\.reservation, decision: digests\\.decision \\}\\s*\\}"
       }
     },
     {

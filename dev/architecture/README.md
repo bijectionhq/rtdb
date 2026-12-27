@@ -13,7 +13,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | Subsystem | Spec | Lean namespace | Record | Owning crates |
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
-| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-derivation`, `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines` |
+| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-derivation`, `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-dues` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
@@ -95,7 +95,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-layout`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-derivation`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-layout`, `rtdb-observe`, `rtdb-read-token`, `rtdb-scalar`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and depends on no crate ([scalar.md](scalar.md)).
@@ -149,6 +149,9 @@ Its `frame` module owns the frame of an archived decision, which begins with `RT
 It depends on Foundation alone.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-history` owns the ordered entry sections, passive register contracts, canonical birth, fork selection and authenticated opening, history pins, physical erasure time bounds, row-deadline slots, and the change-position postings shared by persisted and embedded history. It is [internal to RTDB](#internal-crates).
+It names no type of Logkeeper's contract: a birth is placed by the plain words of `LinePlace`.
+`rtdb-frame-evidence` owns what a reader proves from a signed Logkeeper frame: the frame header and its coordinates, commit proofs, the decision log's frames, writer fences, selected historical cuts, retained lineage pages, unborn proofs, the audit chain and the certificates.
+It stands in Foundation over `rtdb-history`, because clients and the embedded engine verify the same frames as the servers. It is internal to RTDB too.
 `rtdb-format` owns the trie encoding and layout, table storage keys, and the structural `log_record` envelope and dedicated turn edit codec.
 It also owns the pages of events in Arrow IPC files and their projection (`ipc`), the funded framing of a stored batch, funded diagnostics and their persisted JSON encoding.
 `rtdb-ipc` owns Arrow IPC messages under RTDB's memory accounts: what a message may make its decoder allocate, and the readers and writers of streams, schemas, files and file blocks.
@@ -183,7 +186,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 `rtdb-telemetry` owns their recorders and exporters.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
+The others take Foundation only, plus `logkeeper-contract` for the frames that `rtdb-frame-evidence` verifies, Logkeeper's pure `logkeeper-law` for `rtdb-domain`'s `lapse` and `rtdb-history`'s `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -285,7 +288,7 @@ It also owns what becomes of a stored row that no reader decodes (`row_fate`) an
 It knows no table and no authority. `rtdb-embedded` composes it with the typed writer, and the tests of `rtdb-typed-memory` run over it, so no crate below `rtdb-embedded` depends on `rtdb-embedded`.
 No server links it.
 `rtdb-log` owns ordered database log operations, the scope that a call to a served database names (`ScopeRef`), fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
-It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
+It also owns sealed log wire records and verifies their evidence, using the frame headers of `rtdb-frame-evidence` and the lineage values of `rtdb-history`.
 `rtdb-log-release` carries the ledger's evidence for log reclamation in `TrimCut`, `AccountedHistory`, `HistoryGivenUp`, `RetiredParkedPrefix` and `KeeperJournaled`.
 What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
@@ -448,9 +451,9 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 The cell, session and protocols use `rtdb-database` to serve. The registers of the cell take `rtdb-attachment` alone.
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
-It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
+It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It answers `rtdb-client-api::Database` and `rtdb-client-api::archive::ArchiveSource` with the `EmbeddedDatabase` that `bind` puts under an authority, and `ArchiveJournal` with its `DirectoryJournal`.
-It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-domain`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
+It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-domain`, `rtdb-effects`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
 `rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
@@ -748,7 +751,7 @@ These crates own the storage model, and only RTDB links them.
 Another repository reads and keeps archives through `rtdb-client-api::archive`, and names a pin or a floor by the types that `rtdb-client-api` exports.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
-**Internal to RTDB.** `rtdb-derivation`, `rtdb-history`.
+**Internal to RTDB.** `rtdb-derivation`, `rtdb-frame-evidence`, `rtdb-history`.
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
 `ideal.py` refuses a row for an internal crate, except those in its `INTERNAL_DEBT`: Bijection still pins both until it moves to the facade.
@@ -769,11 +772,11 @@ No entry under [Known violations](#known-violations) can exempt one.
 
 ## Logkeeper quarantine
 
-`rtdb-log`, `rtdb-log-release` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-history` decodes.
+`rtdb-log`, `rtdb-log-release` and `rtdb-reclaim-ledger` own RTDB's use of Logkeeper's log contract, over the evidence that `rtdb-frame-evidence` decodes.
 The crates below have no normal or build edge to `logkeeper` or `logkeeper-contract`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-collection`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-principal`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-collection`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-principal`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

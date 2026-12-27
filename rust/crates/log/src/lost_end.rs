@@ -11,7 +11,7 @@ use logkeeper_contract::{
     Member, ReadResult, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_domain::placement::DbRef;
-use rtdb_history::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

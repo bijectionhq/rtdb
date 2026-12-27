@@ -7,9 +7,9 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_history::basis::{RestoreBoundary, RestoreStep};
-use rtdb_history::frame_header::RestoredControlFields;
+use rtdb_frame_evidence::frame_header::RestoredControlFields;
 #[cfg(verus_keep_ghost)]
-use rtdb_history::frame_header::restored::{caps, decided, extend, linked, remains};
+use rtdb_frame_evidence::frame_header::restored::{caps, decided, extend, linked, remains};
 use rtdb_value::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

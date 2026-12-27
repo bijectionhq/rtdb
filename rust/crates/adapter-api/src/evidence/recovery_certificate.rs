@@ -579,7 +579,7 @@ fn bytes(value: &[u8]) -> Bytes {
     Bytes::copy_from_slice(value)
 }
 fn invalid() -> Anomaly {
-    rtdb_history::certificate::Invalid::Malformed.anomaly()
+    rtdb_frame_evidence::certificate::Invalid::Malformed.anomaly()
 }
 
 #[cfg(test)]

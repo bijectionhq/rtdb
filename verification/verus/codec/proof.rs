@@ -15,15 +15,11 @@ mod lineage {
     pub use crate::imported::Imported;
 }
 
-#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
 
-#[path = "../../../rust/crates/history/src/frame_header/placement.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/placement.rs"]
 mod placement;
-
-mod frame_header {
-    pub(crate) use crate::version_line::alignment;
-}
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;

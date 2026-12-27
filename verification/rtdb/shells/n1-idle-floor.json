@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
         "The owner time verifier opens the single-log Beacon seal": "let checked_idle = \\|sealed: &SealedFrame, opened: &OpenedFrame\\| \\{\\s*let keepers = keepers\\.ok_or\\(Invalid::Judge\\)\\?;\\s*same_policy\\(&sealed\\.genesis, keepers\\)\\?;\\s*opened\\.header\\.checked_idle_witness\\(&sealed\\.genesis\\.header\\(\\), Lsn\\(opened\\.at\\), keepers\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)\\s*\\};[\\s\\S]*?\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => checked_idle\\(frame, judge\\)"
@@ -74,7 +74,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header/idle_bound.rs"
+        "rust/crates/frame-evidence/src/frame_header/idle_bound.rs"
       ],
       "require": {
         "a fresh idle round proves keepers have yet to accept the Beacon position": "if\\s+round\\.through\\.0\\s+!=\\s+at\\.0\\s+\\|\\|\\s+is_unasked\\(\\&round\\.stamps\\.nonce\\)\\s+\\{\\s+return\\s+false;\\s+\\}[\\s\\S]*?if\\s+votes\\[i\\]\\.accepted\\.0\\s+>=\\s+at\\.0\\s+\\{"
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/frame-evidence/src/frame_header.rs"
       ],
       "require": {
         "the Beacon verifies its fresh segment round and the maximum of the signed minima": "let\\s+\\(fresh,\\s+appends\\)\\s+=\\s+rounds\\.split_last\\(\\)\\?;\\s+if\\s+!floor\\.is_valid\\(\\)\\s+\\|\\|\\s+!idle_bound::is_whole\\(rounds,\\s+at\\)\\s+\\|\\|\\s+!fresh\\.check_members\\(genesis,\\s+judge\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+asked\\s+=\\s+judge\\.asked_bound\\(\\&fresh\\.stamps,\\s+genesis,\\s+floor\\)\\?;\\s+let\\s+mut\\s+folded\\s+=\\s+Vec::with_capacity\\(appends\\.len\\(\\)\\);\\s+for\\s+round\\s+in\\s+appends\\s+\\{\\s+let\\s+segment\\s+=\\s+round\\.stamps\\.segment;\\s+let\\s+header\\s+=\\s+if\\s+segment\\s+==\\s+genesis\\.id\\(\\)\\s+\\{\\s+genesis\\s+\\}\\s+else\\s+\\{\\s+tail\\?\\.get\\(\\&segment\\)\\?\\s+\\};\\s+if\\s+!header\\.db\\.same_database\\(\\&genesis\\.db\\)\\s+\\|\\|\\s+!round\\.check_members\\(header,\\s+judge\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+bound\\s+=\\s+judge\\.append_bound\\(\\&round\\.stamps,\\s+header,\\s+floor\\)\\.ok\\(\\)\\?;\\s+folded\\.push\\(idle_bound::Folded\\s+\\{\\s+through:\\s+round\\.through,\\s+segment,\\s+bound\\s+\\}\\);\\s+\\}\\s+let\\s+older:\\s+Vec<SegmentId>\\s+=\\s+tail\\.into_iter\\(\\)\\.flat_map\\(\\|tail\\|\\s+tail\\.keys\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s+idle_bound::lower_bound\\(genesis\\.id\\(\\),\\s+at,\\s+\\&older,\\s+asked,\\s+\\&folded\\)[\\s\\S]*?if\\s+self\\.segment\\(\\)\\s+!=\\s+genesis\\.id\\(\\)\\s+\\{\\s+return\\s+Err\\(IdleRefusal::Unproven\\);\\s+\\}\\s+let\\s+Some\\(proven\\)\\s+=\\s+derive_idle_witness\\(genesis,\\s+next\\.idle_tail\\(\\),\\s+self\\.idle_rounds\\(\\),\\s+at,\\s+judge,\\s+next\\.idle_floor\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Err\\(match\\s+split_history\\(genesis,\\s+next\\.idle_tail\\(\\),\\s+self\\.idle_rounds\\(\\),\\s+judge\\)\\s+\\{\\s+Some\\(found\\)\\s+=>\\s+IdleRefusal::SplitHistory\\(Box::new\\(found\\)\\),\\s+None\\s+=>\\s+IdleRefusal::Unproven,\\s+\\}\\);\\s+\\};\\s+if\\s+proven\\.as_micros\\(\\)\\s+==\\s+lo\\.0\\s+\\{\\s+Ok\\(proven\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(IdleRefusal::Unproven\\)\\s+\\}"
@@ -183,7 +183,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header/idle_bound.rs"
+        "rust/crates/frame-evidence/src/frame_header/idle_bound.rs"
       ],
       "require": {
         "an idle Beacon proves the latest time of its rounds": "if\\s+low\\s+>\\s+proven\\s+\\{\\s+proven\\s+=\\s+low;\\s+\\}[\\s\\S]*?if\\s+proven\\s+>=\\s+i64::MAX\\s+\\-\\s+1\\s+\\{\\s+return\\s+None;\\s+\\}\\s+SafeLowerBound::from_widened\\(proven,\\s+under\\)"
@@ -196,7 +196,7 @@
       "require": {
         "a Beacon that cannot be sealed over two histories hands on both votes": "Some\\(found\\)\\s+=>\\s+segment_log_error\\(self\\.split_history\\(at,\\s+Box::new\\(found\\)\\)\\.await\\),\\s+None\\s+=>\\s+invalid_entry\\(\\),",
         "a stored Beacon with two histories is refused with both votes, never as an unreadable one": "Err\\(IdleRefusal::SplitHistory\\(found\\)\\)\\s+=>\\s+return\\s+Err\\(self\\.split_history\\(at,\\s+found\\)\\.await\\),\\s+Err\\(IdleRefusal::Unproven\\)\\s+=>\\s+return\\s+Err\\(SegmentLogError::Corrupted\\),",
-        "both votes of a split history are handed on, and the writer stays": "async\\s+fn\\s+split_history\\(\\&self,\\s+at:\\s+Lsn,\\s+found:\\s+Box<rtdb_history::frame_header::SplitHistory>\\)\\s+\\->\\s+SegmentLogError\\s+\\{\\s+if\\s+let\\s+Some\\(protection\\)\\s+=\\s+\\&self\\.protection\\s+\\{\\s+protection\\.split_history\\(at,\\s+\\&found\\)\\.await;\\s+\\}\\s+SegmentLogError::SplitHistory\\(found\\)\\s+\\}"
+        "both votes of a split history are handed on, and the writer stays": "async\\s+fn\\s+split_history\\(\\&self,\\s+at:\\s+Lsn,\\s+found:\\s+Box<rtdb_frame_evidence::frame_header::SplitHistory>\\)\\s+\\->\\s+SegmentLogError\\s+\\{\\s+if\\s+let\\s+Some\\(protection\\)\\s+=\\s+\\&self\\.protection\\s+\\{\\s+protection\\.split_history\\(at,\\s+\\&found\\)\\.await;\\s+\\}\\s+SegmentLogError::SplitHistory\\(found\\)\\s+\\}"
       }
     }
   ]

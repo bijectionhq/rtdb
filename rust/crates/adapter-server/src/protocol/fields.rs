@@ -17,7 +17,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use rtdb_log::physical::Lsn;
 use rtdb_cell_records::records::Db;
 use prost::Message;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;
 use tonic::Status;
 
@@ -131,7 +131,7 @@ pub fn sealed_at(
 ) -> Result<(), Status> {
     let at = cut.told().map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))?.position;
     let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, at) };
-    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
     seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(at), evidence, frame, facts)
         .map(|_| ()).map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))
 }

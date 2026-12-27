@@ -4,12 +4,7 @@
 //! no restore can be left out between two that are shown. Three things stay the server's word: that the first one shown is the
 //! newest, that the restores before a floor are out of retention, and that a marker was committed.
 
-use rtdb_history::{
-    certificate::{Invalid, SealedFrame},
-    frame_facts::{AlignedFacts, FrameFacts as _},
-    frame_header::{RestoredControlFields, RestoredRecordOpening},
-    lineage::{Birth, chain_page::{ChainPage, ClaimedEnd, RestoreChainStart}, retained::Anchor},
-};
+use {rtdb_frame_evidence::{certificate::{Invalid, SealedFrame}, frame_facts::{AlignedFacts, FrameFacts as _}, frame_header::{RestoredControlFields, RestoredRecordOpening}, chain_page::{ChainPage, ClaimedEnd, RestoreChainStart}, retained::Anchor}, rtdb_history::lineage::Birth};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 
 use super::{certificate::{required, sealed_frame}, reply::ReplyVerifier};

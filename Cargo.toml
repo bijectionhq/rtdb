@@ -46,6 +46,7 @@ default-members = [
     "rust/crates/fold-core",
     "rust/crates/fold-persisted",
     "rust/crates/format",
+    "rust/crates/frame-evidence",
     "rust/crates/gcs",
     "rust/crates/geometry",
     "rust/crates/grpc",
@@ -158,6 +159,7 @@ rtdb-codec-derive = { path = "rust/crates/codec-derive" }
 rtdb-wire-build = { path = "rust/crates/wire-build" }
 rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }
+rtdb-frame-evidence = { path = "rust/crates/frame-evidence" }
 rtdb-format = { path = "rust/crates/format" }
 rtdb-ipc = { path = "rust/crates/ipc" }
 rtdb-geometry = { path = "rust/crates/geometry" }

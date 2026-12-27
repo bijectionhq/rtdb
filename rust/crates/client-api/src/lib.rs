@@ -33,7 +33,7 @@ pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, Rea
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
 pub use view::{ViewPage, ViewRequest};
 /// The strength of a [`CommitReceipt`].
-pub use rtdb_history::writer_evidence::CommitEvidence;
+pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
 pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};
 

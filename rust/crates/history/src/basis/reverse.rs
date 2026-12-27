@@ -234,7 +234,7 @@ impl RestoreBoundary {
                 &&& represents(Some(next), all@.push(entry.cap.0))
             },
     ))]
-    pub(crate) fn step(
+    pub fn step(
         newer: Option<Self>, entry: RestoreLink, named: Option<u64>, slot: u64,
         #[cfg(verus_keep_ghost)] all: Ghost<Seq<u64>>,
     ) -> RestoreStep {

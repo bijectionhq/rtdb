@@ -84,7 +84,7 @@ pub fn incomplete_family_member(message: &'static str) -> Anomaly {
 
 /// The requested cut still needs a verifying certificate.
 pub fn needs_cut_certificate(error: &Anomaly) -> bool {
-    error.code.is(&rtdb_history::errors::CERTIFICATE_REQUIRED)
+    error.code.is(&rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED)
 }
 
 /// The erase stands and is hidden, but this reply comes too late to certify its in-flight bound.

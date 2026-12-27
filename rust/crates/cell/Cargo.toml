@@ -32,6 +32,7 @@ verus = [
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
     "rtdb-format/verus",
+    "rtdb-frame-evidence/verus",
     "rtdb-history/verus",
     "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
@@ -55,6 +56,7 @@ rtdb-cell-due.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-dr-recovery.workspace = true
+rtdb-frame-evidence.workspace = true
 rtdb-head-look.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true

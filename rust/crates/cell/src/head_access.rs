@@ -12,7 +12,7 @@ use rtdb_store::register::Cell;
 use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::{frame_header::FrameCoordinates, lineage::ForkBirthProof};
+use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::ForkBirthProof};
 use rtdb_writer::DatabaseOpener;
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -876,7 +876,7 @@ impl HeadAccess {
             None => None,
         };
         if let Some(signed) = &birth {
-            let opened = signed.opened_birth(&rtdb_history::frame_facts::AlignedFacts)?;
+            let opened = signed.opened_birth(&rtdb_frame_evidence::frame_facts::AlignedFacts)?;
             let writer_ok = signed.witness.genesis.verify_kept_writer_binding(log.verifier.as_ref());
             if !head_access_step::signed_binding_terms_valid(
                 opened.lineage_policy() == binding.birth.lineage_policy,

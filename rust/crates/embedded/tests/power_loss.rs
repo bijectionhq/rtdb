@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use logkeeper_keeper::SimDiskFaults;
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
-use rtdb_history::decision_log::Settled;
+use rtdb_frame_evidence::decision_log::Settled;
 use rtdb_domain::scope::DecisionScope;
 
 fn failing() -> SimDiskFaults {

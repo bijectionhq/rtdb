@@ -47,7 +47,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_log::{ended::HeadEnd, feed_key::FeedInterval, head_annex::HeadAnnex, log_address};
 use rtdb_log::scoped_head::{HeadObservation, HeadProjection};
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
-use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
+use rtdb_frame_evidence::writer_evidence::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -1352,7 +1352,7 @@ impl PoolFeedVerifier {
         let segment = segment.clone();
         for (at, _) in page.records.iter().rev() {
             let frame = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, *at, log.verifier.now().replication())?;
-            if let rtdb_history::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
+            if let rtdb_frame_evidence::frame_facts::FrameClock::Batch(time) = log.facts().clock(&frame)? {
                 return Ok(Some(time.0));
             }
         }

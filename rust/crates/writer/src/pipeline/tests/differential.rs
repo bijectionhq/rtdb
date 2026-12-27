@@ -44,7 +44,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
+use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, Result};
 use rtdb_value::id::{EntityId, TableRef};
@@ -492,7 +492,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
 /// Runs `workload` at N = 1 through today's writer and records its request stream, every committed frame's kind,
 /// recorded time, plaintext and keyring unit name, and every store unit's name and plaintext.
 pub async fn capture(workload: &Workload) -> Result<Json> {
-    use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
+    use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameHeader};
     use rtdb_record_payload::{RecordKeys, record_object};
 
     let (cell, requests) = run(workload).await?;
@@ -796,7 +796,7 @@ fn written(golden: &Json, current: &Json) -> Vec<String> {
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_fold_persisted::catalog::selects_placed;
     use rtdb_format::log_record::Record;
-    use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+    use rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_record_payload::RecordKeys;
     use rtdb_value::schema::Schema;

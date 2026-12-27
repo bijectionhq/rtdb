@@ -150,7 +150,7 @@ impl Accepted {
 
 pub(in crate::pipeline) struct Appended {
     pub(super) accepted: Accepted,
-    pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+    pub(super) restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
 }
 
 /// Keep the opened bytes local to the encoder. Only the group's last frame
@@ -159,7 +159,7 @@ struct Sealed {
     write: Append,
     record: rtdb_log::segment_log::SealedRecord,
     digest: [u8; 32],
-    restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+    restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
     tail: Option<[u8; 32]>,
 }
 
@@ -705,7 +705,7 @@ pub(in crate::pipeline) struct Prepared {
     pub(super) cut: acknowledged::Cut,
     frames: Vec<Frame<Append>>,
     tail: [u8; 32],
-    pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+    pub(super) restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
 }
 
 impl Prepared {
@@ -1152,7 +1152,7 @@ impl Writes<'_> {
     /// A refusal before the append gives the positions back, so the writer stays settled.
     pub(super) async fn land(
         &mut self, writer_epoch: AppendAuthority, writes: Vec<Append>,
-    ) -> Result<(Published, Option<rtdb_history::frame_header::RestoredRecordOpening>)> {
+    ) -> Result<(Published, Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>)> {
         let mut authority = match self.database.write_view().append_authority(writer_epoch.epoch) {
             Ok(authority) => authority,
             Err(error) => return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error))),
@@ -1175,7 +1175,7 @@ mod tests {
 
     use bytes::Bytes;
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
-    use rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
+    use rtdb_frame_evidence::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening};
     use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 
     struct RecordedSeal {
@@ -1227,7 +1227,7 @@ mod tests {
 
         async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
 
-        async fn split_history(&self, _: Lsn, _: &rtdb_history::frame_header::SplitHistory) { unreachable!() }
+        async fn split_history(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::SplitHistory) { unreachable!() }
     }
 
     #[tokio::test]

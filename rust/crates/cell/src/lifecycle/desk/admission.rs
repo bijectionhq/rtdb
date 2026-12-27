@@ -115,7 +115,7 @@ impl<'a> AskedFork<'a> {
     fn admits_fence(
         &self, cell: &Cell, retry: rtdb_cell_records::records::ForkRetryKey, order: ForkDiscard, retired: &[u8],
     ) -> bool {
-        use rtdb_history::fence_evidence::{Digests, DiscardFence, DiscardOrder, ForkSource};
+        use rtdb_frame_evidence::fence_evidence::{Digests, DiscardFence, DiscardOrder, ForkSource};
         let requested = DiscardOrder {
             cell: cell.as_str(), pool: self.pool.as_str(), child: *self.child.0.as_bytes(), feed_key: self.feed_key,
             retry_key: retry.wire_bytes(),

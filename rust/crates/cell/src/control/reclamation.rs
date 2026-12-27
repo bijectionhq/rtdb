@@ -1372,10 +1372,7 @@ mod tests {
             BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, Predecessor, Replication, SegmentGenesis,
             Signer, StoreIncarnation, Zone, chain_base, plain_root,
         };
-        use rtdb_history::{
-            frame_header::{FrameCoordinates, FrameHeader, FrameOpening},
-            lineage::{Audience, AudienceSalt, Birth, ForkOrigin, ForkPoint, ForkedBirth},
-        };
+        use {rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening}, rtdb_history::lineage::{Audience, AudienceSalt, Birth, ForkOrigin, ForkPoint, ForkedBirth}};
         use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 

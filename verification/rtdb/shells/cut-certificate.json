@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the incarnation projects the physical Home position of the restore marker (R79 \u00a76)": "Ok\\(Some\\(rtdb_history::frame_header::RestoredControlFields \\{\\s*marker_position,\\s*marker_version: coordinates\\.version\\(marker_position\\)\\?,"
+        "the incarnation projects the physical Home position of the restore marker (R79 \u00a76)": "Ok\\(Some\\(rtdb_frame_evidence::frame_header::RestoredControlFields \\{\\s*marker_position,\\s*marker_version: coordinates\\.version\\(marker_position\\)\\?,"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a critical frame cannot be returned as aligned Exact evidence": "if exact\\.frame\\.opening\\.header\\.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::CERTIFICATE_REQUIRED"
+        "a critical frame cannot be returned as aligned Exact evidence": "if exact\\.frame\\.opening\\.header\\.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED"
       }
     }
   ]

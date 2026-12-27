@@ -33,11 +33,11 @@ pub struct BoundLifecycleReads {
     pub(super) capability: Option<AdmittedCapability>,
     pub(super) creator: TenantSelector,
     pub(super) wall: Arc<dyn WallClock>,
-    pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    pub(super) frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
 }
 
 impl BoundLifecycleReads {
-    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.frame_facts }
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts { self.frame_facts }
 
     pub async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
         admit(Verb::ReadSuspension, self.capability.as_ref(), self.wall.as_ref())?;

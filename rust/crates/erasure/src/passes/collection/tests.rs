@@ -2211,7 +2211,7 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
 /// lost commit, so it stays until the cut of the loss is recorded, also where every keeper lost the tail. Then it goes.
 #[tokio::test]
 async fn a_root_past_the_end_of_a_loss_waits_for_the_cut_and_goes_with_the_rest() {
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::{Version, WriterEpoch};
 
@@ -2251,7 +2251,7 @@ fn a_root_past_the_checked_end_is_unknown() {
 #[tokio::test]
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_unit_store::publication::claims::Claimant;
 
@@ -2354,7 +2354,7 @@ async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {
 #[tokio::test]
 async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
     use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::Version;
 
@@ -2412,7 +2412,7 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
 /// released and no cut is recorded at a made-up one. Nothing that a log record can name goes.
 #[tokio::test]
 async fn a_loss_whose_start_is_unknown_keeps_everything_and_records_no_cut() {
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
 
     let (cell, store) = fixture();
@@ -2543,7 +2543,7 @@ async fn a_writer_that_wakes_before_the_cut_stores_its_file_and_one_that_wakes_a
 /// The claims of a lost database close once its cut is recorded. Every other ending closes them at once.
 #[tokio::test]
 async fn a_loss_closes_its_claims_once_its_cut_is_recorded() {
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::ending::{WriterKind, require_open};
 
     let (cell, store) = fixture();

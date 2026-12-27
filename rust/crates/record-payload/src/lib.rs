@@ -10,7 +10,7 @@ use rtdb_keys::keyrings::Keyring;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::lineage::{ForkBirthProof, fork_filter_digest, fork_filter_salt};
 use rtdb_history::fork_scope::ForkScopeFilter;
-use rtdb_history::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
+use rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_keys::names::UnitSeal;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_blob::{error::Error, key::ObjectKey};
@@ -153,7 +153,7 @@ impl RecordPayload {
     ) -> Result<Option<Self>> {
         let Some(payload) = Self::unseal(keyring, name, bytes)? else { return Ok(None); };
         if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
-            return Err(Anomaly::from_code(rtdb_history::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
+            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
         }
         Ok(Some(payload))
     }

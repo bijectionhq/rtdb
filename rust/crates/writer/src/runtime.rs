@@ -14,9 +14,7 @@ use rtdb_fold_persisted::{
     history::{DbHead, evidence::live_frame},
     persisted::history::ForkFrom,
 };
-use rtdb_history::{
-    fork_scope::ForkScopeFilter, frame_header::FrameCoordinates,
-};
+use {rtdb_history::fork_scope::ForkScopeFilter, rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SignedHomeBoundary};
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -61,7 +59,7 @@ impl AuthenticatedOpening {
 
     fn require_home(&self) -> Result<()> {
         if self.admits_placed_family() {
-            return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+            return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,
                 "This process has no runtime for the admitted catalog family"));
         }
         Ok(())
@@ -301,7 +299,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, stor
     let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.now().replication())?;
     let header = &proof.opening().header;
     if header.requires_extension() {
-        return Err(Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
+        return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,
             "The aligned fork path cannot open an extension frame"));
     }
     header.coordinates()?.require_aligned()
@@ -372,7 +370,7 @@ mod tests {
         }
         let birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&head).unwrap();
         assert_eq!(AuthenticatedOpening::from_head(database, &birth).require_home().unwrap_err().code,
-            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+            rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[tokio::test]
@@ -385,7 +383,7 @@ mod tests {
         let admitted = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
         let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
         let result = BaseCapabilities { opening, stream, reader: None }.open();
-        assert_eq!(result.err().unwrap().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(result.err().unwrap().code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[tokio::test]

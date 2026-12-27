@@ -2949,7 +2949,7 @@ fn repeated_text_legs_share_the_complete_definition_and_keep_the_corpus() {
 
 #[test]
 fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
-    use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
+    use rtdb_frame_evidence::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
     use rtdb_typed::{model::F64, query::{FuseComponent, FuseRank}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);

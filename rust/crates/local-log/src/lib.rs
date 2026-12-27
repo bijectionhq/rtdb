@@ -31,7 +31,7 @@ pub use logkeeper::NodePorts;
 pub use logkeeper_local::LocalMemory;
 pub use logkeeper_local::InstallationId;
 use rtdb_effects::journal::JournalDirectory;
-use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
+use rtdb_frame_evidence::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
 pub use simulation::{Idle, Simulation};
 pub use site::AlreadyOpen;

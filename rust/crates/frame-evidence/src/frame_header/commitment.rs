@@ -146,26 +146,6 @@ pub fn commit_proof_sizes_ok(
     links_len <= max_links && succ_len <= max_genesis && held_len <= max_held
 }
 
-/// Whether a fork genesis entry holds exactly the catalog section and (when present) its filter opening section.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (sections == 1 + if has_opening { 1usize } else { 0usize }),
-))]
-pub fn genesis_section_count_valid(sections: usize, has_opening: bool) -> bool {
-    let expected: usize = if has_opening { 2 } else { 1 };
-    sections == expected
-}
-
-/// Whether an optional restore predecessor marker is absent or strictly nonzero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match marker { Some(v) => v != 0, None => true },
-))]
-pub fn nonzero_predecessor_marker(marker: Option<u64>) -> bool {
-    match marker {
-        Some(v) => v != 0,
-        None => true,
-    }
-}
-
 /// Whether a decoded segment genesis matches the requested segment and database identifiers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (actual_seg@ == expected_seg@ && actual_db@ == expected_db@),

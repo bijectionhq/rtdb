@@ -7,11 +7,7 @@ use home_archive_step as step;
 
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_history::{
-    certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage},
-    errors::CERTIFICATE_REQUIRED,
-    frame_facts::{AlignedFacts, FrameClock, FrameFacts},
-};
+use rtdb_frame_evidence::{certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage}, errors::CERTIFICATE_REQUIRED, frame_facts::{AlignedFacts, FrameClock, FrameFacts}};
 use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
@@ -83,7 +79,7 @@ impl HomeArchive {
 
     /// What proves the time of a page at `version`: its own record, where that can be judged, else the newest one that can.
     async fn page_witness(
-        &self, home: &HeadState, version: Version, header: &rtdb_history::frame_header::FrameHeader,
+        &self, home: &HeadState, version: Version, header: &rtdb_frame_evidence::frame_header::FrameHeader,
     ) -> Result<Option<SingleLogTimeWitness>> {
         let judged = |proving| home_step::judges_itself(proving).then_some(SingleLogTimeWitness::Judge);
         let proving = Proving {
@@ -166,7 +162,7 @@ fn candidate(
 }
 
 /// Whether the head has taken in the time that `header` only witnessed.
-fn time_folded(header: &rtdb_history::frame_header::FrameHeader, home: &HeadState) -> bool {
+fn time_folded(header: &rtdb_frame_evidence::frame_header::FrameHeader, home: &HeadState) -> bool {
     home_step::time_folded(header.idle_witness().map(|at| at.0), home.meta.witnessed_lo().map(|at| at.0))
 }
 
@@ -234,7 +230,7 @@ mod tests {
         let part = CellRange::new(1, Some(2)).unwrap();
         assert_eq!(single_log_scope_owner(&part, None).unwrap(), HOME_OWNER);
         assert_eq!(single_log_scope_owner(&part, Some(HOME_OWNER)).unwrap(), HOME_OWNER);
-        assert_eq!(single_log_scope_owner(&part, Some(1)).unwrap_err().code, rtdb_history::errors::CERTIFICATE_INVALID);
+        assert_eq!(single_log_scope_owner(&part, Some(1)).unwrap_err().code, rtdb_frame_evidence::errors::CERTIFICATE_INVALID);
         assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
         assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
         assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);
@@ -246,7 +242,7 @@ mod tests {
             BatchSeal, FeedKey, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, Predecessor,
             SegmentGenesis, Signer, Zone, chain_base, plain_root,
         };
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
         use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
         let signer = Signer::generate().unwrap();
@@ -271,7 +267,7 @@ mod tests {
         let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
         let mut frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
-        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
         frame.frame.opening.record_leaf[0] ^= 1;
         assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_log::seal_pack::malformed().code);
     }

@@ -49,7 +49,7 @@ pub(super) struct LifecycleApi {
     wall: Arc<dyn WallClock>,
     placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
 
-    pub(super) frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    pub(super) frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     pub(super) replication: Replication,
 }
 
@@ -142,14 +142,14 @@ fn replay_refusal(error: &Anomaly) -> Refused {
 impl LifecycleApi {
     pub(super) fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     ) -> Arc<Self> {
         Self::with_replication(desk, pool, wall, placement, frame_facts, Replication::Standard)
     }
 
     pub(super) fn with_replication(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::lifecycle::placement::BirthPlacement>,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         replication: Replication,
     ) -> Arc<Self> {
         let reads = Arc::new(LifecycleReads::new(DeskReads::new(Arc::clone(&desk)), pool.clone(), replication));
@@ -1026,7 +1026,7 @@ impl LifecycleApi {
             genesis.log_ref.cluster.as_str() == self.desk.cell().as_str(),
             cap_matches,
             matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Empty { .. }),
-            fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_some(),
+            fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
         );
         if !valid {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER,
@@ -1313,7 +1313,7 @@ fn render_terminal_sealed(db: Db, evidence: &TerminalSealEvidenceRecord, replica
 }
 
 fn fork_discard_order(cell: &Cell, pool: &Pool, req: &crate::protocol::decode::cell::DecodedFork) -> ForkDiscard {
-    use rtdb_history::fence_evidence::{DiscardOrder, ForkSource};
+    use rtdb_frame_evidence::fence_evidence::{DiscardOrder, ForkSource};
     let order = DiscardOrder {
         cell: cell.as_str(), pool: pool.as_str(), child: *req.child.0.as_bytes(),
         feed_key: &req.feed_key, retry_key: req.retry_key.wire_bytes(),

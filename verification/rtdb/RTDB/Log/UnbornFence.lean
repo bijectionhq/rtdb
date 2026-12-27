@@ -7,7 +7,7 @@ import Logkeeper.Catalog
 One head key of a database, under the assumption that a conditional put is a linearizable compare-and-set and that a GET
 returns the latest value.
 Logkeeper writes heads there, and RTDB writes the tombstone of a database that is never born
-(`rust/crates/log/src/unborn.rs`, `rust/crates/history/src/unborn.rs`).
+(`rust/crates/log/src/unborn.rs`, `rust/crates/frame-evidence/src/unborn.rs`).
 Logkeeper knows nothing of tombstones: RTDB's registers refuse every read of one, so no caller of Logkeeper takes it for a
 head or learns its tag.
 
@@ -36,7 +36,7 @@ structure Record where
   history : Nat
 deriving DecidableEq
 
-/-- `rtdb_history::unborn::UnbornFenceReceipt`. -/
+/-- `rtdb_frame_evidence::unborn::UnbornFenceReceipt`. -/
 structure Receipt where
   child : Nat
   feedKey : Nat

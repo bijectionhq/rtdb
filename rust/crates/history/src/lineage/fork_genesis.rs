@@ -124,3 +124,12 @@ impl ForkGenesis {
         Ok(Self { origin, catalog, point })
     }
 }
+
+/// Whether a fork genesis entry holds exactly the catalog section and (when present) its filter opening section.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (sections == 1 + if has_opening { 1usize } else { 0usize }),
+))]
+pub fn genesis_section_count_valid(sections: usize, has_opening: bool) -> bool {
+    let expected: usize = if has_opening { 2 } else { 1 };
+    sections == expected
+}

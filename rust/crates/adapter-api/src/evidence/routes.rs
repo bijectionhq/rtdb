@@ -3,7 +3,7 @@
 //! A consumer replacing its hints must keep the previous view on any error.
 
 use rtdb_domain::names::PoolName;
-use rtdb_history::certificate::Invalid;
+use rtdb_frame_evidence::certificate::Invalid;
 use rtdb_value::error::Result;
 
 use crate::{cell::v1 as wire, operator::v1 as operator};

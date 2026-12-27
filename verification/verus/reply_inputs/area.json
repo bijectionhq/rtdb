@@ -13,7 +13,7 @@
     "rust/crates/typed/src/submit.rs",
     "rust/crates/principal/src/receipt_owner.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
-    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/history/src/lineage/audience.rs",
     "rust/crates/domain/src/tenant.rs",
     "rust/crates/trust/src/actor.rs"
@@ -31,7 +31,7 @@
     "proof::domain_hash::of": "rust/crates/value/src/domain_hash.rs",
     "proof::framing::apart": "rust/crates/value/src/framing.rs",
     "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
-    "proof::plain_commitment::of": "rust/crates/history/src/frame_header/plain_commitment.rs",
+    "proof::plain_commitment::of": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
     "proof::identity::put_identity": "rust/crates/domain/src/tenant/layout.rs",
     "proof::audience::put_ceiling": "rust/crates/history/src/lineage/audience/layout.rs",
     "proof::audience::put_identities": "rust/crates/history/src/lineage/audience/layout.rs",
@@ -237,14 +237,14 @@
       "defect": "A frame commitment leaves out the record leaf.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
           "find": "    input.part(leaf);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
           "function": "of",
           "category": "assertion failed"
         }

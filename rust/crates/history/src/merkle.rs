@@ -12,7 +12,7 @@
 //! ships no hash; a single leaf's inclusion is a range of one. Nothing here reads a clock, a key or tenant bytes.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod stored;
+pub mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shape;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

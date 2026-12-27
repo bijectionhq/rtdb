@@ -7,7 +7,7 @@ use logkeeper_contract::Replication;
 use rtdb_blob::key::ObjectKey;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::{log_address, sealed_frame::{Lsn, SealedRestore}};
-use rtdb_history::frame_facts::FrameFacts;
+use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, format_tag};
 use uuid::Uuid;
 

@@ -13,7 +13,7 @@ use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use prost::Message;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
-use rtdb_history::certificate::Invalid;
+use rtdb_frame_evidence::certificate::Invalid;
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::Result;
 use sha2::{Digest as _, Sha256};

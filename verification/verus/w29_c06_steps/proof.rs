@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/history/src/feed_coverage/decision.rs"]
 mod decision;
-#[path = "../../../rust/crates/history/src/fence_evidence_w29_step.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/fence_evidence_w29_step.rs"]
 mod fence_evidence_w29_step;
 #[path = "../../../rust/crates/typed/src/submit/submit_w29_step.rs"]
 mod submit_w29_step;

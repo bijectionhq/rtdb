@@ -1,6 +1,6 @@
 //! The wire form of what shows a batch committed.
 
-use rtdb_history::{certificate::Invalid, commit_proof::CommitProof};
+use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitProof};
 
 use crate::data::v1 as proto;
 
@@ -23,7 +23,7 @@ pub fn from_wire(wire: Option<&proto::CommitEvidence>) -> Result<CommitProof, In
 
 #[cfg(test)]
 mod tests {
-    use rtdb_history::commit_proof::MAX_HELD_BYTES;
+    use rtdb_frame_evidence::commit_proof::MAX_HELD_BYTES;
 
     use super::*;
 

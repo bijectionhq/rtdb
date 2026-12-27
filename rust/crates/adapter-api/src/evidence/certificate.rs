@@ -4,16 +4,13 @@ use bytes::Bytes;
 use rtdb_typed::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
-use rtdb_history::{
-    certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection,
-        Verdict, Verified},
-};
+use rtdb_frame_evidence::certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, Verdict, Verified};
 use rtdb_value::{coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
 use rtdb_domain::{cell::CellRange};
 
 use crate::{data::v1::{self as proto, cut_certificate::Opening}, told::cut::Named};
 
-pub use rtdb_history::errors::CERTIFICATE_INVALID;
+pub use rtdb_frame_evidence::errors::CERTIFICATE_INVALID;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;
@@ -88,8 +85,8 @@ pub fn exact_applied_frame(
 pub(super) fn exact_frame_at(
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, AppliedOpening)> {
-    use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts, VerifiedOpening};
-    use rtdb_history::writer_evidence::{TimedVersion, open_at_cut};
+    use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameClock, FrameFacts, VerifiedOpening};
+    use rtdb_frame_evidence::writer_evidence::{TimedVersion, open_at_cut};
 
     let invalid = || Invalid::Ack.anomaly();
     let cut = cut.told().map_err(|_| invalid())?;
@@ -160,7 +157,7 @@ pub fn verify_fork_birth(
     let sealed = required(&evidence.sealed)?;
     let opened = required(&evidence.frame)?;
     let frame = decode_birth_frame(sealed, opened)?;
-    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
     let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
     Ok(birth)
@@ -195,7 +192,7 @@ pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
 
 /// Refuses a cut whose stated time is not the one its frame signs. A birth, a restore marker, an idle Beacon and any other
 /// record without a transaction sign none, and there the time is the server's word.
-fn stands_at_signed_time(header: &rtdb_history::frame_header::FrameHeader, cut: &proto::Cut) -> Result<()> {
+fn stands_at_signed_time(header: &rtdb_frame_evidence::frame_header::FrameHeader, cut: &proto::Cut) -> Result<()> {
     if !step::signed_time_stands(header.system_time()?.map(|time| time.0), cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
@@ -530,7 +527,7 @@ pub(super) fn inherited_cut_frame(
 
 /// Opens a birth anchor of `database`, whatever cut it states.
 pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16]) -> Result<(SealedFrame, BirthCut)> {
-    use rtdb_history::frame_facts::FrameFacts as _;
+    use rtdb_frame_evidence::frame_facts::FrameFacts as _;
     let invalid = || Invalid::Malformed.anomaly();
     let Some(proto::read_cut_evidence::Anchor::Birth(anchor)) = &evidence.anchor else { return Err(invalid()) };
     let (sealed, opened) = step::birth_inputs(
@@ -538,7 +535,7 @@ pub(super) fn birth_frame(evidence: &proto::ReadCutEvidence, database: [u8; 16])
     ).ok_or_else(invalid)?;
     let frame = decode_birth_frame(sealed, opened)?;
     if !step::anchor_matches(anchor.frame_digest.as_ref(), &frame.opening.header.digest()) { return Err(invalid()); }
-    let facts = &rtdb_history::frame_facts::AlignedFacts;
+    let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
     let birth = frame.birth(facts)?.forked().ok_or_else(invalid)?;
     if !step::anchor_matches(&birth.child().0, &database) { return Err(Invalid::Identity.anomaly()); }
     let source = match birth.imported_root() {
@@ -564,7 +561,7 @@ pub fn verify_registry_comparison_base(
 pub(super) fn registry_comparison_frame(
     evidence: &proto::ReadCutEvidence, database: [u8; 16], after: u64,
 ) -> Result<(SealedFrame, u64)> {
-    use rtdb_history::frame_facts::{AlignedFacts, FrameFacts as _};
+    use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameFacts as _};
     let (frame, birth) = birth_frame(evidence, database)?;
     let first = AlignedFacts.home_version(&frame.verified_opening().map_err(Invalid::anomaly)?)?;
     let selected = birth.birth.point().map(|point| point.cut.basis.position());

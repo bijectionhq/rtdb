@@ -1,5 +1,5 @@
 use rtdb_value::coord::HOME_OWNER;
-use rtdb_history::commit_proof::CommitRequirement;
+use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
@@ -4583,7 +4583,7 @@ async fn a_deadline_append_every_keeper_refused_is_not_applied_and_its_retry_lan
 
 #[tokio::test]
 async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledger() {
-    use rtdb_history::writer_evidence::CommitEvidence;
+    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
     use rtdb_value::error::Anomaly;
 
     for scoped in [false, true] {
@@ -4635,7 +4635,7 @@ async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledg
 async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
     use logkeeper_contract::Refusal;
     use logkeeper_testkit::FaultLog;
-    use rtdb_history::writer_evidence::CommitEvidence;
+    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
     let cell = Cell::new();
     let (inner, registers) = cell.logs.scoped_handle(1);
@@ -4687,7 +4687,7 @@ async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_d
 async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
     use logkeeper_contract::{Lsn, Refusal};
     use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_history::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
+    use rtdb_frame_evidence::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
     use rtdb_reclaim_ledger::seal_archive::Archive;
 
     let cell = Cell::new();
@@ -4731,7 +4731,7 @@ async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_suc
 #[tokio::test]
 async fn a_short_page_does_not_restart_the_quorum_link_budget() {
     use logkeeper_testkit::FaultLog;
-    use rtdb_history::commit_proof::MAX_LINKS;
+    use rtdb_frame_evidence::commit_proof::MAX_LINKS;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4754,7 +4754,7 @@ async fn a_short_page_does_not_restart_the_quorum_link_budget() {
 async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
     use logkeeper_contract::{Refusal, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_history::writer_evidence::CommitEvidence;
+    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 
     let cell = Cell::new();
     let (inner, registers) = cell.logs.scoped_handle(1);

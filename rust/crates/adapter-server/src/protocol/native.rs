@@ -271,7 +271,7 @@ pub struct SubmitOrder {
     pub transaction: Result<SubmitTransaction, DataSubmitError>,
     pub basis: Option<SpeculativeGeneration>,
     pub report_work: bool,
-    pub commit_requirement: rtdb_history::commit_proof::CommitRequirement,
+    pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     pub custody_edep: Option<u64>,
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
@@ -290,7 +290,7 @@ impl DecodedSubmit {
             transaction: decode_transaction(request, frame.within, append_bytes, memory),
             basis: frame.basis,
             report_work: request.report_work,
-            commit_requirement: rtdb_history::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
+            commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement::for_reply(request.require_keeper_quorum),
             custody_edep,
             client_admission_tag: frame.client_admission_tag,
             generation_lease: frame.generation_lease,
@@ -1000,7 +1000,7 @@ mod tests {
             assert!(matches!(lower_data_submit(&foreign, &strict, strict.encoded_len(), &memory),
                 Err(DataSubmitError::RequiresOrderedControl)));
             let order = DecodedSubmit::decode(&strict, strict.encoded_len(), &memory).unwrap().order.unwrap();
-            assert_eq!(order.commit_requirement, rtdb_history::commit_proof::CommitRequirement::KeeperQuorum);
+            assert_eq!(order.commit_requirement, rtdb_frame_evidence::commit_proof::CommitRequirement::KeeperQuorum);
             assert!(matches!(lower_data_submit(&binding, &strict, strict.encoded_len(), &memory), Err(DataSubmitError::RequiresOrderedControl)));
             let guarded = proto::SubmitRequest {
                 expect_versions: Some(proto::VersionExpectation { catalog: Some(7), ..Default::default() }),

@@ -136,7 +136,7 @@ fn digest(bytes: &[u8]) -> Result<[u8; 32]> { bytes.try_into().map_err(|_| malfo
 
 fn generation(number: u64) -> Result<NonZeroU64> { NonZeroU64::new(number).ok_or_else(malformed) }
 
-fn malformed() -> Anomaly { rtdb_history::certificate::Invalid::Malformed.anomaly() }
+fn malformed() -> Anomaly { rtdb_frame_evidence::certificate::Invalid::Malformed.anomaly() }
 
 #[cfg(test)]
 mod tests {

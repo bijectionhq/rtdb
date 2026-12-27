@@ -7,15 +7,15 @@ pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{LogRef, PlainBatch, PlainCommitmentPath, Replication};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
-use rtdb_history::commit_proof::CommitProof;
-use rtdb_history::frame_facts::{FrameFacts, VerifiedOpening};
-use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::commit_proof::CommitProof;
+use rtdb_frame_evidence::frame_facts::{FrameFacts, VerifiedOpening};
+use rtdb_frame_evidence::frame_header::FrameCoordinates;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_domain::placement::DbRef;
 use rtdb_value::byte_reader::Reader;
 use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{log_address, seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, rtdb_frame_evidence::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{log_address, seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -355,7 +355,7 @@ impl SealedBirth {
     pub fn decode_with_replication(bytes: &[u8], replication: Replication) -> Result<Self> {
         if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
             Reader::new(rest).prefixed32_be(usize::MAX).map_err(|_| malformed())?;
-            return Err(rtdb_history::frame_header::extension_unsupported());
+            return Err(rtdb_frame_evidence::frame_header::extension_unsupported());
         }
         let mut reader = Reader::new(bytes);
         let witness = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
@@ -482,11 +482,7 @@ pub(crate) mod tests {
         Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root, root_digest,
     };
 
-    use rtdb_history::frame_header::{
-        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
-        RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf,
-        restore_open_salt,
-    };
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     use crate::writer_seal::WriterSeal;
 
     use super::{SealedFrame, SealedFrames, SealedRestore};
@@ -524,7 +520,7 @@ pub(crate) mod tests {
     fn a_framed_retired_parent_certificate_refuses_typed() {
         let retired = [0, 0, 0, 0, 0, 0, 0, 2, b'{', b'}'];
         let refusal = super::SealedBirth::decode(&retired).unwrap_err();
-        assert_eq!(refusal.code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(refusal.code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[test]
@@ -558,7 +554,7 @@ pub(crate) mod tests {
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: hiding_digest(&record_salt, b"restored-record"),
-                commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
+                commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
             }),
             record_leaf: record_leaf(&record_salt, b"restored-record"),
         };
@@ -589,7 +585,7 @@ pub(crate) mod tests {
             frame,
             opening: restore_opening,
         };
-        let facts = &rtdb_history::frame_facts::AlignedFacts;
+        let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
         let encoded = restore.encode(facts).unwrap();
         assert_eq!(SealedRestore::decode(&encoded, facts).unwrap(), restore);
 
@@ -627,7 +623,7 @@ pub(crate) mod tests {
         for (at, opening) in (1..=3).zip(&openings) {
             let sealed = batch.clone().take(Lsn(at)).unwrap();
             assert_eq!(sealed.position().unwrap(), Lsn(at));
-            assert_eq!(sealed.home_version(&rtdb_history::frame_facts::AlignedFacts).unwrap(), super::Version(at + 20));
+            assert_eq!(sealed.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap(), super::Version(at + 20));
             assert_eq!(super::FrameProof::decode(&sealed.frame.encode().unwrap(), logkeeper_contract::Replication::Standard).unwrap(), sealed.frame);
             assert_eq!(sealed.digest(), opening.header.digest());
             sealed.verify().unwrap();
@@ -636,29 +632,29 @@ pub(crate) mod tests {
         assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
         let database = super::DatabaseId(batch.witness.genesis.log_ref.log.0.to_be_bytes());
         let version = super::Version(22);
-        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
+        let located = super::find_home_frame(database, version, Lsn(1), Lsn(3), &rtdb_frame_evidence::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().unwrap();
         assert_eq!(located.position(), Lsn(2));
         let cut = super::Cut { database, version };
         assert_eq!(located.cut(), cut);
-        let facts = &rtdb_history::frame_facts::AlignedFacts;
+        let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
         assert!(located.frame().require_home_cut(cut, Lsn(2), facts).is_ok());
         assert!(located.frame().require_home_cut(cut, Lsn(1), facts).is_err());
         assert!(located.frame().require_home_cut(super::Cut::new([9; 16], version.0), Lsn(2), facts).is_err());
         assert!(located.frame().require_home_cut(super::Cut { version: super::Version(2), ..cut }, Lsn(2), facts).is_err());
-        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), &rtdb_history::frame_facts::AlignedFacts, |at| {
+        assert!(super::find_home_frame(database, version, Lsn(1), Lsn(1), &rtdb_frame_evidence::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().is_none());
 
         let mut other = batch.take(Lsn(2)).unwrap();
         other.frame.path.index = 0;
-        assert!(other.home_version(&rtdb_history::frame_facts::AlignedFacts).is_err(), "a path names the frame's own position");
+        assert!(other.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).is_err(), "a path names the frame's own position");
         other.frame.path.index = 1;
         if let FrameHeader::Continuing(header) = &mut other.frame.opening.header {
             header.coordinates = FrameCoordinates::aligned(0);
         }
-        assert!(other.home_version(&rtdb_history::frame_facts::AlignedFacts).is_err(), "the offset is signed");
+        assert!(other.home_version(&rtdb_frame_evidence::frame_facts::AlignedFacts).is_err(), "the offset is signed");
         let SealedFrame { mut frame, witness, commit } = other;
         frame.opening = opening(b"forged");
         assert!(SealedFrame { frame, witness, commit }.verify().is_err(), "an opening is the batch's own");
@@ -838,11 +834,11 @@ pub(crate) mod tests {
         let database = super::DatabaseId(genesis.log_ref.log.0.to_be_bytes());
         let frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
         let search = |frame: SealedFrame| super::find_home_frame(
-            database, super::Version(1), at, at, &rtdb_history::frame_facts::AlignedFacts,
+            database, super::Version(1), at, at, &rtdb_frame_evidence::frame_facts::AlignedFacts,
             move |_| std::future::ready(Ok(Some(frame.clone()))),
         );
 
-        assert_eq!(search(frame.clone()).await.unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        assert_eq!(search(frame.clone()).await.unwrap_err().code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
         let mut tampered = frame;
         tampered.frame.opening.record_leaf[0] ^= 1;
         assert_eq!(search(tampered).await.unwrap_err().code, crate::seal_pack::malformed().code);

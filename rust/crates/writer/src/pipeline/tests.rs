@@ -467,7 +467,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     assert!(head.live().last_writes().is_empty());
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
     let upload = super::flush::CutUpload::new(
-        rtdb_history::frame_header::FrameCoordinates::aligned(40),
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned(40),
         Version(42),
         Some(head.live().freeze(key).unwrap()),
         &head,
@@ -2848,7 +2848,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
     use rtdb_fold_persisted::{catalog::database_id, history::DbHead};
     use rtdb_catalog::publish::ForkEdge;
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2872,7 +2872,7 @@ async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
 #[tokio::test]
 async fn due_report_uses_the_log_position_of_an_offset_head() {
     use rtdb_dues::Disposition;
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5670,7 +5670,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), &rtdb_layout::FIXED, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    let stream = rtdb_history::frame_header::FrameCoordinates::aligned(40);
+    let stream = rtdb_frame_evidence::frame_header::FrameCoordinates::aligned(40);
     let losing_version = Version(rooted + 41);
     records.claim_log_tail(DATABASE, stream.own_lsn(losing_version).unwrap(), std::slice::from_ref(&file)).await.unwrap();
 
@@ -6734,7 +6734,7 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
 async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
     use std::collections::BTreeMap;
     use rtdb_fold_persisted::history::{DbHead, RestoreRecord};
-    use rtdb_history::certificate::{ClientState, ReadKind, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
+    use rtdb_frame_evidence::certificate::{ClientState, ReadKind, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
     use rtdb_value::coord::{Cut, TimedCut};
     use rtdb_domain::{cell::CellRange};
 

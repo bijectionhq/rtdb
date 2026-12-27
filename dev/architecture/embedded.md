@@ -1,7 +1,7 @@
 # Embedded typed storage
 
 [RTDB embedded](../../rust/crates/embedded/src/lib.rs) binds databases to Logkeeper's local client, keeper and register, in one of two ways.
-A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/history/src/decision_log.rs).
+A standalone database keeps its decisions in log segments with signed frames, through the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs).
 A registered installation or a family keeps opaque images in the [journal](../../rust/crates/effects/src/journal.rs), which the [storage chapter](storage.md) describes.
 The sections below hold for the standalone database unless they name an installation.
 The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
@@ -37,7 +37,7 @@ Every barrier has one of four outcomes.
 | Unknown | The writer stops, and the claim names what a later opening has to settle |
 | DeclaredLoss | The database ended by declared loss. The certificate identifies a durable point. Coverage says whether it reaches the claimed positions. Neither value establishes whether this packet landed. |
 
-RTDB constructs a [claim](../../rust/crates/history/src/decision_log.rs) from the batch before sending it.
+RTDB constructs a [claim](../../rust/crates/frame-evidence/src/decision_log.rs) from the batch before sending it.
 The last record's commitment binds the decision header, including the version and stationary ordinal.
 The proposed tip counts the decisions since the prior tip.
 After a new opening seals the originating segment, Logkeeper settles the physical append.
@@ -203,7 +203,7 @@ Reopen, finish replay and call `AttachmentJournal::settle` before any replacemen
 An expired receipt returns `Retired`. It cannot establish exclusion.
 Staging faults use Logkeeper's test support so RTDB has no dependency on the keeper's private filenames.
 
-The [public header](../../rust/crates/history/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
+The [public header](../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
 So a verifier refuses a stationary frame as evidence for a version without reading the body.
 
 The canonical body starts with the existing [decision kind](../../rust/crates/typed-memory/src/durable/stored.rs), the prior logical version and the resulting logical version.
@@ -222,7 +222,7 @@ A log position is always relative to its segment and must travel with the segmen
 | 6 Witness | Settlement observations and dates | Current version | One more |
 | 7 Publication | Selected publication, including stationary acknowledgements | Current version | One more |
 
-Opening requires the genesis, batch seal, frame opening and commitment path of the [history certificate](../../rust/crates/history/src/certificate.rs).
+Opening requires the genesis, batch seal, frame opening and commitment path of the [history certificate](../../rust/crates/frame-evidence/src/certificate.rs).
 Only a Submit or the opening of a segment may witness a database version.
 A stationary frame may be necessary for recovery without becoming that witness.
 Replay starts at the authenticated checkpoint boundary, checks each predecessor and expected result, and discards the entire candidate on disagreement.

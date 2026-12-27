@@ -10,7 +10,7 @@ mod floor_step;
 mod union_step;
 #[path = "../../../rust/crates/host/src/worker_step.rs"]
 mod worker_step;
-#[path = "../../../rust/crates/history/src/audit/placed.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/audit/placed.rs"]
 mod placed;
 
 mod laws;

@@ -2,15 +2,15 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::basis::marker_bytes;
+use rtdb_history::basis::marker_bytes;
 #[cfg(verus_keep_ghost)]
-use crate::lineage::RestoreMark;
+use rtdb_history::lineage::RestoreMark;
 use logkeeper_contract::Lsn;
 use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use crate::basis::{RestoreBoundary, RestoreStep, reverse};
+use rtdb_history::basis::{RestoreBoundary, RestoreStep, reverse};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
@@ -31,8 +31,8 @@ pub struct RestoredControlFields {
 verus! {
 
 impl RestoredControlFields {
-    pub open spec fn projected(self) -> crate::basis::RestoreLink {
-        crate::basis::RestoreLink {
+    pub open spec fn projected(self) -> rtdb_history::basis::RestoreLink {
+        rtdb_history::basis::RestoreLink {
             cap: self.cap_position,
             cap_time: match self.cap_time_micros { None => None, Some(t) => Some(Timestamp(t)) },
             marker: self.marker_version,
@@ -72,8 +72,8 @@ impl RestoredControlFields {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.projected(),
     ))]
-    pub fn link(&self) -> crate::basis::RestoreLink {
-        crate::basis::RestoreLink {
+    pub fn link(&self) -> rtdb_history::basis::RestoreLink {
+        rtdb_history::basis::RestoreLink {
             cap: self.cap_position,
             cap_time: Self::timestamp(self.cap_time_micros),
             marker: self.marker_version,
@@ -122,10 +122,10 @@ impl RestoredControlFields {
             },
     ))]
     pub fn backlink(
-        &self, newer: Option<crate::basis::RestoreBoundary>,
+        &self, newer: Option<rtdb_history::basis::RestoreBoundary>,
         #[cfg(verus_keep_ghost)] all: Ghost<Seq<u64>>,
-    ) -> crate::basis::RestoreStep {
-        crate::basis::RestoreBoundary::step(
+    ) -> rtdb_history::basis::RestoreStep {
+        rtdb_history::basis::RestoreBoundary::step(
             newer, self.link(), self.predecessor(), self.marker_position.0,
             #[cfg(verus_keep_ghost)] all,
         )

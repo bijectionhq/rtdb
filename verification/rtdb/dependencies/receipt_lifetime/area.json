@@ -34,7 +34,7 @@
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/history/src/basis.rs",
-    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-core/src/temporal/time_map.rs",
@@ -127,15 +127,15 @@
     "proof::reverse::advance": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::RestoreBoundary::marker": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::RestoreBoundary::step": "rust/crates/history/src/basis/reverse.rs",
-    "proof::restored::RestoredControlFields::timestamp": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::predecessor": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::link": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::valid": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::backlink": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::inverse": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::closed": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::write": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::read": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::timestamp": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::predecessor": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::link": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::valid": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::backlink": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::inverse": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::closed": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::write": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::read": "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "proof::marker_bytes::recover": "rust/crates/history/src/basis/marker_bytes.rs",
     "proof::marker_bytes::append": "rust/crates/history/src/basis/marker_bytes.rs",
     "proof::marker_bytes::split": "rust/crates/history/src/basis/marker_bytes.rs",
@@ -533,14 +533,14 @@
       "defect": "Store the logical version instead of the physical position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "bytes.extend_from_slice(&word::encode(self.marker_position.0));",
           "replace": "bytes.extend_from_slice(&word::encode(self.marker_version.0));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "write",
           "category": "assertion failed"
         }
@@ -550,14 +550,14 @@
       "defect": "Store a fabricated previous marker.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "bytes.extend_from_slice(&word::encode(self.predecessor().unwrap_or(0)));",
           "replace": "bytes.extend_from_slice(&word::encode(1));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "write",
           "category": "assertion failed"
         }
@@ -567,14 +567,14 @@
       "defect": "Store the cap time in place of the restore commit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "bytes.extend_from_slice(&word::encode(self.restore_time_micros? as u64));",
           "replace": "bytes.extend_from_slice(&word::encode(self.cap_time_micros.unwrap_or(0) as u64));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "write",
           "category": "assertion failed"
         }
@@ -584,14 +584,14 @@
       "defect": "Accept a nonempty suffix on a valid opening.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "if tail.len() != 24 { return None; }",
           "replace": "if tail.len() < 24 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -601,14 +601,14 @@
       "defect": "Return structurally readable but invalid control fields.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "if !fields.valid() { return None; }",
           "replace": "if false { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "precondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "Treat a zero commit instant as missing.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "restore_time_micros: Some(time as i64),",
           "replace": "restore_time_micros: if time == 0 { None } else { Some(time as i64) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "Interpret the birth sentinel as a genuine predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "previous_marker: if name == 0 { None } else { Some(Version(name)) },\n            restore_time_micros: Some(time as i64),",
           "replace": "previous_marker: Some(Version(name)),\n            restore_time_micros: Some(time as i64),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "Erase a timed cap while opening the signed fields.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "cap_time_micros: mark.cap_time_micros(),",
           "replace": "cap_time_micros: None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -669,19 +669,19 @@
       "defect": "Clear the sign bit of a negative marker commit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "restore_time_micros: Some(time as i64),",
           "replace": "restore_time_micros: Some((time >> 1) as i64),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -713,24 +713,24 @@
       "defect": "Weaken both the decoder and its parsing contract to allow extra bytes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "if tail.len() != 24 { return None; }",
           "replace": "if tail.len() < 24 { return None; }"
         },
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "if tail.len() == 24 =>",
           "replace": "if tail.len() >= 24 =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "read",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "closed",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "Replace the marker version by its home slot.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "marker: self.marker_version,\n            marker_commit: Self::timestamp",
           "replace": "marker: Version(self.marker_position.0),\n            marker_commit: Self::timestamp"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "Confuse the restore cap with the logical marker.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "cap: self.cap_position,\n            cap_time: Self::timestamp",
           "replace": "cap: self.marker_version,\n            cap_time: Self::timestamp"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }
@@ -774,14 +774,14 @@
       "defect": "Project the cap instant as the marker commit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "marker_commit: Self::timestamp(self.restore_time_micros),",
           "replace": "marker_commit: Self::timestamp(self.cap_time_micros),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "Invent a name at birth.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
           "replace": "match self.previous_marker { Some(p) => Some(p.0), None => Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "predecessor",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "Conflate an omitted timestamp with signed zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "match value { Some(time) => Some(Timestamp(time)), None => None }",
           "replace": "match value { Some(time) => Some(Timestamp(time)), None => Some(Timestamp(0)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "timestamp",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "Admit a marker at the initial physical position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "self.marker_position.0 > 0\n            && self.link()",
           "replace": "self.link()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "Resume at the logical version in place of the physical slot.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "newer, self.link(), self.predecessor(), self.marker_position.0,",
           "replace": "newer, self.link(), self.predecessor(), self.marker_version.0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "backlink",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Discard the signed predecessor when resuming a page.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "newer, self.link(), self.predecessor(), self.marker_position.0,",
           "replace": "newer, self.link(), None, self.marker_position.0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "backlink",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Drop the commit instant while retaining the signed cap.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "marker_commit: Self::timestamp(self.restore_time_micros),",
           "replace": "marker_commit: None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }

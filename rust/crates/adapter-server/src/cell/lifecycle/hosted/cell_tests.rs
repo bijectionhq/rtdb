@@ -86,7 +86,7 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleAct::DiscardFork { child, order, target } => {
                 use logkeeper_contract::FeedKey;
                 use rtdb_domain::placement::{DbRef, PoolId};
-                use rtdb_history::unborn::UnbornFenceReceipt;
+                use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
                 let fence = UnbornFenceReceipt {
                     child: DbRef {
                         cell: "cell-1".to_owned().try_into().unwrap(),
@@ -148,7 +148,7 @@ fn api_harness_for(id_chosen: bool) -> (Arc<LifecycleApi>, Arc<RecordingDispatch
     ));
     let api = LifecycleApi::new(
         desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk, id_chosen }),
-        &rtdb_history::frame_facts::AlignedFacts,
+        &rtdb_frame_evidence::frame_facts::AlignedFacts,
     );
     (api, dispatcher, records)
 }
@@ -1274,7 +1274,7 @@ async fn an_inherited_attach_needs_no_read() {
     let (api, _, records) = api_harness();
     let asked = Arc::new(AskedAttaches::default());
     let api = LifecycleApi::new(
-        Arc::clone(&api.desk), Pool::new("pool-1"), rtdb_effects::system::wall(), asked.clone(), &rtdb_history::frame_facts::AlignedFacts,
+        Arc::clone(&api.desk), Pool::new("pool-1"), rtdb_effects::system::wall(), asked.clone(), &rtdb_frame_evidence::frame_facts::AlignedFacts,
     );
     let (parent, child) = (Db(Uuid::from_u128(1)), Db(Uuid::from_u128(6)));
     let over_parent = Coverage::Database { id: parent.0.into_bytes(), birth_key: vec![9], labels: LabelCoverage::All };

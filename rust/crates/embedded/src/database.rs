@@ -1,11 +1,7 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use rtdb_history::{
-    certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip},
-    history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
-};
+use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
 use rtdb_typed::{
     changes::ChangeCursor,
     purge::ErasureState,
@@ -594,7 +590,7 @@ impl EmbeddedDatabase {
     /// The last decision that the log holds.
     pub fn tip(&self) -> io::Result<Tip> { self.owner.running()?.local.tip() }
 
-    /// The newest signed frame that shows that a version was committed, with its place. `rtdb_history::certificate::single_log`
+    /// The newest signed frame that shows that a version was committed, with its place. `rtdb_frame_evidence::certificate::single_log`
     /// checks it without its body.
     pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.owner.running()?.local.witness() }
 

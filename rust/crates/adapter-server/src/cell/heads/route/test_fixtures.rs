@@ -187,9 +187,9 @@ pub(super) fn evidence_record_with_birth(segment: logkeeper_contract::SegmentId,
 
 pub fn evidence_record_at(
     segment: logkeeper_contract::SegmentId,
-    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_history::frame_header::FrameCoordinates,
+    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates,
 ) -> Record {
-    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
     let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
         ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
     });
@@ -207,20 +207,20 @@ pub fn evidence_record_at(
 
 pub fn restored_evidence_record(
     segment: logkeeper_contract::SegmentId,
-    fields: rtdb_history::frame_header::RestoredControlFields,
+    fields: rtdb_frame_evidence::frame_header::RestoredControlFields,
     record_salt: [u8; 32],
     plaintext: &[u8],
-) -> (Record, rtdb_history::frame_header::FrameOpening, rtdb_history::frame_header::RestoredRecordOpening) {
-    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
+) -> (Record, rtdb_frame_evidence::frame_header::FrameOpening, rtdb_frame_evidence::frame_header::RestoredRecordOpening) {
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     let restore_opening = RestoredRecordOpening {
         fields,
         salt: restore_open_salt(&record_salt),
     };
     let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
         time: ContinuingTime::Untimed,
-        coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
+        coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
         digest: hiding_digest(&record_salt, plaintext),
-        commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
+        commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
     });
     let frame_opening = FrameOpening { header, record_leaf: record_leaf(&record_salt, plaintext) };
     let commit = frame_opening.commitment().unwrap();
@@ -234,8 +234,8 @@ pub fn restored_evidence_record(
 pub fn sealed_restore_from_singleton(
     genesis: &logkeeper_contract::SegmentGenesis,
     seal: logkeeper_contract::BatchSeal,
-    frame_opening: rtdb_history::frame_header::FrameOpening,
-    opening: rtdb_history::frame_header::RestoredRecordOpening,
+    frame_opening: rtdb_frame_evidence::frame_header::FrameOpening,
+    opening: rtdb_frame_evidence::frame_header::RestoredRecordOpening,
 ) -> rtdb_log::sealed_frame::SealedRestore {
     let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
     let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
@@ -359,7 +359,7 @@ impl Fixture {
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
-        ), &rtdb_history::frame_facts::AlignedFacts, CellHeadsCollaborators {
+        ), &rtdb_frame_evidence::frame_facts::AlignedFacts, CellHeadsCollaborators {
             pool_watch: Some(watch), ..collaborators
         });
         drop(tokio::spawn(follower.follow(CancellationToken::new())));

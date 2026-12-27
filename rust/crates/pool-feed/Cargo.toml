@@ -11,7 +11,7 @@ description = "RTDB pool feed: the pool change feed over Logkeeper's head-advanc
 verify = true
 
 [features]
-verus = ["logkeeper-contract/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = ["logkeeper-contract/verus", "rtdb-effects/verus", "rtdb-frame-evidence/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-trait.workspace = true
@@ -20,7 +20,7 @@ futures.workspace = true
 logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
-rtdb-history.workspace = true
+rtdb-frame-evidence.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

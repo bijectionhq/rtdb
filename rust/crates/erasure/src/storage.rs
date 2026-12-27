@@ -66,7 +66,7 @@ pub struct ErasureOptions {
 /// Passive storage handle for collection, disposal, and physical erasure passes.
 #[derive(Clone)]
 pub struct ErasureStorage {
-    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     head_codec: &'static dyn HeadExtension,
     domain: StorageDomain,
     store: Arc<UnitStore>,
@@ -114,7 +114,7 @@ impl ErasureStorage {
     ) -> Self {
         let pending_retirements = Arc::new(PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts,
+            frame_facts: &rtdb_frame_evidence::frame_facts::AlignedFacts,
             head_codec: &BaseHead,
             domain,
             store,
@@ -141,7 +141,7 @@ impl ErasureStorage {
         self
     }
 
-    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
+    pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
         self
     }
@@ -157,7 +157,7 @@ impl ErasureStorage {
         catalog.head_image_with(self.head_codec, &self.head_codec.inventory()?)
     }
 
-    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts {
         self.frame_facts
     }
 

@@ -11,8 +11,8 @@
   ],
   "caller_sources": [
     "rust/crates/history/src/basis.rs",
-    "rust/crates/history/src/frame_header.rs",
-    "rust/crates/history/src/frame_header/restored.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "rust/crates/history/src/lineage.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
@@ -244,7 +244,8 @@
     "proof::marks::dropped_is_covered": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::marks::covered_stays": "rust/crates/log/src/scoped_head/marks.rs",
     "proof::lookup::highest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-    "proof::lookup::last_undo": "rust/crates/fold-persisted/src/history/restore/lookup.rs"
+    "proof::lookup::last_undo": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
     "a_scope_is_not_found": {
@@ -1760,7 +1761,7 @@
       ]
     },
     "prune_equal": {
-      "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
+      "defect": "Refuse a new restore at the signed tip’s own cap.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/marks.rs",
@@ -2820,6 +2821,23 @@
         {
           "file": "rust/crates/log/src/scoped_head/revision.rs",
           "function": "stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nonzero_predecessor_marker_accepts_zero": {
+      "defect": "`nonzero_predecessor_marker` accepts Some(0).",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "find": "        Some(v) => v != 0,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/marker_bytes.rs",
+          "function": "nonzero_predecessor_marker",
           "category": "postcondition not satisfied"
         }
       ]

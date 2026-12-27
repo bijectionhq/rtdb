@@ -4,7 +4,7 @@ use rtdb_adapter_api::evidence::{certificate, read_selection};
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_adapter_api::evidence::certificate::ClientState;
-use rtdb_history::certificate::{ReadKind, Verdict};
+use rtdb_frame_evidence::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;
 use rtdb_trust::{
     capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},

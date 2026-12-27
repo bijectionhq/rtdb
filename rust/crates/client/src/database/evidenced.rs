@@ -11,7 +11,7 @@ use rtdb_client_api::evidence::{
     VerifiedPurgeReceipt,
 };
 use rtdb_domain::names::PoolName;
-use rtdb_history::lineage::retained::PAGE_RESTORES;
+use rtdb_frame_evidence::retained::PAGE_RESTORES;
 use rtdb_value::{error::{Anomaly, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
 use rtdb_wire::grpc::pool::target;
 use prost::Message as _;

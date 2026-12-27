@@ -43,11 +43,11 @@
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
-    "rust/crates/history/src/writer_evidence.rs",
-    "rust/crates/history/src/commit_proof.rs",
+    "rust/crates/frame-evidence/src/writer_evidence.rs",
+    "rust/crates/frame-evidence/src/commit_proof.rs",
     "rust/crates/adapter-api/src/evidence/reply.rs",
     "rust/crates/adapter-api/src/evidence/certificate.rs",
-    "rust/crates/history/src/certificate.rs",
+    "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/log/src/segment_continuity.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
@@ -70,10 +70,10 @@
   ],
   "required_functions": {
     "proof::natives::Checkpoint::genesis": "verification/rtdb/dependencies/packet_cover/natives.rs",
-    "proof::path::VerifiedSeal::opens_by": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::verified_by": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::verify": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::opens_by": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::verified_by": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::verify": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
     "proof::selection::unique": "rust/crates/log/src/seat/selection.rs",
@@ -96,16 +96,16 @@
     "proof::cover::prefix": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::extend": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs",
-    "proof::path::same_answers": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::path_residual": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::checked": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::segment_id": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::seal": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::committed": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::end": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::holds": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::equivocates_with": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::BatchEnd::reaches": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::same_answers": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::path_residual": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::checked": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::segment_id": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::seal": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::committed": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::end": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::holds": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::equivocates_with": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::BatchEnd::reaches": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::batch_wire::BatchSeal::span_valid": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::batch_wire::BatchSeal::span_within": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::batch_wire::BatchSeal::holds": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
@@ -147,14 +147,14 @@
     "proof::handoff::retry_equivalence": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::batch_wire::BatchSeal::links_after": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs",
-    "proof::path::checkpoint_path": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::opens_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::checkpoint_path": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::opens_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::window::Window::joins": "rust/crates/log/src/seal_pack/window.rs",
     "proof::window::Window::collect": "rust/crates/log/src/seal_pack/window.rs",
     "proof::window::Window::ordered": "rust/crates/log/src/seal_pack/window.rs",
     "proof::window::Window::locate": "rust/crates/log/src/seal_pack/window.rs",
     "proof::window::Window::coverage": "rust/crates/log/src/seal_pack/window.rs",
-    "proof::path::VerifiedSeal::endpoint": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::endpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
     "proof::seek::capacity": "rust/crates/log/src/seal_pack/seek.rs",
     "proof::seek::bounds": "rust/crates/log/src/seal_pack/seek.rs",
     "proof::seek::needed": "rust/crates/log/src/seal_pack/seek.rs",
@@ -223,21 +223,21 @@
     "proof::seek_laws::exact_bytes": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
     "proof::seek_laws::plan_addresses": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
     "proof::seek_laws::indexed_read": "verification/rtdb/dependencies/packet_cover/seek_laws.rs",
-    "proof::path::BatchEnd::covers_image": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::boundary_residual": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::admits_replay": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::path::span_residual": "rust/crates/history/src/writer_evidence/path.rs",
-    "proof::check::at_cut": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::check::certifies": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::check::admit_segment": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::check::check": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::check::sealed_at": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::check::open_at_cut": "rust/crates/history/src/writer_evidence/check.rs",
-    "proof::commit::advances": "rust/crates/history/src/writer_evidence/commit.rs",
-    "proof::commit::shown": "rust/crates/history/src/writer_evidence/commit.rs",
-    "proof::commit::settle": "rust/crates/history/src/writer_evidence/commit.rs",
-    "proof::commit::attests": "rust/crates/history/src/writer_evidence/commit.rs",
+    "proof::path::BatchEnd::covers_image": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::boundary_residual": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::checked_for_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::path::span_residual": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+    "proof::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::certifies": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::check": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::commit::advances": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::shown": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+    "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::clock_envelope::join": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::widths_are_lawful": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::joined_stays_valid": "rust/crates/log/src/clock_envelope.rs",
@@ -445,14 +445,14 @@
       "defect": "A packet opens a checkpoint without a check.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "Self::opens_by(seal, checkpoint, at, SegmentHeader::id, chain_base, verify_signature)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "for_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "The batch that a committed checkpoint names is not compared.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "CheckpointEvidence::Committed { batch_seal, .. } => Some(batch_seal),\n            CheckpointEvidence::Sealed { .. } => None,",
           "replace": "CheckpointEvidence::Committed { .. } => None,\n            CheckpointEvidence::Sealed { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_by",
           "category": "postcondition not satisfied"
         }
@@ -479,14 +479,14 @@
       "defect": "A kept packet is checked against no cutoff, and not against the one of the checkpoint's header.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "segment, header.base, header.last_allowed, &header.segment_key, seal",
           "replace": "segment, header.base, Lsn(u64::MAX), &header.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_by",
           "category": "postcondition not satisfied"
         }
@@ -496,14 +496,14 @@
       "defect": "A seal is held as verified without a check.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "Self::verified_by(genesis, seal, SegmentGenesis::id, chain_base, verify_signature)",
           "replace": "{ let segment = genesis.id(); Ok(Self { segment, seal: *seal }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "verify",
           "category": "postcondition not satisfied"
         }
@@ -513,14 +513,14 @@
       "defect": "The cutoff of the genesis is taken for its base.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
           "replace": "segment, genesis.last_allowed, genesis.last_allowed, &genesis.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "verified_by",
           "category": "postcondition not satisfied"
         }
@@ -530,14 +530,14 @@
       "defect": "A seal is checked against no cutoff, and not against the one of its genesis.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "segment, genesis.base, genesis.last_allowed, &genesis.segment_key, seal",
           "replace": "segment, genesis.base, Lsn(u64::MAX), &genesis.segment_key, seal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "verified_by",
           "category": "postcondition not satisfied"
         }
@@ -632,14 +632,14 @@
       "defect": "A frame opens at a position that its place in the batch does not give it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
           "find": "if named != segment || !placed || !shaped { return false; }",
           "replace": "if named != segment || !shaped { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
           "function": "sealed_at",
           "category": "postcondition not satisfied"
         }
@@ -649,14 +649,14 @@
       "defect": "A reply's frame is not compared with the cut the reply states.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
           "find": "    if !at_cut(asked, stated, &signed) { return Err(elsewhere); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/check.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
           "function": "open_at_cut",
           "category": "postcondition not satisfied"
         }
@@ -1084,14 +1084,14 @@
       "defect": "A bad signature reaches the span check.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if !signed {",
           "replace": "if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1101,14 +1101,14 @@
       "defect": "An otherwise valid span extends past the segment cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "!seal.in_segment(base, limit, segment, initial)",
           "replace": "!seal.in_segment(base, Lsn(u64::MAX), segment, initial)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1118,14 +1118,14 @@
       "defect": "The last legal position is refused.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "!seal.in_segment(base, limit, segment, initial)",
           "replace": "!seal.in_segment(base, limit, segment, initial) || seal.last.0 == limit.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1135,14 +1135,14 @@
       "defect": "An equal commit watermark is reported uncommitted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "self.seal.commit.0 >= self.seal.last.0",
           "replace": "self.seal.commit.0 > self.seal.last.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "committed",
           "category": "postcondition not satisfied"
         }
@@ -1152,14 +1152,14 @@
       "defect": "Seals in different segments are compared for equivocation.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
           "replace": "self.seal.equivocates(&other.seal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "equivocates_with",
           "category": "postcondition not satisfied"
         }
@@ -1169,14 +1169,14 @@
       "defect": "The first link accepts another predecessor chain.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "next.seal.links_after(self.last, &self.chain)",
           "replace": "next.seal.links_after(self.last, &next.seal.previous)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "reaches",
           "category": "assertion failed"
         }
@@ -1186,14 +1186,14 @@
       "defect": "A re-signature under a different span or root is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "next.seal.reseals(before)",
           "replace": "next.seal.last.0 == before.last.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "reaches",
           "category": "assertion failed"
         }
@@ -1203,14 +1203,14 @@
       "defect": "A later link changes the segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "next.segment.0 != self.segment.0 || !linked",
           "replace": "!linked"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "reaches",
           "category": "assertion failed"
         }
@@ -1220,14 +1220,14 @@
       "defect": "An unrelated target position with the same digest is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "at.last.0 == target.last.0 && at.chain == target.chain",
           "replace": "at.chain == target.chain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -1237,14 +1237,14 @@
       "defect": "Accepted paths omit their final read charge.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "*inspected = Ghost(i as nat);",
           "replace": "*inspected = Ghost(0nat);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -1254,14 +1254,14 @@
       "defect": "A plain root is omitted from the proposed residual.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "&&& a.value().plain_root == b.value().plain_root",
           "replace": "&&& true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "same_answers",
           "category": "assertion failed"
         },
@@ -1271,7 +1271,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checkpoint_path",
           "category": "postcondition not satisfied"
         }
@@ -1281,14 +1281,14 @@
       "defect": "Path acceptance wrongly requires the same commit marker.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "&&& a.value().plain_root == b.value().plain_root",
           "replace": "&&& a.value().plain_root == b.value().plain_root\n    &&& a.value().commit == b.value().commit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "path_residual",
           "category": "postcondition not satisfied"
         }
@@ -1298,14 +1298,14 @@
       "defect": "A first batch links to the wrong segment seed.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "!seal.in_segment(base, limit, segment, initial)",
           "replace": "!seal.in_segment(base, limit, segment, |_| seal.previous)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1315,14 +1315,14 @@
       "defect": "An empty beacon changes the initial chain.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "!seal.in_segment(base, limit, segment, initial)",
           "replace": "seal.last.0 != seal.previous_last.0 && !seal.in_segment(base, limit, segment, initial)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1728,14 +1728,14 @@
       "defect": "Widen this segment's append limit to accept its signed commit claim.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if !seal.in_segment(base, limit, segment, initial) {",
           "replace": "if !seal.in_segment(base, if seal.commit.0 > limit.0 { seal.commit } else { limit }, segment, initial) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -1745,14 +1745,14 @@
       "defect": "Allow a same-chain batch ending past the parked cut.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "self.seal.last.0 == through.0 && self.seal.chain == *chain",
           "replace": "self.seal.last.0 >= through.0 && self.seal.chain == *chain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1762,14 +1762,14 @@
       "defect": "Trust a held position without binding its terminal chain.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "exact && self.holds(at) && match committed",
           "replace": "self.holds(at) && match committed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1779,14 +1779,14 @@
       "defect": "Accept any re-signature at the checkpoint irrespective of its span or root.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "c.commit.0 >= through.0 && self.seal.reseals(c)",
           "replace": "c.commit.0 >= through.0 && c.last.0 == through.0 && self.seal.chain == c.chain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1796,14 +1796,14 @@
       "defect": "Use the kept packet's own commit as the checkpoint authority.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "c.commit.0 >= through.0 && self.seal.reseals(c)",
           "replace": "self.committed() && self.seal.reseals(c)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1813,14 +1813,14 @@
       "defect": "Answer from the terminal batch even for a request before it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "exact && self.holds(at) && match committed",
           "replace": "exact && at.0 <= through.0 && match committed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1830,14 +1830,14 @@
       "defect": "Require committed evidence even for an authenticated fenced checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "None => true,\n            Some(c) => c.commit.0",
           "replace": "None => false,\n            Some(c) => c.commit.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "opens_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -1847,19 +1847,19 @@
       "defect": "Authenticate the batch under another segment id.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "seal.checked_batch(segment, key, &verify)",
           "replace": "seal.checked_batch(SegmentId(0), key, &verify)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "precondition not satisfied"
         }
@@ -1869,19 +1869,19 @@
       "defect": "Authenticate the batch against its chain instead of the segment key.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "seal.checked_batch(segment, key, &verify)",
           "replace": "seal.checked_batch(segment, &seal.chain, &verify)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "precondition not satisfied"
         }
@@ -1891,14 +1891,14 @@
       "defect": "Expose an invalid span before the writer has been authenticated.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if !signed {",
           "replace": "if !signed && seal.span_valid(base) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -2775,14 +2775,14 @@
       "defect": "Recover a nonempty predecessor from a birth or earlier unowned image",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "let Some(r) = root else { return self.last.0 < base.0; };",
           "replace": "let Some(r) = root else { return true; };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "postcondition not satisfied"
         }
@@ -2792,14 +2792,14 @@
       "defect": "Recover a checkpoint at the wrong physical position",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if r.last.0 != self.last.0 { return false; }",
           "replace": "if r.last.0 > self.last.0 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "postcondition not satisfied"
         }
@@ -2809,14 +2809,14 @@
       "defect": "Accept a different segment at a nonempty end",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if r.segment.0 != self.segment.0 { return self.last.0 < base.0; }",
           "replace": "if r.segment.0 != self.segment.0 { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "postcondition not satisfied"
         }
@@ -2826,14 +2826,14 @@
       "defect": "Demand the empty roll's seed from an earlier checkpoint",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if r.segment.0 != self.segment.0 { return self.last.0 < base.0; }",
           "replace": "if r.segment.0 != self.segment.0 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "postcondition not satisfied"
         }
@@ -2843,14 +2843,14 @@
       "defect": "Accept the right segment and position but a different chain",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "let same = r.chain == self.chain;",
           "replace": "let same = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "assertion failed"
         }
@@ -2860,14 +2860,14 @@
       "defect": "Ignore an impossible segment origin",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if base.0 == 0 || self.last.0 < base.0 - 1 { return false; }",
           "replace": "if base.0 == 0 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "covers_image",
           "category": "postcondition not satisfied"
         }
@@ -2877,14 +2877,14 @@
       "defect": "Reopen the image after the packet signature or span was rejected",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "Self::checked(segment, base, limit, key, seal, initial, verify) else { return false; };",
           "replace": "Self::checked(segment, base, limit, key, seal, initial, verify) else { return true; };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked_for_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -2894,14 +2894,14 @@
       "defect": "Replace exact checkpoint agreement by holding the requested position",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "verified.opens_checkpoint(at, through, chain, committed)",
           "replace": "verified.holds(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked_for_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -2911,14 +2911,14 @@
       "defect": "Treat a committed cut like a fence-only cut",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "verified.opens_checkpoint(at, through, chain, committed)",
           "replace": "verified.opens_checkpoint(at, through, chain, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "checked_for_checkpoint",
           "category": "postcondition not satisfied"
         }
@@ -2928,14 +2928,14 @@
       "defect": "A zero genesis base opens a replay window.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if base.0 == 0 || through.0 > limit.0 { return false; }",
           "replace": "if through.0 > limit.0 { return false; }\n    if base.0 == 0 { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -2945,14 +2945,14 @@
       "defect": "A valid checkpoint can exceed its physical cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if base.0 == 0 || through.0 > limit.0 { return false; }",
           "replace": "if base.0 == 0 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -2962,14 +2962,14 @@
       "defect": "An empty roll requires the new segment's checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "if through.0 == base.0 - 1 { return true; }",
           "replace": "if through.0 == base.0 - 1 { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -2979,14 +2979,14 @@
       "defect": "A birth can skip the segment's own rows.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "let Some((id, last)) = owner else { return false; };",
           "replace": "let Some((id, last)) = owner else { return true; };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -2996,14 +2996,14 @@
       "defect": "An image below the boundary covers the segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "through.0 >= base.0 && id.0 == segment.0",
           "replace": "id.0 == segment.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -3013,14 +3013,14 @@
       "defect": "A different segment's checkpoint covers this segment.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "&& id.0 == segment.0 && last.0 == through.0",
           "replace": "&& last.0 == through.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
@@ -3030,41 +3030,41 @@
       "defect": "A matching segment can supply another position.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "find": "&& id.0 == segment.0 && last.0 == through.0",
           "replace": "&& id.0 == segment.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
           "function": "admits_replay",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "reply_other_time": {"defect": "A frame of another time passes for the batch a reply states.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "(Some(stated), Some(signed)) => stated == signed,", "replace": "(Some(_), Some(_)) => true,"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
-    "reply_no_batch": {"defect": "A reply that states no batch passes for one.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "databases && stated.version > 0 && signed", "replace": "databases && signed"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
-    "reply_other_database": {"defect": "A frame of another database passes for the one the caller asked.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "let databases = stated.database == *asked && signed.database == *asked;", "replace": "let databases = stated.database == *asked;"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "at_cut", "category": "assertion failed"}]},
-    "writer_uncertified": {"defect": "A well formed segment passes without the certificate judgment.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if !shaped { return false; }\n    bound()", "replace": "    shaped"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "certifies", "category": "postcondition not satisfied"}]},
-    "writer_other_cell": {"defect": "A writer of another cell is admitted.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if named_cell != cell {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
-    "writer_other_database": {"defect": "A writer of another database is admitted.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    if !same {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
-    "check_uncertified": {"defect": "A reply is accepted from a writer nobody certified.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "    let certified = certify(&frame);\n    if let Err(error) = certified { return Err(error); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        if let Ok(unit) = certified {\n            let () = unit;\n            assert(certified == Ok::<(), E>(()));\n        }\n        assert(certify.ensures((&frame,), Ok(())));\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "assertion failed"}]},
-    "check_unshown_original": {"defect": "A new decision that is not shown committed is accepted as signed.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, shown, true)"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
-    "check_overstated": {"defect": "A decision nobody showed committed is reported as committed.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, true, replayed)"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
-    "check_other_decision": {"defect": "The reply is judged against the commitment the frame signs instead of the one it states.", "mutate": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "find": "match settle(signed, &stated,", "replace": "match settle(Some(stated), &stated,"}], "expect": [{"file": "rust/crates/history/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "reply_other_time": {"defect": "A frame of another time passes for the batch a reply states.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "(Some(stated), Some(signed)) => stated == signed,", "replace": "(Some(_), Some(_)) => true,"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
+    "reply_no_batch": {"defect": "A reply that states no batch passes for one.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "databases && stated.version > 0 && signed", "replace": "databases && signed"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "at_cut", "category": "postcondition not satisfied"}]},
+    "reply_other_database": {"defect": "A frame of another database passes for the one the caller asked.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "let databases = stated.database == *asked && signed.database == *asked;", "replace": "let databases = stated.database == *asked;"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "at_cut", "category": "assertion failed"}]},
+    "writer_uncertified": {"defect": "A well formed segment passes without the certificate judgment.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if !shaped { return false; }\n    bound()", "replace": "    shaped"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "certifies", "category": "postcondition not satisfied"}]},
+    "writer_other_cell": {"defect": "A writer of another cell is admitted.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if named_cell != cell {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
+    "writer_other_database": {"defect": "A writer of another database is admitted.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    if !same {\n        return Err(foreign);\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "admit_segment", "category": "assertion failed"}]},
+    "check_uncertified": {"defect": "A reply is accepted from a writer nobody certified.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "    let certified = certify(&frame);\n    if let Err(error) = certified { return Err(error); }\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        if let Ok(unit) = certified {\n            let () = unit;\n            assert(certified == Ok::<(), E>(()));\n        }\n        assert(certify.ensures((&frame,), Ok(())));\n    }\n", "replace": ""}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "check", "category": "assertion failed"}]},
+    "check_unshown_original": {"defect": "A new decision that is not shown committed is accepted as signed.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, shown, true)"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "check_overstated": {"defect": "A decision nobody showed committed is reported as committed.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "settle(signed, &stated, shown, replayed)", "replace": "settle(signed, &stated, true, replayed)"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
+    "check_other_decision": {"defect": "The reply is judged against the commitment the frame signs instead of the one it states.", "mutate": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "find": "match settle(signed, &stated,", "replace": "match settle(Some(stated), &stated,"}], "expect": [{"file": "rust/crates/frame-evidence/src/writer_evidence/check.rs", "function": "check", "category": "postcondition not satisfied"}]},
     "commit_signed_only": {
       "defect": "A signed batch counts as committed without a signed commit that reaches it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "let mut committed = seal.commit.0 >= at.0;",
           "replace": "let mut committed = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "invariant not satisfied before loop"
         }
@@ -3074,14 +3074,14 @@
       "defect": "A seal of another segment extends the links.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if link.segment_id().0 != segment.0 || !link.seal()",
           "replace": "if !link.seal()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "assertion failed"
         }
@@ -3091,14 +3091,14 @@
       "defect": "A later seal need not extend the batch before it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if link.segment_id().0 != segment.0 || !link.seal().links_after(end.last, &end.chain) {",
           "replace": "if link.segment_id().0 != segment.0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "assertion failed"
         }
@@ -3108,14 +3108,14 @@
       "defect": "A successor of another end shows this segment's commit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if !exact || next.base.0 == 0",
           "replace": "if next.base.0 == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -3125,14 +3125,14 @@
       "defect": "A successor that committed nothing of its own shows its predecessor's end.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "|| next.seal.seal().commit.0 < next.base.0 {",
           "replace": "{"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -3144,12 +3144,12 @@
         {
           "find": "        if !exact { return None; }\n",
           "replace": "",
-          "file": "rust/crates/history/src/writer_evidence/commit.rs"
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -3161,12 +3161,12 @@
         {
           "find": "return Some(committed || held.is_some());",
           "replace": "return Some(committed);",
-          "file": "rust/crates/history/src/writer_evidence/commit.rs"
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -3176,14 +3176,14 @@
       "defect": "A reply is admitted over a frame that signs another decision.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if !same { return Err(Unsettled::Other); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -3193,14 +3193,14 @@
       "defect": "A new decision without a signed commit is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if replayed { Ok(Standing::SignedOnly) } else { Err(Unsettled::Unshown) }",
           "replace": "Ok(Standing::SignedOnly)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -3210,14 +3210,14 @@
       "defect": "A signed decision is reported as committed.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "if shown { return Ok(Standing::Committed); }",
           "replace": "if shown || replayed { return Ok(Standing::Committed); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -3227,14 +3227,14 @@
       "defect": "An erased answer names a frame that commits to no decision.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "        None => None,\n        Some(_)",
           "replace": "        None => Some(Standing::SignedOnly),\n        Some(_)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "attests",
           "category": "postcondition not satisfied"
         }
@@ -3244,14 +3244,14 @@
       "defect": "A decision without a signed commit is reported as committed after its answer was erased.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "find": "Some(_) => Some(if shown { Standing::Committed } else { Standing::SignedOnly }),",
           "replace": "Some(_) => Some(Standing::Committed),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/writer_evidence/commit.rs",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "attests",
           "category": "postcondition not satisfied"
         }

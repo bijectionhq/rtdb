@@ -84,7 +84,7 @@ pub const RESERVATION_REDEEMED: Code = Code::new("rtdb.tx/reservation-redeemed",
 pub const REPLAY_REMOVED: Code = Code::new("rtdb/replay-removed", Kind::Fault(FaultKind::Internal));
 pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::Conflict(ConflictKind::Conflict));
 pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict(ConflictKind::Conflict));
-pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_history::errors::SHARD_FRAME_UNSUPPORTED;
+pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_frame_evidence::errors::SHARD_FRAME_UNSUPPORTED;
 /// A payload that a record carries is not one resolved transaction. The code keeps the string that callers already know.
 pub const CARRIED_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// The writer did not read something that a decision needs. Nothing is written, and the same request may be sent again.

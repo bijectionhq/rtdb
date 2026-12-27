@@ -2,7 +2,7 @@
 
 The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
 
-Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-derivation`, `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-derivation`, `rtdb-history`, `rtdb-frame-evidence`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## Hosted publication
 
@@ -43,14 +43,14 @@ Reopening a local database directory still requires its typed recovery records, 
 
 ## Fenced checkpoints
 
-[VerifiedFence](../../rust/crates/history/src/fence_evidence.rs) binds a canonical sealed checkpoint to the expected database, cut, chain and cell and verifies its quorum under the supplied identities.
+[VerifiedFence](../../rust/crates/frame-evidence/src/fence_evidence.rs) binds a canonical sealed checkpoint to the expected database, cut, chain and cell and verifies its quorum under the supplied identities.
 RTDB supplies the writer epoch independently of the keeper signatures.
 Audit answers use the verified segment and position, and parked readers compare the digest of the root and the proof of its cut against the same checkpoint.
 Structural binding alone suffices only where another owner verifies the evidence.
 
 ## Commit proof limits
 
-[CommitProof](../../rust/crates/history/src/commit_proof.rs) counts the seals from the original batch to the voted batch and those from the voted batch to the highest selected vote.
+[CommitProof](../../rust/crates/frame-evidence/src/commit_proof.rs) counts the seals from the original batch to the voted batch and those from the voted batch to the highest selected vote.
 Logkeeper supplies the second count through `HeldVotes::link_count`.
 Both the decoder and the verifier enforce the same total of at most 64 seals, independently of the 64 KiB limit on encoded votes.
 
@@ -158,7 +158,7 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 
 ## Recovery and restore
 
-The passive [historical cut verifier](../../rust/crates/history/src/historical_cut.rs) admits floors and restore caps against one cell and database.
+The passive [historical cut verifier](../../rust/crates/frame-evidence/src/historical_cut.rs) admits floors and restore caps against one cell and database.
 The head supplies floor authority and any reading absent from a signed frame.
 A historical segment keeps its original pool after a move.
 The physical source bound applies to the log position, separately from the version and committed time.
@@ -271,9 +271,9 @@ A marker carries only its writer receipt and table, and a governed table admits 
 With only table membership available, the marker matches an every-place interest with no row filter.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
 
-The client [retained history walk](../../rust/crates/history/src/lineage/retained.rs) starts with the authenticated head marker.
+The client [retained history walk](../../rust/crates/frame-evidence/src/retained.rs) starts with the authenticated head marker.
 Its caller chooses trust roots, checks the evidence of each entry and supplies pages.
-[ChainPage](../../rust/crates/history/src/lineage/chain_page.rs) checks the authenticated entries for the client and the serving adapter.
+[ChainPage](../../rust/crates/frame-evidence/src/chain_page.rs) checks the authenticated entries for the client and the serving adapter.
 Only the next marker travels in a request.
 The local continuation also binds the database, exclusive physical and commit bounds and every newer surviving cap that could fall in an older rollback.
 Only an exhausted birth or an authenticated floor above the missing predecessor closes the path.

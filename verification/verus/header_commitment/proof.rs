@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/history/src/frame_header/commitment.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/commitment.rs"]
 mod commitment;
 
 #[path = "../../../rust/crates/tx/src/replay/decided.rs"]

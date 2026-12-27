@@ -16,7 +16,8 @@
     "proof::laws::no_other_time_is_read": "verification/verus/fork_genesis/laws.rs",
     "proof::laws::a_filter_is_shown_where_one_was_signed": "verification/verus/fork_genesis/laws.rs",
     "proof::laws::no_catalog_without_a_signed_cut": "verification/verus/fork_genesis/laws.rs",
-    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs"
+    "proof::laws::the_genesis_names_the_signed_cut": "verification/verus/fork_genesis/laws.rs",
+    "proof::fork_genesis::genesis_section_count_valid": "rust/crates/history/src/lineage/fork_genesis.rs"
   },
   "controls": {
     "another_cap_passes": {
@@ -202,6 +203,23 @@
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_section_count_ignores_opening": {
+      "defect": "`genesis_section_count_valid` expects 1 section even when an opening is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "find": "    let expected: usize = if has_opening { 2 } else { 1 };",
+          "replace": "    let expected: usize = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/fork_genesis.rs",
+          "function": "genesis_section_count_valid",
           "category": "postcondition not satisfied"
         }
       ]

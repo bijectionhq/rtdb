@@ -12,8 +12,8 @@ use rtdb_log::{checked_head, log_anomaly, restorable_floor::RestorableFloor, wri
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_reclaim_ledger::receipt_seals;
-use rtdb_history::frame_header::RestoredRecordOpening;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::frame_header::RestoredRecordOpening;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_history::lineage::restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_fold_persisted::persisted::{
     BasisHead, BasisRequest, batch_written_at, first_surviving_version_at_or_after, open_basis, retention_version_at, surviving_data_time,
@@ -2066,7 +2066,7 @@ struct StampPort<'r, 'a> {
     seal: logkeeper_contract::BatchSeal,
     /// What the fence of the segment answered. The park takes it for the checkpoint of its root.
     certificate: Option<logkeeper_contract::FenceCertificate>,
-    opening: &'r rtdb_history::frame_header::FrameOpening,
+    opening: &'r rtdb_frame_evidence::frame_header::FrameOpening,
     recorded: &'r RecordedHeadRestore,
     admission: Option<ParkAdmission>,
     /// The private head on the stamped root.
@@ -2221,7 +2221,7 @@ impl StoredReceipt {
     }
 
     fn decode(
-        bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts,
+        bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,
     ) -> Result<Self> {
         if GivenUpRestore::names(bytes, database, retry)? { return Ok(Self::GivenUp); }
@@ -2393,7 +2393,7 @@ impl RecordedRestore {
         Ok(bytes.into())
     }
 
-    fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts,
+    fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,
     ) -> Result<Self> {
         let bytes = bytes.strip_prefix(RESTORE_RECEIPT_FORMAT).ok_or_else(invalid_restore)?;
@@ -2515,7 +2515,7 @@ fn parked_restore_cut(parked: Lsn, opening: &RestoredRecordOpening, frame_digest
 #[cfg(test)]
 #[test]
 fn a_parked_restore_uses_the_signed_marker_lsn_and_cap_time_on_an_offset_stream() {
-    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_frame_evidence::frame_header::RestoredControlFields;
     use rtdb_value::coord::Version;
 
     let mut opening = RestoredRecordOpening {
@@ -2629,7 +2629,7 @@ impl ForkHistory<'_> {
                         logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
                         imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
                     ),
-                    placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_some(),
+                    placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
                     owned: imported.lost.is_some() || (imported.owner == log.database()
                         && matches!(cold.basis, rtdb_log::RootBasis::Empty)
                         && matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. })),
@@ -3329,7 +3329,7 @@ mod tests {
     fn restore_receipt_refuses_format_v2_without_predecessor_marker() {
         let legacy = b"RTDB-RESTORED\x02\xa0";
         assert_eq!(RecordedRestore::decode(
-            legacy, Uuid::from_u128(1), [2; 32], &rtdb_history::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
+            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
         ).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 
@@ -3337,7 +3337,7 @@ mod tests {
     fn restore_receipt_refuses_format_v3_without_sealed_restore_opening() {
         let legacy = b"RTDB-RESTORED\x03\xa0";
         assert_eq!(RecordedRestore::decode(
-            legacy, Uuid::from_u128(1), [2; 32], &rtdb_history::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
+            legacy, Uuid::from_u128(1), [2; 32], &rtdb_frame_evidence::frame_facts::AlignedFacts, logkeeper_contract::Replication::Standard,
         ).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 }

@@ -9,7 +9,7 @@
 //! be added to the wire without a choice here.
 
 use prost::Message;
-use rtdb_history::{certificate::Invalid, commit_proof::CommitRequirement};
+use rtdb_frame_evidence::{certificate::Invalid, commit_proof::CommitRequirement};
 use {rtdb_value::{error::Result, hash::Digest}, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::data::v1 as proto;

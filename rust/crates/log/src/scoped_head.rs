@@ -75,9 +75,9 @@ use logkeeper_contract::{
 };
 use logkeeper_proto::{MaintenanceCursor, create_idempotent, put_if_exact};
 use rtdb_domain::placement::{DbRef, Scope};
-use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
+use rtdb_frame_evidence::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
-use rtdb_history::unborn::UnbornFenceReceipt;
+use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use rtdb_value::error::Anomaly;
 use rtdb_value::order_time::OrderTime;
@@ -3189,7 +3189,7 @@ mod tests {
 
     #[test]
     fn a_reader_without_a_policy_takes_the_birth_of_a_single_keeper() {
-        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
         use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, LineagePolicy};
         let signer = logkeeper_contract::Signer::from_seed(&[7; 32]);
         let mut genesis = crate::seal_pack::tests::test_genesis(&signer, Lsn(1));

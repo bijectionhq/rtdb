@@ -1,6 +1,6 @@
 use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
 use rtdb_domain::placement::DbRef;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex, staged::Staged};
 

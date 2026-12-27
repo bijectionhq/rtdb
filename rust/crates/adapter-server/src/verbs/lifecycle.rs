@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rtdb_log::physical::Lsn;
 use prost::Message;
 use rtdb_cell_records::records::{Db, ScopeRef};
-use rtdb_history::frame_facts::FrameFacts;
+use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
 use rtdb_value::error::Anomaly;
@@ -139,7 +139,7 @@ pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option
 }
 
 /// Whether `anchor` names the frame that a fence opened, or the genesis where it opened none.
-fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option<&rtdb_history::frame_facts::VerifiedOpening>) -> bool {
+fn is_anchored(anchor: Option<&proto::read_cut_evidence::Anchor>, opened: Option<&rtdb_frame_evidence::frame_facts::VerifiedOpening>) -> bool {
     use proto::read_cut_evidence::Anchor;
 
     let (genesis, same_frame) = match (anchor, opened) {
@@ -192,7 +192,7 @@ pub(crate) fn resumption_receipt(
 /// The cut of a receipt, with the frame that states its version. No batch holds a cut at zero, so it has none.
 struct SealedVersion {
     version: Version,
-    opened: Option<rtdb_history::frame_facts::VerifiedOpening>,
+    opened: Option<rtdb_frame_evidence::frame_facts::VerifiedOpening>,
 }
 
 /// The version that `cut` names in `database`. Above zero, an exact seal with its genesis inlined verifies on its own, and the
@@ -389,23 +389,23 @@ mod restore_tests {
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
-        assert!(restore_done(&done, asked.scope, asked.target, true, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, true, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None, exact_frame: None,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             frame: None,
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
         use logkeeper_contract::Signer;
-        use rtdb_history::frame_header::RestoredControlFields;
+        use rtdb_frame_evidence::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
         let segment = restore_genesis(&signer, [1; 16]);
         let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
@@ -423,15 +423,15 @@ mod restore_tests {
             }),
             opening: signed.opening,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
-        assert!(restore_done(&done, asked.scope, other_cut, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, other_cut, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         let earlier = ScopeRef { writer_epoch: 6, ..asked.scope };
-        assert!(restore_done(&done, earlier, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, earlier, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_ok());
         let later = ScopeRef { writer_epoch: 8, ..asked.scope };
-        assert!(restore_done(&done, later, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, later, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
-        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
     }
 
     #[test]
@@ -439,7 +439,7 @@ mod restore_tests {
         use crate::protocol::seal_evidence::tests::sealed_aligned_restore_entry;
         use logkeeper_contract::Signer;
         use prost::Message as _;
-        use rtdb_history::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
+        use rtdb_frame_evidence::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
 
         let db = Db(uuid::Uuid::from_bytes([1; 16]));
         let asked = ScopeRef { database_id: db, writer_epoch: 7 };
@@ -500,7 +500,7 @@ mod restore_tests {
 
 #[cfg(test)]
 mod seal_terminal_tests {
-    use rtdb_history::writer_evidence::VerifiedSeal;
+    use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
     use super::*;
     use crate::protocol::decode::cell::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
 
@@ -509,7 +509,7 @@ mod seal_terminal_tests {
         DecodedFork::decode(request)
     }
     use crate::cell::lifecycle::ForkedChild;
-    use rtdb_history::frame_facts::AlignedFacts;
+    use rtdb_frame_evidence::frame_facts::AlignedFacts;
 
     fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), tonic::Status> {
         super::terminal_sealed(sealed, asked, &AlignedFacts)
@@ -721,7 +721,7 @@ mod seal_terminal_tests {
 #[cfg(test)]
 mod suspension_tests {
     use logkeeper_contract::Signer;
-    use rtdb_history::frame_facts::AlignedFacts;
+    use rtdb_frame_evidence::frame_facts::AlignedFacts;
 
     use super::*;
     use crate::protocol::seal_evidence::tests::{empty, genesis, sealed_frame};
@@ -767,7 +767,7 @@ mod suspension_tests {
 
         let (sealed, frame) = proof.unzip();
         let anchor = frame.as_ref().map_or(Anchor::Genesis(proto::Empty {}), |frame| Anchor::Record(Record {
-            frame_digest: rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap().digest().to_vec().into(),
+            frame_digest: rtdb_frame_evidence::frame_header::FrameHeader::decode(&frame.header).unwrap().digest().to_vec().into(),
         }));
         proto::SuspensionReceipt {
             scope: Some(placed(4)), retry_key: vec![9; 16].into(), fence_cut: Some(cut(fence)),

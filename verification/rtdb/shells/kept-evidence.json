@@ -14,10 +14,10 @@
         "rust/crates/cell/src/lifecycle/incident.rs",
         "rust/crates/erasure/src/passes/collection.rs",
         "rust/crates/fold-persisted/src/durable_roots/fetch.rs",
-        "rust/crates/history/src/audit.rs",
-        "rust/crates/history/src/certificate.rs",
-        "rust/crates/history/src/frame_header.rs",
-        "rust/crates/history/src/frame_header/idle.rs",
+        "rust/crates/frame-evidence/src/audit.rs",
+        "rust/crates/frame-evidence/src/certificate.rs",
+        "rust/crates/frame-evidence/src/frame_header.rs",
+        "rust/crates/frame-evidence/src/frame_header/idle.rs",
         "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs",
         "rust/crates/log/src/database_scope.rs",
         "rust/crates/log/src/fence_backed.rs",
@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/audit.rs"
+        "rust/crates/frame-evidence/src/audit.rs"
       ],
       "require": {
         "`anchored` judges kept evidence": "^ {0}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn anchored\\b(?:(?!^ {0}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
@@ -117,7 +117,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
         "`verify_writer` judges kept evidence": "^ {0}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn verify_writer\\b(?:(?!^ {0}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])",
@@ -129,7 +129,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/frame-evidence/src/frame_header.rs"
       ],
       "require": {
         "`checked_idle_witness` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn checked_idle_witness\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])",
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header/idle.rs"
+        "rust/crates/frame-evidence/src/frame_header/idle.rs"
       ],
       "require": {
         "`admits` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn admits\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])",

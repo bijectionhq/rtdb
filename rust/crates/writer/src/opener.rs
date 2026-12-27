@@ -133,7 +133,7 @@ impl PoolPorts {
 #[derive(Clone, Copy)]
 pub struct OpenerInterpreters {
     pub head: &'static dyn rtdb_fold_persisted::HeadExtension,
-    pub frames: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    pub frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     pub records: &'static dyn rtdb_format::log_record::RecordFacts,
 }
 
@@ -141,7 +141,7 @@ impl OpenerInterpreters {
     pub fn aligned() -> Self {
         Self {
             head: &rtdb_fold_persisted::BaseHead,
-            frames: &rtdb_history::frame_facts::AlignedFacts,
+            frames: &rtdb_frame_evidence::frame_facts::AlignedFacts,
             records: &rtdb_format::log_record::AlignedRecordFacts,
         }
     }
@@ -194,7 +194,7 @@ impl DatabaseOpener {
         base.open()
     }
 
-    pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+    pub fn frame_facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts {
         self.interpreters.frames
     }
 

@@ -4,11 +4,7 @@ use logkeeper_contract::{
     BatchSeal, Digest32, Lsn, PlainCommitmentPath, Replication, SegmentGenesis, SegmentId, chain_base,
 };
 
-use crate::{
-    certificate::{Invalid, OpenedFrame},
-    frame_facts::VerifiedOpening,
-    frame_header::{FrameHeader, FrameOpening, open_receipt},
-};
+use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameHeader, FrameOpening, open_receipt}};
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
 pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {

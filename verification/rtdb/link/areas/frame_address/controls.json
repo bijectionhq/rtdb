@@ -57,14 +57,14 @@
   },
   {
     "name": "a_position_ignores_the_offset",
-    "file": "rust/crates/history/src/frame_header/version_line.rs",
+    "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "find": "Some((version as int) - (offset as int))",
     "replace": "Some(version as int)",
     "theorem": "link_located"
   },
   {
     "name": "a_publication_names_its_own_position",
-    "file": "rust/crates/history/src/frame_header/version_line.rs",
+    "file": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "find": "if publication <= through { Some(false) }",
     "replace": "if publication < through { Some(false) }",
     "theorem": "link_names_earlier"

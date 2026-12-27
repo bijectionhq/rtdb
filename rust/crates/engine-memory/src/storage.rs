@@ -148,7 +148,7 @@ impl NodeLog {
         let tier = LogTier::new(
             boundary, heads, cell.clone(), pool.clone(), LIMITS.quiet_ms(), Scale::default().log_config(LogConfig::new(LIMITS.quiet())),
             verifier, segment_keys, node_ports(effects),
-        ).map_err(unfit)?.with_frame_facts(&rtdb_history::frame_facts::AlignedFacts).with_framed_records();
+        ).map_err(unfit)?.with_frame_facts(&rtdb_frame_evidence::frame_facts::AlignedFacts).with_framed_records();
         let tier = Arc::new(tier);
 
         let log = tier.log().map_err(unopened)?;

@@ -5,7 +5,7 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentGenesis, SegmentId, ch
 use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
 use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
 

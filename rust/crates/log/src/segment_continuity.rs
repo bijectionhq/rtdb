@@ -1,7 +1,7 @@
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, EvidenceVerifier, KeptGenesisError, Lsn, Predecessor, SegmentGenesis,
 };
-use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
+use rtdb_frame_evidence::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carried;

@@ -1202,7 +1202,7 @@ This mechanism provides no replication, external key rotation, recovery of exter
 
 ## Embedded read evidence
 
-The base [certificate judge](../../rust/crates/history/src/certificate.rs)
+The base [certificate judge](../../rust/crates/frame-evidence/src/certificate.rs)
 checks the embedded database and position. The local writer's `admit_read`
 also checks the exact retained stamp and opens an engine-issued cut token
 under its private read key. The token binds the position and system time to

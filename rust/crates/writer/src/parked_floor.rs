@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{
     durable_roots::{ColdImage, StoredRoots},
     meta::HeadLimits,
 };
-use rtdb_history::frame_facts::FrameFacts;
+use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_lineage::birth_records;

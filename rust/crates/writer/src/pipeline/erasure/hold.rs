@@ -38,7 +38,7 @@ use hold_step::{CutPair, Missed, PageSource};
 /// Each capture opens the family members under their own record protection and drops the readers after use.
 #[derive(Clone)]
 pub struct FamilyCapture {
-    frames: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     records: &'static dyn rtdb_format::log_record::RecordFacts,
     database: Uuid,
     store: Arc<UnitStore>,

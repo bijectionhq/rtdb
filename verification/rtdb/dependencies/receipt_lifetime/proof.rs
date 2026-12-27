@@ -104,6 +104,7 @@ extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_typed;
 
+extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_history;
 extern crate self as rtdb_domain;
 
@@ -130,7 +131,7 @@ pub mod lineage {
 #[path = "../../../../rust/crates/history/src/basis/marker_bytes.rs"]
 mod marker_bytes;
 
-#[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/frame_header/restored.rs"]
 mod restored;
 
 pub mod frame_header {

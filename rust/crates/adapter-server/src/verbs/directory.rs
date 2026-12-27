@@ -8,7 +8,7 @@ use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
 use rtdb_log::physical::Lsn;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use rtdb_history::frame_facts::FrameFacts;
+use rtdb_frame_evidence::frame_facts::FrameFacts;
 use tonic::Status;
 
 use crate::protocol::{

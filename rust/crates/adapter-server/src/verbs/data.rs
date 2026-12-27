@@ -1,7 +1,7 @@
 //! Checks on data replies (`rtdb.data.v1`), including submit receipts, and read and change feed pages.
 
 use rtdb_log::physical::Lsn;
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedRaiseFloor};

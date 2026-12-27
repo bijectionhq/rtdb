@@ -77,7 +77,7 @@ pub(crate) fn floor_evidence(
             (0, None, FloorProof::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
-            let facts = &rtdb_history::frame_facts::AlignedFacts;
+            let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
             let (position, time_micros) = birth.forked(facts)?
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
                 .point()
@@ -96,7 +96,7 @@ pub(crate) fn floor_evidence(
 
 /// The proof of a head as every message carries it.
 pub fn proof_bytes(proof: &rtdb_log::physical::DurablePoint) -> Bytes {
-    rtdb_history::fence_evidence::durable_point_bytes(proof).into()
+    rtdb_frame_evidence::fence_evidence::durable_point_bytes(proof).into()
 }
 
 /// A database that moved to another pool, at that pool's route generation.

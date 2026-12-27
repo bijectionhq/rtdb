@@ -148,12 +148,12 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', None), ('history', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
+            ('effects', None), ('frame-evidence', None), ('history', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
             ('log', None),
             ('typed-memory', 'dev'),
         ])
         packages['rtdb-embedded']['dependencies'].append(dict(name='logkeeper-local', kind=None))
-        packages['rtdb-local-log'] = package([('effects', None), ('history', None), ('value', None), ('typed-memory', None)])
+        packages['rtdb-local-log'] = package([('effects', None), ('frame-evidence', None), ('value', None), ('typed-memory', None)])
         for name in ('logkeeper', 'logkeeper-contract', 'logkeeper-local', 'logkeeper-durable', 'logkeeper-keeper'):
             packages['rtdb-local-log']['dependencies'].append(dict(name=name, kind=None))
         for src in ('rtdb-embedded', 'rtdb-local-log'):
@@ -478,7 +478,7 @@ class Architecture(unittest.TestCase):
 
     def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
         packages = {name: package() for name in ideal.MAP}
-        for src in ('rtdb-history', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
+        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-log-release', 'rtdb-reclaim-ledger', 'rtdb-writer', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
             packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
         self.assertEqual(ideal.quarantined_edges(packages), set())
 

@@ -8,7 +8,7 @@ use logkeeper_contract::{
 };
 use rtdb_keys::names::LineageId;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
-use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, record_leaf, restore_open_salt};
+use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, record_leaf, restore_open_salt};
 use rtdb_history::lineage::{Birth, ForkBirthProof, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_salt};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
 
@@ -223,7 +223,7 @@ async fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
 
 #[tokio::test]
 async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_reveal_record_salt() {
-    use rtdb_history::frame_facts::RestoreCommitment;
+    use rtdb_frame_evidence::frame_facts::RestoreCommitment;
 
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
@@ -244,7 +244,7 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::default(),
             digest: payload.digest(),
-            commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
+            commitment: Some(rtdb_frame_evidence::frame_header::HeaderCommitment::Restore(restored.digest().unwrap())),
         }),
         record_leaf: payload.leaf(),
     };

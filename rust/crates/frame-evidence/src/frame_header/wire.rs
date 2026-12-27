@@ -19,12 +19,12 @@ use super::{
     layout::{Body, Read, Sheet, read, read_front},
     local::{self, LocalRead},
 };
-use crate::lineage::Birth;
+use rtdb_history::lineage::Birth;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::{commitment::named, header::restored, layout::{one_sheet, unwritten}, local::{no_local, unwritten_local}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::lineage::birth_image::{BirthFields, BirthRecord, said};
+use rtdb_history::lineage::birth_image::{BirthFields, BirthRecord, said};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 

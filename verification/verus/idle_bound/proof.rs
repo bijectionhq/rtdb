@@ -100,7 +100,7 @@ mod votes {
 pub use votes::{ClockBounds, Lsn, PositionState, SafeLowerBound, SegmentId, SignedPosition, ZERO_NONCE};
 mod idle { pub use crate::votes::IdleRound; }
 
-#[path = "../../../rust/crates/history/src/frame_header/idle_bound.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/idle_bound.rs"]
 mod idle_bound;
 
 mod laws;

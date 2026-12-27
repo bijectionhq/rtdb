@@ -2,7 +2,7 @@
   "summary": "Pure decisions of commit proofs, checkpoint rotations, move admission and parallel decision waves.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
-    "rust/crates/history/src/commit_proof.rs",
+    "rust/crates/frame-evidence/src/commit_proof.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
@@ -14,12 +14,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::commit_proof_step::requirement": "rust/crates/history/src/commit_proof_step.rs",
-    "proof::commit_proof_step::budget": "rust/crates/history/src/commit_proof_step.rs",
-    "proof::commit_proof_step::links_fit": "rust/crates/history/src/commit_proof_step.rs",
-    "proof::commit_proof_step::successor_form": "rust/crates/history/src/commit_proof_step.rs",
-    "proof::commit_proof_step::writer_refusal": "rust/crates/history/src/commit_proof_step.rs",
-    "proof::commit_proof_step::graded": "rust/crates/history/src/commit_proof_step.rs",
+    "proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::checkpoint_w29_step::rotation_due": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
     "proof::checkpoint_w29_step::retention_moves": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
     "proof::movement_w29_step::moves_between": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
@@ -41,14 +41,14 @@
       "defect": "Asks a quorum of the replies that did not require one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { keepers } else { standard }\n}\n",
           "replace": "pub(super) fn requirement<T>(keepers_only: bool, keepers: T, standard: T) -> T {\n    if keepers_only { standard } else { keepers }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "requirement",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "Does not charge the links inside the votes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most - used) } else { None }\n}\n",
           "replace": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most) } else { None }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "budget",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "Admits the paths over the budget and refuses those under it.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => links <= room,\n        None => false,\n    }\n}\n",
           "replace": "pub(super) fn links_fit(links: usize, budget: Option<usize>) -> bool {\n    match budget {\n        Some(room) => room <= links,\n        None => false,\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "links_fit",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "Takes one field of a continuing segment for both.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis || no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n",
           "replace": "pub(super) fn successor_form(no_genesis: bool, no_seal: bool) -> Successor {\n    if no_genesis && no_seal {\n        Successor::Absent\n    } else if no_genesis && no_seal {\n        Successor::Torn\n    } else {\n        Successor::Present\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "successor_form",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Tells every refusal but the foreign policy as a bad writer.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { writer } else { refused }\n}\n",
           "replace": "pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) -> E {\n    if other_replication { refused } else { writer }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "writer_refusal",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Answers votes that do not reach the position as a weaker proof.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => if votes { None } else { Some(signed) },\n    }\n}\n",
           "replace": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => Some(signed),\n    }\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/commit_proof_step.rs",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "graded",
           "category": "postcondition not satisfied"
         }

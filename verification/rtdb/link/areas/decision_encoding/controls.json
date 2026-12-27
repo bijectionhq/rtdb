@@ -57,7 +57,7 @@
   },
   {
     "name": "leaf_before_header",
-    "file": "rust/crates/history/src/frame_header/plain_commitment.rs",
+    "file": "rust/crates/frame-evidence/src/frame_header/plain_commitment.rs",
     "find": "domain + (header + leaf)",
     "replace": "domain + (leaf + header)",
     "theorem": "link_commit_layout"

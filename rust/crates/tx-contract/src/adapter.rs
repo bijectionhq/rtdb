@@ -31,7 +31,7 @@ pub type DecidedHook = Box<dyn FnOnce(rtdb_typed::submit::Decided) + Send + Sync
 /// Fresh admission, basis and progress of one typed adapter submit.
 #[derive(Default)]
 pub struct AdapterSubmitOptions {
-    pub commit_requirement: rtdb_history::commit_proof::CommitRequirement,
+    pub commit_requirement: rtdb_frame_evidence::commit_proof::CommitRequirement,
     /// The caller bound the writer epoch. Speculative generation alone does not grant this authority.
     pub is_writer_bound: bool,
     pub serving_scope: Option<SubmitScope>,

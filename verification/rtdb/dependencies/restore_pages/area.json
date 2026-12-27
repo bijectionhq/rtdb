@@ -14,25 +14,25 @@
     "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
     "rust/crates/cell-bridge/src/seal_history.rs",
     "rust/crates/history/src/basis.rs",
-    "rust/crates/history/src/frame_header.rs",
-    "rust/crates/history/src/lineage/retained.rs",
+    "rust/crates/frame-evidence/src/frame_header.rs",
+    "rust/crates/frame-evidence/src/retained.rs",
     "rust/crates/value/src/coord.rs"
   ],
   "required_functions": {
-    "proof::retained_step::above_floor": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::binds_birth": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::covering_floor": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::floor_expired": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::keeps_floor": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::marker_observed": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::tip_agrees": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::retained_step::versions_follow_birth": "rust/crates/history/src/lineage/retained_step.rs",
-    "proof::restored::RestoredControlFields::predecessor": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::valid": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::timestamp": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::backlink": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::link": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::RestoredControlFields::same": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::retained_step::above_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::binds_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::covering_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::floor_expired": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::keeps_floor": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+    "proof::restored::RestoredControlFields::predecessor": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::valid": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::timestamp": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::backlink": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::link": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::RestoredControlFields::same": "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "proof::walk::complete": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::foreign": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::pending": "verification/rtdb/dependencies/restore_pages/walk.rs",
@@ -43,18 +43,18 @@
     "proof::walk::grows": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::same_verdict": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
-    "proof::chain_page::RestoreContinuation::marker": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::ChainPage::open": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::RestoreContinuation::names": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::extend_chain": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::prefix": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::ChainPage::unanchored": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::ChainPage::take": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::ChainPage::read": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::chain_page::ChainPage::finish": "rust/crates/history/src/lineage/chain_page.rs",
-    "proof::restored::extend": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::decided": "rust/crates/history/src/frame_header/restored.rs",
-    "proof::restored::linked_prefix": "rust/crates/history/src/frame_header/restored.rs",
+    "proof::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ChainPage::open": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::RestoreContinuation::names": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::extend_chain": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::prefix": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ChainPage::unanchored": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ChainPage::take": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ChainPage::read": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ChainPage::finish": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::restored::extend": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::decided": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+    "proof::restored::linked_prefix": "rust/crates/frame-evidence/src/frame_header/restored.rs",
     "proof::served::middle": "verification/rtdb/dependencies/restore_pages/served.rs",
     "proof::served::lookup": "verification/rtdb/dependencies/restore_pages/served.rs",
     "proof::served::step": "verification/rtdb/dependencies/restore_pages/served.rs",
@@ -70,14 +70,14 @@
       "defect": "A different cut at the observed floor passes.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "find": "    position > sampled || (position == sampled && same_cut)",
           "replace": "    position >= sampled || (position == sampled && same_cut)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "function": "keeps_floor",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "The database floor displaces the child's floor before unlink.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "find": "Some(cap) => targets == 0 && cap < own,",
           "replace": "Some(cap) => cap < own,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/retained_step.rs",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
           "function": "floor_expired",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "A continuation resumes against another database.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "let same = next.database.0 == database.0;",
           "replace": "let same = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "open",
           "category": "assertion failed"
         }
@@ -223,14 +223,14 @@
       "defect": "A page break keeps the next marker and drops the unresolved caps and order bounds.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "ExpectedLink::Earlier(next.boundary)",
           "replace": "ExpectedLink::Marker(next.boundary.marker())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -240,19 +240,19 @@
       "defect": "Each entry is checked alone and the caps still at risk are lost.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "ExpectedLink::Earlier(boundary) => Some(boundary),",
           "replace": "ExpectedLink::Earlier(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "precondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "A marker lookup accepts whichever entry arrives first.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "if fields.marker_version.0 != marker { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -279,14 +279,14 @@
       "defect": "An empty page renews its continuation without progress.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "if entries.is_empty() || marker != boundary.marker() { return None; }",
           "replace": "if marker != boundary.marker() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -296,14 +296,14 @@
       "defect": "The page continues at a marker its last entry does not name.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "if entries.is_empty() || marker != boundary.marker() { return None; }",
           "replace": "if entries.is_empty() || marker == 0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "A page claims birth while an older restore is still named.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "ExpectedLink::Birth | ExpectedLink::UnanchoredFirst => VerifiedChainEnd::Birth,",
           "replace": "ExpectedLink::Birth | ExpectedLink::UnanchoredFirst | ExpectedLink::Earlier(_) => VerifiedChainEnd::Birth,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "A floor at the named marker retires a restore it still retains.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "ExpectedLink::Earlier(boundary) => boundary.marker() < at,",
           "replace": "ExpectedLink::Earlier(boundary) => boundary.marker() <= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -347,24 +347,24 @@
       "defect": "Entries continue after a restore with no predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "ExpectedLink::Birth => return None,",
           "replace": "ExpectedLink::Birth => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "take",
           "category": "precondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Marker zero opens a page.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "if marker == 0 { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "An inadmissible head record anchors a walk.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "if !head.valid() { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "A server page without a marker is treated as already at birth.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "Self { database, expected: ExpectedLink::UnanchoredFirst, entries: Vec::new() }",
           "replace": "Self { database, expected: ExpectedLink::Birth, entries: Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "unanchored",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "The first entry of a longer page is never checked.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "let mut i = 0;",
           "replace": "let mut i = if records.len() > 1 { 1 } else { 0 };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "read",
           "category": "invariant not satisfied before loop"
         }
@@ -442,14 +442,14 @@
       "defect": "An entry that fails to open is ignored.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "return Err(Refused::Entry(error));",
           "replace": "i += 1; continue;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "read",
           "category": "loop invariant not satisfied"
         }
@@ -459,14 +459,14 @@
       "defect": "The continuation is issued to a fixed database.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "VerifiedChainEnd::More(RestoreContinuation { database, boundary })",
           "replace": "VerifiedChainEnd::More(RestoreContinuation { database: DatabaseId([0u8; 16]), boundary })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }
@@ -476,14 +476,14 @@
       "defect": "The head comparison ignores the signed commit instant.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "            && restore_time_micros == other.restore_time_micros",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -493,24 +493,24 @@
       "defect": "Each entry is compared with its immediate successor alone.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "find": "&&& forall|j: int| 0 <= j < i ==>",
           "replace": "&&& forall|j: int| 0 <= j < i && j == i - 1 ==>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "decided",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "extend",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/history/src/frame_header/restored.rs",
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
           "function": "linked_prefix",
           "category": "assertion failed"
         },
@@ -676,14 +676,14 @@
       "defect": "A page break names the marker 0 and not the one that its last entry names.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "find": "{ self.boundary.marker() }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/lineage/chain_page.rs",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
           "function": "marker",
           "category": "postcondition not satisfied"
         }

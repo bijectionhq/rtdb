@@ -1074,7 +1074,7 @@ mod tests {
     #[test]
     fn a_dated_unit_keeps_its_ordered_stamp_and_fixed_expiry_in_the_transaction_batch() {
         use std::num::NonZeroU64;
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
         use rtdb_log::segment_log::commitment::OpeningPurpose;
         use rtdb_value::coord::WriterEpoch;
         use rtdb_value::list_value::ListValue;
@@ -1148,7 +1148,7 @@ mod tests {
         use crate::log_entry::RecordLog;
         use logkeeper_contract::Lsn;
         use rtdb_format::log_record::ContinuingRecord;
-        use rtdb_history::{frame_header::FrameCoordinates, lineage::Restored};
+        use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};
         use rtdb_value::{coord::WriterEpoch, list_value::ListValue, schema::Framed};
 

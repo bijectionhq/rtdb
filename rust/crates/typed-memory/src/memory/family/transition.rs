@@ -3,12 +3,7 @@
 //! resolution remains in the same erase ledger that masks it on every read.
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, MutexGuard}};
 
-use rtdb_history::{
-    basis::RestoreLink,
-    disposal::{Custody, LocalRefusal, Statement},
-    fence_evidence::{ForkClaim, ForkDisposition, ForkSource},
-    lineage::{fork_filter_digest, fork_filter_salt},
-};
+use {rtdb_history::{basis::RestoreLink, disposal::{Custody, LocalRefusal, Statement}, lineage::{fork_filter_digest, fork_filter_salt}}, rtdb_frame_evidence::fence_evidence::{ForkClaim, ForkDisposition, ForkSource}};
 use rtdb_typed::suspension::{Receipt, Standing};
 use super::register::{WriterRegister, WritePermit};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};

@@ -45,7 +45,7 @@ pub mod lineage {
     pub use crate::interval::RestoreMark;
 }
 
-#[path = "../../../../rust/crates/history/src/frame_header/restored.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/frame_header/restored.rs"]
 pub mod restored;
 
 pub mod frame_header {
@@ -59,10 +59,10 @@ mod chain;
 #[path = "../../../../verification/verus/restore_spans/pages.rs"]
 mod pages;
 
-#[path = "../../../../rust/crates/history/src/lineage/chain_page.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/chain_page.rs"]
 mod chain_page;
 
-#[path = "../../../../rust/crates/history/src/lineage/retained_step.rs"]
+#[path = "../../../../rust/crates/frame-evidence/src/retained_step.rs"]
 mod retained_step;
 
 mod served;

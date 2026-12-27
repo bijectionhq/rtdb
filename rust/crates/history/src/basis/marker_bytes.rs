@@ -130,6 +130,17 @@ pub fn split(raw: &[u8]) -> Option<(RestoreMark, &[u8])> {
     Some((mark, tail))
 }
 
+/// Whether an optional restore predecessor marker is absent or strictly nonzero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match marker { Some(v) => v != 0, None => true },
+))]
+pub fn nonzero_predecessor_marker(marker: Option<u64>) -> bool {
+    match marker {
+        Some(v) => v != 0,
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -15,11 +15,8 @@ use logkeeper_contract::{
     VerifiedPacket, WriteError, WriteResult,
 };
 use rtdb_history::Entry as Sections;
-use rtdb_history::frame_header::{
-    ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
-    HeaderInput, IdleRefusal, RestoredRecordOpening,
-};
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, HeaderInput, IdleRefusal, RestoredRecordOpening};
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
@@ -103,7 +100,7 @@ pub enum ExtensionKind {
 
 impl ExtensionKind {
     pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
-        if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED {
+        if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED {
             Some(Self::Frame)
         } else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
             Some(Self::Record)
@@ -114,7 +111,7 @@ impl ExtensionKind {
 
     pub fn anomaly(self) -> Anomaly {
         match self {
-            Self::Frame => rtdb_history::frame_header::extension_unsupported(),
+            Self::Frame => rtdb_frame_evidence::frame_header::extension_unsupported(),
             Self::Record => rtdb_format::log_record::extension_unsupported(),
         }
     }
@@ -172,7 +169,7 @@ pub enum SegmentLogError {
     /// Never retried: two signed votes name two chains at one position of a segment, so one of their keepers is wrong. The votes are the
     /// only evidence of which, and [`commitment::RecordProtection::split_history`] keeps them. It says nothing against the
     /// writer, which stays.
-    SplitHistory(Box<rtdb_history::frame_header::SplitHistory>),
+    SplitHistory(Box<rtdb_frame_evidence::frame_header::SplitHistory>),
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
     /// writer bug or another process signing with the segment's key signed one of them.
     /// `held` is the keeper's seal, where it verified, and `sent` the writer's. Whether the batch landed is unknown either
@@ -304,7 +301,7 @@ pub struct SegmentLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<SeatedLog>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
-    frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     fork_birth: Option<(rtdb_history::lineage::ForkedBirth, Option<Bytes>)>,
     replication: logkeeper_contract::Replication,
@@ -714,7 +711,7 @@ pub struct PreparedFrame {
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
-    pub restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+    pub restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
 }
 
 /// The seat inputs for one frame, frozen before encoding leaves the writer.
@@ -846,19 +843,19 @@ pub struct Framed {
 
 impl SegmentLog {
     pub fn aligned(database: Uuid, replication: logkeeper_contract::Replication) -> Self {
-        Self::new(database, replication, &rtdb_history::frame_facts::AlignedFacts, &rtdb_format::log_record::AlignedRecordFacts)
+        Self::new(database, replication, &rtdb_frame_evidence::frame_facts::AlignedFacts, &rtdb_format::log_record::AlignedRecordFacts)
     }
 
     pub fn new(
         database: Uuid, replication: logkeeper_contract::Replication,
-        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
         record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     ) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None,
             frame_facts, record_facts, fork_birth: None, replication }
     }
 
-    pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+    pub fn facts(&self) -> &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts {
         self.seat.as_ref().and_then(|seat| seat.log.scoped_heads())
             .map_or(self.frame_facts, |registers| registers.facts)
     }
@@ -1284,7 +1281,7 @@ impl SegmentLog {
     }
 
     fn collect_idle_tail_headers(
-        stand: &crate::seat::Stand, rounds: &[rtdb_history::frame_header::IdleRound],
+        stand: &crate::seat::Stand, rounds: &[rtdb_frame_evidence::frame_header::IdleRound],
     ) -> Result<std::collections::BTreeMap<SegmentId, logkeeper_contract::SegmentHeader>> {
         let ids: std::collections::BTreeSet<_> = rounds.iter()
             .map(|round| round.stamps.segment)
@@ -1306,20 +1303,20 @@ impl SegmentLog {
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
     pub async fn frame_idle_beacon(
-        &self, at: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch,
+        &self, at: Lsn, coordinates: rtdb_frame_evidence::frame_header::FrameCoordinates, epoch: WriterEpoch,
         record: &[u8], sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
         let (seat, stand) = self.require_idle_sample_stand(&sample)?;
         let pending = seat.witnessed.peek_unfolded_rounds();
         let pending_throughs: Vec<Lsn> = pending.iter().map(|round| round.through).collect();
         let mut rounds = pending;
-        rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
+        rounds.push(rtdb_frame_evidence::frame_header::IdleRound { through: at, stamps: sample.stamps });
         let tail = Self::collect_idle_tail_headers(&stand, &rounds)?;
         let floor = sample.round.policy_floor().union(seat.log.policy_floor()).ok_or_else(invalid_entry)?;
         let (genesis, tail_headers) = (stand.segment.genesis.header(), (!tail.is_empty()).then_some(&tail));
-        let judge = rtdb_history::frame_header::RoundJudge::Fresh(seat.log.verifier.now());
-        let Some(proven) = rtdb_history::frame_header::derive_idle_witness(&genesis, tail_headers, &rounds, at, judge, floor) else {
-            return Err(match rtdb_history::frame_header::split_history(&genesis, tail_headers, &rounds, judge) {
+        let judge = rtdb_frame_evidence::frame_header::RoundJudge::Fresh(seat.log.verifier.now());
+        let Some(proven) = rtdb_frame_evidence::frame_header::derive_idle_witness(&genesis, tail_headers, &rounds, at, judge, floor) else {
+            return Err(match rtdb_frame_evidence::frame_header::split_history(&genesis, tail_headers, &rounds, judge) {
                 Some(found) => segment_log_error(self.split_history(at, Box::new(found)).await),
                 None => invalid_entry(),
             });
@@ -1413,7 +1410,7 @@ impl SegmentLog {
             }
             HeaderInput::Continuing { time, decision } => {
                 let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    time, coordinates, digest, commitment: rtdb_history::frame_header::commitment::of_decision(decision),
+                    time, coordinates, digest, commitment: rtdb_frame_evidence::frame_header::commitment::of_decision(decision),
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
@@ -1430,14 +1427,14 @@ impl SegmentLog {
 
     pub async fn open_restore_opening(
         &self, page: &AcceptedPage, at: Lsn, segment: &SegmentRef,
-    ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+    ) -> SegmentLogResult<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
         let (record, batch) = commitment::accepted_row(page, segment, at).ok_or(SegmentLogError::Corrupted)?;
         self.open_restore_row(at, record, segment, batch).await
     }
 
     async fn open_restore_row(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
-    ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+    ) -> SegmentLogResult<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
             Ok(opening) => Ok(opening),
@@ -1510,7 +1507,7 @@ impl SegmentLog {
             match protection.map(|protection| protection.coordinates(header).and_then(|coordinates| coordinates.address(at))) {
                 None => Place::Uninstalled,
                 Some(Ok(_)) => Place::Told,
-                Some(Err(error)) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,
+                Some(Err(error)) if error.code == rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,
                 Some(Err(_)) => Place::Malformed,
             }
         };
@@ -1529,7 +1526,7 @@ impl SegmentLog {
     }
 
     /// Hands on the evidence before the refusal leaves. The writer is not withdrawn: the votes are the keepers'.
-    async fn split_history(&self, at: Lsn, found: Box<rtdb_history::frame_header::SplitHistory>) -> SegmentLogError {
+    async fn split_history(&self, at: Lsn, found: Box<rtdb_frame_evidence::frame_header::SplitHistory>) -> SegmentLogError {
         if let Some(protection) = &self.protection { protection.split_history(at, &found).await; }
         SegmentLogError::SplitHistory(found)
     }
@@ -2757,30 +2754,30 @@ mod tests {
     impl commitment::RecordProtection for ProbeProtection {
         fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
             if self.rejects_contents {
-                return Err(Anomaly::from_code(rtdb_history::errors::FRAME_HEADER, "Invalid installed extension header"));
+                return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_HEADER, "Invalid installed extension header"));
             }
             header.coordinates()
         }
 
         async fn seal(
-            &self, _: Lsn, _: rtdb_history::frame_header::FrameAddress, _: commitment::SealHeader<'_>, _: &[u8],
-        ) -> Result<(rtdb_history::frame_header::FrameOpening, Bytes, Option<rtdb_history::frame_header::RestoredRecordOpening>)> {
+            &self, _: Lsn, _: rtdb_frame_evidence::frame_header::FrameAddress, _: commitment::SealHeader<'_>, _: &[u8],
+        ) -> Result<(rtdb_frame_evidence::frame_header::FrameOpening, Bytes, Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>)> {
             panic!("a reader does not seal")
         }
 
-        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: commitment::OpeningPurpose) -> Result<Option<Bytes>> {
+        async fn open(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts, _: commitment::OpeningPurpose) -> Result<Option<Bytes>> {
             self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
         async fn open_restore_opening(
-            &self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
+            &self, _: Lsn, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
             _: &dyn rtdb_format::log_record::RecordFacts,
-        ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+        ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
-        async fn puncture(&self, _: crate::ReleasedRecord, _: &rtdb_history::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
+        async fn puncture(&self, _: crate::ReleasedRecord, _: &rtdb_frame_evidence::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
             panic!("a frame with uninstalled or malformed coordinates cannot be punctured")
         }
 
@@ -2788,7 +2785,7 @@ mod tests {
             self.faults.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
 
-        async fn split_history(&self, _: Lsn, _: &rtdb_history::frame_header::SplitHistory) {
+        async fn split_history(&self, _: Lsn, _: &rtdb_frame_evidence::frame_header::SplitHistory) {
             panic!("a reader of these frames meets no idle Beacon")
         }
     }
@@ -2796,7 +2793,7 @@ mod tests {
     #[tokio::test]
     async fn an_uninstalled_opaque_frame_refuses_only_after_the_seal_and_never_opens_or_punctures() {
         use logkeeper_contract::{PlainBatch, Signer, chain_base, plain_root};
-        use rtdb_history::frame_header::FrameOpening;
+        use rtdb_frame_evidence::frame_header::FrameOpening;
         use std::sync::atomic::Ordering;
 
         let signer = Signer::from_seed(&[1; 32]);
@@ -2820,7 +2817,7 @@ mod tests {
         assert_eq!(log.open_frame_for(at, &record, &segment, &batch, commitment::OpeningPurpose::Read).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
         assert_eq!(log.open_restore_row(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
         assert_eq!(log.puncture_row(crate::ReleasedRecord::fixture(at), &record, &segment, &batch).await.unwrap_err().code,
-            rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+            rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 0);
 
         let mut bad_commit = record.clone();
@@ -2841,7 +2838,7 @@ mod tests {
     #[tokio::test]
     async fn an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture() {
         use logkeeper_contract::{PlainBatch, Signer, chain_base, plain_root};
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
         use std::sync::atomic::Ordering;
 
         let signer = Signer::from_seed(&[1; 32]);
@@ -3977,7 +3974,7 @@ mod tests {
     async fn folded_witness_through_in_collects_framed_witnesses_and_all_idle_rounds() {
         use logkeeper_contract::{Birth, Heads, Next, NodeId, Sealed, root_digest};
         use logkeeper_testkit::MemoryLog;
-        use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
+        use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
 
         let world = MemoryLog::world(std::time::Duration::from_millis(100));
         world.lock().unwrap().set_time(100_000_000);
@@ -4261,7 +4258,7 @@ mod tests {
             FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone, EvidenceVerifier as _,
         };
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound};
         use rtdb_value::timestamp::Timestamp;
 
         let identities = Arc::new(logkeeper_testkit::TestIdentities::new());
@@ -4318,7 +4315,7 @@ mod tests {
         let same_segment = header(vec![append, fresh.clone()], None);
         let encoded = same_segment.encode().unwrap();
         assert_eq!(encoded.len(), 995);
-        let opening = rtdb_history::frame_header::FrameOpening { header: same_segment.clone(), record_leaf: [0; 32] };
+        let opening = rtdb_frame_evidence::frame_header::FrameOpening { header: same_segment.clone(), record_leaf: [0; 32] };
         let ciphertext = b"sealed bytes";
         let stored = commitment::StoredFrame { opening, ciphertext }.encode().unwrap();
         assert_eq!(stored.len() - ciphertext.len(), 1_043);
@@ -4383,9 +4380,7 @@ mod tests {
             ClockBounds, FeedKey, KeeperId, LOG_FORMAT, LogId, LogRef, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone,
         };
-        use rtdb_history::frame_header::{
-            ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, RoundJudge, derive_idle_witness,
-        };
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, RoundJudge, derive_idle_witness};
         use rtdb_value::timestamp::Timestamp;
 
         let identities = logkeeper_testkit::TestIdentities::new();
@@ -4601,7 +4596,7 @@ mod tests {
 
     #[derive(Default)]
     struct PassthroughProtection {
-        splits: std::sync::Mutex<Vec<(Lsn, rtdb_history::frame_header::SplitHistory)>>,
+        splits: std::sync::Mutex<Vec<(Lsn, rtdb_frame_evidence::frame_header::SplitHistory)>>,
     }
 
     #[async_trait::async_trait]
@@ -4609,20 +4604,20 @@ mod tests {
         async fn seal(
             &self,
             _: Lsn,
-            _: rtdb_history::frame_header::FrameAddress,
+            _: rtdb_frame_evidence::frame_header::FrameAddress,
             header: commitment::SealHeader<'_>,
             plain: &[u8],
         ) -> Result<(
-            rtdb_history::frame_header::FrameOpening,
+            rtdb_frame_evidence::frame_header::FrameOpening,
             Bytes,
-            Option<rtdb_history::frame_header::RestoredRecordOpening>,
+            Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
         )> {
             let commitment::SealHeader::Continuing(encode) = header else {
                 panic!("PassthroughProtection only seals continuing frames");
             };
             let header = encode([0; 32])?;
             Ok((
-                rtdb_history::frame_header::FrameOpening { header, record_leaf: [0; 32] },
+                rtdb_frame_evidence::frame_header::FrameOpening { header, record_leaf: [0; 32] },
                 Bytes::copy_from_slice(plain),
                 None,
             ))
@@ -4631,7 +4626,7 @@ mod tests {
         async fn open(
             &self,
             _: Lsn,
-            _: &rtdb_history::frame_header::FrameOpening,
+            _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8; 32],
             sealed: &[u8],
             _: &dyn rtdb_format::log_record::RecordFacts,
@@ -4643,18 +4638,18 @@ mod tests {
         async fn open_restore_opening(
             &self,
             _: Lsn,
-            _: &rtdb_history::frame_header::FrameOpening,
+            _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8; 32],
             _: &[u8],
             _: &dyn rtdb_format::log_record::RecordFacts,
-        ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
+        ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
             Ok(None)
         }
 
         async fn puncture(
             &self,
             _: crate::ReleasedRecord,
-            _: &rtdb_history::frame_header::FrameOpening,
+            _: &rtdb_frame_evidence::frame_header::FrameOpening,
             _: &[u8],
             _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<()> {
@@ -4663,7 +4658,7 @@ mod tests {
 
         async fn fault(&self, _: &SegmentRef, _: Lsn, _: BatchSeal) {}
 
-        async fn split_history(&self, at: Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+        async fn split_history(&self, at: Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
             self.splits.lock().unwrap().push((at, found.clone()));
         }
     }
@@ -4673,7 +4668,7 @@ mod tests {
     async fn a_beacon_with_two_histories_is_refused_with_both_votes_and_keeps_the_writer() {
         use logkeeper_contract::{ClockBounds, Next, NodeId, PositionState, Sealed, SignedPosition, root_digest};
         use logkeeper_testkit::{FaultLog, MemoryLog};
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening, IdleRound};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening, IdleRound};
 
         let db = Uuid::from_u128(905);
         let world = MemoryLog::world(std::time::Duration::from_millis(50));
@@ -4994,7 +4989,7 @@ mod tests {
 
     /// The record of `segment` that stores `payload` in a frame, under the commitment of that frame's opening.
     fn framed(segment: logkeeper_contract::SegmentId, payload: &'static [u8]) -> KeeperRecord {
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
+        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
         let opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader {
                 segment, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
@@ -5609,26 +5604,26 @@ mod tests {
                     .unwrap()
                 })
                 .collect();
-            rtdb_history::frame_header::IdleRound {
+            rtdb_frame_evidence::frame_header::IdleRound {
                 through: Lsn(2),
                 stamps: Stamps { segment: hdr.id(), nonce: Some(nonce), stamps },
             }
         };
-        let ok_max = rtdb_history::frame_header::derive_idle_witness(
+        let ok_max = rtdb_frame_evidence::frame_header::derive_idle_witness(
             &hdr,
             None,
             &[make_exact(i64::MAX - 2)],
             Lsn(2),
-            rtdb_history::frame_header::RoundJudge::Kept(&identities),
+            rtdb_frame_evidence::frame_header::RoundJudge::Kept(&identities),
             ClockBounds::EXACT,
         );
         assert_eq!(ok_max.map(|b| b.as_micros()), Some(i64::MAX - 2));
-        let rejected_sentinel = rtdb_history::frame_header::derive_idle_witness(
+        let rejected_sentinel = rtdb_frame_evidence::frame_header::derive_idle_witness(
             &hdr,
             None,
             &[make_exact(i64::MAX - 1)],
             Lsn(2),
-            rtdb_history::frame_header::RoundJudge::Kept(&identities),
+            rtdb_frame_evidence::frame_header::RoundJudge::Kept(&identities),
             ClockBounds::EXACT,
         );
         assert_eq!(rejected_sentinel, None);

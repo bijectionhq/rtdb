@@ -483,7 +483,7 @@ impl Seats {
     /// its birth root says so.
     pub(super) async fn line_at(
         &self, log: &DatabaseLog, observed: &HeadObservation,
-    ) -> Result<Option<rtdb_history::frame_header::FrameCoordinates>> {
+    ) -> Result<Option<rtdb_frame_evidence::frame_header::FrameCoordinates>> {
         let buffers = self.databases.opener().buffers();
         crate::head_access::observed_line(log, observed, Some(buffers.object_store().as_ref())).await
     }

@@ -837,7 +837,7 @@ impl HostedDatabase {
             let position = cut.basis.position();
             if !serving_step::strict_scan_cut_valid(position, queries.len()) {
                 if position == 0 {
-                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+                    return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
                         .with_context("cut", position.into()));
                 }
                 return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
@@ -861,7 +861,7 @@ impl HostedDatabase {
         match opening {
             CutOpening::Frame(exact) => {
                 if exact.frame.opening.header.requires_extension() {
-                    return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                    return Err(Anomaly::from_code(rtdb_frame_evidence::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
                         .with_context("cut", position.into()));
                 }
                 rows.frame_digest = Some(exact.digest());
@@ -1314,7 +1314,7 @@ impl HostedDatabase {
 
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
-        requirement: rtdb_history::commit_proof::CommitRequirement, cancellation: &CancellationToken,
+        requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
     }

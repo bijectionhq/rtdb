@@ -12,7 +12,7 @@ pub mod record_field;
 #[path = "../../../rust/crates/value/src/codec.rs"]
 pub mod codec;
 
-#[path = "../../../rust/crates/history/src/frame_header/idle/stored.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/idle/stored.rs"]
 pub mod stored;
 mod laws;
 

@@ -7,7 +7,7 @@
 //! What a caller keeps to show later is an envelope, such as [`PurgeReceipt`]: bytes that only RTDB reads. An envelope proves
 //! nothing by itself. `rtdb_client::evidence::EvidenceVerifier` reads one under the trust anchors of a cell and gives the
 //! conclusion, which is a type whose name begins with `Verified`.
-use rtdb_history::writer_evidence::CommitEvidence;
+use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, hash::Digest, timestamp::Timestamp};
 
 mod evidence_w40_step;

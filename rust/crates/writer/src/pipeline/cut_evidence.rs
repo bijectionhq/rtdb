@@ -4,7 +4,7 @@ use rtdb_reclaim_ledger::{collection::{TrimEvidence, TrimRefusal}, seal_archive:
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, SegmentRetirementProbe, TrimBasis, log_error, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
-use rtdb_history::commit_proof::CommitRequirement;
+use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
@@ -140,7 +140,7 @@ fn born_above(state: &rtdb_tx::replay::Committed, version: Version) -> Result<Op
 }
 
 /// What `birth` says of a cut below the record: it states the cut, or a later one.
-fn opens_inherited_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_history::frame_facts::FrameFacts) -> Result<CutOpening> {
+fn opens_inherited_cut(birth: SealedBirth, cut: Cut, facts: &dyn rtdb_frame_evidence::frame_facts::FrameFacts) -> Result<CutOpening> {
     let born = birth.forked(facts)?.filter(|fork| fork.child() == cut.database).ok_or_else(invalid_evidence)?;
     let inherited = born.point().map_or(Version(0), |point| point.cut.basis.version());
     let birth = Box::new(birth);
@@ -299,7 +299,7 @@ impl WriteView<'_> {
             let facts = self.database.db_log.facts();
             let opening = frame.require_home_cut(cut, at, facts)?;
             if let Some(time) = time
-                && facts.clock(&opening)? != rtdb_history::frame_facts::FrameClock::Batch(time)
+                && facts.clock(&opening)? != rtdb_frame_evidence::frame_facts::FrameClock::Batch(time)
             {
                 return Err(invalid_evidence());
             }
@@ -348,8 +348,8 @@ impl WriteView<'_> {
     /// the link budget, so a usable set in the register gets a chance even when there are local votes.
     async fn quorum_proof(
         &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn,
-    ) -> Result<rtdb_history::commit_proof::CommitProof> {
-        use rtdb_history::{commit_proof::{CommitProof, MAX_HELD_BYTES, link_budget}, writer_evidence::CommitEvidence};
+    ) -> Result<rtdb_frame_evidence::commit_proof::CommitProof> {
+        use rtdb_frame_evidence::{commit_proof::{CommitProof, MAX_HELD_BYTES, link_budget}, writer_evidence::CommitEvidence};
 
         let unavailable = || Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "No keeper quorum proof is available for this decision");
         let seat = self.database.db_log.seat().ok_or_else(unavailable)?;
@@ -451,7 +451,7 @@ impl WriteView<'_> {
         let segment = SegmentRef::new(genesis.clone());
         let Some(kept) = log.kept_votes(&segment).await? else { return Ok(None) };
         let Some(path) = Self::vote_path(kept.last, seal, links) else { return Ok(None) };
-        let Some(limit) = rtdb_history::commit_proof::link_budget(Some(&kept.votes)) else { return Ok(None) };
+        let Some(limit) = rtdb_frame_evidence::commit_proof::link_budget(Some(&kept.votes)) else { return Ok(None) };
         if path.len() > limit { return Ok(None); }
         Ok(kept.votes.check(&segment, seal, path, log.verifier.as_ref()).map(|_| (path.len(), kept.votes)))
     }
@@ -1167,7 +1167,7 @@ struct ShownPort<'r, 'a> {
     sealed: BatchSeal,
     /// That batch, signed again.
     again: Option<BatchSeal>,
-    proof: rtdb_history::commit_proof::CommitProof,
+    proof: rtdb_frame_evidence::commit_proof::CommitProof,
     /// The last seal that the links lead to.
     end: BatchSeal,
 }
@@ -1186,7 +1186,7 @@ fn signs_no_more(refusal: &Refusal) -> bool {
 /// Runs [`shown_run`] for the record at `at`. Returns the way that shows its commit, with the evidence that was found on it.
 async fn search_shown(
     port: ShownPort<'_, '_>, at: Lsn,
-) -> Result<(Found, Option<BatchSeal>, rtdb_history::commit_proof::CommitProof)> {
+) -> Result<(Found, Option<BatchSeal>, rtdb_frame_evidence::commit_proof::CommitProof)> {
     let Ok((shown, port)) = drive(lent(shown_run::begin(at.0), port), |(ask, mut port)| async move {
         let told = port.tell_shown(ask).await.unwrap_or_else(shown_run::Told::Failed);
         Ok::<_, Infallible>((told, port))
@@ -1227,7 +1227,7 @@ impl ShownPort<'_, '_> {
 
     /// Follows the later seals of the same segment.
     async fn follow_links(&mut self, at: u64) -> Result<shown_run::Told<Anomaly>> {
-        use rtdb_history::commit_proof::MAX_LINKS;
+        use rtdb_frame_evidence::commit_proof::MAX_LINKS;
         use shown_run::Told;
 
         let mut links = Vec::new();
@@ -1249,7 +1249,7 @@ impl ShownPort<'_, '_> {
 
     /// Looks for a seal of the segment that continues the end of this one, from this writer first.
     async fn follow_successor(&mut self) -> Result<shown_run::Told<Anomaly>> {
-        use rtdb_history::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
+        use rtdb_frame_evidence::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
         use shown_run::Told;
 
         let first = next(self.end.last)?;
@@ -1358,7 +1358,7 @@ impl PacksPort<'_> {
 /// The openings of the records from `first` through `last`, each under the commitment that its record states.
 async fn pack_openings(
     log: &DatabaseLog, segment: &SegmentRef, first: Lsn, last: Lsn,
-) -> Result<Vec<rtdb_history::frame_header::FrameOpening>> {
+) -> Result<Vec<rtdb_frame_evidence::frame_header::FrameOpening>> {
     let mut walk = SpanWalk::over(first.0, last.0);
     let mut openings = Vec::new();
     while let Some(at) = walk.asks().map(Lsn) {

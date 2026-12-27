@@ -214,7 +214,7 @@ async fn floor_raise_prunes_interest_checkpoints_from_the_published_root() {
 #[tokio::test]
 async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     use rtdb_fold_persisted::sections::HistoryFloorRaised;
-    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_value::schema::Framed;
 
     let cell = Cell::new();

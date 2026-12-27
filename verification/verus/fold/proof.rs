@@ -71,10 +71,10 @@ mod journal_checkpoint;
 
 mod journal_pages;
 
-#[path = "../../../rust/crates/history/src/frame_header/placement.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/placement.rs"]
 mod placement;
 
-#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+#[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
 
 #[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]

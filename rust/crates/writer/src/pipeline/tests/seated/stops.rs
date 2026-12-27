@@ -4,7 +4,7 @@
 use std::fmt::Debug;
 use std::sync::atomic::AtomicU64;
 
-use rtdb_history::frame_header::{FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening};
+use rtdb_frame_evidence::frame_header::{FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening};
 use rtdb_keys::{
     DataKey, GenerationState, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceId,
     database_keys::DatabaseKeys, memory::LocalKeyService, names::KeyName,
@@ -95,7 +95,7 @@ impl RecordProtection for StoppedKeys {
         self.keys.fault(segment, at, seal).await;
     }
 
-    async fn split_history(&self, at: logkeeper_contract::Lsn, found: &rtdb_history::frame_header::SplitHistory) {
+    async fn split_history(&self, at: logkeeper_contract::Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
         self.keys.split_history(at, found).await;
     }
 }

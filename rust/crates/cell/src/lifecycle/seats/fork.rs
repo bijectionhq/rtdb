@@ -15,7 +15,7 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::succession::{Owed, Succession};
-use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_log::writer_seal::WriterSeal;

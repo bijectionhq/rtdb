@@ -159,7 +159,7 @@ impl DbHead {
         let capped = self.index.lineage.fork_caps().iter().map(|cap| Version(cap.at))
             .chain(inherited).chain(markers).max();
         line_start(first.0, capped.map(|cap| cap.0)).map(Version).ok_or_else(||
-            Anomaly::from_code(rtdb_history::errors::VERSION_UNMAPPED, "The birth cap has no successor version"))
+            Anomaly::from_code(rtdb_frame_evidence::errors::VERSION_UNMAPPED, "The birth cap has no successor version"))
     }
 
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
@@ -778,7 +778,7 @@ mod tests {
         assert_eq!(composed.fork_line_start(Lsn(11)).unwrap(), Version(41), "above the root of roots' version frontier");
         assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(11)).fork_line_start(Lsn(11)).unwrap(), Version(12), "a cap at its first position");
         assert_eq!(DbHead::genesis(CHILD).with_birth_cap(cap(u64::MAX)).fork_line_start(Lsn(11)).unwrap_err().code,
-            rtdb_history::errors::VERSION_UNMAPPED);
+            rtdb_frame_evidence::errors::VERSION_UNMAPPED);
     }
 
     /// SHARD-v2 R60 P1 §4 (unrun): a composed birth caps every composed file at its cut even where home's image stands at the cut,

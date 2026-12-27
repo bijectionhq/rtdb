@@ -2,7 +2,7 @@
 
 use logkeeper::RegisterError;
 use logkeeper_contract::{EvidenceVerifier, Head, Member, ObjectOperation, Refusal, Versioned, WriteError};
-use rtdb_history::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
+use rtdb_frame_evidence::errors::{FRAME_EXTENSION_UNSUPPORTED, FRAME_HEADER, VERSION_UNMAPPED};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Code, Result};
 
 use crate::DatabaseLog;
@@ -433,13 +433,13 @@ mod tests {
             (REMOTE, Refusal::Unreachable), (TASK, Refusal::Unreachable)] {
             assert_eq!(evidence_read_error(Anomaly::from_code(code, "reading evidence")), expected);
         }
-        let unsupported = evidence_read_error(rtdb_history::frame_header::extension_unsupported());
+        let unsupported = evidence_read_error(rtdb_frame_evidence::frame_header::extension_unsupported());
         assert_eq!(log_error(unsupported).code, FRAME_EXTENSION_UNSUPPORTED);
     }
 
     #[test]
     fn evidence_that_needs_an_extension_is_not_told_as_damaged() {
-        let told = log_error(unread_evidence(rtdb_history::frame_header::extension_unsupported()));
+        let told = log_error(unread_evidence(rtdb_frame_evidence::frame_header::extension_unsupported()));
         assert_eq!(told.code, FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(said(told.code.name), Word::NotKnown);
         assert_eq!(unread_evidence(Anomaly::from_code(FRAME_HEADER, "")), Refusal::Corrupted);

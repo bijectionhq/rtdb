@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::basis::{RestoreBoundary, RestoreStep};
+use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use crate::frame_header::RestoredControlFields;
 #[cfg(verus_keep_ghost)]
 use crate::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
