@@ -69,9 +69,9 @@ async fn processes_over_one_memory_media_share_registers_objects_and_keys_under_
     assert_eq!(two.domain.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
 }
 
-async fn hosted_cell_client(
+async fn hosted_admin_client(
     media: &MemoryMedia, address: &rtdb_net::NetAddress, pool: &str,
-) -> (rtdb_adapter_api::CellClient<tonic::transport::Channel>, rtdb_crypto::KeyDigest, Arc<rustls::ClientConfig>) {
+) -> (rtdb_adapter_api::AdminClient<tonic::transport::Channel>, rtdb_crypto::KeyDigest, Arc<rustls::ClientConfig>) {
     use rustls::pki_types::PrivatePkcs8KeyDer;
 
     let mut roots = rustls::RootCertStore::empty();
@@ -87,7 +87,7 @@ async fn hosted_cell_client(
     tls.alpn_protocols = vec![b"h2".to_vec()];
     let tls = Arc::new(tls);
     let channel = hosted_channel(media, address, pool, Arc::clone(&tls)).await;
-    (rtdb_adapter_api::CellClient::new(channel), holder, tls)
+    (rtdb_adapter_api::AdminClient::new(channel), holder, tls)
 }
 
 async fn hosted_channel(
@@ -361,7 +361,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let caller_run = tokio::spawn(caller_driver.run());
     let target_serving = tokio::time::timeout(Duration::from_secs(30), target.lifecycle().serving()).await.unwrap().unwrap();
     let serving = tokio::time::timeout(Duration::from_secs(30), caller.lifecycle().serving()).await.unwrap().unwrap();
-    let (mut client, holder, tls) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
+    let (mut client, holder, tls) = hosted_admin_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
 
     let now = rtdb_effects::system::effects().wall().now();
     let shape = assignment_chain(&signer, holder, Coverage::Cell, rights, Access::SHAPE, now);
@@ -416,20 +416,23 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         statement: vec![0x5a; 32].into(),
         lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
     };
+    use proto::{assignment_request::Order, assignment_reply::Result as Answer};
+    let assign = |order| proto::AssignmentRequest { order: Some(order) };
     let retirement = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::RetirePool), Access::RECOVER, now);
     for denied in [&shape, &narrowed, &other_root, &retirement] {
-        let mut request = with_chain(create.clone(), denied);
+        let mut request = with_chain(assign(Order::Create(create.clone())), denied);
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
-        let reply = client.create(request).await.unwrap().into_inner();
+        let Some(Answer::Created(reply)) = client.apply_assignment(request).await.unwrap().into_inner().result
+            else { panic!("expected create outcome") };
         assert!(matches!(reply.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
             if matches!(refusal.reason, Some(Reason::Forbidden(_))) && refusal.effect == Effect::NotApplied as i32));
     }
     let records = ControlRecords::new(media.registers.clone());
     assert!(records.named(&cell, database).await.unwrap().is_none());
     assert!(records.founder_authority(&cell, database).await.is_err());
-    let mut wrong_key = with_chain(create.clone(), &assignment_chain(&signer, [91; 32], Coverage::Cell, rights, Access::RECOVER, now));
+    let mut wrong_key = with_chain(assign(Order::Create(create.clone())), &assignment_chain(&signer, [91; 32], Coverage::Cell, rights, Access::RECOVER, now));
     wrong_key.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
-    assert_eq!(client.create(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+    assert_eq!(client.apply_assignment(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let mut fork_retry_key = now.as_millis().to_be_bytes().to_vec();
     fork_retry_key.extend_from_slice(&[1; 24]);
@@ -443,12 +446,14 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         fresh_audience: None,
         fresh_publication_consent: None,
     };
-    let reply = client.attach(with_chain(attach.clone(), &shape)).await.unwrap().into_inner();
+    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(attach.clone())), &shape)).await.unwrap().into_inner().result
+        else { panic!("expected attach outcome") };
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let publish_access = Access::from_bits(Access::READ.bits() | Access::SHAPE.bits()).unwrap();
     let publish = assignment_chain(&signer, holder, Coverage::Cell, rights, publish_access, now);
-    let reply = client.attach(with_chain(attach.clone(), &publish)).await.unwrap().into_inner();
+    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(attach.clone())), &publish)).await.unwrap().into_inner().result
+        else { panic!("expected attach outcome") };
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::ForkReservationMissing(_)))));
     let mut fresh = attach;
@@ -460,7 +465,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     fresh.fresh_publication_consent = Some(proto::CopyPublicationConsent {
         subject_public_key: Vec::new().into(), signed_statement: Vec::new().into(),
     });
-    let reply = client.attach(with_chain(fresh, &publish)).await.unwrap().into_inner();
+    let Some(Answer::Attached(reply)) = client.apply_assignment(with_chain(assign(Order::Attach(fresh)), &publish)).await.unwrap().into_inner().result
+        else { panic!("expected attach outcome") };
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
     let successor = proto::SealTerminalRequest {
@@ -472,13 +478,15 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         cause: Some(proto::seal_terminal_request::Cause::SuccessorDatabaseId(uuid::Uuid::from_u128(14).as_bytes().to_vec().into())),
         mode: proto::LifecycleMode::Order.into(),
     };
-    let reply = client.seal_terminal(with_chain(successor, &shape)).await.unwrap().into_inner();
+    let Some(Answer::Sealed(reply)) = client.apply_assignment(with_chain(assign(Order::SealTerminal(successor)), &shape)).await.unwrap().into_inner().result
+        else { panic!("expected seal_terminal outcome") };
     assert!(matches!(reply.outcome, Some(proto::seal_terminal_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
 
     let created = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let reply = client.create(with_chain(create.clone(), &recover)).await.unwrap().into_inner();
+            let Some(Answer::Created(reply)) = client.apply_assignment(with_chain(assign(Order::Create(create.clone())), &recover)).await.unwrap().into_inner().result
+                else { panic!("expected create outcome") };
             match reply.outcome.unwrap() {
                 proto::create_reply::Outcome::Created(created) => break created,
                 proto::create_reply::Outcome::Refusal(refusal) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {
@@ -496,7 +504,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     assert_eq!(declaration.entry_revision(), std::num::NonZeroU64::MIN);
     let mut conflicting = create.clone();
     conflicting.stale_work_bound_micros = Some(initial_bound + 1);
-    let conflict = client.create(with_chain(conflicting, &recover)).await.unwrap().into_inner();
+    let Some(Answer::Created(conflict)) = client.apply_assignment(with_chain(assign(Order::Create(conflicting)), &recover)).await.unwrap().into_inner().result
+        else { panic!("expected create outcome") };
     assert!(matches!(conflict.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Forbidden(_))) && refusal.effect == Effect::NotApplied as i32));
     assert_eq!(records.founder_authority(&cell, database).await.unwrap(), declaration);
@@ -532,7 +541,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     };
     assert_eq!(page.cut.unwrap().database_id, create.database_id);
     let address = target_serving.client.as_ref().unwrap();
-    let (_, rotated_holder, rotated_tls) = hosted_cell_client(&media, address, "pool-b").await;
+    let (_, rotated_holder, rotated_tls) = hosted_admin_client(&media, address, "pool-b").await;
     assert_ne!(rotated_holder, holder);
     let mut rotated = rtdb_adapter_api::DataClient::new(hosted_channel(&media, address, "pool-b", rotated_tls).await);
     let rotated_signer = PoolSigner::new(1, &[49; 32]);
@@ -553,7 +562,8 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
     let renewed = rotated.read(with_chain(read, &replacement)).await.unwrap().into_inner().message().await.unwrap().unwrap();
     assert!(matches!(renewed.outcome, Some(ReadOutcome::Page(page))
         if page.cut.as_ref().is_some_and(|cut| cut.database_id == create.database_id)));
-    let replayed = client.create(with_chain(create, &recover)).await.unwrap().into_inner();
+    let Some(Answer::Created(replayed)) = client.apply_assignment(with_chain(assign(Order::Create(create)), &recover)).await.unwrap().into_inner().result
+        else { panic!("expected create outcome") };
     assert_eq!(replayed.outcome, Some(proto::create_reply::Outcome::Created(created)));
 
     drop(client);
@@ -867,6 +877,69 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
         assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap().code, rtdb_keys::errors::KEY_HOME);
     }
     handle.shutdown();
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn operator_rotation_checks_the_installed_threshold_and_publishes_once_for_every_pool() {
+    use rtdb_adapter_api::{OperatorClient, data::v1::refusal::{Reason, conflict::Standing}, operator::v1::{
+        GrantRootsRequest, RotateGrantRootRequest, GrantRootRotated, grant_roots_reply, rotate_grant_root_reply::Outcome,
+    }};
+    use rtdb_adapter_server::admin::root_admin::{OperatorRootAdmin, connect_operator};
+    use rtdb_crypto::signed::Signed;
+    use rtdb_domain::names::{CellName, RootId};
+    use rtdb_trust::{access::AssignmentRoot, capability::{PoolSigner, RootRule, ThresholdRule}, rotation::Rotation};
+
+    let media = media();
+    let (control, driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+    let run = tokio::spawn(driver.run());
+    let address = control.lifecycle().serving().await.unwrap().operator.unwrap().to_string();
+    let (operator, _) = operator_dialer(&media, "rotator");
+    let mut admin = OperatorRootAdmin::connect(&operator, &address).await.unwrap();
+    let mut client = OperatorClient::new(connect_operator(&operator, &address).await.unwrap());
+    let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
+    let id = RootId::try_from("custodian".to_owned()).unwrap();
+    let ceiling = AssignmentRoot::ceiling();
+    let rule = RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap());
+    let version = admin.read().await.unwrap().version + 1;
+    admin.register(version, id.as_str(), serde_json::to_vec(&rule).unwrap(), serde_json::to_vec(&ceiling).unwrap()).await.unwrap();
+    let cell = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    let rotation = Rotation { root_id: id, from_version: version, ceiling, rule: next.slot().rule(), signatures: vec![] };
+    let signed = |rotation: &Rotation, signers: &[&PoolSigner]| RotateGrantRootRequest {
+        root_id: rotation.root_id.as_str().into(),
+        from_version: rotation.from_version,
+        maximum_scope: serde_json::to_vec(&rotation.ceiling).unwrap(),
+        next_rule: serde_json::to_vec(&rotation.rule).unwrap(),
+        signatures: signers.iter().map(|signer| {
+            Signed::sign(&rotation.statement(&cell).unwrap(), *signer).unwrap().into_detached().unwrap()
+        }).collect(),
+    };
+    let refused = client.rotate_grant_root(signed(&rotation, &[&a])).await.unwrap().into_inner();
+    assert!(matches!(refused.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::GrantRootRotationNotAuthorized(_)))));
+    assert_eq!(admin.read().await.unwrap().version, version);
+    let request = signed(&rotation, &[&a, &b]);
+    let mut other = client.clone();
+    let (first, retry) = tokio::join!(client.rotate_grant_root(request.clone()), other.rotate_grant_root(request.clone()));
+    let installed = version + 1;
+    for reply in [first, retry, client.rotate_grant_root(request).await] {
+        assert_eq!(reply.unwrap().into_inner().outcome, Some(Outcome::Rotated(GrantRootRotated {
+            set_version: installed, root_version: installed,
+        })));
+    }
+    let stale = Rotation { rule: a.slot().rule(), ..rotation };
+    let stale = client.rotate_grant_root(signed(&stale, &[&a, &b])).await.unwrap().into_inner();
+    assert!(matches!(stale.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(&refusal.reason, Some(Reason::Conflict(detail)) if detail.standing == Some(Standing::Version(installed)))));
+    for pool in ["pool-a", "pool-b"] {
+        let reply = client.grant_roots(GrantRootsRequest { pool: pool.into() }).await.unwrap().into_inner();
+        let Some(grant_roots_reply::Outcome::Roots(set)) = reply.outcome else { panic!("expected pool roots") };
+        assert_eq!(set.version, installed);
+        let root = set.roots.iter().find(|root| root.root_id == "custodian").unwrap();
+        assert_eq!(serde_json::from_slice::<RootRule>(&root.rule).unwrap(), next.slot().rule());
+    }
+    drop((admin, client, other));
+    control.shutdown();
     run.await.unwrap().unwrap();
 }
 
@@ -1310,7 +1383,7 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     }
 
     let client_address = serving.client.as_ref().unwrap();
-    let (_, _, tls) = hosted_cell_client(&media, client_address, pool.as_str()).await;
+    let (_, _, tls) = hosted_admin_client(&media, client_address, pool.as_str()).await;
     let mut client = rtdb_adapter_api::DataClient::new(hosted_channel(&media, client_address, pool.as_str(), tls).await);
     let read = |name: &str, id: rtdb_store::register::Db| {
         let mut request = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {

@@ -4081,7 +4081,7 @@
         "rtdb_adapter_server::cell::heads::route::route_step::classify_confirmed": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_step::confirmed_or_end_checks_capability": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_step::fork_birth_is_imported": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-        "rtdb_adapter_server::cell::heads::route::route_step::grant_roots_capacity": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+        "rtdb_adapter_server::admin::grant_roots::grant_roots_step::grant_roots_capacity": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_step::map_lineage_policy": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_step::opened_scope_audience_salt_present": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
         "rtdb_adapter_server::cell::heads::route::route_step::renewed_wall_micros": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
@@ -4152,12 +4152,9 @@
         "rtdb_adapter_server::cell::service::call_step::carriage": "rust/crates/adapter-server/src/cell/service/call_step.rs",
         "rtdb_adapter_server::cell::service::call_step::open_to": "rust/crates/adapter-server/src/cell/service/call_step.rs",
         "rtdb_adapter_server::cell::service::call_step::to_capability": "rust/crates/adapter-server/src/cell/service/call_step.rs",
-        "rtdb_adapter_server::cell::service::service_step::call_dispatch_group": "rust/crates/adapter-server/src/cell/service/service_step.rs",
         "rtdb_adapter_server::cell::service::service_step::capability_check_needed": "rust/crates/adapter-server/src/cell/service/service_step.rs",
         "rtdb_adapter_server::cell::service::service_step::refusal_wraps_write_verb": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-        "rtdb_adapter_server::cell::service::service_step::rotation_cancel_outcome": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-        "rtdb_adapter_server::cell::service::service_step::rotation_error_falls_back_unavailable": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-        "rtdb_adapter_server::cell::service::service_step::rotation_from_version_valid": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+        "rtdb_adapter_server::admin::grant_roots::grant_roots_step::rotation_from_version_valid": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::cell::service::service_step::watch_command_is_too_large": "rust/crates/adapter-server/src/cell/service/service_step.rs",
         "rtdb_adapter_server::cell::service::service_step::watch_frame_delivery": "rust/crates/adapter-server/src/cell/service/service_step.rs",
         "rtdb_adapter_server::cell::service::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-server/src/cell/service/service_step.rs",
@@ -6096,9 +6093,9 @@
           "find": "pub fn fork_birth_is_imported(is_forked: bool, has_imported_root: bool) -> bool {\n    is_forked && has_imported_root\n}",
           "replace": "pub fn fork_birth_is_imported(is_forked: bool, has_imported_root: bool) -> bool {\n    is_forked\n}"
         },
-        "w10_route_grant_roots_capacity_ignores_signer": {
-          "function": "rtdb_adapter_server::cell::heads::route::route_step::grant_roots_capacity",
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+        "w24_grants_grant_roots_capacity_ignores_signer": {
+          "function": "rtdb_adapter_server::admin::grant_roots::grant_roots_step::grant_roots_capacity",
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
           "find": "    if has_pool_signer { root_count + 1 } else { root_count }",
           "replace": "    root_count"
         },
@@ -6572,13 +6569,6 @@
           "replace": "pub fn seal_has_batch_bytes(seal_len: usize) -> bool {\n    true\n}",
           "defect": "seal_has_batch_bytes treats empty seal bytes as present."
         },
-        "w12_service_step_call_dispatch_group_misroutes_two": {
-          "function": "rtdb_adapter_server::cell::service::service_step::call_dispatch_group",
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "    if ordinal <= 2 {\n        CellDispatchGroup::PublicAndWatch",
-          "replace": "    if ordinal <= 1 {\n        CellDispatchGroup::PublicAndWatch",
-          "defect": "call_dispatch_group sends ordinal 2 to DirectoryCore instead of PublicAndWatch."
-        },
         "w12_service_step_capability_check_needed_skips_check": {
           "function": "rtdb_adapter_server::cell::service::service_step::capability_check_needed",
           "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
@@ -6593,23 +6583,9 @@
           "replace": "pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {\n    false\n}",
           "defect": "refusal_wraps_write_verb never wraps write verbs."
         },
-        "w12_service_step_rotation_cancel_outcome_inverts": {
-          "function": "rtdb_adapter_server::cell::service::service_step::rotation_cancel_outcome",
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "    if handed_off {\n        RotationCancelOutcome::LostAfterHandoff\n    } else {\n        RotationCancelOutcome::CancelledBeforeHandoff",
-          "replace": "    if handed_off {\n        RotationCancelOutcome::CancelledBeforeHandoff\n    } else {\n        RotationCancelOutcome::LostAfterHandoff",
-          "defect": "rotation_cancel_outcome treats handed-off cancellation as CancelledBeforeHandoff."
-        },
-        "w12_service_step_rotation_error_fallback_inverts": {
-          "function": "rtdb_adapter_server::cell::service::service_step::rotation_error_falls_back_unavailable",
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "pub fn rotation_error_falls_back_unavailable(has_mapped_reason: bool) -> bool {\n    !has_mapped_reason\n}",
-          "replace": "pub fn rotation_error_falls_back_unavailable(has_mapped_reason: bool) -> bool {\n    has_mapped_reason\n}",
-          "defect": "rotation_error_falls_back_unavailable discards mapped refusal reasons."
-        },
-        "w12_service_step_rotation_from_version_allows_zero": {
-          "function": "rtdb_adapter_server::cell::service::service_step::rotation_from_version_valid",
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
+        "w24_grants_rotation_from_version_allows_zero": {
+          "function": "rtdb_adapter_server::admin::grant_roots::grant_roots_step::rotation_from_version_valid",
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
           "find": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    from_version > 0\n}",
           "replace": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    true\n}",
           "defect": "rotation_from_version_valid accepts from_version == 0."
@@ -12813,7 +12789,7 @@
         "rtdb_cell::peer::control_client::control_client_step::is_registered": "rust/crates/cell/src/peer/control_client_step.rs",
         "rtdb_cell::peer::control_client::control_client_step::is_reported": "rust/crates/cell/src/peer/control_client_step.rs",
         "rtdb_cell::peer::control_client::control_client_step::may_have_acted": "rust/crates/cell/src/peer/control_client_step.rs",
-        "rtdb_cell::peer::control_client::control_client_step::rotation_ask": "rust/crates/cell/src/peer/control_client_step.rs",
+        "rtdb_cell::control::control_step::rotation_ask": "rust/crates/cell/src/control/control_step.rs",
         "rtdb_cell::peer::control_entries::control_entries_step::age_allows": "rust/crates/cell/src/peer/control_entries_step.rs",
         "rtdb_cell::peer::control_entries::control_entries_step::budget_nanos": "rust/crates/cell/src/peer/control_entries_step.rs",
         "rtdb_cell::peer::control_entries::control_entries_step::cache_age": "rust/crates/cell/src/peer/control_entries_step.rs",
@@ -15578,9 +15554,9 @@
           "find": "    doubted || in_flight\n",
           "replace": "    doubted\n"
         },
-        "w17_c01_control_rotation_ask": {
-          "function": "rtdb_cell::peer::control_client::control_client_step::rotation_ask",
-          "file": "rust/crates/cell/src/peer/control_client_step.rs",
+        "w9_control_rotation_ask": {
+          "function": "rtdb_cell::control::control_step::rotation_ask",
+          "file": "rust/crates/cell/src/control/control_step.rs",
           "find": "    } else if !bounded {\n        RotationAsk::Oversigned",
           "replace": "    } else if !bounded {\n        RotationAsk::Sends"
         },

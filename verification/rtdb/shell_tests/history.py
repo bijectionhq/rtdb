@@ -4582,7 +4582,7 @@ class HistoryShellTests(ShellCase):
             ("The Mark session opens only after the typed admission reply",
              "let session = super::answer_open(&mut channel, self.alpn(), admitted).await?;",
              "let session = admitted?;"),
-            ("The base descriptor keeps exactly the Mark service and its existing request and reply fields",
+            ("The idle-owner messages keep the Mark request and reply fields",
              "rtdb.error.v1.Error error = 15;", "rtdb.error.v1.Error error = 16;"),
             ("The idle-owner service exposes PeerPort.Mark",
              '"/rtdb.peer.v1.PeerPort/Mark"', '"/rtdb.peer.v1.PeerPort/IdleOwnerTime"'),

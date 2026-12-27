@@ -1,7 +1,7 @@
 //! The complete operator service. Every route binds its request to the operator proved by TLS.
 #[path = "operator_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod operator_step;
+pub(super) mod operator_step;
 use operator_step as step;
 
 use std::sync::Arc;
@@ -81,7 +81,12 @@ impl OperatorService {
         use crate::dispatch::streaming_route;
         use rtdb_adapter_api::maintenance::v1::{Flush, Quiesce, Transfer, work::Action};
         let service = self.clone();
-        let limit = Some(step::message_limit(http.uri().path() == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES));
+        let limit = Some(crate::cell::service::MAX_MESSAGE_BYTES);
+        let decode = Some(match http.uri().path() {
+            path::GRANT_ROOTS => 1024,
+            path::ROTATE_GRANT_ROOT => rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES,
+            method => step::message_limit(method == path::REVOKE_PRINCIPAL, crate::cell::service::MAX_MESSAGE_BYTES),
+        });
         macro_rules! unary {
             ($message:ident, |$s:ident, $request:ident, $peer:ident| $call:expr) => {{
                 let $s = service;
@@ -89,7 +94,7 @@ impl OperatorService {
                     let $peer = operator(&$request)?;
                     let answer = $call?;
                     Ok(Response::new(answer))
-                }, CheckedRequestCodec::default(), limit, limit)
+                }, CheckedRequestCodec::default(), decode, limit)
             }};
         }
         macro_rules! authorized {
@@ -128,6 +133,10 @@ impl OperatorService {
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
                     .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
             }),
+            path::GRANT_ROOTS => reads!(GrantRootsRequest, |b| Target::GrantRoots { root: None },
+                |reads, r| grant_roots::for_pool(reads, r.into_inner()).await),
+            path::ROTATE_GRANT_ROOT => authorized!(RotateGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },
+                |s, r, permit, peer| grant_roots::rotate(s.roots.as_ref(), r.into_inner()).await),
             path::READ_GRANT_ROOTS => reads!(ReadGrantRootsRequest, |b| Target::GrantRoots { root: None },
                 |reads, r| grant_roots::read(reads, r.into_inner()).await),
             path::REGISTER_GRANT_ROOT => authorized!(RegisterGrantRootRequest, Write, |b| Target::GrantRoots { root: Some(b.root_id.clone()) },

@@ -456,7 +456,7 @@ message RouteSnapshotCursor {
 }
 
 // PoolEnvelope: the addressed pool's limits and headroom in one record
-// (round 28 converged item 3), for clients placing databases and for Control
+// (round 28 converged item 3), for the router placing databases and for Control
 // deciding when a class needs another pool. Limits are the pool root's node
 // configuration, which every node of the pool runs under; headroom is the
 // pool's membership summary register (`membership-summary`), which the
@@ -498,7 +498,7 @@ message PoolLimits {
 }
 
 message PoolHeadroom {
-  // The membership summary's publish version: a client replaces an envelope
+  // The membership summary's publish version: the router replaces an envelope
   // of this pool only with one at a higher version.
   uint64 summary_version = 1;
   int64 updated_at_millis = 2;

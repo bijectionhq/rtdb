@@ -3248,7 +3248,7 @@ fn watch<F, Admit>(
 ) -> BoxStream<'static, Result<proto::WatchSessionReply, Status>>
 where
     F: Future<Output = Outcome<WatchSubscription>> + Send,
-    Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
+    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
 {
     let commands = commands.map(|command| command.map(|command| {
         let bytes = command.encoded_len();
@@ -3290,9 +3290,8 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
         stream::iter([Ok(command)]).chain(stream::pending()),
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
-            let WatchRequest::Database(request) = request else { panic!("database subscription") };
             assert_eq!(request.resume_cursor.len(), bound);
-            futures::future::ready(Ok(WatchSubscription::Database {
+            futures::future::ready(Ok(WatchSubscription {
                 database_id: request.database_id, events: stream::pending().boxed(),
             }))
         },
@@ -3301,36 +3300,24 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
 }
 
 #[tokio::test]
-async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
+async fn one_watch_session_routes_database_subscriptions() {
     use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
-    let (page_sender, pages) = futures::channel::mpsc::unbounded();
-    let mut pages = Some(pages);
     let mut output = watch(
         requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
-            let subscription = match request {
-                WatchRequest::Database(request) => {
-                    let from = request.from.unwrap();
-                    let event = proto::SubscriptionEvent {
-                        database_id: request.database_id.clone(), resume_cursor: Bytes::from_static(b"next"),
-                        event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
-                            through: Some(proto::Cut { position: from.position.map(|at| at + 1), ..from }), sealed: None,
-                        })),
-                    };
-                    WatchSubscription::Database {
-                        database_id: request.database_id,
-                        events: stream::iter([Ok((event, fixture_release()))]).chain(stream::pending()).boxed(),
-                    }
-                }
-                WatchRequest::PoolFeed { selection, capability_chain } => {
-                    assert_eq!(selection.feed.pool.as_str(), "p");
-                    assert_eq!(capability_chain, Bytes::from_static(b"range credential"));
-                    WatchSubscription::PoolFeed(pages.take().unwrap().boxed())
-                }
+            let from = request.from.unwrap();
+            let event = proto::SubscriptionEvent {
+                database_id: request.database_id.clone(), resume_cursor: Bytes::from_static(b"next"),
+                event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
+                    through: Some(proto::Cut { position: from.position.map(|at| at + 1), ..from }), sealed: None,
+                })),
             };
-            futures::future::ready(Ok(subscription))
+            futures::future::ready(Ok(WatchSubscription {
+                database_id: request.database_id,
+                events: stream::iter([Ok((event, fixture_release()))]).chain(stream::pending()).boxed(),
+            }))
         },
     );
     for (id, byte) in [(1, 21), (2, 22)] {
@@ -3352,94 +3339,30 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 1);
     assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
-
-    let selection = pool_feed_selection(1);
-    input.unbounded_send(Ok(pool_feed_command(3, selection.clone()))).unwrap();
-    let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.subscription_id, 3);
-    assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
-    assert!(poll!(output.next()).is_pending());
-
-    let page = proto::PoolWatchPage { position: selection.position, ..Default::default() };
-    page_sender.unbounded_send(Ok((Cleared::fixture(page.clone()), fixture_release()))).unwrap();
-    let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.subscription_id, 3);
-    assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Ok(page)))));
-
-    let reason = proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired {
-        end: Some(proto::refusal::cursor_expired::End::Anew(cut(17))),
-        ..Default::default()
-    });
-    page_sender.unbounded_send(Err(reason.clone())).unwrap();
-    let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.subscription_id, 3);
-    assert_eq!(reply.outcome, Some(Reply::PoolFeed(pool_watch_reply(Err(reason)))));
-    assert!(page_sender.is_closed());
-    assert!(poll!(output.next()).is_pending());
-}
-
-fn pool_feed_selection(count: usize) -> proto::PoolWatchRequest {
-    let intervals: Vec<_> = (0..count).map(|key| proto::FeedKeyInterval {
-        start: Bytes::from(vec![key as u8]), end: Some(Bytes::from(vec![key as u8 + 1])),
-    }).collect();
-    proto::PoolWatchRequest {
-        pool: "p".into(), databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
-        position: Some(proto::PoolWatchPosition {
-            cell: "c".into(), pool: "p".into(), intervals: intervals.clone(),
-            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
-            ..Default::default()
-        }),
-        intervals,
-    }
-}
-
-fn pool_feed_command(id: u64, selection: proto::PoolWatchRequest) -> proto::WatchSessionRequest {
-    proto::WatchSessionRequest {
-        subscription_id: id,
-        command: Some(proto::watch_session_request::Command::PoolFeed(proto::PoolFeedRequest {
-            selection: Some(selection), capability_chain: Bytes::from_static(b"range credential"),
-        })),
-    }
 }
 
 #[tokio::test]
-async fn watch_session_unsubscribe_releases_a_pending_pool_feed() {
+async fn watch_session_unsubscribe_releases_the_pending_subscription() {
     use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
 
     let (input, requests) = futures::channel::mpsc::unbounded();
-    let (sender, pages) = futures::channel::mpsc::unbounded();
-    let mut pages = Some(pages);
+    let (sender, events) = futures::channel::mpsc::unbounded();
+    let mut events = Some(events);
     let mut output = watch(
         requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
-        move |_, _| futures::future::ready(Ok(WatchSubscription::PoolFeed(pages.take().unwrap().boxed()))),
+        move |request, _| futures::future::ready(Ok(WatchSubscription {
+            database_id: request.database_id, events: events.take().unwrap().boxed(),
+        })),
     );
-    let selection = pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS);
-    input.unbounded_send(Ok(pool_feed_command(1, selection))).unwrap();
-    let reply = output.next().await.unwrap().unwrap();
-    assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+    input.unbounded_send(Ok(subscribe_command(1, 21))).unwrap();
+    assert!(matches!(output.next().await.unwrap().unwrap().outcome, Some(Reply::Subscribed(_))));
     assert!(poll!(output.next()).is_pending());
     input.unbounded_send(Ok(proto::WatchSessionRequest {
         subscription_id: 1, command: Some(Command::Unsubscribe(proto::Empty {})),
     })).unwrap();
-    let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.subscription_id, 1);
-    assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
+    assert!(matches!(output.next().await.unwrap().unwrap().outcome, Some(Reply::Unsubscribed(_))));
     assert!(poll!(output.next()).is_pending());
     assert!(sender.is_closed());
-}
-
-#[tokio::test]
-async fn watch_session_rejects_pool_feed_without_a_bounded_selection_and_position_or_with_a_writer_epoch() {
-    let no_position = proto::PoolWatchRequest { position: None, ..pool_feed_selection(1) };
-    let writer_bound = proto::PoolWatchRequest { writer_epoch: Some(1), ..pool_feed_selection(1) };
-    for selection in [no_position, pool_feed_selection(rtdb_log::feed_key::MAX_FEED_INTERVALS + 1), writer_bound] {
-        let mut output = watch(
-            stream::iter([Ok(pool_feed_command(1, selection))]),
-            rtdb_budget::memory::MemoryBudget::new(1 << 20),
-            |_, _| async { panic!("invalid selection reached the backend") },
-        );
-        assert_eq!(output.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
-    }
 }
 
 fn changed_event(byte: u8, position: u64) -> proto::SubscriptionEvent {
@@ -3487,12 +3410,9 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
         requests,
         memory,
         move |request, _| {
-            let subscription = match request {
-                WatchRequest::Database(request) => WatchSubscription::Database {
-                    database_id: request.database_id,
-                    events: events_rx.take().expect("only the first registration fits").boxed(),
-                },
-                WatchRequest::PoolFeed { .. } => panic!("full session must refuse before admitting pool feed"),
+            let subscription = WatchSubscription {
+                database_id: request.database_id,
+                events: events_rx.take().expect("only the first registration fits").boxed(),
             };
             futures::future::ready(Ok(subscription))
         },
@@ -3516,7 +3436,7 @@ async fn a_full_watch_session_refuses_new_registrations_with_watch_session_bytes
     assert_eq!(reply.subscription_id, 2);
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
 
-    input.unbounded_send(Ok(pool_feed_command(3, pool_feed_selection(1)))).unwrap();
+    input.unbounded_send(Ok(subscribe_command(3, 23))).unwrap();
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.subscription_id, 3);
     assert_eq!(reply.outcome, Some(Reply::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
@@ -3544,9 +3464,8 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
         requests,
         session_memory,
         move |request, _| {
-            let WatchRequest::Database(request) = request else { panic!("expected database subscription") };
             let events = receivers.pop_front().unwrap().boxed();
-            futures::future::ready(Ok(WatchSubscription::Database { database_id: request.database_id, events }))
+            futures::future::ready(Ok(WatchSubscription { database_id: request.database_id, events }))
         },
     );
 
@@ -3600,8 +3519,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
         requests,
         rtdb_budget::memory::MemoryBudget::new(1 << 20),
         move |request, _| {
-            let WatchRequest::Database(request) = request else { panic!("expected database subscription") };
-            futures::future::ready(Ok(WatchSubscription::Database {
+            futures::future::ready(Ok(WatchSubscription {
                 database_id: request.database_id,
                 events: events_rx.take().unwrap().boxed(),
             }))

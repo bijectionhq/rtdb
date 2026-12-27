@@ -78,14 +78,16 @@ fn a_capability_excludes_configured_authority<C, A>(grant: C, bearer: A, account
 /// A path that names no call is served by none, and one that names a call is not taken for another.
 proof fn a_path_is_taken_for_its_own_call(path: admin_step::Paths)
     requires
+        path.assignment ==> !path.create && !path.delete && !path.fork && !path.restore && !path.suspend && !path.resume,
         path.create ==> !path.delete && !path.fork && !path.restore && !path.suspend && !path.resume,
         path.delete ==> !path.fork && !path.restore && !path.suspend && !path.resume,
         path.fork ==> !path.restore && !path.suspend && !path.resume,
         path.restore ==> !path.suspend && !path.resume,
         path.suspend ==> !path.resume,
     ensures
-        admin_step::named(path) is None <==> !path.create && !path.delete && !path.fork && !path.restore && !path.suspend
+        admin_step::named(path) is None <==> !path.assignment && !path.create && !path.delete && !path.fork && !path.restore && !path.suspend
             && !path.resume,
+        admin_step::named(path) == Some(admin_step::Call::Assignment) <==> path.assignment,
         admin_step::named(path) == Some(admin_step::Call::Create) <==> path.create,
         admin_step::named(path) == Some(admin_step::Call::Delete) <==> path.delete,
         admin_step::named(path) == Some(admin_step::Call::Fork) <==> path.fork,

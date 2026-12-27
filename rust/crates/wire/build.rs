@@ -17,8 +17,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/rtdb.session.v1.proto",
         "../../proto/rtdb.gateway.v1.proto",
         "../../proto/rtdb.v1.proto",
-        "../../proto/rtdb.admin.v1.proto",
-        "../../proto/rtdb.peer.v1.proto",
+        "../../proto/admin/messages.proto",
+        "../../proto/peer/mark.proto",
     ];
     for proto in &core_protos {
         println!("cargo:rerun-if-changed={proto}");

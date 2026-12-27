@@ -17,6 +17,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::control_step::rotation_ask": "rust/crates/cell/src/control/control_step.rs",
     "proof::witness_step::witness_context_matches": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::witness_encode_mode": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::witness_payload_fits": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -116,6 +117,23 @@
     "proof::laws::parameters_bounds_and_split_sound": "verification/verus/w9_cilq_steps/laws.rs"
   },
   "controls": {
+    "w9_control_rotation_ask": {
+      "defect": "Sends a rotation whose signatures have no bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/control/control_step.rs",
+          "find": "    } else if !bounded {\n        RotationAsk::Oversigned",
+          "replace": "    } else if !bounded {\n        RotationAsk::Sends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/control/control_step.rs",
+          "function": "rotation_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w9_witness_context_ignores_scope": {
       "defect": "Witness context check ignores reader scope match.",
       "mutate": [

@@ -375,7 +375,7 @@ No verb names a pool.
 A pool's own signer enters its register through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation.
 The command refuses a pool without a storage domain. It confirms the domain and its media before it stores the key and again before it activates it, so a key that was stored where the pool no longer keeps its keys is not activated.
 A key that was stored after the operator copied the keys and activated before the move of the media began is still missing from the new key home. The operator then activates the next version there.
-A live node of any data pool forwards `rtdb.cell.v1.Cell/RotateGrantRoot` to the control lifecycle desk.
+Control admits `rtdb.operator.v1.Operator/RotateGrantRoot` with a live operator write permit for the root.
 The call's detached COSE_Sign1 signatures authorize the rotation under the root's current rule, binding its cell, id, installed version, unchanged ceiling and successor rule.
 The desk publishes the rule and its replay evidence together by CAS, allocating one new cell set version and installing the root at that version.
 The predecessor rule can authenticate an exact transition retry while its successor definition still stands, returning the original versions.
@@ -383,12 +383,11 @@ The control process wakes every pool's monitors after publication, and the backs
 The current root version accompanies a stale refusal when the root still exists.
 Registration, widening and removal remain control-operator operations.
 
-The root set is public verification material: `rtdb.cell.v1.Cell/GrantRoots` answers any client of a node's listener on `rtdb_grpc::admission::Route::Public`, which reads no credential or chain and builds no principal (the handler holds a `PublicCall`, not an `Admitted`), under the listener's concurrent-call limit; no separate unauthenticated rate limit exists.
-The directory route uses the decoded pool name to select the node's fresh public observation.
-It answers the fresh `PoolRoots` the node admits under (`TrustRootFreshness::observed`): the cell set's version, then for the pool's signer and each cell root its id, installing version, rule and maximum scope, as JSON public keys and scopes, so a client starting cold learns the version its chain names and the rule its rotation is signed under.
-The maximum scope is served because admission checks every link against it and a rotation restates it; it is an identifier set, never authority.
-Integrity is the server-authenticated TLS of the cell CA plus each rotation's own signatures under the rule it replaces, and the set carries no private key, seed or token (`RootSetIsPublicVerificationMaterial`).
-No right governs this read: `Right::ReadPublicRoots` and `AccessTarget::PublicRoots` are gone, and bit 5 stays unassigned.
+Control serves verification material to an authenticated operator under a read permit.
+`Operator/ReadGrantRoots` reads the shared cell definitions.
+`Operator/GrantRoots` reads the selected pool’s signer register as well and lists its key first when present.
+Each entry names the id, installation version, public rule and maximum scope.
+A verifier receives trusted signer keys separately from the evidence and retains the keys that cover old signatures.
 
 ## Operator identity
 

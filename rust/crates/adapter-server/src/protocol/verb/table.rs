@@ -62,6 +62,7 @@ pub enum Verb {
     ReadSuspension,
     ListForks,
     Resume,
+    ApplyAssignment,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,
@@ -98,7 +99,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::RaiseFloor
         | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
-        Verb::RetirePool | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
+        Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::Read | Verb::ReadIndex

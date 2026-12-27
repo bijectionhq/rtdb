@@ -1,4 +1,4 @@
-//! The one path that a pool may carry for another, and the exchange between the nodes of a pool that no client may ask for.
+//! Cross-pool feeds, private family probes and the directory reads of the authenticated router.
 
 #[path = "pool_relay_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -26,6 +26,11 @@ fn rpc(path: &str) -> PoolRpc {
 /// Whether `path` is the feed RPC, which can address a different pool through a certified home pool.
 pub fn owner_feed_path(path: &str) -> bool {
     owner_feed(rpc(path))
+}
+
+/// The router's directory reads require a transport-authenticated ingress connection.
+pub fn ingress_only_path(path: &str) -> bool {
+    crate::peer_paths::DIRECTORY.contains(&path)
 }
 
 /// The path of `rtdb.peer.family.v1.Family`. A cell ingress refuses it to its clients.

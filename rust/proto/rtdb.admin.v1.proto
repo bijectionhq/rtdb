@@ -1,8 +1,8 @@
 syntax = "proto3";
 package rtdb.admin.v1;
 
-import "rtdb.disposal.v1.proto";
-import "rtdb.v1.proto";
+import public "admin/messages.proto";
+import "cell/lifecycle.proto";
 
 // A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
 // Flight SQL, behind the listener's shared admission and the host's database administration grant. An administrator
@@ -14,6 +14,9 @@ import "rtdb.v1.proto";
 // request under the same key answers the first outcome until the key expires, about a day after that time. An expired
 // key is refused KeyExpired, which leaves open whether an earlier attempt took effect.
 service Admin {
+  // Tenant orders under a TLS-bound assignment grant, with explicit birth, copy and publication evidence.
+  // The host's named database grant cannot stand in for the tenant.
+  rpc ApplyAssignment(rtdb.cell.v1.AssignmentRequest) returns (rtdb.cell.v1.AssignmentReply);
   // Idempotent: the same name and database id answer the same NamedDatabase, from the first call's retry record or
   // from the name already binding that id. Refused when the name binds another database, or the id names
   // a database under another name or one that ended. An interrupted call with a database id is repeated as it was, for
@@ -42,143 +45,6 @@ service Admin {
   // Lifts exactly the suspension that the request names, and admits a new writer epoch at the head.
   rpc ResumeDatabase(ResumeDatabaseRequest) returns (ResumedDatabase);
 }
-message CreateDatabaseRequest {
-  // Born parked under this name, at the tier's default history window.
-  string name = 1;
-  // The owner's 16-byte nonzero UUID, under which the database is born. When omitted, the control process picks one.
-  optional bytes database_id = 2;
-  // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
-  bytes statement = 3;
-}
-message NamedDatabase {
-  string name = 1;
-  // Absent: a created database has committed nothing, and a forked one stands at the version that its request named.
-  rtdb.v1.Basis basis = 2;
-  // The database id confirmed by CreateDatabase or ForkDatabase.
-  bytes database_id = 3;
-  ServingScope scope = 4;
-}
-message ScopeRef {
-  bytes database_id = 1;
-  uint64 writer_epoch = 2;
-}
-
-message ServingScope {
-  ScopeRef ref = 1;
-  string pool = 2;
-  string cell = 3;
-}
-// A version of one database, with the time of its data. The position is required, also when it is zero.
-message Cut {
-  bytes database_id = 1;
-  optional uint64 position = 2;
-  // Absent if no batch has assigned a time at or below the position.
-  optional sint64 time_micros = 3;
-}
-message ForkDatabaseRequest {
-  bytes retry_key = 1;
-  // The 16-byte id of the database to branch.
-  bytes parent_database_id = 2;
-  // Required: the last version of the parent that the child takes over. It has to survive in the parent's history.
-  optional uint64 at = 3;
-  // The name of the child.
-  string name = 4;
-  // The 16-byte nonzero id of the child, which no database had before.
-  bytes database_id = 5;
-}
-message SuspendDatabaseRequest {
-  bytes retry_key = 1;
-  // The current writer epoch, or one the database ran under before it parked.
-  ScopeRef scope = 2;
-}
-// One suspension, for good: no other one has the same scope and retry key.
-message Suspension {
-  // The writer epoch that was stopped. DeleteDatabaseRequest.writer_epoch names it.
-  ServingScope scope = 1;
-  // The retry key of the SuspendDatabase that began it.
-  bytes retry_key = 2;
-  // The head that it fixed. No commit but an erase lies behind it.
-  Cut fence = 3;
-}
-message ResumeDatabaseRequest {
-  bytes retry_key = 1;
-  // As SuspendDatabase answered it.
-  Suspension suspension = 2;
-  // The head to go on from: the fence, or the later head that an erase under the suspension left. A mismatch is refused
-  // HeadMoved with the head that stands.
-  Cut expected_head = 3;
-}
-message ResumedDatabase {
-  // The database under the epoch that the resume admitted.
-  ServingScope scope = 1;
-  // The head that this epoch starts from.
-  Cut head = 2;
-}
-message RestoreDatabaseRequest {
-  bytes retry_key = 1;
-  // The suspension that the caller had to begin before.
-  reserved 2;
-  reserved "suspension";
-  // A committed version of the same database that survives.
-  Cut to = 3;
-  // Keeps the undone head as a fork under this name. Absent discards it.
-  optional string keep_undone_as = 4;
-  // A decision about legal holds, which RTDB no longer asks for.
-  reserved 5;
-  reserved "holds";
-  // The current writer epoch, or one the database ran under before it parked.
-  ScopeRef scope = 6;
-  // The head at which the caller decided what may be undone. If the database committed since, the call is refused HeadMoved
-  // with the head that stands and undoes nothing. Absent undoes every commit behind `to`.
-  Cut expected_head = 7;
-}
-message RestoredDatabase {
-  // Where the database is served after the restore.
-  ServingScope scope = 1;
-  // What the restore undid. Absent for a restore to the head.
-  message Rewind {
-    // The last version visible after the restore.
-    uint64 through = 1;
-    // The version of the restore's own record, which every feed crossing it is told of.
-    uint64 at = 2;
-    // The time of the data at `through`.
-    optional sint64 through_time_micros = 3;
-  }
-  Rewind rewind = 2;
-  // The fork that keeps the undone head, when the request asked for one.
-  optional bytes kept_database_id = 3;
-}
-message DeleteDatabaseRequest {
-  string name = 1;
-  // Required. A retry keeps the statement the first call recorded.
-  rtdb.disposal.v1.DropStatement statement = 2;
-  // Required: the writer epoch that SuspendDatabase stopped before the owner decided. A call without it is
-  // refused `rtdb.cell/drop-writer`. The drop is refused if the epoch has moved.
-  uint64 writer_epoch = 3;
-  // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
-  // Dropped in the proof tells how many were lost.
-  bool owed_counters_abandoned = 4;
-  // Also ends every database that was forked from this one, their forks included. One write decides about the whole tree, with
-  // the drop of `name`. The answer comes once every member ended, and a call that was cut short is repeated as it was. RTDB
-  // finishes the tree also if nobody repeats it.
-  //
-  // The statement above is about every member, and no member is suspended first. Each one gives up the owner
-  // counters that it owes. Suspend `name` first: from then on no fork of it is born.
-  //
-  // Refused `rtdb.cell/family-elsewhere` before anything ends while this pool cannot tell the state of a member, for example
-  // because another pool serves it. A repeat over a database that was dropped without its forks is refused.
-  bool cascade_forks = 5;
-}
-message ErasureProof {
-  // The name that the deleted database had.
-  string name = 1;
-  // The encoded rtdb.adapter.v1.Dropped: the dropped database id and unreadable_by_micros, read from the record the
-  // database's drop wrote. A retry answers the same bytes. It is RTDB's record, not a signature.
-  bytes proof = 2;
-  // The legal deadline by which the database's data is unreadable: the keepers' witnessed time the drop was admitted
-  // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
-  optional sint64 unreadable_by_micros = 3;
-}
 
 // The takeover of a lost region. Control of the replacement cell serves it on its operator listener, and only to the
 // certificate of an operator of that cell. A pool does not serve it, and no account or capability can call it.
@@ -200,139 +66,4 @@ service RegionAdmin {
   // More databases of the same loss take another call under the same operation_id. A call can take as long as the images of
   // its databases take to be read, so give it no short deadline.
   rpc FailoverRegion(FailoverRegionRequest) returns (FailoverRegionReply);
-}
-
-message FailoverRegionRequest {
-  string lost_cell = 1;
-  // Required. A request without an order is refused and does nothing.
-  oneof order {
-    ReadCertifiedCut read_cut = 2;
-    TakeOverDatabases take_over = 3;
-    RecordDestroyed destroyed = 4;
-  }
-}
-
-// The answer to the order of the request.
-message FailoverRegionReply {
-  oneof outcome {
-    CertifiedCut certified_cut = 1;
-    FailoverCertificate certificate = 2;
-    DestroyedRegion destroyed = 3;
-  }
-}
-
-message ReadCertifiedCut {}
-
-// The newest certified cut of a cell. Control verified it against a fresh view of the key home, which a majority of three
-// regions keeps. It is an observation on this authenticated connection, and carries no signature.
-message CertifiedCut {
-  string lost_cell = 1;
-  string source_region = 2;
-  string partner_region = 3;
-  // TakeOverDatabases.manifest_digest names the cut by it.
-  bytes manifest_digest = 4;
-  // The witnessed time at which Control verified the cut.
-  sint64 witnessed_micros = 5;
-  // What can be taken over at that time, in ascending order of the ids.
-  repeated CertifiedDatabase databases = 6;
-  // The other databases of the cell. The cut has no image of them, or an image that no takeover accepts any more.
-  repeated bytes lost_database_ids = 7;
-}
-
-message CertifiedDatabase {
-  bytes database_id = 1;
-  // The last version that a replacement has. What came after it is lost.
-  uint64 covered_version = 2;
-  // The time of the data at that version.
-  sint64 covered_micros = 3;
-  // The image can be read before this time only.
-  sint64 image_ends_micros = 4;
-}
-
-message TakeOverDatabases {
-  // Names the loss, 16 bytes of the caller's choice. A cell is lost once: any other operation is refused afterwards.
-  bytes operation_id = 1;
-  // The certified cut that the caller read, by the 32-byte digest of its manifest. The call is refused and fences nothing if the
-  // cell has a newer one: read that cut, and decide again what would be lost.
-  bytes manifest_digest = 2;
-  // 1 to 64. Each id stands in the list once.
-  repeated TakeOver databases = 3;
-}
-
-// An operator states that everything a lost cell stored is destroyed: its objects, its recovery images in every region, its log
-// on the keepers and the keys of each. Every erase of a fork family imported from that cell waits for the statement, so a false
-// one reports rows as purged that still exist.
-//
-// The lost cell can have acknowledged commits above the certified cut that the replacement has not. They go with it. Whether
-// somebody has to keep them is for the caller to settle BEFORE anything is destroyed: RTDB does not ask and records nothing
-// about it. Only this statement waits meanwhile: the replacement serves, and the erases that wait for the lost cell go on
-// waiting.
-message RecordDestroyed {
-  // The operation of the declared loss.
-  bytes operation_id = 1;
-  // A database of this cell whose family was imported by that loss.
-  bytes replacement_database_id = 2;
-  // How it is known, in 1 to 1024 bytes.
-  string statement = 3;
-}
-
-// The statement on record, which covers every family imported by that loss for good. The first one for a loss stands.
-message DestroyedRegion {
-  bytes operation_id = 1;
-  string lost_cell = 2;
-  string replacement_cell = 3;
-  string statement = 4;
-  // Control's detached COSE_Sign1 over the statement: the four fields above and the cell that an image carried it from.
-  bytes signature = 5;
-  // When the cell recorded it, by the keepers' clock.
-  sint64 recorded_micros = 6;
-}
-
-message TakeOver {
-  // The 16-byte id of a database that the certified cut names.
-  bytes lost_database_id = 1;
-  // The 16-byte id under which it goes on. No database of this cell has it or had it.
-  bytes replacement_database_id = 2;
-}
-
-// What a failover came to. Control signs it only once every named database has its end.
-message FailoverCertificate {
-  bytes operation_id = 1;
-  string lost_cell = 2;
-  string replacement_cell = 3;
-  string partner_region = 4;
-  bytes manifest_digest = 5;
-  // The writer generation of the lost cell that this loss retired, and the one that has stood since then.
-  uint64 expected_writer_generation = 6;
-  uint64 writer_generation = 7;
-  // Until when this cell may read the images of the lost cell. Every call for the same loss moves it.
-  sint64 images_readable_until_micros = 8;
-  // In the order of the request.
-  repeated FailedOverDatabase databases = 9;
-  // The public key of the signer, to choose among keys that the caller already trusts. It proves nothing by itself.
-  bytes control_spki = 10;
-  // Detached COSE_Sign1 of Control over everything above but control_spki, under rtdb/recovery/region-failover/v1.
-  bytes signature = 11;
-}
-
-message FailedOverDatabase {
-  // The replacement serves.
-  message Serves {
-    // The version of the lost database at the certified cut. The replacement begins after it.
-    uint64 covered_version = 1;
-    uint64 covered_position = 2;
-    bytes database_certificate_digest = 3;
-    bytes replacement_birth_digest = 4;
-    // Detached COSE_Sign1 over the birth, by the Control that recorded it.
-    bytes birth_signature = 5;
-  }
-  // The replacement id was spent before its birth, so nothing can be born under it. The lost database is free: take it over
-  // under another id in a further call.
-  message IdSpent {}
-  bytes lost_database_id = 1;
-  bytes replacement_database_id = 2;
-  oneof outcome {
-    Serves serves = 3;
-    IdSpent id_spent = 4;
-  }
 }

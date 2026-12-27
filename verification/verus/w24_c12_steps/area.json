@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::grant_roots_step::rotation_from_version_valid": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+    "proof::grant_roots_step::grant_roots_capacity": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
     "proof::laws::registered_edit_keeps_its_fields": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::rejected_fields_are_distinguishable": "verification/verus/w24_c12_steps/laws.rs",
     "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
@@ -80,6 +82,40 @@
     "proof::laws::an_edit_failure_is_never_an_acknowledgement": "verification/verus/w24_c12_steps/laws.rs"
   },
   "controls": {
+    "w24_grants_rotation_from_version_allows_zero": {
+      "defect": "rotation_from_version_valid accepts from_version == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    from_version > 0\n}",
+          "replace": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "rotation_from_version_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_grants_grant_roots_capacity_ignores_signer": {
+      "defect": "grant_roots_capacity omits pool signer slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "find": "    if has_pool_signer { root_count + 1 } else { root_count }",
+          "replace": "    root_count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
+          "function": "grant_roots_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "register_swaps_the_rule_and_scope": {
       "defect": "Registration treats the rule bytes as the maximum scope.",
       "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::register(version, id, rule, ceiling)","replace":"grants::register(version, id, ceiling, rule)"}],

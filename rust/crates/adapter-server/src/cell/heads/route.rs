@@ -34,7 +34,7 @@ use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
     CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate, WireLineagePolicy,
     birth_generation_unchanged, capability_name_matches, capable_binding_step, classify_confirmed,
-    confirmed_or_end_checks_capability, fork_birth_is_imported, grant_roots_capacity,
+    confirmed_or_end_checks_capability, fork_birth_is_imported,
     map_lineage_policy, opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
@@ -68,8 +68,6 @@ mod sealed_changes;
 mod owner_feed;
 pub use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
-
-pub use rtdb_adapter_api::evidence::pool_signer::POOL_SIGNER_ROOT;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
@@ -122,36 +120,6 @@ impl NodeHeads {
         })
     }
 
-
-    /// The root set this node admits chains under, answered to any caller: the cell's grant roots and this pool's
-    /// signer, as public keys, signature rules and maximum scopes, with the versions a chain names. It carries no
-    /// private key, seed or token, and only a fresh observation answers it, so a superseded set is never served.
-    pub fn grant_roots(&self, pool: &Pool) -> Reply<proto::GrantRootSet> {
-        let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if !in_pool(pool.as_str(), watch.pool.as_str()) {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let held = watch.roots.observed().map_err(|error| refusal(&error))?;
-        let mut roots = Vec::with_capacity(grant_roots_capacity(held.roots().roots().len(), held.pool_signer().is_some()));
-        if let Some(slot) = held.pool_signer() {
-            let ceiling = held.pool_signer_ceiling().ok_or(Reason::Unavailable(Empty {}))?;
-            roots.push(proto::GrantRoot {
-                root_id: POOL_SIGNER_ROOT.into(),
-                version: slot.version(),
-                rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-                maximum_scope: serde_json::to_vec(&ceiling).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-            });
-        }
-        for (root_id, root) in held.roots().roots() {
-            roots.push(proto::GrantRoot {
-                root_id: root_id.as_str().to_owned(),
-                version: root.version(),
-                rule: serde_json::to_vec(root.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-                maximum_scope: serde_json::to_vec(root.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-            });
-        }
-        Ok(proto::GrantRootSet { version: held.roots().version(), roots })
-    }
 
     async fn answer(&self, principal: &Principal, asked: DecodedHeadsRequest, writer_epoch: Option<u64>) -> UnaryAnswer<Vec<proto::HeadEvidence>> {
         let DecodedHeadsRequest { queries, challenge } = asked;

@@ -93,8 +93,7 @@ impl std::fmt::Debug for CellTrustAnchors {
 
 /// The key under which a pool sealed its statements at one time.
 ///
-/// [`crate::HostedDatabase::pool_key`] takes it from the cell, and the connection is all that vouches for it. Keep it apart from
-/// the evidence. A key that came with an envelope proves nothing about it.
+/// Obtain this key through authenticated operator provisioning and keep it apart from the evidence.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PoolKey {
     cell: CellName,
@@ -104,6 +103,11 @@ pub struct PoolKey {
 
 impl PoolKey {
     const FIELDS: u64 = 4;
+
+    /// The operator verified Control's identity and asked for this pool's roots over that connection.
+    pub fn from_operator(cell: CellName, pool: PoolName, roots: &rtdb_adapter_api::operator::v1::GrantRootSet) -> Result<Self, Anomaly> {
+        Ok(Self::told(cell, pool, rtdb_adapter_api::evidence::pool_signer::of_roots(roots)?))
+    }
 
     pub(crate) fn told(cell: CellName, pool: PoolName, signer: PoolSignerSlot) -> Self { Self { cell, pool, signer } }
 

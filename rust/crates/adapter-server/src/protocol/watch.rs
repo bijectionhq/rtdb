@@ -7,9 +7,6 @@ use super::{interests::admission_step::cursor_room, proto};
 const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
 pub const WATCH_FRAME_BYTES: usize = 80 * 1024;
 
-/// The largest encoded watch-session command a session admits.
-pub const MAX_WATCH_COMMAND_BYTES: usize = WATCH_SESSION_BYTES / 4;
-
 /// The largest database resume cursor that fits a Subscribe command at its full credentials and cut size.
 pub fn watch_resume_bytes() -> usize {
     use prost::{Message as _, encoding::{key_len, uint64}, length_delimiter_len};

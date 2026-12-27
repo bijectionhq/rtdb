@@ -297,7 +297,7 @@ fn wall_millis() -> i64 {
 #[tokio::test]
 async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
+    use rtdb_adapter_api::cell::v1::PoolEnvelopeRequest;
     use rtdb_domain::names::{CellName, PoolName, RootId};
     use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;
@@ -367,7 +367,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     drop(slow);
     let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://pool-a.memory.localhost"), stream)
         .await.unwrap();
-    let mut client = rtdb_adapter_api::CellClient::new(channel);
+    let mut client = rtdb_adapter_api::PeerPortClient::new(channel.clone());
     let leaf = Leaf {
         cell, pool_ceiling: PoolCeiling::CellWide, root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
         root_version: 1, parent_digest: [0; 32],
@@ -383,18 +383,19 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
         request
     };
     assert_eq!(client.pool_envelope(request("pool-b")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    let reply = tokio::time::timeout(within, async {
+    assert_eq!(client.pool_envelope(request("pool-a")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+
+    let mut data = rtdb_adapter_api::DataClient::new(channel);
+    let capabilities = tokio::time::timeout(within, async {
         loop {
-            use rtdb_adapter_api::data::v1::refusal::Reason;
-            match client.pool_envelope(request("pool-a")).await.map(|response| response.into_inner().outcome) {
-                Err(status) if status.code() == tonic::Code::Unavailable => {}
-                Ok(Some(Outcome::Refusal(refusal))) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {}
-                result => break result.unwrap(),
+            let read = request("pool-a").map(|_| rtdb_adapter_api::data::v1::Empty {});
+            match data.capabilities(read).await {
+                Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
+                result => break result.unwrap().into_inner(),
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }).await.unwrap();
-    assert!(matches!(reply, Some(Outcome::Envelope(envelope)) if envelope.pool == "pool-a"));
+    assert!(capabilities.caller.is_some());
 
     for protocols in [vec![], vec![b"postgresql".to_vec(), b"h2".to_vec()], vec![b"h2".to_vec(), b"postgresql".to_vec()]] {
         assert!(dial(grpc.clone(), protocols).await.is_err());

@@ -1097,8 +1097,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "the pool cell service never routes the reservation limit edit",
-            "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
-            ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => CellCall::GrantRoots,",))
+            "(cell_paths::HEADS, CellCall::Heads),",
+            ("(cell_paths::SET_RESERVATION_LIMITS, CellCall::Heads),",))
 
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
@@ -4276,17 +4276,19 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a
         # suspended database's evidence; one that dropped its typed writer epoch would read outside its binding.
-        for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening", "feed_position", "pool_watch",
+        for verb in ("heads", "seals_after", "restore_chain", "fork_filter_opening",
                      "serving_scope", "confirm_scopes"):
             dispatch = (f"let backend = self.directory(&admitted, body.writer_epoch)?;\n"
                         f"        self.released(run(&admitted, verbs::{verb}(")
             self.check_rejected_replacements(
                 "suspension", "Directory reads go directly to their evidence route", dispatch,
                 ("let _ = self.lifecycle(&admitted);\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))
-        grant_roots = "Ok(Response::new(verbs::grant_roots(heads, &body)?))"
-        self.check_rejected_replacements(
-            "suspension", "Directory reads go directly to their evidence route", grant_roots,
-            ("self.lifecycle(&call)?;\n        " + grant_roots, "Ok(Response::new(verbs::grant_roots(&self.directory(&call, None)?, &body)?))"))
+        for verb in ("feed_position", "pool_watch"):
+            dispatch = (f"let backend = self.0.directory(&admitted, body.writer_epoch)?;\n"
+                        f"        self.0.released(run(&admitted, verbs::{verb}(")
+            self.check_rejected_replacements(
+                "suspension", "Peer feed reads bind the writer epoch without waking a database", dispatch,
+                (dispatch.replace("body.writer_epoch", "None"),))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
         for verb, law in (

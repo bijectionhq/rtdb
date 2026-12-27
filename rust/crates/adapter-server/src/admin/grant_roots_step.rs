@@ -114,3 +114,23 @@ pub(crate) fn acknowledged<E>(version: u64, applied: Result<(), E>) -> Result<u6
         Ok(()) => Ok(version),
     }
 }
+
+/// Exact output vector capacity for `grant_roots` (`root_count + 1` when a pool signer is present).
+#[cfg_attr(verus_keep_ghost, verus_spec(cap =>
+    requires
+        root_count < usize::MAX,
+    ensures
+        cap as int == if has_pool_signer { root_count as int + 1 } else { root_count as int },
+))]
+pub fn grant_roots_capacity(root_count: usize, has_pool_signer: bool) -> usize {
+    if has_pool_signer { root_count + 1 } else { root_count }
+}
+
+/// Whether `RotateGrantRootRequest.from_version` is strictly positive.
+#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
+    ensures
+        valid == (from_version > 0u64),
+))]
+pub fn rotation_from_version_valid(from_version: u64) -> bool {
+    from_version > 0
+}

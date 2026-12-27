@@ -48,12 +48,12 @@
         }
       ]
     },
-    "a_subscribe_takes_the_bound_of_a_pool_feed": {
-      "defect": "A command that is no pool feed passes the frame bound.",
+    "a_subscribe_escapes_the_frame_bound": {
+      "defect": "A command passes the frame bound.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/verbs/watch_step.rs",
-          "find": "    if !matches!(ask, WatchAsk::PoolFeed) && bytes > bounds.frame {\n        return WatchVerdict::PastLimit(bounds.frame);\n    }\n",
+          "find": "    if bytes > limit {\n        return WatchVerdict::PastLimit(limit);\n    }\n",
           "replace": ""
         }
       ],

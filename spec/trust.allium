@@ -824,16 +824,17 @@ rule AssignmentRootIsRegisteredAtGenesis {
 }
 
 rule GrantRootRotatesInBand {
-    -- A root's own rule authorizes rtdb.cell.v1.Cell/RotateGrantRoot without a connection credential.
+    -- Control admits rtdb.operator.v1.Operator/RotateGrantRoot under an operator write permit and requires the root's current rule.
     -- The detached COSE signatures bind the cell, root id, root version to replace, unchanged maximum scope and new rule.
-    -- A live node in any data pool forwards it to the control lifecycle desk, which verifies the current root and publishes the change in one conditional write of the shared cell set.
+    -- The control lifecycle desk verifies the current root and publishes the change in one conditional write of the shared cell set.
     -- RTDB assigns the successor set version to the new definition.
     -- Every pool observes that publication using the control notification and the register refresh.
     -- The same signed terms return their original versions while the installed definition stands, with the original rule used solely to authenticate this retry.
     -- A stale version or absent root refuses with GrantRootRotationStale, told as a Conflict with the current root version where RTDB knows it.
     -- An insufficient or invalid set of signatures, or a request to change the maximum scope, returns GrantRootRotationNotAuthorized.
     -- Root registration, removal and widening require operator authority.
-    when: GrantRootRotationRequested(cell, root, rotation)
+    when: GrantRootRotationRequested(operator, cell, root, rotation)
+    requires: operator.may_write_grant_roots(cell, root)
     requires: rotation.cell == cell and rotation.from_version == root.version
     requires: rotation.signed_by(root.rule) and cell.roots.contains(root) and rotation.maximum_scope == root.maximum_scope
 
@@ -841,24 +842,18 @@ rule GrantRootRotatesInBand {
         cell.roots = cell.roots.rotate(root, rotation)
 }
 
-rule RootSetIsPublicVerificationMaterial {
-    -- A node answers `rtdb.cell.v1.Cell/GrantRoots` to any client of its listener, with no credential, chain or account: the call is admitted on the listener's public route, which reads no credential and builds no principal, and it runs under the same concurrent-call limit as every other call; RTDB has no separate rate limit for unauthenticated reads.
-    -- When verification rejects a decoded chain, Unauthorized carries its public root identity and presented version, with the installed version only from a fresh observation of that root.
-    -- A distinct installed version identifies a stale chain; an equal version means rereading GrantRoots cannot fix the refusal.
-    -- GrantRoots already publishes root identities and versions without credentials.
-    -- The answer is the root set the node admits under, as a JWKS publishes an issuer's keys: the cell set's version, and for each root its id, the version that installed its current definition, its rule (public keys and threshold) and its maximum scope, with the node's own pool signer first as `pool-signer`.
-    -- A client starting cold reads its root's current version here, so it can name the version a chain needs and the rule a rotation must be signed under, without first holding a capability.
-    -- It is safe to answer anyone: the answer carries public keys, thresholds, ids, versions and scopes, and no private key, seed, KMS handle, token or session state; knowing a root grants nothing, since authority is a chain signed under the root's rule and bound to the key its connection proved.
-    -- A maximum scope is verification material, not a secret: chain admission checks each link's coverage and rights against the root's maximum scope first, and an in-band rotation restates it exactly, so neither a verifier nor a rotator can work without it; the database ids and birth keys an operator writes into a database-scoped ceiling are identifiers, not authority.
-    -- Integrity comes from server-authenticated TLS against the cell CA, which names the node's pool, and from the roots themselves: a rotation is accepted only when signed under the rule it replaces, so a client that holds a rule verifies every later one by its signatures.
-    -- A plain listener carries no integrity, and refusing it there protects nothing, since whoever can tamper with a plain connection can answer for the node; a client reads the set over TLS.
-    -- Only a fresh observation answers: a node whose set is stale or unobserved answers Unavailable, never a superseded set, and a request naming another pool is refused Forbidden.
-    -- GrantRoots admits the pool name once and checks that pool before opening the public observation.
-    when: PublicRootSetRequested(client, node, pool)
-    requires: pool == node.pool and node.roots.fresh
+rule OperatorReadsVerificationMaterial {
+    -- Control answers Operator.GrantRoots for a data pool under a live operator read permit.
+    -- ReadGrantRoots supplies the shared set alone.
+    -- GrantRoots includes the selected pool's signer first when present, then the shared definitions in root id order.
+    -- Each definition gives its id, version, public rule and maximum scope.
+    -- Operators distribute trusted signer keys to verifiers, which retain previous keys for earlier evidence.
+    -- A chain refusal can still name the public root, presented version and freshly observed installed version.
+    when: PoolRootSetRequested(operator, cell, pool)
+    requires: operator.may_read_grant_roots(cell) and cell.data_pools.contains(pool)
 
     ensures:
-        client.answer = node.roots.public_material
+        operator.answer = cell.roots.for_pool(pool).public_material
 }
 
 -- Capability use observations bind the cell roots register position, pool signer position and resolved leaf-root generation from one fresh snapshot.

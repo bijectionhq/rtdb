@@ -4,7 +4,7 @@
 use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell};
 
 use prost::{Message, Name, bytes::Bytes, encoding::{WireType, encode_key, encode_varint}};
-use rtdb_adapter_api::{cell::v1 as cell, data::v1 as data, evidence::retired_wire::check_request_fields};
+use rtdb_adapter_api::{operator::v1 as operator, data::v1 as data, evidence::retired_wire::check_request_fields};
 use rtdb_wire::v1 as native;
 
 thread_local! {
@@ -76,8 +76,8 @@ fn a_walk_covers_what_prost_allocates() {
         covers::<data::SubmitRequest>("mutations with debits", fields(5, &fields(26, &[], count % 9), count));
         covers::<data::SubmitRequest>("rows", fields(10, &fields(2, &[7; 40], 1), count));
         covers::<data::ReadRequest>("empty queries", fields(3, &[], count));
-        covers::<cell::RotateGrantRootRequest>("empty signatures", fields(5, &[], count));
-        covers::<cell::RotateGrantRootRequest>("signatures", fields(5, &[1; 64], count));
+        covers::<operator::RotateGrantRootRequest>("empty signatures", fields(5, &[], count));
+        covers::<operator::RotateGrantRootRequest>("signatures", fields(5, &[1; 64], count));
         covers::<native::Otherwise>("packed numbers", fields(1, &vec![1; count], 1));
         covers::<native::Otherwise>("packed numbers of one", fields(1, &[1], count));
         covers::<native::Otherwise>("numbers", [1 << 3, 1].repeat(count));

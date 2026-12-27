@@ -21,7 +21,7 @@ use tonic::{Request, Streaming, metadata::MetadataValue};
 use self::database_w40_step::Judge;
 use crate::{
     Capabilities, DatabaseSession, EffectiveCapabilities, answers::{self, malformed}, connections::{Connections, Lane},
-    credentials::{self, Credentials}, evidence::{HandleEvidence, PoolKey}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
+    credentials::{self, Credentials}, evidence::HandleEvidence, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
     retry::{self, Next, Sends, Told},
 };
 
@@ -74,8 +74,6 @@ pub struct HostedDatabase {
     pub(crate) config: HostedConfig,
     pub(crate) session: DatabaseSession,
     idle: IdleFeeds,
-    /// The pool key that the cell told last.
-    learned: Mutex<Option<PoolKey>>,
 }
 
 /// Open feeds whose followers have a page and will ask for the next one. The oldest makes room.
@@ -109,7 +107,7 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()), learned: Mutex::default() }
+        Self { session: DatabaseSession::new(config.id), connections, config, idle: IdleFeeds(Mutex::default()) }
     }
 
     pub(crate) fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }

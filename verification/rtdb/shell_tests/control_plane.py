@@ -1090,13 +1090,16 @@ class ControlPlaneShellTests(ShellCase):
         commands = methods("operator")
         self.assertTrue({
             "Admin", "Move", "Drain", "RetirePool", "RevokePrincipal", "FinishBlock", "SetReservationLimits",
-            "ReadGrantRoots", "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
+            "GrantRoots", "RotateGrantRoot", "ReadGrantRoots", "RegisterGrantRoot", "RemoveGrantRoot", "WidenGrantRoot",
         } <= commands)
         self.assertEqual(commands & (methods("admin") | methods("data") | methods("cell")), set())
-        self.assertEqual(methods("admin"), {"CreateDatabase", "DeleteDatabase", "ForkDatabase", "RestoreDatabase",
-                                            "SuspendDatabase", "ResumeDatabase", "FailoverRegion"})
-        self.assertTrue({"Create", "Drop", "Fork", "DiscardFork", "Attach", "Restore", "SealTerminal",
-                         "Suspend", "Resume"} <= methods("cell"))
+        self.assertEqual(methods("admin"), {"ApplyAssignment", "CreateDatabase", "DeleteDatabase", "ForkDatabase",
+                                            "RestoreDatabase", "SuspendDatabase", "ResumeDatabase", "FailoverRegion"})
+        self.assertEqual(methods("peer"), {"Mark", "PoolWatch", "FeedPosition", "Route", "RouteChanges",
+                                           "RouteSnapshot", "PoolEnvelope"})
+        self.assertEqual(methods("cell"), {"WatchSession", "Heads", "SealsAfter", "RestoreChain", "ForkFilterOpening",
+                                           "ArmedDeadlines", "FiredDeadlines", "ServingScope", "WriterContinuation",
+                                           "DatabaseEnd", "ConfirmScopes", "ReadSuspension", "ListForks"})
         client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
         routes = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
         server = (ROOT / "rust/crates/adapter-server/src/admin/operator.rs").read_text()

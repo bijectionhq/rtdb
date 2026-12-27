@@ -244,6 +244,18 @@ mod tests {
     }
 
     #[test]
+    fn watch_sessions_refuse_pool_feed_commands_and_replies() {
+        use crate::cell::v1::{WatchSessionReply, WatchSessionRequest};
+
+        let mut command = Vec::new();
+        encode(4, &vec![10u8, 0], &mut command);
+        assert!(check_request_fields::<WatchSessionRequest>(&command).is_err());
+        let mut reply = Vec::new();
+        encode(6, &vec![10u8, 0], &mut reply);
+        assert!(check_reply_fields::<WatchSessionReply>(&reply).is_err());
+    }
+
+    #[test]
     fn retired_operator_pool_is_refused_on_grant_root_replies() {
         use crate::operator::v1::{GrantRootSet, GrantRootsEdited};
 

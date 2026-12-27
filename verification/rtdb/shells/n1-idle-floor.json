@@ -143,10 +143,10 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.peer.v1.proto"
+        "rust/proto/peer/mark.proto"
       ],
       "require": {
-        "The base descriptor keeps exactly the Mark service and its existing request and reply fields": "package rtdb\\.peer\\.v1;\\s*import \"rtdb\\.error\\.v1\\.proto\";\\s*(?://[^\\n]*\\n\\s*)*message MarkRequest \\{\\s*uint64 through = 1;\\s*(?://[^\\n]*\\n\\s*)*reserved 2;\\s*reserved \"principal\";\\s*\\}\\s*message MarkReply \\{\\s*(?://[^\\n]*\\n\\s*)*uint64 w = 1;\\s*(?://[^\\n]*\\n\\s*)*optional sint64 time_micros = 2;\\s*rtdb\\.error\\.v1\\.Error error = 15;\\s*\\}\\s*service PeerPort \\{\\s*rpc Mark\\(MarkRequest\\) returns \\(MarkReply\\);\\s*\\}\\s*\\Z"
+        "The idle-owner messages keep the Mark request and reply fields": "package rtdb\\.peer\\.v1;\\s*import \"rtdb\\.error\\.v1\\.proto\";\\s*(?://[^\\n]*\\n\\s*)*message MarkRequest \\{\\s*uint64 through = 1;\\s*(?://[^\\n]*\\n\\s*)*reserved 2;\\s*reserved \"principal\";\\s*\\}\\s*message MarkReply \\{\\s*(?://[^\\n]*\\n\\s*)*uint64 w = 1;\\s*(?://[^\\n]*\\n\\s*)*optional sint64 time_micros = 2;\\s*rtdb\\.error\\.v1\\.Error error = 15;\\s*\\}\\s*\\Z"
       }
     },
     {

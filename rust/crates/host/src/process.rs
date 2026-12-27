@@ -1104,7 +1104,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         Arc::clone(&control_lifecycle), settings.registers.control_records(), cell.clone(),
                         databases.opener().clone(), own_log.clone(), Arc::clone(effects.wall()),
                     ))),
-                    control_lifecycle: Some(control_lifecycle), key_homes,
+                    key_homes,
                     recovery_coverage: settings.recovery_coverage,
                     analytical_directory: Some(Arc::clone(&analytical_directory)),
                     ..Default::default()

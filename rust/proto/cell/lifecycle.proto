@@ -917,3 +917,25 @@ message ResumeReply {
     rtdb.data.v1.Refusal refusal = 2;
   }
 }
+
+// The assignment holder controls the birth audience and the two stages of publication.
+// Named administration uses CreateDatabase and ForkDatabase instead.
+message AssignmentRequest {
+  oneof order {
+    CreateRequest create = 1;
+    ForkRequest fork = 2;
+    ForkRequest discard_fork = 3;
+    AttachRequest attach = 4;
+    SealTerminalRequest seal_terminal = 5;
+  }
+}
+
+message AssignmentReply {
+  oneof result {
+    CreateReply created = 1;
+    ForkReply forked = 2;
+    ForkDiscardReply discarded = 3;
+    AttachReply attached = 4;
+    SealTerminalReply sealed = 5;
+  }
+}

@@ -8,11 +8,12 @@ use vstd::prelude::*;
 
 /// The calls that `rtdb.admin.v1.Admin` serves on the pool listener.
 #[derive(Clone, Copy)]
-pub(crate) enum Call { Create, Delete, Fork, Restore, Suspend, Resume }
+pub(crate) enum Call { Assignment, Create, Delete, Fork, Restore, Suspend, Resume }
 
 /// Which path a request names. At most one holds, because the paths differ.
 #[derive(Clone, Copy)]
 pub(crate) struct Paths {
+    pub(crate) assignment: bool,
     pub(crate) create: bool,
     pub(crate) delete: bool,
     pub(crate) fork: bool,
@@ -37,7 +38,8 @@ pub(super) fn configured_account<C, A>(capability: Option<C>, proved: Option<A>)
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn named(path: Paths) -> Option<Call> {
-    if path.create { Some(Call::Create) }
+    if path.assignment { Some(Call::Assignment) }
+    else if path.create { Some(Call::Create) }
     else if path.delete { Some(Call::Delete) }
     else if path.fork { Some(Call::Fork) }
     else if path.restore { Some(Call::Restore) }
@@ -51,7 +53,9 @@ pub(crate) open spec fn named(path: Paths) -> Option<Call> {
     ensures out == named(path),
 ))]
 pub(crate) fn call_named(path: Paths) -> Option<Call> {
-    if path.create {
+    if path.assignment {
+        Some(Call::Assignment)
+    } else if path.create {
         Some(Call::Create)
     } else if path.delete {
         Some(Call::Delete)

@@ -14,61 +14,21 @@ import public "cell/routing.proto";
 // release has. The ingress returns that refusal and does not repeat the call without the name. A Store that predates this
 // rule ignores every other name, so a caller first reads the feature in Capabilities of rtdb.data.v1.Data.
 //
-// The cell control, head inspection, watch session and pool-feed seam is the
-// gRPC service rtdb.cell.v1.Cell, served on the pool's one HTTP/2 listener
-// beside Flight SQL and rtdb.data.v1.Data, routed by path:
-//   /rtdb.cell.v1.Cell/WatchSession     bidi: WatchSessionRequest ->
-//                                       WatchSessionReply, keyed by
-//                                       subscription id; the pool feed is a
-//                                       PoolFeedRequest subscription
-//   /rtdb.cell.v1.Cell/Heads, SealsAfter, RestoreChain, ForkFilterOpening,
-//     GrantRoots, FeedPosition, PoolWatch, ArmedDeadlines,
-//     FiredDeadlines, ServingScope, WriterContinuation, ConfirmScopes,
-//     DatabaseEnd
-//                                       unary: the same-named Request -> Reply;
-//                                       PoolWatch is one poll of the pool feed
-//   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
-//     SealTerminal, Suspend, ReadSuspension, ListForks, Resume
-//                                       unary: the same-named Request -> Reply;
-//                                       DiscardFork takes ForkRequest and
-//                                       answers ForkDiscardReply
-// Each call authenticates as rtdb.data.v1 describes: the authorization header
-// or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
-// GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
-// by the signatures in its request.
-// A directory request bound to a writer epoch names it in its writer_epoch
-// field. A watch session needs a direct TLS client certificate and binds no
-// writer epoch. The lifecycle actions require a named principal.
-
+// Directory evidence, lifecycle observations and watch sessions on the client listener.
+// The listener admits credentials as for Data.
+// A watch session requires a direct TLS client certificate.
 service Cell {
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);
   rpc RestoreChain(RestoreChainRequest) returns (RestoreChainReply);
   rpc ForkFilterOpening(ForkFilterOpeningRequest) returns (ForkFilterOpeningReply);
-  rpc GrantRoots(GrantRootsRequest) returns (GrantRootsReply);
-  rpc RotateGrantRoot(RotateGrantRootRequest) returns (RotateGrantRootReply);
-  rpc FeedPosition(FeedPositionRequest) returns (FeedPositionReply);
-  rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
   rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc WriterContinuation(WriterContinuationRequest) returns (WriterContinuationReply);
-  rpc Route(RouteRequest) returns (RouteReply);
   rpc DatabaseEnd(DatabaseEndRequest) returns (DatabaseEndReply);
-  rpc RouteChanges(RouteChangesRequest) returns (RouteChangesReply);
-  rpc RouteSnapshot(RouteSnapshotRequest) returns (RouteSnapshotReply);
-  rpc PoolEnvelope(PoolEnvelopeRequest) returns (PoolEnvelopeReply);
   rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
-  rpc Create(CreateRequest) returns (CreateReply);
-  rpc Drop(DropRequest) returns (DropReply);
-  rpc Fork(ForkRequest) returns (ForkReply);
-  rpc DiscardFork(ForkRequest) returns (ForkDiscardReply);
-  rpc Attach(AttachRequest) returns (AttachReply);
-  rpc Restore(RestoreRequest) returns (RestoreReply);
-  rpc SealTerminal(SealTerminalRequest) returns (SealTerminalReply);
-  rpc Suspend(SuspendRequest) returns (SuspendReply);
   rpc ReadSuspension(ReadSuspensionRequest) returns (ReadSuspensionReply);
   rpc ListForks(ListForksRequest) returns (ListForksReply);
-  rpc Resume(ResumeRequest) returns (ResumeReply);
 }

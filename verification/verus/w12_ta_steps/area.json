@@ -32,16 +32,12 @@
     "proof::model_step::client_admission_payload_len": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
-    "proof::service_step::call_dispatch_group": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::rotation_from_version_valid": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::rotation_cancel_outcome": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::watch_uses_own_chain": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::watch_frame_delivery": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::capability_check_needed": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::service_step::refusal_wraps_write_verb": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-    "proof::service_step::rotation_error_falls_back_unavailable": "rust/crates/adapter-server/src/cell/service/service_step.rs",
     "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -321,57 +317,6 @@
         }
       ]
     },
-    "w12_service_step_call_dispatch_group_misroutes_two": {
-      "defect": "call_dispatch_group sends ordinal 2 to DirectoryCore instead of PublicAndWatch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "    if ordinal <= 2 {\n        CellDispatchGroup::PublicAndWatch",
-          "replace": "    if ordinal <= 1 {\n        CellDispatchGroup::PublicAndWatch"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "function": "call_dispatch_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_rotation_from_version_allows_zero": {
-      "defect": "rotation_from_version_valid accepts from_version == 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    from_version > 0\n}",
-          "replace": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "function": "rotation_from_version_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_rotation_cancel_outcome_inverts": {
-      "defect": "rotation_cancel_outcome treats handed-off cancellation as CancelledBeforeHandoff.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "    if handed_off {\n        RotationCancelOutcome::LostAfterHandoff\n    } else {\n        RotationCancelOutcome::CancelledBeforeHandoff",
-          "replace": "    if handed_off {\n        RotationCancelOutcome::CancelledBeforeHandoff\n    } else {\n        RotationCancelOutcome::LostAfterHandoff"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "function": "rotation_cancel_outcome",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w12_service_step_watch_command_is_too_large_always_false": {
       "defect": "watch_command_is_too_large never flags OutOfRange.",
       "mutate": [
@@ -470,23 +415,6 @@
         {
           "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
           "function": "refusal_wraps_write_verb",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_rotation_error_fallback_inverts": {
-      "defect": "rotation_error_falls_back_unavailable discards mapped refusal reasons.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "find": "pub fn rotation_error_falls_back_unavailable(has_mapped_reason: bool) -> bool {\n    !has_mapped_reason\n}",
-          "replace": "pub fn rotation_error_falls_back_unavailable(has_mapped_reason: bool) -> bool {\n    has_mapped_reason\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/service/service_step.rs",
-          "function": "rotation_error_falls_back_unavailable",
           "category": "postcondition not satisfied"
         }
       ]

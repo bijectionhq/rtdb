@@ -14,7 +14,7 @@ use logkeeper_effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
-use rtdb_adapter_api::pool_relay::authorized_pool_feature;
+use rtdb_adapter_api::pool_relay::{authorized_pool_feature, ingress_only_path};
 use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
@@ -73,6 +73,9 @@ impl GrpcPathRouter {
         B::Error: Into<tonic::codegen::StdError>,
     {
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
+        if ingress_only_path(request.uri().path()) && ingress.is_none() {
+            return Box::pin(async { Ok(routed_origin_refused().into_http()) });
+        }
         match take_routed_client(request.headers_mut(), ingress) {
             Ok(Some(origin)) if origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none() => {
                 return Box::pin(async { Ok(routed_origin_refused().into_http()) });
@@ -219,6 +222,27 @@ mod tests {
                 }
                 Err(status) => status.into_http(),
             }))
+        }
+    }
+
+    #[tokio::test]
+    async fn direct_connections_cannot_dispatch_peer_directory_calls_even_with_routing_headers() {
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        let pool = rtdb_domain::names::PoolName::try_from("pool-a".to_owned()).unwrap();
+        for path in rtdb_adapter_api::peer_paths::DIRECTORY {
+            let mut request = http::Request::post(path).body(Body::empty()).unwrap();
+            crate::origin::set_routed_client(request.headers_mut(), &pool, &pool, [1; 32], None);
+            let refused = router.call(request).await.unwrap();
+            assert_eq!(Status::from_header_map(refused.headers()).unwrap().code(), tonic::Code::PermissionDenied);
+            let request = http::Request::post(path).body(Body::empty()).unwrap();
+            let refused = router.call(request).await.unwrap();
+            assert_eq!(Status::from_header_map(refused.headers()).unwrap().code(), tonic::Code::PermissionDenied);
+
+            let mut routed = http::Request::post(path).body(Body::empty()).unwrap();
+            routed.extensions_mut().insert(CellIngressConnection(pool.clone()));
+            crate::origin::set_routed_client(routed.headers_mut(), &pool, &pool, [1; 32], None);
+            let dispatched = router.call(routed).await.unwrap();
+            assert_eq!(Status::from_header_map(dispatched.headers()).unwrap().code(), tonic::Code::Unimplemented);
         }
     }
 

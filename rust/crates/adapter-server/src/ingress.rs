@@ -18,7 +18,7 @@ use rtdb_net::NetStream;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::PoolName};
 use rtdb_adapter_api::whole_stream::whole_request;
-use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path};
+use rtdb_adapter_api::pool_relay::{authorized_pool_feature, family_exchange_path, ingress_only_path};
 use rtdb_wire::grpc::pool::{take_database_target, take_target, target};
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
@@ -125,7 +125,7 @@ impl RoutedIngress {
             if rtdb_buggify::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
                 rtdb_effects::yield_now().await;
             }
-            refuse_family_exchange(request.uri().path())?;
+            refuse_private_exchange(request.uri().path())?;
             route_database(self.pools.router(), &mut request).await?;
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             let pool = admit_route(&mut request, &client, now, remote)?;
@@ -314,10 +314,13 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     Ok(())
 }
 
-/// The nodes of a pool ask one another about a fork family. No client asks them.
-fn refuse_family_exchange(path: &str) -> std::result::Result<(), Status> {
+/// Only RTDB processes may ask for the peer directory or a family probe.
+fn refuse_private_exchange(path: &str) -> std::result::Result<(), Status> {
     if family_exchange_path(path) {
         return Err(forbidden_status("The exchanges of a fork family are private to its pool"));
+    }
+    if ingress_only_path(path) {
+        return Err(forbidden_status("Only the RTDB router may read the peer directory"));
     }
     Ok(())
 }
@@ -356,14 +359,15 @@ mod tests {
     fn a_lost_forwarded_exchange_keeps_its_transport_code_and_typed_effect() {
         use rtdb_adapter_api::data::v1::refusal::{Effect, Reason};
 
-        use rtdb_adapter_api::{cell_paths, data_paths};
+        use rtdb_adapter_api::{admin_paths, cell_paths, data_paths};
 
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
             (WATCH_SESSION, Effect::NotApplied),
-            (cell_paths::POOL_ENVELOPE, Effect::NotApplied),
+            (cell_paths::SERVING_SCOPE, Effect::NotApplied),
             (data_paths::SUBMIT, Effect::MayHaveApplied),
-            (cell_paths::CREATE, Effect::MayHaveApplied),
+            (admin_paths::APPLY_ASSIGNMENT, Effect::MayHaveApplied),
+            (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
         ] {
             let status = unknown_transport_status("lost exchange", forwarded_effect(path));
             assert_eq!(status.code(), tonic::Code::Unknown);
@@ -415,13 +419,14 @@ mod tests {
 
     #[test]
     fn an_ingress_refusal_leaves_only_a_keyed_write_or_an_order_unsettled() {
-        use rtdb_adapter_api::{cell_paths, data_paths, data::v1::refusal::{Effect, Reason}};
+        use rtdb_adapter_api::{admin_paths, cell_paths, data_paths, data::v1::refusal::{Effect, Reason}};
 
         for (path, expected) in [
             (data_paths::SUBMIT, Effect::MayHaveApplied),
             (DATA_READ, Effect::NotApplied),
-            (cell_paths::CREATE, Effect::MayHaveApplied),
-            (cell_paths::DROP, Effect::MayHaveApplied),
+            (admin_paths::APPLY_ASSIGNMENT, Effect::MayHaveApplied),
+            (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
+            (admin_paths::DELETE_DATABASE, Effect::MayHaveApplied),
             (cell_paths::HEADS, Effect::NotApplied),
         ] {
             for sent in [false, true] {
@@ -508,7 +513,7 @@ mod tests {
         }
 
         // The ingress adds no name to a Cell call and removes none, so the serving node judges what the caller named.
-        for path in [WATCH_SESSION, rtdb_adapter_api::cell_paths::HEADS, rtdb_adapter_api::cell_paths::CREATE] {
+        for path in [WATCH_SESSION, rtdb_adapter_api::cell_paths::HEADS, rtdb_adapter_api::admin_paths::CREATE_DATABASE] {
             let mut relayed = request(path, &home, None);
             admit_route(&mut relayed, &client, now, None).unwrap();
             assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["changes.pin-bound"], "{path}");
@@ -525,15 +530,17 @@ mod tests {
     }
 
     #[test]
-    fn a_client_of_the_ingress_asks_for_no_family_exchange() {
+    fn ingress_rejects_all_private_directory_and_family_paths() {
         use rtdb_adapter_api::{data_paths, family_paths};
 
-        let status = refuse_family_exchange(family_paths::DESCENDANT_BINDING_PROBE).unwrap_err();
-        assert_eq!(status.code(), tonic::Code::PermissionDenied);
-        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
-        assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
+        for path in [family_paths::DESCENDANT_BINDING_PROBE].into_iter().chain(rtdb_adapter_api::peer_paths::DIRECTORY) {
+            let status = refuse_private_exchange(path).unwrap_err();
+            assert_eq!(status.code(), tonic::Code::PermissionDenied, "{path}");
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert_eq!(refusal.effect, rtdb_adapter_api::data::v1::refusal::Effect::NotApplied as i32);
+        }
         for path in [DATA_READ, data_paths::CHANGES, data_paths::SUBMIT, WATCH_SESSION] {
-            refuse_family_exchange(path).unwrap();
+            refuse_private_exchange(path).unwrap();
         }
     }
 

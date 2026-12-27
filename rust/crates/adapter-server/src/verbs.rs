@@ -9,7 +9,7 @@ use acknowledge_step::{Event, Reach, may_acknowledge};
 use answer_step::{Met, Next, Progress, pin_fits, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
 use verbs_step::PinFeedDispatch;
-use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
+use watch_step::{WatchAsk, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
@@ -28,11 +28,11 @@ use tonic::Status;
 
 use crate::protocol::decode::cell::{
     DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolWatch,
+    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolWatch,
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
 };
-use crate::cell::heads::route::{BoundHeads, NodeHeads, OpenedScope, SignedEnd};
+use crate::cell::heads::route::{BoundHeads, OpenedScope, SignedEnd};
 use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
@@ -43,7 +43,7 @@ use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome, PoolFeedSubscription,
+    APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
@@ -55,7 +55,7 @@ use crate::protocol::{
         FeedPin, RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
-    watch::{MAX_WATCH_COMMAND_BYTES, WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
+    watch::{WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
 };
 
 /// A reply and whether the verb handed its request to a mutating port before answering.
@@ -1508,17 +1508,6 @@ pub async fn feed_position(
     }))
 }
 
-/// The node's public root set, for any caller.
-pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Result<proto::GrantRootsReply, Status> {
-    use proto::grant_roots_reply::Outcome;
-    let DecodedGrantRoots(pool) = DecodedGrantRoots::try_from(request)?;
-    let outcome = match heads.grant_roots(&pool) {
-        Ok(roots) => Outcome::Roots(roots),
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::GrantRoots, reason, true)),
-    };
-    Ok(proto::GrantRootsReply { outcome: Some(outcome) })
-}
-
 /// The contracts advertised by the release and negotiated by each Data RPC.
 #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The release manifest is compiled in, and a bad one must stop the server.")]
 pub(crate) fn data_features() -> &'static [String] {
@@ -1813,50 +1802,28 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     Ok(proto::ResumeReply { database_id, result: Some(result) })
 }
 
-pub(crate) enum WatchRequest {
-    Database(proto::SubscribeRequest),
-    PoolFeed { selection: DecodedPoolWatch, capability_chain: Bytes },
+pub(crate) struct WatchSubscription {
+    pub database_id: Bytes,
+    pub events: Subscription,
 }
 
-impl WatchRequest {
-    pub fn capability_chain(&self) -> &[u8] {
-        match self {
-            Self::Database(request) => &request.capability_chain,
-            Self::PoolFeed { capability_chain, .. } => capability_chain,
-        }
-    }
-}
-
-pub enum WatchSubscription {
-    Database { database_id: Bytes, events: Subscription },
-    PoolFeed(PoolFeedSubscription),
-}
-
-/// Only the two answer variants carry database state, each under its own subscription's release.
 pub(crate) enum WatchFrame {
     Subscribed,
     Unsubscribed,
     Refusal(proto::Refusal),
-    PoolRefusal(proto::refusal::Reason),
     Event(proto::SubscriptionEvent, AnswerRelease),
-    Page(Cleared<proto::PoolWatchPage>, AnswerRelease),
 }
 
 impl WatchSubscription {
     fn replies(self) -> BoxStream<'static, Result<WatchFrame, Status>> {
-        match self {
-            Self::Database { database_id, events } => events.map(move |event| match event {
-                Ok((event, release)) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
-                    Ok(WatchFrame::Event(event, release))
-                }
-                Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
-                Err(reason) => Ok(WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
-            }).boxed(),
-            Self::PoolFeed(events) => events.map(|page| Ok(match page {
-                Ok((page, release)) => WatchFrame::Page(page, release),
-                Err(reason) => WatchFrame::PoolRefusal(reason),
-            })).boxed(),
-        }
+        let Self { database_id, events } = self;
+        events.map(move |event| match event {
+            Ok((event, release)) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
+                Ok(WatchFrame::Event(event, release))
+            }
+            Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
+            Err(reason) => Ok(WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
+        }).boxed()
     }
 }
 
@@ -1873,8 +1840,8 @@ impl WatchRegistration {
     }
 }
 
-/// The refusal a watch-session command whose encoding exceeds [`MAX_WATCH_COMMAND_BYTES`] meets before it is decoded.
-pub fn watch_command_too_large() -> Status { watch_command_past(MAX_WATCH_COMMAND_BYTES) }
+/// The refusal a watch-session command whose encoding exceeds [`WATCH_FRAME_BYTES`] meets before it is decoded.
+pub fn watch_command_too_large() -> Status { watch_command_past(WATCH_FRAME_BYTES) }
 
 fn watch_command_past(limit: usize) -> Status {
     limit_exceeded_status(
@@ -1892,7 +1859,7 @@ pub(crate) fn watch_session<F, Admit>(
 ) -> BoxStream<'static, Result<(u64, WatchFrame), Status>>
 where
     F: Future<Output = Outcome<WatchSubscription>> + Send,
-    Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
+    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
 {
     use futures::{future::AbortHandle, stream::FuturesUnordered};
     use proto::watch_session_request::Command;
@@ -1922,28 +1889,16 @@ where
                     let id = request.subscription_id;
                     let ask = match &request.command {
                         Some(Command::Subscribe(_)) => WatchAsk::Subscribe,
-                        Some(Command::PoolFeed(_)) => WatchAsk::PoolFeed,
                         Some(Command::Unsubscribe(_)) => WatchAsk::Unsubscribe,
                         None => WatchAsk::Nothing,
                     };
-                    let bounds = WatchBounds { command: MAX_WATCH_COMMAND_BYTES, frame: WATCH_FRAME_BYTES };
-                    let request = match (watch_command(ask, id, high, frame_bytes, bounds), request.command) {
+                    let request = match (watch_command(ask, id, high, frame_bytes, WATCH_FRAME_BYTES), request.command) {
                         (WatchVerdict::Opens, Some(Command::Subscribe(request))) => {
                             let own = request.from.as_ref().is_some_and(|cut| cut.database_id == request.database_id);
                             if !subscribes(request.database_id.len(), own, request.resume_cursor.len(), watch_resume_bytes()) {
                                 Err(invalid_request_status("Subscribe requires a starting cut for its database and a bounded cursor"))?;
                             }
-                            Some(WatchRequest::Database(request))
-                        }
-                        (WatchVerdict::Opens, Some(Command::PoolFeed(request))) => {
-                            let selection = request.selection
-                                .filter(|selection| selection.position.is_some())
-                                .ok_or_else(|| invalid_request_status("Pool feed requires a selection with a starting position"))?;
-                            if selection.writer_epoch.is_some() {
-                                Err(invalid_request_status("A watch session binds no writer epoch"))?;
-                            }
-                            let selection = DecodedPoolWatch::try_from(selection)?;
-                            Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
+                            Some(request)
                         }
                         (WatchVerdict::Ends, _) => {
                             if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
@@ -1955,7 +1910,7 @@ where
                     };
                     let reply = if let Some(request) = request {
                         high = id;
-                        if request.capability_chain().len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+                        if request.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
                             Err(limit_exceeded_status(
                                 proto::refusal::LimitKind::CapabilityChainBytes,
                                 Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
@@ -1989,7 +1944,7 @@ where
                     match next {
                         Some(reply) => {
                             let reply = reply?;
-                            if matches!(reply, WatchFrame::Refusal(_) | WatchFrame::PoolRefusal(_)) {
+                            if matches!(reply, WatchFrame::Refusal(_)) {
                                 subscriptions.remove(&id);
                             } else {
                                 events.push(registration.next());

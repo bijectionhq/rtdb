@@ -42,7 +42,6 @@
     "proof::route_step::birth_generation_unchanged": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::capability_name_matches": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::confirmed_or_end_checks_capability": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::grant_roots_capacity": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::trust_root_lookup_admitted": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::classify_confirmed": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::map_lineage_policy": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
@@ -538,23 +537,6 @@
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
           "function": "confirmed_or_end_checks_capability",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_route_grant_roots_capacity_ignores_signer": {
-      "defect": "grant_roots_capacity omits pool signer slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-          "find": "    if has_pool_signer { root_count + 1 } else { root_count }",
-          "replace": "    root_count"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-          "function": "grant_roots_capacity",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1112,9 +1112,15 @@ rust/crates/adapter-server/src/admin/cell_operator.rs	told	shell	runs the read o
 rust/crates/adapter-server/src/admin/database.rs	database_id	shell	maps named_database rejection to the admin RPC status
 rust/crates/adapter-server/src/admin/grant_roots.rs	decoded_ceiling	shell	decodes the scope and maps a rejected ceiling to RPC status
 rust/crates/adapter-server/src/admin/grant_roots.rs	edit	shell	passes the decoded change to the admin port and returns its acknowledgement
+rust/crates/adapter-server/src/admin/grant_roots.rs	for_pool	shell	decodes the pool and renders its signer alongside the shared root definitions
 rust/crates/adapter-server/src/admin/grant_roots.rs	invalid	shell	renders the invalid field as an incorrect request status
+rust/crates/adapter-server/src/admin/grant_roots.rs	pool_name	shell	decodes the pool and renders its signer alongside the shared root definitions
+rust/crates/adapter-server/src/admin/grant_roots.rs	pool_set	shell	decodes the pool and renders its signer alongside the shared root definitions
 rust/crates/adapter-server/src/admin/grant_roots.rs	published	shell	serializes the ordered root entries and maps encoding failures
 rust/crates/adapter-server/src/admin/grant_roots.rs	read	shell	fetches the published set from the read port and encodes it
+rust/crates/adapter-server/src/admin/grant_roots.rs	reason	shell	decodes signed terms, hands the rotation to Control and maps the typed outcome
+rust/crates/adapter-server/src/admin/grant_roots.rs	rotate	shell	decodes signed terms, hands the rotation to Control and maps the typed outcome
+rust/crates/adapter-server/src/admin/grant_roots.rs	rotation	shell	decodes signed terms, hands the rotation to Control and maps the typed outcome
 rust/crates/adapter-server/src/admin/grant_roots.rs	transition	shell	translates the wire edit and decodes its requested fields in order
 rust/crates/adapter-server/src/admin/maintenance.rs	alpn	shell	names the maintenance protocol of the peer listener
 rust/crates/adapter-server/src/admin/maintenance.rs	apply	shell	rechecks the Control registration before the one named effect; reports_flush decides the answer; open callees: transfer (this file)
@@ -1122,6 +1128,7 @@ rust/crates/adapter-server/src/admin/maintenance.rs	dispatch	shell	the node refu
 rust/crates/adapter-server/src/admin/maintenance.rs	serve	shell	admits the registered Control process of a data node and serves its one connection
 rust/crates/adapter-server/src/admin/maintenance.rs	transfer	shell	database_bytes and transfer decide; moves or parks the database
 rust/crates/adapter-server/src/admin/mod.rs	admit	shell	configured_account checks the principal before lifecycle actor lookup, host authorization and the additional erasure check on delete
+rust/crates/adapter-server/src/admin/mod.rs	apply_assignment	shell	binds an assignment capability to the lifecycle and dispatches the typed order under cancellation
 rust/crates/adapter-server/src/admin/mod.rs	call_at	shell	compares the path with the two served paths and hands them to call_named
 rust/crates/adapter-server/src/admin/mod.rs	create_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-server/src/admin/mod.rs	delete_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
@@ -1209,7 +1216,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	fmt	shell	thin cell-heads rou
 rust/crates/adapter-server/src/cell/heads/route.rs	fork_filter_opening	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	fork_filter_pool	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	frame_facts	shell	gives a reference to its own field
-rust/crates/adapter-server/src/cell/heads/route.rs	grant_roots	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	granted	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	heads	shell	passes the call on with its own arguments; open callees: answer (this file)
 rust/crates/adapter-server/src/cell/heads/route.rs	holds	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1631,39 +1637,22 @@ rust/crates/adapter-server/src/cell/row_due.rs	encode_cbor	shell	writes the subj
 rust/crates/adapter-server/src/cell/service.rs	armed_deadlines	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	capability_admits	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	cell_call	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	cell_call_ordinal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	confirm_scopes	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	database_end	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	database_route	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	decode_watch_command	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	directory	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	dispatch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_directory_control	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_directory_core	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_directory_routing	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_lifecycle_control	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_lifecycle_core	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	dispatch_public_and_watch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	feed_position	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	fired_deadlines	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	fork_filter_opening	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	grant_roots	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	heads	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	lifecycle	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	lookup_cell_call	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	next	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	open_watch_subscription	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	parse_rotation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	pool_envelope	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	pool_watch	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
+rust/crates/adapter-server/src/cell/service.rs	peer_directory	shell	shares the directory owner with the authenticated ingress service
 rust/crates/adapter-server/src/cell/service.rs	refusal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	released	shell	passes the call on with its own arguments; open callees: released_reply (adapter-server/src/protocol/release.rs)
 rust/crates/adapter-server/src/cell/service.rs	restore_chain	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	rotate_grant_root	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	rotation_desk_refusal	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	route	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	route_changes	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
-rust/crates/adapter-server/src/cell/service.rs	route_snapshot	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	run	shell	runs the work under the call's cancellation; a cancelled call becomes its status
 rust/crates/adapter-server/src/cell/service.rs	seals_after	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	serving_scope	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
@@ -1675,6 +1664,19 @@ rust/crates/adapter-server/src/cell/service.rs	watch_reply	shell	Cell gRPC servi
 rust/crates/adapter-server/src/cell/service.rs	watch_session	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
 rust/crates/adapter-server/src/cell/service.rs	write_state	shell	write_of decides
 rust/crates/adapter-server/src/cell/service.rs	writer_continuation	shell	Cell gRPC service routing, admission, and transport shell delegating call/dispatch/validation/watch decisions to call_step and service_step
+rust/crates/adapter-server/src/cell/service/peer.rs	database_route	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	dispatch	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-server/src/cell/service/peer.rs	feed_position	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	pool_envelope	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	pool_watch	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	refusal	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-server/src/cell/service/peer.rs	require_read	shell	checks Read on the routed capability before a directory read
+rust/crates/adapter-server/src/cell/service/peer.rs	route	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-server/src/cell/service/peer.rs	route_changes	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	route_snapshot	shell	charges an admitted peer request and delegates the directory read to verbs
+rust/crates/adapter-server/src/cell/service/peer.rs	statement_time	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-server/src/cell/service/peer.rs	stopped	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
+rust/crates/adapter-server/src/cell/service/peer.rs	write_state	shell	maps the private PeerPort directory paths to the read handlers and typed statuses
 rust/crates/adapter-server/src/data/adapter.rs	admit_census_footprint	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_change	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	admit_describe	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
@@ -2034,7 +2036,7 @@ rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim 
 rust/crates/adapter-server/src/ingress.rs	new	shell	starts with an empty channel map
 rust/crates/adapter-server/src/ingress.rs	open_channel	shell	opens the pool transport over the supplied stream and reports the ingress I/O anomaly on failure
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
-rust/crates/adapter-server/src/ingress.rs	refuse_family_exchange	shell	maps family_exchange_path to the refusal
+rust/crates/adapter-server/src/ingress.rs	refuse_private_exchange	shell	rejects family exchanges and peer directory paths before target resolution
 rust/crates/adapter-server/src/ingress.rs	route_database	shell	puts the pool that the router found in place of the database that the request names; an absent database gets the refusal of an ungranted pool
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-server/src/ingress/pool_router.rs	candidates	shell	takes the first ranked members of the router up to the limit
@@ -2452,7 +2454,6 @@ rust/crates/adapter-server/src/verbs.rs	at_bound	shell	thin verb dispatch wrappe
 rust/crates/adapter-server/src/verbs.rs	attach	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	build_submit_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	capabilities	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	capability_chain	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	check_read_page	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	check_read_page_seal	shell	validates provenance with fields, projects window presence and cut position into verbs_step, and checks the requested seal kind before page delivery
 rust/crates/adapter-server/src/verbs.rs	check_sealed_restore_meets	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2472,7 +2473,6 @@ rust/crates/adapter-server/src/verbs.rs	fired_deadlines	shell	thin verb dispatch
 rust/crates/adapter-server/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
 rust/crates/adapter-server/src/verbs.rs	fork_filter_opening	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	grant_roots	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	heads	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	keep	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	list_forks	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -5347,6 +5347,7 @@ rust/crates/cell/src/control.rs	owns	shell	asks is_own about the leader
 rust/crates/cell/src/control.rs	parse_retire_pool_stamp	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	pick_weighted_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	placement_weight	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	pool_grant_roots	shell	reads the pool signer and shared definitions through the grant source for the validated pool
 rust/crates/cell/src/control.rs	prepare_placed_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	push_if_open_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs), raise_stale_work_bound (cell/src/lifecycle/desk/admission.rs)
@@ -5364,7 +5365,7 @@ rust/crates/cell/src/control.rs	reserve_unborn_placed	shell	thin control wrapper
 rust/crates/cell/src/control.rs	resolve_attach_placement	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	retire_pool	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and then carries the terminal revocations; open callees: carry_terminal_revocations (this file)
-rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
+rust/crates/cell/src/control.rs	rotate_grant_root	shell	checks the signed statement and signature bounds through control_step, then notifies the pools of the published version
 rust/crates/cell/src/control.rs	send_act	shell	passes the act to dispatch_to_targets
 rust/crates/cell/src/control.rs	succeed_route	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	targets	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -7292,7 +7293,6 @@ rust/crates/cell/src/peer/control_client.rs	receipt_births_behind	shell	peer cal
 rust/crates/cell/src/peer/control_client.rs	reclaim_expired_receipt_births	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	register_receipt_policy	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	reply_of	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
-rust/crates/cell/src/peer/control_client.rs	rotate_grant_root	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	served	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	succeed_route	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
 rust/crates/cell/src/peer/control_client.rs	told	shell	peer calls to Control and the pairing of answers; control_client_step and heard_step decide what is asked, known and told
@@ -7926,19 +7926,18 @@ rust/crates/client/src/database/evidenced.rs	erase_progress	shell	maps each outc
 rust/crates/client/src/database/evidenced.rs	floor_inventory	shell	reads the floors and gives them once the verifier has judged them
 rust/crates/client/src/database/evidenced.rs	head	shell	evidenced_w40_step::is_single decides; reads the head of the database
 rust/crates/client/src/database/evidenced.rs	hears_seals	shell	asks for the capability only where the client has anchors
-rust/crates/client/src/database/evidenced.rs	judged	shell	judges an answer under the key that is held, and once more under the key of now
-rust/crates/client/src/database/evidenced.rs	key_of	shell	reads the signer of a pool and keeps its key
 rust/crates/client/src/database/evidenced.rs	lineage	shell	gathers the birth and the restores for the verifier
-rust/crates/client/src/database/evidenced.rs	pool_key	shell	reads the route of the database and asks for the key of its pool
 rust/crates/client/src/database/evidenced.rs	restore_page	shell	reads one page of the restore chain
 rust/crates/client/src/database/evidenced.rs	restores_before	shell	evidenced_w40_step::walked decides; reads one page after another
 rust/crates/client/src/database/evidenced.rs	told	shell	maps each end of a page of restores
+rust/crates/client/src/database/evidenced.rs	verifier	shell	uses the configured trust anchors for each evidence judgment
 rust/crates/client/src/database/evidenced.rs	verify_raise	shell	hands a raised floor to the verifier where a seal is owed, and marks an error as one after the raise
 rust/crates/client/src/database/evidenced.rs	verify_retained	shell	hands a retained floor to the verifier where a seal is owed
 rust/crates/client/src/evidence.rs	commitment	shell	passes each recorded outcome to the check of its own name
 rust/crates/client/src/evidence.rs	decision	shell	makes the receipt of a verified commitment
 rust/crates/client/src/evidence.rs	fmt	shell	formats the names and the keys of the anchors
 rust/crates/client/src/evidence.rs	from_bytes	shell	reads the fields in order; evidence_w40_step::has_fields decides the frame
+rust/crates/client/src/evidence.rs	from_operator	shell	reads the signer from the supplied operator answer and binds it to the requested cell and pool
 rust/crates/client/src/evidence.rs	from_pem	shell	Passes the two PEM bundles to CellAuthority and the connection bundle to TrustAnchors before constructing the cell trust set.
 rust/crates/client/src/evidence.rs	page	shell	verifies the record and the signature that is there; evidence_w40_step::shows_committed decides
 rust/crates/client/src/evidence.rs	record_of	shell	names the record of a page, one for one
@@ -20382,7 +20381,9 @@ rust/crates/host/src/config/yaml.rs	take	shell	removes one named value
 rust/crates/host/src/config/yaml.rs	take_nullable	shell	filters an explicit null after removing a field
 rust/crates/host/src/control.rs	current	shell	passes the call to grant_root_set; open callees: grant_root_set (cell/src/control.rs)
 rust/crates/host/src/control.rs	edit	shell	passes the version and the transition to edit_grant_root
+rust/crates/host/src/control.rs	for_pool	shell	delegates operator grant root requests to Control
 rust/crates/host/src/control.rs	presence	shell	names each state of the member record
+rust/crates/host/src/control.rs	rotate	shell	delegates operator grant root requests to Control
 rust/crates/host/src/control.rs	telemetry	shell	opens the registry and the exporter with each door when exports finds a module
 rust/crates/host/src/database_runtime.rs	frame_facts	shell	projects the frame facts of the aligned interpreters
 rust/crates/host/src/database_runtime.rs	head_codec	shell	projects the head extension of the aligned interpreters
@@ -33662,10 +33663,8 @@ rust/crates/trust/src/rotation.rs	authorized_by	shell	attaches detached COSE sig
 rust/crates/trust/src/rotation.rs	decode_cbor	shell	decodes RotationStatement from CBOR Reader and checks verified link_step::rotation_statement_valid
 rust/crates/trust/src/rotation.rs	decode_cell_name	shell	parses CBOR string as CellName
 rust/crates/trust/src/rotation.rs	decode_root_id	shell	parses CBOR string as RootId
-rust/crates/trust/src/rotation.rs	deserialize	shell	decodes URL-safe base64 CBOR RootCeiling and checks finished
 rust/crates/trust/src/rotation.rs	encode_cbor	shell	encodes RotationStatement fields to CBOR Writer
 rust/crates/trust/src/rotation.rs	has_bounded_signatures	shell	delegates signature count and size cap check to verified link_step::root_signed_new_valid
-rust/crates/trust/src/rotation.rs	serialize	shell	encodes RootCeiling CBOR as URL-safe base64 for serde
 rust/crates/trust/src/rotation.rs	statement	shell	checks verified link_step::rotation_statement_valid and CBOR size bound
 rust/crates/trust/src/trust_roots.rs	admit	shell	verifies chain under proof_sample, computes birth_gated and verified root_watch::left proof window
 rust/crates/trust/src/trust_roots.rs	admits_floor_request	shell	reads the act, the coverage, the reader scope and the rights of the capability; raises_floor decides

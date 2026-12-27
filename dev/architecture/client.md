@@ -394,8 +394,9 @@ Both come from the installation, and never from a reply.
 | A `PoolKey` for each key that a pool had | What a pool states of its own work: purges, floors, raises and ends. No CA certifies the signer of a pool. |
 | The key of Control | The takeover of a lost cell. |
 
-`HostedDatabase::pool_key` asks the cell for the key of now, and only the connection vouches for it.
-Keep it apart from the evidence: a pool changes its key, and nobody tells an old one.
+Provision each current signer with `PoolKey::from_operator` from the authenticated `Operator.GrantRoots` answer for that pool.
+Keep earlier keys in the evidence anchors when the pool changes its signer.
+The client verifies against those anchors without consulting the routing directory.
 
 With the anchors, each of these calls verifies its answer before it returns:
 

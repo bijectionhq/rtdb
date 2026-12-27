@@ -67,7 +67,7 @@
         "rust/crates/adapter-server/src/ingress.rs"
       ],
       "require": {
-        "FX1 a client of the ingress asks for no family exchange": "refuse_family_exchange\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\?;\\s*route_database\\([\\s\\S]*?fn refuse_family_exchange\\(path: &str\\)[^{]*\\{\\s*if family_exchange_path\\(path\\) \\{\\s*return Err\\("
+        "FX1 a client of the ingress asks for no family exchange": "refuse_private_exchange\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\?;\\s*route_database\\([\\s\\S]*?fn refuse_private_exchange\\(path: &str\\)[^{]*\\{\\s*if family_exchange_path\\(path\\) \\{\\s*return Err\\("
       }
     },
     {

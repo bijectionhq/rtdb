@@ -1630,7 +1630,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     use rtdb_adapter_server::admin::AdminRoutes;
 
     let (lifecycle, pool) = pool_desk::lifecycle();
-    let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
+    let admin_routes = AdminRoutes { assignments: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
     let auth = rtdb_auth::AuthConfig::UserList {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
@@ -1699,7 +1699,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
 }
 
 #[tokio::test]
-async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
+async fn an_account_without_an_assignment_cannot_order_a_tenant_birth() {
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
     let (lifecycle, pool) = pool_desk::lifecycle();
@@ -1711,7 +1711,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         Grpc {
-            cell: Some(CellRoutes { lifecycle: Some(lifecycle), ..CellRoutes::default() }),
+            admin: Some(rtdb_adapter_server::admin::AdminRoutes { assignments: Some(lifecycle), ..Default::default() }),
             auth: Some(auth),
             ..Grpc::default()
         },
@@ -1722,8 +1722,10 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
         database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
     };
     for credentials in [Some("reader:secret"), None] {
-        let mut client = Cell::connect(&running.server, credentials).await;
-        let refusal = client.client.create(client.request(create.clone())).await.unwrap_err();
+        let caller = Cell::connect(&running.server, credentials).await;
+        let mut client = rtdb_adapter_api::AdminClient::new(running.server.channel().await);
+        let request = proto::AssignmentRequest { order: Some(proto::assignment_request::Order::Create(create.clone())) };
+        let refusal = client.apply_assignment(caller.request(request)).await.unwrap_err();
         assert_eq!(refusal.code(), Code::Unauthenticated);
     }
     assert!(pool.acts.lock().unwrap().is_empty());
@@ -1752,18 +1754,18 @@ async fn database_administration_without_a_grant_is_unimplemented_and_is_not_ser
 }
 
 #[tokio::test]
-async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_served() {
+async fn an_assignment_is_unimplemented_where_no_lifecycle_route_is_served() {
     let running = Running::start_with_grpc(
         Some("secret"),
         FlightTransport::default(),
         FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes::default()), ..Grpc::default() },
+        Grpc { admin: Some(Default::default()), ..Grpc::default() },
         &["tenant"],
     )
     .await;
-    let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default() };
-    let refused = client.client.create(client.request(create)).await.unwrap_err();
+    let caller = Cell::connect(&running.server, Some("rtdb:secret")).await;
+    let mut admin = rtdb_adapter_api::AdminClient::new(running.server.channel().await);
+    let refused = admin.apply_assignment(caller.request(proto::AssignmentRequest::default())).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
     running.stop().await;
@@ -1780,251 +1782,17 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let request = client.request(proto::GrantRootsRequest { pool: "p".into() });
-    let refused = client.client.grant_roots(request).await.unwrap_err();
+    let request = client.request(proto::HeadsRequest::default());
+    let refused = client.client.heads(request).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
-    assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
+    assert!(decode_status_refusal(&refused).is_some());
     let mut anonymous = Cell::connect(&running.server, None).await;
-    let request = anonymous.request(proto::GrantRootsRequest { pool: "p".into() });
-    let refused = anonymous.client.grant_roots(request).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented, "the root set reads no credential: an anonymous call reaches the route");
+    assert_eq!(anonymous.client.heads(proto::HeadsRequest::default()).await.unwrap_err().code(), Code::Unauthenticated);
+    let mut operator = rtdb_adapter_api::OperatorClient::new(running.server.channel().await);
+    use rtdb_adapter_api::operator::v1::{GrantRootsRequest, RotateGrantRootRequest};
+    assert_eq!(operator.grant_roots(GrantRootsRequest { pool: "pool".into() }).await.unwrap_err().code(), Code::Unimplemented);
+    assert_eq!(operator.rotate_grant_root(RotateGrantRootRequest::default()).await.unwrap_err().code(), Code::Unimplemented);
     running.stop().await;
-}
-
-#[tokio::test]
-async fn grant_roots_answers_without_credentials_and_serves_only_verification_material() {
-    use rtdb_cell_records::grant_roots::{GrantRoots, GrantSource};
-    use rtdb_store::register::{Cell as CellId, Pool, RegisterStore};
-    use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, AssignmentRoot},
-        capability::{PoolSigner, RootCeiling, RootRegisterRead, RootRule},
-        trust_roots::TrustRootFreshness,
-    };
-
-    let store = RegisterStore::in_memory();
-    let cell = CellId::new("cell");
-    let pool = Pool::new("pool");
-    let seed = [9u8; 32];
-    let assignment = AssignmentRoot::new(PoolSigner::new(1, &seed).slot().key().clone());
-    let grants = GrantRoots::new(store.space().clone(), cell.clone());
-    grants.install_test_epoch().await.unwrap();
-    grants.genesis(&assignment).await.unwrap();
-    let effects = rtdb_effects::system::effects();
-    let source = GrantSource::new(rtdb_store::register::RegisterStore::new(store.space().clone()), cell, pool);
-    let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
-    freshness.install(source.current().await.unwrap(), rtdb_effects::HeldSince::now(effects.monotonic()));
-    let heads = unread_heads(Some(PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), freshness)));
-    let running = Running::start_with_grpc(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes { heads: Some(heads), ..CellRoutes::default() }), ..Grpc::default() }, &[],
-    ).await;
-    let mut client = Cell::connect(&running.server, None).await;
-    let reply = client.client.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.unwrap().into_inner();
-    let Some(proto::grant_roots_reply::Outcome::Roots(set)) = reply.outcome else { panic!("expected the public root set") };
-    assert_eq!(set.version, 1);
-    let [root] = set.roots.as_slice() else { panic!("{set:?}") };
-    assert_eq!((root.root_id.as_str(), root.version), (ASSIGNMENT_ROOT, 1));
-    assert_eq!(serde_json::from_slice::<RootRule>(&root.rule).unwrap(), RootRule::Single { key: assignment.key().clone() });
-    assert_eq!(serde_json::from_slice::<RootCeiling>(&root.maximum_scope).unwrap(), AssignmentRoot::ceiling());
-    assert!(!set.encode_to_vec().windows(seed.len()).any(|window| window == seed));
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every_pool_once() {
-    use std::time::{Duration, SystemTime};
-    use rtdb_auth::{AuthConfig, Authenticator, Secret};
-    use rtdb_budget::memory::MemoryBudget;
-    use rtdb_cell::{control::{ControlHandler, ControlPlane}, peer::{self, Dialer, control_client::ControlLifecycleClient}};
-    use rtdb_cell_records::{grant_roots::GrantSource, records::{ControlRecords, MemberRecord, MemberRole}};
-    use rtdb_crypto::signed::Signed;
-    use rtdb_effects::system;
-    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
-    use rtdb_grpc::admission::AdmissionLayer;
-    use rtdb_store::register::{Cell as CellId, NodeId, Pool, RegisterStore};
-    use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{Chain, Coverage, Leaf, PoolSigner, RootRef, RootRule, RootTransition, RootVersions, SignerCustody, ThresholdRule},
-        rights::{Right, RightSet},
-        rotation::Rotation,
-        trust_roots::follower::TrustRootFollower,
-    };
-    use rtdb_value::{timestamp::Timestamp};
-    use rtdb_domain::{names::{NodeId as CertifiedNodeId, RootId}};
-    use tokio_util::sync::CancellationToken;
-
-    let effects = system::effects();
-    let wall = effects.wall();
-    let authority = LocalAuthority::serving(
-        Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(), ClientDomain::new("cell.test").unwrap(),
-    ).unwrap();
-    let cell = CellId::new("cell");
-    let own = PoolAddress::new("cell", "pool-a").unwrap();
-    let control_scope = PoolAddress::control("cell").unwrap();
-    let subject = |scope| NodeSubject::member(CertifiedNodeId::new(uuid::Uuid::new_v4()).unwrap(), scope);
-    let node = NodeIdentity::obtain(&authority.caller(subject(own.clone())), authority.trust(), SystemTime::now()).await.unwrap();
-    let control = NodeIdentity::obtain(&authority.caller(subject(control_scope.clone())), authority.trust(), SystemTime::now()).await.unwrap();
-    use rtdb_net::Network;
-    let network = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
-    let control_listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
-    let store = RegisterStore::in_memory();
-    let records = ControlRecords::on(store.clone());
-    let control_dialer = Dialer::new(network.clone(), control.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
-
-    let write_member = |identity: &NodeIdentity, role| MemberRecord {
-        node: NodeId::new(identity.node().to_string()),
-        instance: uuid::Uuid::new_v4(),
-        revision: None,
-        zone: "zone-a".into(),
-        role,
-        expires_at_millis: wall.now().as_millis() + 60_000,
-        utilization: 0.0,
-        writer_append_capacity: None,
-        placement_load: None,
-        evidence: None,
-    };
-    use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
-    let control_member = MembershipAgent::new(
-        effects.entropy().as_ref(),
-        Arc::clone(effects.monotonic()), Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
-        "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
-        rtdb_identity::PoolRole::Control,
-        MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
-        records.clone(), Arc::new(StatelessDrain),
-    ).unwrap();
-    assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
-    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), &effects, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
-    let node_member = write_member(&node, MemberRole::Node {
-        writer_key: node.key_digest(), addr: "[::1]:1".into(), client: None, serves_cache: false,
-        cache: None, schemas: Default::default(), draining: false,
-    });
-    let source_pool = Pool::new(own.pool());
-    let key = records.member_key(&source_pool, &node_member.node).unwrap();
-    records.members().create(&key, &node_member).await.unwrap();
-
-    let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
-    let root_id = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
-    let ceiling = AssignmentRoot::ceiling();
-    rtdb_cell_records::grant_roots::GrantRoots::new(store.space().clone(), cell.clone()).install_test_epoch().await.unwrap();
-    plane.edit_grant_root(1, RootTransition::Register {
-        id: root_id.clone(), ceiling: ceiling.clone(),
-        rule: RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap()),
-    }).await.unwrap();
-    let cancellation = CancellationToken::new();
-    let appender = tokio::spawn(appender.run(cancellation.clone()));
-    let peer = tokio::spawn(peer::serve(
-        control_listener, Arc::default(), effects.monotonic().clone(), control, Arc::clone(wall),
-        Arc::new(ControlHandler { plane: Arc::clone(&plane) }), cancellation.clone(),
-    ));
-
-    let local = Running::start(None, FlightTransport::default()).await;
-    let auth = Authenticator::open(
-        AuthConfig::SingleRootUser { password: Secret::new("secret") },
-        MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic(), None,
-    ).await.unwrap();
-    struct NoPoolSigner;
-
-    impl SignerCustody for NoPoolSigner {
-        async fn stage(&self, _: u64) -> rtdb_value::error::Result<PoolSigner> { panic!("no pool signer") }
-        async fn open(&self, _: u64) -> rtdb_value::error::Result<PoolSigner> { panic!("no pool signer") }
-    }
-
-    let mut serving_pools = Vec::new();
-    for pool in [source_pool, Pool::new("pool-b")] {
-        let source = GrantSource::new(rtdb_store::register::RegisterStore::new(store.space().clone()), cell.clone(), pool.clone());
-        let follower = TrustRootFollower::new(Arc::clone(effects.monotonic()), source, NoPoolSigner);
-        let observation = follower.freshness();
-        let task = tokio::spawn(follower.follow(cancellation.clone()));
-        observation.for_version(RootVersions { cell: 1, signer: 0 }).await.unwrap();
-        serving_pools.push((pool, observation, task));
-    }
-    let heads = unread_heads(Some(PoolWatch::new(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1))));
-    let node_dialer = Dialer::new(network.clone(), node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
-    let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
-    let (server, driver, listener) = super::support::bind_flight(
-        FlightTransport::default(),
-        FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), wall.clone(), Some(node.client_listener_config().unwrap()),
-    ).await.unwrap();
-    let admission = AdmissionLayer::new(
-        auth, None, local.node.memory(), Arc::clone(effects.monotonic()), Arc::clone(wall), local.node.cancellation().child_token(), 8,
-    );
-    let service = rtdb_adapter_server::cell::service::CellService::new(
-        CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(effects.monotonic()), Arc::clone(wall),
-    );
-    let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(effects.monotonic()));
-    router.register_admitted(admission.admit(service));
-    let serving = tokio::spawn(super::support::run_flight(server.clone(), driver, listener, router));
-
-    let mut trusted = rustls::RootCertStore::empty();
-    trusted.add(authority.root().clone()).unwrap();
-    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted).with_no_client_auth();
-    tls.alpn_protocols = vec![b"h2".to_vec()];
-    let tcp = rtdb_net::TcpNetwork::new(effects.monotonic().clone()).dial(server.address(), Duration::from_secs(2)).await.unwrap();
-    let stream = tcp.secure_client("pool-a.cell.test".try_into().unwrap(), Arc::new(tls), Duration::from_secs(2)).await.unwrap();
-    let channel = rtdb_grpc::client::channel(Channel::from_static("http://pool-a.cell.test"), stream).await.unwrap();
-    let mut client = CellClient::new(channel);
-    let response = client.grant_roots(proto::GrantRootsRequest { pool: own.pool().into() }).await.unwrap().into_inner();
-    let Some(proto::grant_roots_reply::Outcome::Roots(before)) = response.outcome else { panic!("no public root set over TLS") };
-    assert_eq!(before.version, 1);
-
-    let next_rule = next.slot().rule();
-    let rotation = Rotation {
-        root_id: root_id.clone(), from_version: 1, ceiling: ceiling.clone(), rule: next_rule.clone(), signatures: vec![],
-    };
-    let signed = |rotation: &Rotation, signers: &[&PoolSigner]| proto::RotateGrantRootRequest {
-        root_id: rotation.root_id.as_str().into(),
-        from_version: rotation.from_version,
-        maximum_scope: serde_json::to_vec(&rotation.ceiling).unwrap().into(),
-        next_rule: serde_json::to_vec(&rotation.rule).unwrap().into(),
-        signatures: signers.iter().map(|signer| {
-            Signed::sign(&rotation.statement(&own.cell).unwrap(), *signer).unwrap().into_detached().unwrap().into()
-        }).collect(),
-    };
-    use proto::{refusal::Reason, rotate_grant_root_reply::Outcome};
-    let insufficient = client.rotate_grant_root(signed(&rotation, &[&a])).await.unwrap().into_inner();
-    assert!(matches!(insufficient.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::GrantRootRotationNotAuthorized(_)))));
-    assert_eq!(plane.grant_root_set().await.unwrap().version(), 1);
-    let request = signed(&rotation, &[&a, &b]);
-    let mut second_client = client.clone();
-    let (applied, retry) = tokio::join!(
-        client.rotate_grant_root(request.clone()), second_client.rotate_grant_root(request.clone()),
-    );
-    let after_commit = client.rotate_grant_root(request).await;
-    for reply in [applied, retry, after_commit] {
-        assert_eq!(reply.unwrap().into_inner().outcome, Some(Outcome::Rotated(proto::GrantRootRotated { set_version: 2, root_version: 2 })));
-    }
-    drop(second_client);
-    let stale = Rotation { rule: a.slot().rule(), ..rotation };
-    let stale = client.rotate_grant_root(signed(&stale, &[&a, &b])).await.unwrap().into_inner();
-    assert!(matches!(stale.outcome, Some(Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(Reason::Conflict(detail)) if detail.standing == Some(proto::refusal::conflict::Standing::Version(2)))));
-    assert_eq!(plane.grant_root_set().await.unwrap().version(), 2);
-
-    let leaf = Leaf {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: own.cell, root: RootRef::Operator(root_id.clone()), root_version: 2, parent_digest: [0; 32],
-        subject_key: [4; 32], coverage: Coverage::Cell, rights: RightSet::only(Right::Read),
-        expires_at: Timestamp(60_000_000), access: Some(Access::READ),
-    };
-    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 2, Signed::sign(&leaf, &next).unwrap()).unwrap();
-    for (pool, observation, _) in &serving_pools {
-        observation.for_version(RootVersions { cell: 2, signer: 0 }).await.unwrap();
-        let roots = observation.observed().unwrap();
-        assert_eq!(roots.pool().as_str(), pool.as_str());
-        assert_eq!(roots.roots().root(&root_id).unwrap().rule(), &next_rule);
-        assert_eq!(chain.verify(&roots, leaf.subject_key, Timestamp(1)).unwrap(), leaf);
-    }
-
-    drop(client);
-    server.shutdown();
-    serving.await.unwrap().unwrap();
-    local.stop().await;
-    cancellation.cancel();
-    peer.await.unwrap().unwrap();
-    appender.await.unwrap();
-    for (_, _, task) in serving_pools { task.await.unwrap(); }
 }
 
 mod writer_scope {

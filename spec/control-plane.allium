@@ -1367,7 +1367,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A refusal before routing a call has NotApplied.
 -- Losing a routed exchange preserves the transport status and carries NotApplied for a read or MayHaveApplied for a mutation.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
--- Cell.Suspend and Cell.SealTerminal enter through ordinary call admission before lifecycle dispatch.
+-- Admin.SuspendDatabase and the terminal seal order of Admin.ApplyAssignment enter through ordinary call admission before lifecycle dispatch.
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- WriterContinuation answers from one head observation whether the serving writer continues the epoch that the caller knew, in the incarnation that the named restore opened: current, continued, or broken because the epoch was retired or because another restore opened the live incarnation.
 -- Hosted and embedded callers apply the same history rule, including when a restore changes the opening without advancing the epoch.
@@ -1392,8 +1392,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.
--- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
--- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
+-- WatchSession requires a keyed client certificate on a direct connection and binds no writer epoch.
+-- It accepts only database subscriptions and unsubscribe commands.
+-- The router polls the pool feed with PeerPort.PoolWatch.
 -- A parked head and an ended change carry the chain digest at their cut, the digest of the root reference and the proof that the head register holds.
 -- The proof is empty for a log that holds no record. Otherwise it is the checkpoint, which names that root digest, position and chain.
 -- The server answers both from the head and reads no root object. A client verifies them offline from these fields and the evidence.
@@ -1405,12 +1406,14 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The service names control, ingress and keepers cannot be destinations.
 -- A head without an End is never told as ended.
 -- An event told as continued, dropped, split or lost carries no detail.
--- PoolWatch and the WatchSession pool-feed subscription carry raw deadline discovery and require unrestricted row visibility in addition to the feed grant.
+-- PeerPort.PoolWatch carries raw deadline discovery and requires unrestricted row visibility in addition to the feed grant.
 -- A restricted pool-feed request receives Unsupported(row-visibility) with NotApplied before reading the feed or issuing a resume position.
 -- The per-database WatchSession subscription carries head changes and no row-due events.
--- GrantRoots is public.
--- Any capability of the cell admits PoolEnvelope.
--- The capability's Read right admits the other directory reads except RestoreChain, and admits WatchSession.
+-- Operator.GrantRoots and Operator.RotateGrantRoot require operator admission on Control.
+-- The ingress rejects PoolWatch, FeedPosition, Route, RouteChanges, RouteSnapshot and PoolEnvelope on the client listener.
+-- Only the authenticated ingress connection can carry those PeerPort calls to a pool.
+-- Within that connection any capability of the cell admits PoolEnvelope.
+-- The capability's Read right admits the other directory reads and WatchSession.
 -- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
 -- Only the receiving node's authenticated peer handler may issue a host read authority for a lifecycle request.
 -- It binds one terminal seal from Control or a live member of the same pool.
@@ -1460,10 +1463,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The End is read from the head, or from the record of a drop, a loss or a disposal, so a birth record that a waiting disposal keeps never makes an ended database retryable.
 -- An operator's drop also ends a database whose birth claimed the name and stopped before it bound it.
 -- An operator's act by name and a pool's read by name answer by that rule. A caller whom the birth or the capability does not admit gets the answer of an unknown name.
--- A data read or a write that finds no database answers Gone without a cause, also for an id that never existed. That is no proof of an end, and the refusal's documentation sends the caller to Cell/Route.
--- Cell/Route tells the end to a member of the birth's audience, at any node of the cell and at any later time. After disposal its grant has to cover the pool of the End and to name the id and the birth key. Only Dropped proves a drop, and Unauthorized proves nothing.
+-- A data read or a write that finds no database answers Gone without a cause, also for an id that never existed. That is no proof of an end, and the refusal's documentation sends the caller to Cell/DatabaseEnd.
+-- PeerPort/Route tells the end to a member of the birth's audience, at any node of the cell and at any later time. After disposal its grant has to cover the pool of the End and to name the id and the birth key. Only Dropped proves a drop, and Unauthorized proves nothing.
 -- A configured account hears of a database that its audience or its grants close to it as of an unknown id: Gone without a cause. The four footprint reads answer it Unauthorized with outside_footprint_audience for both.
--- Cell/DatabaseEnd states the end under the signature of the pool that answers, to the callers that Cell/Route tells and to no configured principal. It names the birth key and a challenge, and an unknown database, one that is closed to the caller and one that the grant does not cover answer alike.
+-- Cell/DatabaseEnd states the end under the signature of the pool that answers, under the same audience checks as PeerPort/Route and to no configured principal. It names the birth key and a challenge, and an unknown database, one that is closed to the caller and one that the grant does not cover answer alike.
 -- The kind that is signed is the kind that the head states, with its version and position. A record that contradicts the head signs nothing and raises an incident, a head that cannot be read asks the caller to try again, and a living database is answered without a signature.
 -- The statement is no permission to delete. Whoever deletes on it also reads the End on the head with credentials of its own, at the version and position that it names.
 -- rtdb head-look is that look. It succeeds only for an End at the named version and position. A living database, an id retired before its birth, an End elsewhere and a head that could not be read each have an answer of their own, and a missing object counts as unreadable.
@@ -1831,7 +1834,7 @@ rule DropAndLossSelectOriginalEvidence {
 }
 
 rule TerminalSealWritesEvidenceBeforeEnd {
-    -- Cell.SealTerminal decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
+    -- The terminal seal order of Admin.ApplyAssignment decodes the target head, cause, capture digest, retry key, and retention before lifecycle dispatch.
     -- Split decoding preserves child order and the explicit source cut used by the recorded decision.
     -- The cut of a split is a version, which its children fork. The parent is parked before it is judged, and it may end past the cut when it decided nothing after it (history.allium DecidedThrough). The End then stands at the parked position.
     -- The cut of a successor seal is a version too, the one of the head that stands.
@@ -2118,7 +2121,7 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- An authorized retry opens the original receipt or authenticated marker before reading fresh standing.
     -- The receipt selects a kept child identity once for the caller's kept name.
     -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
-    -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
+    -- Admin.RestoreDatabase admits the named database, restore target and retry key before lifecycle dispatch.
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and the version of the fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
     -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something, and no hosted restore lifts that freeze or undoes commits under it. The configured operator may restore a standalone database under the suspension that it names.
@@ -2211,7 +2214,7 @@ rule RouteIsTheAuthorityForAPool {
     -- A wake at the departed pool checks the published destination binding and the keeper head before answering Moved without opening a local attachment.
     -- A capability's footprint or census read of a covered database whose audience the caller is in, or of any covered database under a census client root, bound in another pool answers Moved{pool, route_generation} from that binding's route whether the database moved there or was born there, since a chain names no pool; an uncovered one is Unauthorized.
     -- A pool that the ceiling of the caller's chain does not cover is never named by a directory read, a head read, a sealed read, a footprint, a census or a floor. A chain that may read the database hears Unauthorized with outside_pool_ceiling there, so that it can ask for a wider ceiling.
-    -- The route read (`Cell.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
+    -- The route read (`PeerPort.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
     when: RouteGenerationObserved(db, generation)
     requires: generation <= db.route_generation
 
@@ -2220,7 +2223,7 @@ rule RouteIsTheAuthorityForAPool {
 }
 
 rule AttachPublishesAReservedFork {
-    -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- The fork and discard orders of Admin.ApplyAssignment decode the child, exact parent cut and its verified evidence, bounded filter, feed key, and retry key before lifecycle dispatch.
     -- Fork and PrepareFork reopen an existing child birth before checking whether the parent is suspended.
     -- A suspended or suspending parent refuses a fresh fork before staging a new child, while an existing reservation can still be attached under the child's identity.
     -- A Drop of the parent ends none of its forks unless its order says so (cascade_forks). A living fork is read, written, suspended, resumed and dropped as before, and a prepared one is attached or discarded.
@@ -2242,7 +2245,7 @@ rule AttachPublishesAReservedFork {
     -- A retained receipt with another fingerprint conflicts. After collection the original order can still prove its birth from the preparation.
     -- A live birth without its record remains unsettled. Another order cannot adopt the child or treat the conflict as absence.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
-    -- Cell.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
+    -- PeerPort.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
     -- Only a replay whose parent is established may disclose an ended child in ForkReply.ended_child.
     -- A surviving prefix names the child and carries a time exactly when its position is nonzero.
     -- Its successor can be known without a surviving cut. Gone in a refusal concerns the parent alone.
@@ -2276,7 +2279,7 @@ rule AttachPublishesAReservedFork {
     -- If the parent's floor passed that version before the child has a head, the birth is refused as a retired cut.
     -- The child projection checks that each target slot is empty.
     -- The slots, the interests and the child origin precede the single interest checkpoint in the Cold birth.
-    -- Cell.Attach decodes the reserved child, exact timed parent cut, effective child feed key, original fork retry key, optional name and grants before dispatch.
+    -- The attach order of Admin.ApplyAssignment decodes the reserved child, exact timed parent cut, effective child feed key, original fork retry key, optional name and grants before dispatch.
     -- An empty feed key selects the child database id, as it does on Fork.
     -- Control compares the requested cut and feed with the prepared birth before placement or receipt replay, even when the caller skipped reservation discovery.
     -- Both the first claim and a request following a standing claim require the same source and child feed.
@@ -2383,7 +2386,7 @@ rule AttachPublishesAReservedFork {
 }
 
 rule CreateChoosesOnePoolInTheRequestedClass {
-    -- Cell.Create decodes the birth placement and retry key once after service admission.
+    -- The create order of Admin.ApplyAssignment decodes the birth placement and retry key once after service admission.
     -- The first 8 bytes of a Create, Drop, Restore, SealTerminal, Suspend or Resume retry key are its issue time in Unix milliseconds, big-endian. A key whose first 8 bytes are no time after 1970 is refused RetryKeyTime before any record or act.
     -- An expired one is refused KeyExpired with prior use unknown.
     -- Malformed frames fail before dispatch.
@@ -2568,12 +2571,12 @@ rule RouteChangeSettles {
 
 rule RouteFeedResumesWithoutGapOrRepeat {
     -- RouteChanges decodes its pool, cursor, page bound and wait before the route journal reads them.
-    -- `Cell.RouteChanges(pool, after, limit)` answers the selected pool's entries at after + 1, after + 2, ... in order; empty at the tip.
+    -- `PeerPort.RouteChanges(pool, after, limit)` answers the selected pool's entries at after + 1, after + 2, ... in order; empty at the tip.
     -- A follower admits a whole page before advancing, requiring consecutive positions in the asked journal.
     -- Claims have generation one and completed moves a later generation.
     -- The source reports reservation and cancellation, the destination admission, abort and completion.
     -- Pool events name only their journal and carry no database or generation.
-    -- A cursor below the floor (after + 1 < floor) answers RouteCursorExpired{floor}: the reader re-lists with `Cell.RouteSnapshot`; a cursor past the tip is InvalidRequest.
+    -- A cursor below the floor (after + 1 < floor) answers RouteCursorExpired{floor}: the reader re-lists with `PeerPort.RouteSnapshot`; a cursor past the tip is InvalidRequest.
     -- A cursor can resume at any entry inside a page.
     -- An archived page is deleted only when its last entry is below the committed floor.
     when: RouteChangesRead(journal, after, delivered_first, delivered_last)
@@ -2599,7 +2602,7 @@ rule HeldRouteFeedWakesOnAdvanceOrDeadline {
 rule RouteSnapshotThenFeedEqualsTheRegister {
     -- RouteSnapshot decodes its pool and page bound before reading, and admits the continuation in the authorized cell and pool.
     -- R83: the decode bound includes the full register key, repeated cell and pool, and position encoding.
-    -- `Cell.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
+    -- `PeerPort.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
     -- Routes and permanent pool closures carry their own pool-local positions.
     -- A replacement reader requires the stated count, no unread routes, a fresh continuation or completion, and the same P throughout.
     -- The first page alone reports at most one mark: closure through P, otherwise drain through P, otherwise neither. Repeated, conflicting or later-page marks invalidate replacement.
@@ -3609,7 +3612,7 @@ rule PoolFeedLosslessRepairOrReset {
 }
 
 rule FeedSubscriptionReadsAgainOnAdvance {
-    -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
+    -- PeerPort.PoolWatch admits a typed selection and starting position.
     -- Even without a previous observation, the feed requires Logkeeper to authenticate each retained genesis.
     -- A roll carries the prior writer's final packet or the empty initial chain, a fence at the same end and chain, and verified evidence for any handover.
     -- The feed also checks its pool and compares the certified end with any predecessor and seal it already holds.

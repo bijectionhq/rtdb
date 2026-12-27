@@ -135,8 +135,6 @@ pub enum Request {
     Act(crate::lifecycle::desk::LifecycleAct),
     /// The control process's lifecycle desk: one read of this node's pool, which its `LifecycleActs` answers.
     Read(crate::lifecycle::desk::LifecycleRead),
-    /// A data node forwards a root rotation whose own signatures authorize it.
-    RotateGrantRoot(rtdb_trust::rotation::Rotation),
     /// A node requests a route claim for its certified pool.
     ClaimRoute { name: Option<String>, db: Db, vacant: bool },
     /// A node completes a declared loss's route succession in its certified pool.
@@ -284,7 +282,6 @@ pub enum Answer {
     KeepersTook { age_millis: u64 },
     Done,
     Acted(rtdb_cell_records::records::LifecycleOutcome),
-    GrantRootRotated(u64),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Refused(Anomaly),
     RoutesAppended(rtdb_cell_records::records::JournalReply),
@@ -338,7 +335,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::OpenServedClaims | Request::KeepServedClaim { .. } => Asks::KeepClaims,
         Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer.key == *last_writer },
         Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
-        Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
+        Request::DisposeRegisters { .. }
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateDatabase { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
         | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
@@ -1000,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn cell_grant_roots_wake_every_data_pool_and_rotate_from_any() {
+    fn only_control_wakes_every_data_pool_after_rotation() {
         let rotated = Request::RootsRotated { version: 2 };
         for pool in ["pool-a", "pool-b"] {
             let node = PoolAddress::new("cell-a", pool).unwrap();
@@ -1009,24 +1006,6 @@ mod tests {
         }
         let control = certified(CONTROL_POOL).scope;
         assert!(!admits(&control, &certified(CONTROL_POOL), &rotated));
-
-        let rotation = Request::RotateGrantRoot(rtdb_trust::rotation::Rotation {
-            root_id: rtdb_domain::names::RootId::try_from("assignment".to_owned()).unwrap(),
-            from_version: 1,
-            ceiling: rtdb_trust::capability::RootCeiling {
-                pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-                coverage: rtdb_trust::capability::Coverage::Cell,
-                rights: rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
-            },
-            rule: rtdb_trust::capability::PoolSigner::new(1, &[1; 32]).slot().rule(),
-            signatures: Vec::new(),
-        });
-        assert!(!admits(&control, &certified(CONTROL_POOL), &rotation));
-        for peer in ["pool-a", "pool-b"] {
-            assert!(admits(&control, &certified(peer), &rotation), "{peer}");
-        }
-        assert!(!admits(&control, &certified(KEEPERS_POOL), &rotation));
-        assert!(!admits(&PoolAddress::new("cell-a", "pool-a").unwrap(), &certified(CONTROL_POOL), &rotation));
     }
 
 

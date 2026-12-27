@@ -88,17 +88,6 @@ pub fn confirmed_or_end_checks_capability(
     has_capability && elsewhere && same_cell
 }
 
-/// Exact output vector capacity for `grant_roots` (`root_count + 1` when a pool signer is present).
-#[cfg_attr(verus_keep_ghost, verus_spec(cap =>
-    requires
-        root_count < usize::MAX,
-    ensures
-        cap as int == if has_pool_signer { root_count as int + 1 } else { root_count as int },
-))]
-pub fn grant_roots_capacity(root_count: usize, has_pool_signer: bool) -> usize {
-    if has_pool_signer { root_count + 1 } else { root_count }
-}
-
 /// Whether a trust-root lookup targets this node's cell and has an attached pool watch.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures

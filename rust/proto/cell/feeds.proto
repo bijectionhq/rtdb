@@ -453,7 +453,6 @@ message WatchSessionRequest {
   oneof command {
     SubscribeRequest subscribe = 2;
     rtdb.data.v1.Empty unsubscribe = 3;
-    PoolFeedRequest pool_feed = 4;
   }
 }
 
@@ -464,14 +463,7 @@ message WatchSessionReply {
     rtdb.data.v1.Empty unsubscribed = 3;
     SubscriptionEvent event = 4;
     rtdb.data.v1.Refusal refusal = 5;
-    PoolWatchReply pool_feed = 6;
   }
-}
-
-message PoolFeedRequest {
-  // The selection includes its starting position and any held database cursors.
-  PoolWatchRequest selection = 1;
-  bytes capability_chain = 2;
 }
 
 message SubscribeRequest {

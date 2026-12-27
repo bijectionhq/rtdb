@@ -20,10 +20,10 @@ pub(crate) fn split_access_requires_children(children: usize) {
     assert(children > 0 ==> access == Some(AccessVerb::Split));
 }
 
-/// A capability that may not read learns only the limits of its pool.
-pub(crate) fn a_capability_without_read_gets_only_the_envelope(call: CellCall) {
+/// Directory access requires Read.
+pub(crate) fn a_capability_without_read_gets_no_directory_access(call: CellCall) {
     let out = to_capability(call, false);
-    assert(out is Served ==> call is PoolEnvelope);
+    assert(!(out is Served));
 }
 
 /// The chain of restores opens to a capability with Read, as the heads and the seals do, and to no other.
@@ -35,10 +35,10 @@ pub(crate) fn a_restore_chain_opens_with_read_alone(reads: bool) {
     assert(chain == seals && chain == heads);
 }
 
-/// Every other call asks for a credential.
-pub(crate) fn only_the_root_set_and_its_rotation_are_public(call: CellCall) {
+/// Only a watch requires a watch connection.
+pub(crate) fn only_watch_needs_a_watch_connection(call: CellCall) {
     let out = carriage(call);
-    assert(out is Public ==> call is GrantRoots || call is RotateGrantRoot);
+    assert(out is Watch <==> call is WatchSession);
 }
 
 /// The check of the directory never serves a lifecycle order, which its own route judges.

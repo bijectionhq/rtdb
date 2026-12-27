@@ -1,4 +1,4 @@
-//! Pure Verus-verified dispatch, request validation, rotation, and watch-session decisions
+//! Pure Verus-verified request validation and watch-session decisions
 //! for `adapter-server/src/cell/service.rs`.
 //!
 //! `verification/verus/w12_ta_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
@@ -12,28 +12,6 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WATCH_REPLY_RESERVE_OVERHEAD: usize = 512;
 
-/// Dispatch group partitioning the 32 `CellCall` RPCs into bounded routing tables.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CellDispatchGroup {
-    PublicAndWatch,
-    DirectoryCore,
-    DirectoryControl,
-    DirectoryRouting,
-    LifecycleCore,
-    LifecycleControl,
-}
-
-/// Outcome class for a `RotateGrantRoot` cancellation race.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RotationCancelOutcome {
-    LostAfterHandoff,
-    CancelledBeforeHandoff,
-}
-
 /// Whether a `WatchFrame` carries a release gate that must be spent before returning.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -41,55 +19,6 @@ pub enum RotationCancelOutcome {
 pub enum WatchFrameDelivery {
     Immediate,
     Released,
-}
-
-/// Maps a dense `CellCall` ordinal (`0..32`) to its bounded dispatch group.
-#[cfg_attr(verus_keep_ghost, verus_spec(group =>
-    ensures
-        group is PublicAndWatch <==> ordinal <= 2u8,
-        group is DirectoryCore <==> (ordinal >= 3u8 && ordinal <= 8u8),
-        group is DirectoryControl <==> (ordinal >= 9u8 && ordinal <= 13u8),
-        group is DirectoryRouting <==> (ordinal >= 14u8 && ordinal <= 18u8),
-        group is LifecycleCore <==> (ordinal >= 19u8 && ordinal <= 25u8),
-        group is LifecycleControl <==> ordinal >= 26u8,
-))]
-pub fn call_dispatch_group(ordinal: u8) -> CellDispatchGroup {
-    if ordinal <= 2 {
-        CellDispatchGroup::PublicAndWatch
-    } else if ordinal <= 8 {
-        CellDispatchGroup::DirectoryCore
-    } else if ordinal <= 13 {
-        CellDispatchGroup::DirectoryControl
-    } else if ordinal <= 18 {
-        CellDispatchGroup::DirectoryRouting
-    } else if ordinal <= 25 {
-        CellDispatchGroup::LifecycleCore
-    } else {
-        CellDispatchGroup::LifecycleControl
-    }
-}
-
-/// Whether `RotateGrantRootRequest.from_version` is strictly positive.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (from_version > 0u64),
-))]
-pub fn rotation_from_version_valid(from_version: u64) -> bool {
-    from_version > 0
-}
-
-/// Classifies cancellation of `rotate_grant_root` based on whether the call already handed off to the control desk.
-#[cfg_attr(verus_keep_ghost, verus_spec(outcome =>
-    ensures
-        outcome is LostAfterHandoff <==> handed_off,
-        outcome is CancelledBeforeHandoff <==> !handed_off,
-))]
-pub fn rotation_cancel_outcome(handed_off: bool) -> RotationCancelOutcome {
-    if handed_off {
-        RotationCancelOutcome::LostAfterHandoff
-    } else {
-        RotationCancelOutcome::CancelledBeforeHandoff
-    }
 }
 
 /// Whether a watch-session command error indicates the command exceeded the size limit (`OutOfRange`).
@@ -122,7 +51,7 @@ pub fn watch_reply_reserve_bytes(encoded_len: usize) -> usize {
     encoded_len.saturating_add(WATCH_REPLY_RESERVE_OVERHEAD)
 }
 
-/// Whether a `WatchFrame` needs a read-release spend (`Event` or `Page`) or replies immediately.
+/// Whether a `WatchFrame` needs a read-release spend (`Event`) or replies immediately.
 #[cfg_attr(verus_keep_ghost, verus_spec(delivery =>
     ensures
         delivery is Released <==> has_release,
@@ -152,13 +81,4 @@ pub fn capability_check_needed(has_capability: bool) -> bool {
 ))]
 pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {
     verb_known
-}
-
-/// Whether a rotation desk error produced an explicit refusal reason rather than falling back to `Unavailable`.
-#[cfg_attr(verus_keep_ghost, verus_spec(fallback =>
-    ensures
-        fallback == !has_mapped_reason,
-))]
-pub fn rotation_error_falls_back_unavailable(has_mapped_reason: bool) -> bool {
-    !has_mapped_reason
 }

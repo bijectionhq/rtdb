@@ -70,7 +70,7 @@ pub(crate) fn a_settled_order_is_not_applied(verb: Verb, unknown: bool)
 /// The orders of a client that end, move or bear a database are all of them orders. A new verb has to be put in the table.
 pub(crate) fn every_order_over_a_database_is_one(verb: Verb)
     requires verb is Create || verb is Drop || verb is Fork || verb is DiscardFork || verb is Attach || verb is Restore
-        || verb is SealTerminal || verb is Suspend || verb is Resume || verb is RetirePool || verb is CreateDatabase
+        || verb is SealTerminal || verb is Suspend || verb is Resume || verb is RetirePool || verb is ApplyAssignment || verb is CreateDatabase
         || verb is DeleteDatabase || verb is ForkDatabase || verb is RestoreDatabase || verb is SuspendDatabase
         || verb is ResumeDatabase,
 {

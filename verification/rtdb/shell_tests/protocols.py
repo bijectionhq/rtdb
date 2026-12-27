@@ -931,23 +931,14 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_rejected_replacements(
-            shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
-            "cell_paths::GRANT_ROOTS => CellCall::GrantRoots,",
-            ("cell_paths::GRANT_ROOTS => CellCall::Heads,",))
-        grant_roots = (
-            "async fn grant_roots(&self, request: Request<proto::GrantRootsRequest>) -> Result<Response<proto::GrantRootsReply>, Status> {"
-            "\n        let call = PublicCall::of(&request)?;\n        let body"
-        )
+            shell, "the pool signer read requires the operator read permit",
+            "path::GRANT_ROOTS => reads!", ("path::GRANT_ROOTS => unary!",))
         self.check_rejected_replacements(
-            shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
-            grant_roots,
-            (grant_roots.replace("PublicCall::of(&request)?;", "Admitted::of(&request)?;\n        capability_admits(&call, CellCall::GrantRoots)?;"),))
+            shell, "root rotation needs operator write authority for the signed root",
+            "authorized!(RotateGrantRootRequest, Write,", ("authorized!(RotateGrantRootRequest, Read,",))
         self.check_rejected_replacements(
-            shell, "grant roots passes the decoded pool to the public directory",
-            "heads.grant_roots(&pool)", ('heads.grant_roots(&rtdb_cell::records::Pool::new("other"))',))
-        self.check_rejected_replacements(
-            shell, "the public directory checks the decoded pool before observing roots",
-            "if !in_pool(pool.as_str(), watch.pool.as_str()) {", ("if false {",))
+            shell, "operator grant roots reads the decoded pool",
+            "backend.for_pool(pool_name(request.pool)?)", ('backend.for_pool(Pool::new("other"))',))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
             "let public = matches!(route, Route::Public | Route::FamilyMember);",

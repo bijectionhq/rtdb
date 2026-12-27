@@ -1,19 +1,14 @@
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_domain::names::{CellName, RootId};
-use serde::{Deserialize, Serialize};
 
 use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, link_step, MAX_KEYS};
 
-/// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
-/// the cell adopts it.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+/// An operator submits a change signed under the grant root's current rule for the whole cell.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Rotation {
     pub root_id: RootId,
     pub from_version: u64,
-    #[serde(with = "wire_ceiling")]
     pub ceiling: RootCeiling,
     pub rule: RootRule,
     /// The detached COSE_Sign1 bytes of the rotation statement under the root's current rule: one signature under a `Single`
@@ -113,28 +108,4 @@ fn decode_cell_name(decoder: &mut Reader<'_>) -> Option<CellName> {
 
 fn decode_root_id(decoder: &mut Reader<'_>) -> Option<RootId> {
     RootId::try_from(decoder.str()?.to_owned()).ok()
-}
-
-// The peer frame carries the ceiling once in its compact signed representation.
-mod wire_ceiling {
-    use serde::{Deserializer, Serializer, de::Error as _};
-
-    use super::*;
-
-    pub(super) fn serialize<S: Serializer>(ceiling: &RootCeiling, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut bytes = Writer::new();
-        encode_ceiling(&mut bytes, ceiling);
-        serializer.serialize_str(&URL_SAFE_NO_PAD.encode(bytes.finish()))
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<RootCeiling, D::Error> {
-        let encoded = String::deserialize(deserializer)?;
-        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(D::Error::custom)?;
-        let mut decoder = Reader::new(&bytes);
-        let ceiling = decode_ceiling(&mut decoder).ok_or_else(|| D::Error::custom("Invalid rotation ceiling"))?;
-        if !decoder.finished() {
-            return Err(D::Error::custom("Trailing rotation ceiling bytes"));
-        }
-        Ok(ceiling)
-    }
 }

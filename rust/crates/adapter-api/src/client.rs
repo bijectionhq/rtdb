@@ -2,6 +2,7 @@
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
 //! Pool services share an HTTP/2 connection per pool.
+//! [`PeerPortClient`] requires the authenticated ingress connection.
 //! [`OperatorClient`] uses a separate mutual TLS connection to Control for `rtdb.operator.v1`.
 //! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
 //! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
@@ -58,37 +59,33 @@ pub mod cell_paths {
     pub const SEALS_AFTER: &str = "/rtdb.cell.v1.Cell/SealsAfter";
     pub const RESTORE_CHAIN: &str = "/rtdb.cell.v1.Cell/RestoreChain";
     pub const FORK_FILTER_OPENING: &str = "/rtdb.cell.v1.Cell/ForkFilterOpening";
-    pub const GRANT_ROOTS: &str = "/rtdb.cell.v1.Cell/GrantRoots";
-    pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
-    pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
-    pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
     pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
-    pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
     pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
-    pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
-    pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
-    pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
     pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
     pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
-    pub const CREATE: &str = "/rtdb.cell.v1.Cell/Create";
-    pub const DROP: &str = "/rtdb.cell.v1.Cell/Drop";
-    pub const FORK: &str = "/rtdb.cell.v1.Cell/Fork";
-    pub const DISCARD_FORK: &str = "/rtdb.cell.v1.Cell/DiscardFork";
-    pub const ATTACH: &str = "/rtdb.cell.v1.Cell/Attach";
-    pub const RESTORE: &str = "/rtdb.cell.v1.Cell/Restore";
-    pub const SEAL_TERMINAL: &str = "/rtdb.cell.v1.Cell/SealTerminal";
-    pub const SUSPEND: &str = "/rtdb.cell.v1.Cell/Suspend";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
     pub const LIST_FORKS: &str = "/rtdb.cell.v1.Cell/ListForks";
-    pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
+}
+
+/// Directory calls on the authenticated ingress connection.
+pub mod peer_paths {
+    pub const SERVICE: &str = rtdb_wire::idle_owner::SERVICE;
+    pub const DIRECTORY: [&str; 6] = [FEED_POSITION, POOL_WATCH, ROUTE, ROUTE_CHANGES, ROUTE_SNAPSHOT, POOL_ENVELOPE];
+    pub const FEED_POSITION: &str = "/rtdb.peer.v1.PeerPort/FeedPosition";
+    pub const POOL_WATCH: &str = "/rtdb.peer.v1.PeerPort/PoolWatch";
+    pub const ROUTE: &str = "/rtdb.peer.v1.PeerPort/Route";
+    pub const ROUTE_CHANGES: &str = "/rtdb.peer.v1.PeerPort/RouteChanges";
+    pub const ROUTE_SNAPSHOT: &str = "/rtdb.peer.v1.PeerPort/RouteSnapshot";
+    pub const POOL_ENVELOPE: &str = "/rtdb.peer.v1.PeerPort/PoolEnvelope";
 }
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
+    pub const APPLY_ASSIGNMENT: &str = "/rtdb.admin.v1.Admin/ApplyAssignment";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
     pub const FORK_DATABASE: &str = "/rtdb.admin.v1.Admin/ForkDatabase";
@@ -106,6 +103,8 @@ pub mod region_admin_paths {
 pub mod operator_paths {
     pub const SERVICE: &str = "rtdb.operator.v1.Operator";
     pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
+    pub const GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/GrantRoots";
+    pub const ROTATE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RotateGrantRoot";
     pub const READ_GRANT_ROOTS: &str = "/rtdb.operator.v1.Operator/ReadGrantRoots";
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RegisterGrantRoot";
     pub const REMOVE_GRANT_ROOT: &str = "/rtdb.operator.v1.Operator/RemoveGrantRoot";
@@ -294,8 +293,7 @@ where
 }
 
 client!(
-    /// The client of `rtdb.cell.v1.Cell`: lifecycle, grant roots, pool watch and feed, heads, seals-after,
-    /// fork-filter opening and serving scope.
+    /// Database observations and watch sessions on the client listener.
     CellClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
@@ -306,7 +304,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
-    /// One watch session: database subscriptions and the pool feed, multiplexed by subscription id.
+    /// Database subscriptions multiplexed by subscription id.
     pub async fn watch_session(
         &mut self,
         requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
@@ -319,13 +317,6 @@ where
     unary!(seals_after, cell_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
     unary!(restore_chain, cell_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
     unary!(fork_filter_opening, cell_paths::FORK_FILTER_OPENING, cell::ForkFilterOpeningRequest, cell::ForkFilterOpeningReply);
-    unary!(grant_roots, cell_paths::GRANT_ROOTS, cell::GrantRootsRequest, cell::GrantRootsReply);
-    unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
-    unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
-    unary!(
-        /// One poll of the pool feed.
-        pool_watch, cell_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
-    );
     unary!(
         /// One page of the pool's armed row deadlines by due time and row selection.
         armed_deadlines, cell_paths::ARMED_DEADLINES, cell::ArmedDeadlinesRequest, cell::ArmedDeadlinesReply
@@ -340,38 +331,48 @@ where
         writer_continuation, cell_paths::WRITER_CONTINUATION, cell::WriterContinuationRequest, cell::WriterContinuationReply
     );
     unary!(
-        /// Where a database lives: its pool and RTDB's route generation, answered by any node of the cell.
-        database_route, cell_paths::ROUTE, cell::RouteRequest, cell::RouteReply
-    );
-    unary!(
         /// What the pool that answers states of how a database ended. Check it with
         /// [`crate::evidence::database_end::verify_end_stated_by_pool`]. It is no permission to delete.
         database_end, cell_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
     );
+    unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
+    unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
+    unary!(list_forks, cell_paths::LIST_FORKS, cell::ListForksRequest, cell::ListForksReply);
+}
+
+client!(
+    /// The router's directory client on the authenticated pool peer connection.
+    PeerPortClient, CheckedReplyCodec, CheckedReplyCodec::new
+);
+
+impl<T> PeerPortClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    unary!(feed_position, peer_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
+    unary!(
+        /// One poll of the pool feed.
+        pool_watch, peer_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
+    );
+    unary!(
+        /// Where a database lives: its pool and RTDB's route generation, answered by any node of the cell.
+        database_route, peer_paths::ROUTE, cell::RouteRequest, cell::RouteReply
+    );
     unary!(
         /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
-        route_changes, cell_paths::ROUTE_CHANGES, cell::RouteChangesRequest, cell::RouteChangesReply
+        route_changes, peer_paths::ROUTE_CHANGES, cell::RouteChangesRequest, cell::RouteChangesReply
     );
     unary!(
         /// One page of routes in the selected pool, under Read on the cell.
-        route_snapshot, cell_paths::ROUTE_SNAPSHOT, cell::RouteSnapshotRequest, cell::RouteSnapshotReply
+        route_snapshot, peer_paths::ROUTE_SNAPSHOT, cell::RouteSnapshotRequest, cell::RouteSnapshotReply
     );
     unary!(
         /// The addressed pool's limits and headroom.
-        pool_envelope, cell_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
+        pool_envelope, peer_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
     );
-    unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
-    unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
-    unary!(drop_database, cell_paths::DROP, cell::DropRequest, cell::DropReply);
-    unary!(fork, cell_paths::FORK, cell::ForkRequest, cell::ForkReply);
-    unary!(discard_fork, cell_paths::DISCARD_FORK, cell::ForkRequest, cell::ForkDiscardReply);
-    unary!(attach, cell_paths::ATTACH, cell::AttachRequest, cell::AttachReply);
-    unary!(restore, cell_paths::RESTORE, cell::RestoreRequest, cell::RestoreReply);
-    unary!(seal_terminal, cell_paths::SEAL_TERMINAL, cell::SealTerminalRequest, cell::SealTerminalReply);
-    unary!(suspend, cell_paths::SUSPEND, cell::SuspendRequest, cell::SuspendReply);
-    unary!(read_suspension, cell_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
-    unary!(list_forks, cell_paths::LIST_FORKS, cell::ListForksRequest, cell::ListForksReply);
-    unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
 }
 
 client!(
@@ -386,6 +387,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
+    unary!(apply_assignment, admin_paths::APPLY_ASSIGNMENT, cell::AssignmentRequest, cell::AssignmentReply);
     unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
     unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
     unary!(fork_database, admin_paths::FORK_DATABASE, admin::ForkDatabaseRequest, admin::NamedDatabase);
@@ -422,6 +424,8 @@ where
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
     unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
+    unary!(grant_roots, operator_paths::GRANT_ROOTS, operator::GrantRootsRequest, operator::GrantRootsReply);
+    unary!(rotate_grant_root, operator_paths::ROTATE_GRANT_ROOT, operator::RotateGrantRootRequest, operator::RotateGrantRootReply);
     unary!(read_grant_roots, operator_paths::READ_GRANT_ROOTS, operator::ReadGrantRootsRequest, operator::GrantRootSet);
     unary!(register_grant_root, operator_paths::REGISTER_GRANT_ROOT, operator::RegisterGrantRootRequest, operator::GrantRootsEdited);
     unary!(remove_grant_root, operator_paths::REMOVE_GRANT_ROOT, operator::RemoveGrantRootRequest, operator::GrantRootsEdited);
@@ -516,39 +520,35 @@ mod tests {
         client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
         client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
         client.fork_filter_opening(cell::ForkFilterOpeningRequest::default()).await.unwrap_err();
-        client.grant_roots(cell::GrantRootsRequest::default()).await.unwrap_err();
-        client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
-        client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
-        client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
         client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
         client.fired_deadlines(cell::FiredDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
-        client.database_route(cell::RouteRequest::default()).await.unwrap_err();
         client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
+        client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
+        client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
+        client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
+            cell_paths::FORK_FILTER_OPENING, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES,
+            cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::DATABASE_END,
+            cell_paths::CONFIRM_SCOPES, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS,
+        ]);
+    }
+
+    #[tokio::test]
+    async fn router_calls_use_the_peer_port() {
+        let (paths, service) = recording();
+        let mut client = PeerPortClient::new(service);
+        client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
+        client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
+        client.database_route(cell::RouteRequest::default()).await.unwrap_err();
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
         client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
-        client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
-        client.create(cell::CreateRequest::default()).await.unwrap_err();
-        client.drop_database(cell::DropRequest::default()).await.unwrap_err();
-        client.fork(cell::ForkRequest::default()).await.unwrap_err();
-        client.discard_fork(cell::ForkRequest::default()).await.unwrap_err();
-        client.attach(cell::AttachRequest::default()).await.unwrap_err();
-        client.restore(cell::RestoreRequest::default()).await.unwrap_err();
-        client.seal_terminal(cell::SealTerminalRequest::default()).await.unwrap_err();
-        client.suspend(cell::SuspendRequest::default()).await.unwrap_err();
-        client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
-        client.list_forks(cell::ListForksRequest::default()).await.unwrap_err();
-        client.resume(cell::ResumeRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
-            cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
-            cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::DATABASE_END, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
-            cell_paths::CREATE,
-            cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
-            cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS, cell_paths::RESUME,
+            peer_paths::FEED_POSITION, peer_paths::POOL_WATCH, peer_paths::ROUTE,
+            peer_paths::ROUTE_CHANGES, peer_paths::ROUTE_SNAPSHOT, peer_paths::POOL_ENVELOPE,
         ]);
     }
 
@@ -556,6 +556,7 @@ mod tests {
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
+        client.apply_assignment(cell::AssignmentRequest::default()).await.unwrap_err();
         client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
         client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
         client.fork_database(admin::ForkDatabaseRequest::default()).await.unwrap_err();
@@ -563,7 +564,7 @@ mod tests {
         client.suspend_database(admin::SuspendDatabaseRequest::default()).await.unwrap_err();
         client.resume_database(admin::ResumeDatabaseRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ]);
     }
@@ -573,6 +574,8 @@ mod tests {
         let (paths, service) = recording();
         let mut client = OperatorClient::new(service);
         client.retire_pool(operator::RetirePoolRequest::default()).await.unwrap_err();
+        client.grant_roots(operator::GrantRootsRequest::default()).await.unwrap_err();
+        client.rotate_grant_root(operator::RotateGrantRootRequest::default()).await.unwrap_err();
         client.read_grant_roots(operator::ReadGrantRootsRequest::default()).await.unwrap_err();
         client.register_grant_root(operator::RegisterGrantRootRequest::default()).await.unwrap_err();
         client.remove_grant_root(operator::RemoveGrantRootRequest::default()).await.unwrap_err();
@@ -585,7 +588,7 @@ mod tests {
         client.set_reservation_limits(operator::SetReservationLimitsRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             operator_paths::RETIRE_POOL,
-            operator_paths::READ_GRANT_ROOTS,
+            operator_paths::GRANT_ROOTS, operator_paths::ROTATE_GRANT_ROOT, operator_paths::READ_GRANT_ROOTS,
             operator_paths::REGISTER_GRANT_ROOT,
             operator_paths::REMOVE_GRANT_ROOT,
             operator_paths::WIDEN_GRANT_ROOT,
@@ -603,11 +606,17 @@ mod tests {
         for path in [data_paths::READ, data_paths::SUBMIT, data_paths::CAPABILITIES] {
             assert!(path.starts_with(&format!("/{}/", data_paths::SERVICE)));
         }
-        for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
+        for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::READ_SUSPENSION] {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
+        for path in peer_paths::DIRECTORY {
+            assert!(path.starts_with(&format!("/{}/", peer_paths::SERVICE)));
+        }
+        for path in [operator_paths::GRANT_ROOTS, operator_paths::ROTATE_GRANT_ROOT] {
+            assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
+        }
         for path in [
-            admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));

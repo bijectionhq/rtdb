@@ -91,7 +91,7 @@ async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_ans
 }
 
 #[tokio::test]
-async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() {
+async fn a_watch_event_waiting_past_its_signed_expiry_cannot_enter_the_session() {
     use crate::{cell::service::watch_reply, verbs::WatchFrame};
     use rtdb_trust::capability::Coverage;
     use rtdb_value::key_range::KeyRange;
@@ -110,7 +110,7 @@ async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() 
     }
     let release = watch.release_directory(&fixture.heads, renewed().await.unwrap(), DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
     let expired = rtdb_effects::manual::FixedWall::at_micros(capability.expires_at().as_micros());
-    let frame = WatchFrame::Page(Cleared::fixture(proto::PoolWatchPage::default()), release);
+    let frame = WatchFrame::Event(proto::SubscriptionEvent::default(), release);
     assert!(watch_reply(1, frame, Arc::clone(&watch.monotonic), Arc::clone(&expired)).is_err());
     assert!(watch_reply(1, WatchFrame::Unsubscribed, Arc::clone(&watch.monotonic), expired).is_ok());
 }
@@ -434,7 +434,7 @@ async fn a_cursor_holds_a_declared_loss_without_its_certificate_and_refuses_a_he
 }
 
 #[tokio::test]
-async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verification_material() {
+async fn the_operator_root_set_carries_only_public_verification_material() {
     use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
@@ -452,7 +452,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     watch.roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
 
     let pool = Pool::new("pool");
-    let set = fixture.heads.grant_roots(&pool).unwrap();
+    let set = crate::admin::grant_roots::pool_set(&watch.roots.observed().unwrap()).unwrap();
     assert_eq!(set.version, 1, "the cell root set version a chain under the assignment root names");
     let ids: Vec<_> = set.roots.iter().map(|root| root.root_id.as_str()).collect();
     assert_eq!(ids, ["pool-signer", ASSIGNMENT_ROOT]);
@@ -479,10 +479,8 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
         assert!(!encoded.windows(32).any(|window| window == seed), "no signing seed is answered");
     }
 
-    assert_eq!(fixture.heads.grant_roots(&Pool::new("elsewhere")), Err(Reason::Forbidden(Empty {})),
-        "a node answers its own pool's set only");
     watch.roots.roots_rotated(RootVersions { cell: 2, signer: 1 });
-    assert!(fixture.heads.grant_roots(&pool).is_err(), "a superseded set is never answered");
+    assert!(watch.roots.observed().is_err());
 }
 
 #[tokio::test]

@@ -2,7 +2,6 @@ use crate::cell::heads::collaborators::CellHeadsCollaborators;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
-use futures::{StreamExt, stream};
 use logkeeper_contract::{Lsn, Next};
 use prost::Message as _;
 use crate::cell::heads::route::{refused, test_fixtures::{
@@ -176,7 +175,6 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         assert_eq!(denied.restorable_floors(id).await.err(), Some(Reason::Unauthorized(Default::default())));
     }
     let backend = route.bind(principal, None);
-    assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
     assert_eq!(backend.heads(crate::protocol::decode::cell::DecodedHeadsRequest::unchallenged(vec![DatabaseId(allowed.0.into_bytes()).into()])).await.into_parts().0[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
@@ -218,8 +216,8 @@ async fn the_right_to_footprints_is_judged_before_what_a_footprint_read_asks() {
 
 #[tokio::test]
 async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
-    use crate::verbs::{self, WatchRequest, WatchSubscription};
-    use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
+    use crate::verbs;
+    use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply};
     use rtdb_cell_due::due_queue::DueMarker;
     use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
     use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
@@ -307,25 +305,9 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     request.position = Some(proto::PoolWatchPosition {
         cell: "cell".into(), pool: "pool".into(), intervals: request.intervals.clone(), ..Default::default()
     });
-    let command = proto::WatchSessionRequest {
-        subscription_id: 1,
-        command: Some(watch_session_request::Command::PoolFeed(proto::PoolFeedRequest {
-            selection: Some(request), capability_chain: Bytes::new(),
-        })),
-    };
-    let command_size = command.encoded_len();
-    let mut replies = verbs::watch_session(stream::iter([Ok((command, command_size))]), MemoryBudget::new(32 << 20),
-        move |request, memory| {
-            let bound = Arc::clone(&bound);
-            async move {
-                let WatchRequest::PoolFeed { selection, .. } = request else { panic!("expected a pool feed") };
-                bound.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
-            }
-        });
-    let (id, frame) = replies.next().await.unwrap().unwrap();
-    let reply = crate::cell::service::watch_reply(id, frame, rtdb_effects::system::monotonic(), rtdb_effects::system::wall()).unwrap();
-    assert_eq!(reply.outcome, Some(watch_session_reply::Outcome::Refusal(refusal)));
-    assert!(replies.next().await.is_none());
+    let selection = request.try_into().unwrap();
+    let result = bound.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await;
+    assert_eq!(result.err(), refusal.reason);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
 

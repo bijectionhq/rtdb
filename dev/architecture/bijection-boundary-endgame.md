@@ -22,9 +22,8 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The eight gRPC services declare 76 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 21, `rtdb.peer.family.v1.Family` 1, `rtdb.cell.v1.Cell` 30, `rtdb.operator.v1.Operator` 11, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6, `rtdb.admin.v1.RegionAdmin` 1 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 80.
+The nine gRPC services declare 66 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 18, `rtdb.peer.family.v1.Family` 1, `rtdb.cell.v1.Cell` 13, `rtdb.operator.v1.Operator` 13, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 7, `rtdb.admin.v1.RegionAdmin` 1, `rtdb.maintenance.v1.Maintenance` 1 and `rtdb.peer.v1.PeerPort` 7.
 
 ## The six primitives
 
@@ -78,26 +77,24 @@ It carries neither the set of all minimum contributors nor a history of transien
 | `ReadRecoveryCertificate` | Attest. |
 | `Capabilities` | `Capabilities`. |
 
-### `rtdb.cell.v1.Cell`
+### `rtdb.cell.v1.Cell` (13 RPCs)
 
 | Today | Endgame |
 | --- | --- |
-| `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume` | Database. |
 | `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
 | `DatabaseEnd` | Attest. |
-| `WatchSession` | Watch, as its transport. |
+| `WatchSession` | Watch for individual databases. |
 | `ArmedDeadlines`, `FiredDeadlines` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
-| `PoolWatch`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
-| `GrantRoots`, `RotateGrantRoot` | Operator surface. |
-
 ### The other services
 
 | Today | Endgame |
 | --- | --- |
 | `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
 | `Admin`: `CreateDatabase`, `DeleteDatabase`, `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase`, `ResumeDatabase` | Database and Attest. An application reaches them through the `AdminClient` of `rtdb-client`. `DeleteDatabase` with `cascade_forks` ends a database and all its forks in one idempotent call (built, unverified). |
+| `Admin.ApplyAssignment` | Database under a tenant capability. Create, fork, discard, attach and terminal seal carry the tenant’s birth, copy or publication evidence. |
+| `PeerPort`: `PoolWatch`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. Only the authenticated [router](#the-router) can request these directory reads. |
 | `RegionAdmin.FailoverRegion` | It stays on the operator listener, as the one call about a lost region (built, unverified). Its order reads the certified cut, takes databases over and answers one signed certificate, or records that the lost cell is destroyed. The three calls of `Operator` that did parts of this are gone. |
-| `Operator`: all 11 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. The calls for the store admission and for AWS accounts are gone: both are requests of `Admin` (built, unverified). |
+| `Operator`: all 13 | `GrantRoots` includes the selected pool’s signer and `RotateGrantRoot` requires the current rule’s signatures. Both join the cell root read and edits. All stay on the operator listener, as RTDB's own administration of its cell. No application calls them. The calls for the store admission and for AWS accounts are gone: both are requests of `Admin` (built, unverified). |
 | `rtdb.peer.family.v1.Family`: `DescendantBindingProbe` | Peer (built, unverified). The writer of a parent asks a node of its own pool whether a descendant issued a unit. The ingress refuses it to clients. `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities` and `Query.family_subjects` are gone with the scan of a fork family by subject: an erase names its units, and RTDB follows them through the family. |
 | `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
 
@@ -106,11 +103,10 @@ It carries neither the set of all minimum contributors nor a history of transien
 A caller names a database. RTDB finds the pool, the member and the writer.
 
 A caller names the database in `x-rtdb-database-target-bin`, and the ingress finds the pool (built, unverified).
-A caller can still find the pool itself: it reads `Route`, follows `RouteChanges` and `PoolWatch`, and names the pool in `x-rtdb-pool-target-bin`.
-A move of a database is then a protocol between RTDB and that caller.
-Bijection uses database routing for ordinary exact reads on cell ingress.
-Its signer-bound sessions restrict the resolved pool and need fresh authority after a move outside that restriction.
-Its control calls and pool feeds still address pools directly.
+Only the authenticated ingress connection to a pool carries the six directory calls of `PeerPort`.
+The ingress refuses those methods from clients, including clients that know a pool and name it in `x-rtdb-pool-target-bin`.
+The client watch stream carries database subscriptions only.
+A client whose evidence depends on a pool signer receives its keys from a trusted operator.
 
 `rtdb_cell::edge::pool_connections::PoolRouter` is the boundary.
 The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
@@ -123,11 +119,8 @@ A database without a route is refused like a pool that is not granted, so the re
 The ingress caches a route, so a call can still reach the pool that a database has left.
 That pool answers `Moved` with the route generation. The caller sends the generation with its next call, and the ingress reads the route again if its own is older.
 
-`PoolTarget` leaves the request once these have another way:
-
-- the owner feeds, which name two pools, until the router joins them below Watch;
-- the calls on a pool and not on a database, such as `PoolEnvelope`, until they are on the peer plane;
-- the callers that find the pool themselves.
+Removing `PoolTarget` still requires the router to join owner feeds below Watch and callers to address databases directly.
+The six private directory calls no longer need a client-supplied pool target.
 
 ## One Submit for every batch
 

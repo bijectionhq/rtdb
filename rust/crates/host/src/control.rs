@@ -50,6 +50,10 @@ struct RootAdmin(Arc<ControlPlane>);
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl GrantRootReads for RootAdmin {
+    async fn for_pool(&self, pool: Pool) -> Result<rtdb_trust::capability::PoolRoots> {
+        self.0.pool_grant_roots(pool).await
+    }
+
     async fn current(&self) -> Result<rtdb_trust::capability::RootSet> {
         self.0.grant_root_set().await
     }
@@ -58,6 +62,10 @@ impl GrantRootReads for RootAdmin {
 #[cfg(feature = "servers")]
 #[async_trait::async_trait]
 impl GrantRootAdmin for RootAdmin {
+    async fn rotate(&self, rotation: rtdb_trust::rotation::Rotation) -> Result<u64> {
+        self.0.rotate_grant_root(rotation).await
+    }
+
     async fn edit(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.0.edit_grant_root(version, transition).await
     }

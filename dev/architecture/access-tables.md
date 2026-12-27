@@ -22,7 +22,6 @@ The requests are the variants of `Request` in `rust/crates/cell/src/peer.rs`, un
 | `ClaimRoute` | Name, database, whether the name is vacant | The pool: certificate and live entry. A name that another pool holds is refused | Small, open. A node can take a free name of the cell for a database of its own pool that no caller ordered |
 | `SucceedRoute` | The lost database and its successor | The lost one is in the sender's pool, and that pool's register binds the successor | Sound |
 | `DisposeRegisters` | The register key | The marker is of the sender's pool, and the head proves the drop | Sound |
-| `RotateGrantRoot` | The rotation | The signatures of the rotation itself | Sound |
 | `RegisterReceiptPolicy` | The clock bounds of a node | Certificate alone, because a node sends it before it publishes its entry | Small, open. The bounds join and never shrink, up to `MAX_CLOCK_BOUND_US`, so one node can delay collection in its pool for good |
 | `ReclaimReceiptBirths` | A keeper time | Control's own clock bounds it from above (60 s, or the configured lag) | Closed upwards. It raises receipt floors alone, by up to that lag too early. See "Keeper time" |
 
@@ -101,17 +100,15 @@ That proof is the audience in the birth record: the account, or the key of the f
 
 | Call | Who | What proves that the caller may see the database | What another caller learns |
 |---|---|---|---|
-| `GrantRoots`, `RotateGrantRoot` | Anybody | The call names none. A rotation carries its own signatures | The public roots, which are meant to be known |
-| `PoolEnvelope` | Any account or capability of the cell | The call names a pool, and none of its databases | **Marked.** Limits, headroom and the number of nodes of a pool |
-| `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `WriterContinuation`, `ConfirmScopes`, `Route`, `DatabaseEnd`, `FiredDeadlines` | Readers | Audience first, then coverage | Nothing |
-| `WatchSession`, `PoolWatch`: what they tell of a database | Readers | Audience of each database, and before each page the account behind the caller | Nothing |
-| `PoolWatch`, `FeedPosition`: positions, horizons and full pages without a match | Readers of the pool | None is named. The grant covers the pool | **Marked.** That the pool commits, and how fast its feed grows |
+| `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `WriterContinuation`, `ConfirmScopes`, `DatabaseEnd`, `FiredDeadlines` | Readers | Audience first, then coverage | Nothing |
+| `WatchSession`: what they tell of a database | Readers | Audience of each database, and before each page the account behind the caller | Nothing |
 | `ArmedDeadlines` | Readers | Audience of each deadline | **Marked.** A continuation can name a time at which the pool has a deadline of somebody |
-| `RouteChanges`, `RouteSnapshot` | Readers of the whole cell | The grant for the whole cell alone | **Marked, by design.** Id, pool and generation of every database, without its name. The sentences below say who holds the grant |
 
-A grant to read whose coverage and pool ceiling are both the whole cell learns from the route journal the id, pool and route generation of every database of the cell, when each was born, moved and ended, and which pools drain or closed, but no name and no content.
-Any grant that the pool admits, also one over a single database, learns from the pool envelope the limits, the free capacity and the number of live and draining nodes of its own pool, and how many appends and submits a second one writer of it manages, which shows the load of all tenants together and names none.
-In Bijection at `347068d1870b` only an Agent (`Scope::RouteFeed`) and an Usher (`Scope::Route`) are assigned a grant that opens the journal, and every process that serves a database holds one that opens the envelope.
+The six directory methods on `PeerPort` require an authenticated ingress connection.
+The router checks the grant for the requested database on `Route` and for the selected intervals on `PoolWatch` and `FeedPosition`.
+`RouteChanges` and `RouteSnapshot` require cell-wide coverage, and `PoolEnvelope` reports aggregate capacity.
+Only an operator can request `GrantRoots` or `RotateGrantRoot` from Control.
+Rotation also requires signatures under the installed rule.
 
 A configured account whose grant does not cover the name hears that the id is unknown, as a stranger does.
 `heads::unbound` gives that answer, and its decision is verified in `rust/crates/adapter-server/src/cell/heads/address_step.rs`.
@@ -136,15 +133,18 @@ These stay outside, because they take an id and answer no caller by themselves:
 - `FootprintAudience::CensusClient` and `Unreleased` make a proof without asking. The first is the configured exception, the second serves a feed that checks its caller before delivery;
 - the lifecycle orders and the Data service, which have their own one door.
 
-### Cell: lifecycle orders
+### Lifecycle orders and observations
+
+The orders below are variants of `Admin.ApplyAssignment`.
+`Cell` serves the two observations `ReadSuspension` and `ListForks`.
 
 | Call | Who | What proves that the caller may order it | What another caller learns |
 |---|---|---|---|
 | `Create` | A grant to create, in a pool that it covers | A new database has no audience yet. That an id is taken is told only to a caller who reaches it | **Marked.** `NameTaken` tells a grant for the whole cell that a name exists |
-| `Drop`, `Fork`, `DiscardFork`, `Restore`, `Suspend`, `ReadSuspension`, `Resume` | A grant with the verb | `reaches` (`rust/crates/cell/src/lifecycle/reach_step.rs`): audience and coverage, or the receipt of the caller's own order | The same `Forbidden` for a foreign, uncovered, unattached, unknown or disposed database. **Marked:** an order that also binds a name can hear `NameTaken`, as `Create` does |
+| `Fork`, `DiscardFork`, `ReadSuspension` | A grant with the verb | `reaches` (`rust/crates/cell/src/lifecycle/reach_step.rs`): audience and coverage, or the receipt of the caller's own order | The same `Forbidden` for a foreign, uncovered, unattached, unknown or disposed database. **Marked:** an order that also binds a name can hear `NameTaken`, as `Create` does |
 | `Attach` | A grant to fork that covers the parent | The caller's own reservation | **Marked,** for the name as above. A child that the caller's reservation did not fork is refused as one that does not exist, whatever the grant covers |
 | `ListForks` | A grant with ReadSuspension over exactly the parent | Reach of the parent | **Marked.** Forks that the caller does not reach are counted and not named |
-| `SealTerminal` | The configured operator. A split also proves its source | The account | Nothing |
+| `SealTerminal` | A grant to split | The split proves its source | Nothing |
 
 A database that ended is told as ended only after the same proof.
 The configured operator of the control plane reaches every database, but decides about no loss.

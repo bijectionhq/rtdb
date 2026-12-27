@@ -292,7 +292,7 @@ impl Handler for NodeHandler {
                     Answer::refused(&error)
                 }
             },
-            Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
+            Request::DisposeRegisters { .. }
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateDatabase { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth { .. } | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } => {

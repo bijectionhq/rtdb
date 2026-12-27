@@ -22,10 +22,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/service.rs"
+        "rust/crates/adapter-server/src/admin/operator.rs"
       ],
       "require": {
-        "the grant root set is public verification material: its route reads no credential and its handler no principal": "cell_paths::GRANT_ROOTS\\s*=>\\s*CellCall::GrantRoots,[\\s\\S]*?async\\ fn\\ grant_roots\\(\\&self,\\ request:\\ Request<proto::GrantRootsRequest>\\)[^{]*\\{\\s*let\\ call\\ =\\ PublicCall::of\\(\\&request\\)\\?;\\s*let\\ body"
+        "the pool signer read requires the operator read permit": "path::GRANT_ROOTS => reads!\\(GrantRootsRequest, \\|b\\| Target::GrantRoots \\{ root: None \\},\\s*\\|reads, r\\| grant_roots::for_pool\\(reads, r.into_inner\\(\\)\\)\\.await\\)",
+        "root rotation needs operator write authority for the signed root": "path::ROTATE_GRANT_ROOT => authorized!\\(RotateGrantRootRequest, Write, \\|b\\| Target::GrantRoots \\{ root: Some\\(b.root_id.clone\\(\\)\\) \\},"
       }
     },
     {
@@ -38,18 +39,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/verbs.rs"
+        "rust/crates/adapter-server/src/admin/grant_roots.rs"
       ],
       "require": {
-        "grant roots passes the decoded pool to the public directory": "let DecodedGrantRoots\\(pool\\) = DecodedGrantRoots::try_from\\(request\\)\\?;\\s*let outcome = match heads\\.grant_roots\\(&pool\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route.rs"
-      ],
-      "require": {
-        "the public directory checks the decoded pool before observing roots": "(?s)pub fn grant_roots\\(&self, pool: &Pool\\).*?if !in_pool\\(pool\\.as_str\\(\\), watch\\.pool\\.as_str\\(\\)\\) \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*let held = watch\\.roots\\.observed\\(\\)"
+        "operator grant roots reads the decoded pool": "backend\\.for_pool\\(pool_name\\(request\\.pool\\)\\?\\)\\.await"
       }
     }
   ]

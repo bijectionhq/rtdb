@@ -7,7 +7,7 @@ mod table;
 
 pub use table::Verb;
 
-/// The names of the verbs. A test build does not compile while a verb is absent here.
+/// Wire methods only. Individual lifecycle actions retain their internal refusal policy.
 macro_rules! verbs {
     ($($name:ident),+ $(,)?) => {
         impl Verb {
@@ -20,9 +20,7 @@ macro_rules! verbs {
         impl Verb {
             pub(super) const ALL: &[Self] = &[$(Self::$name),+];
 
-            pub(super) const fn name(self) -> &'static str {
-                match self { $(Self::$name => stringify!($name)),+ }
-            }
+            pub(super) const METHODS: &[(&str, Self)] = &[$((stringify!($name), Self::$name)),+];
         }
     };
 }
@@ -67,17 +65,9 @@ verbs! {
     RouteSnapshot,
     PoolEnvelope,
     ConfirmScopes,
-    Create,
-    Drop,
-    Fork,
-    DiscardFork,
-    Attach,
-    Restore,
-    SealTerminal,
-    Suspend,
     ReadSuspension,
     ListForks,
-    Resume,
+    ApplyAssignment,
     CreateDatabase,
     DeleteDatabase,
     ForkDatabase,
@@ -121,8 +111,7 @@ mod tests {
 
     #[test]
     fn every_refusal_verb_round_trips_only_as_a_complete_method() {
-        for &verb in Verb::ALL {
-            let method = verb.name();
+        for &(method, verb) in Verb::METHODS {
             assert_eq!(Verb::from_path(&format!("/服务/sub/{method}")), Some(verb));
             assert_eq!(Verb::from_path(&format!("/{method}")), Some(verb));
             assert_eq!(Verb::from_path(method), None);

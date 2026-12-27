@@ -15,7 +15,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_adapter_api::{
-    CellClient, DataClient,
+    AdminClient, CellClient, DataClient,
     cell::v1 as cell,
     data::v1::{self as wire, refusal::Reason},
     typed,
@@ -54,6 +54,7 @@ pub struct Adapter {
     route: family::Route,
     data: DataClient<Channel>,
     cell: CellClient<Channel>,
+    admin: AdminClient<Channel>,
     metadata: Metadata,
     target: Target,
     child: Option<Target>,
@@ -75,6 +76,7 @@ impl Adapter {
         Ok(Self {
             route: family::Route::Direct,
             data: DataClient::new(channel.clone()),
+            admin: AdminClient::new(channel.clone()),
             cell: CellClient::new(channel),
             metadata,
             target,
@@ -667,7 +669,8 @@ impl Runner for Adapter {
         key.extend_from_slice(id.as_bytes());
         key.extend_from_slice(&[0; 8]);
         let key = Bytes::from(key);
-        let request = self.request(cell::ForkRequest {
+        use cell::{assignment_request::Order, assignment_reply::Result as Answer};
+        let fork = cell::ForkRequest {
             purpose: cell::ForkPurpose::Branch.into(),
             custody_edep: None,
             statement: None,
@@ -679,12 +682,13 @@ impl Runner for Adapter {
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             feed_key: Bytes::new(),
             inherits: Some(cell::fork_request::Inherits::EveryRow(wire::Empty {})),
-        });
-        let reply = self.cell.fork(request).await?.into_inner();
-        if !matches!(reply.outcome, Some(cell::fork_reply::Outcome::Forked(_))) {
+        };
+        let request = self.request(cell::AssignmentRequest { order: Some(Order::Fork(fork)) });
+        let reply = self.admin.apply_assignment(request).await?.into_inner();
+        if !matches!(&reply.result, Some(Answer::Forked(reply)) if matches!(&reply.outcome, Some(cell::fork_reply::Outcome::Forked(_)))) {
             return Err(format!("fork was refused: {reply:?}").into());
         }
-        let request = self.request(cell::AttachRequest {
+        let attach = cell::AttachRequest {
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             parent_cut: Some(cut),
             feed_key: Bytes::new(),
@@ -693,12 +697,10 @@ impl Runner for Adapter {
             audience: None,
             fresh_audience: None,
             fresh_publication_consent: None,
-        });
-        let reply = self.cell.attach(request).await?.into_inner();
-        if !matches!(
-            reply.outcome,
-            Some(cell::attach_reply::Outcome::Attached(_))
-        ) {
+        };
+        let request = self.request(cell::AssignmentRequest { order: Some(Order::Attach(attach)) });
+        let reply = self.admin.apply_assignment(request).await?.into_inner();
+        if !matches!(&reply.result, Some(Answer::Attached(reply)) if matches!(&reply.outcome, Some(cell::attach_reply::Outcome::Attached(_)))) {
             return Err(format!("fork attach was refused: {reply:?}").into());
         }
         self.child = Some(Target {

@@ -183,7 +183,7 @@ pub struct KeptEndStatement {
 }
 
 /// Verifies a statement that the caller kept, however old it is. `slot` is the key and version that the caller kept with it,
-/// because the pool changes its key and `Cell/GrantRoots` tells only the present one.
+/// because the pool changes its key and `Operator/GrantRoots` tells only the present one.
 ///
 /// The first check of an answer is [`verify_end_stated_by_pool`], which also judges its challenge and its age.
 pub fn verify_kept_end_statement(

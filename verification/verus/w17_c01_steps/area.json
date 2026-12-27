@@ -37,7 +37,6 @@
     "proof::append_step::reserving": "rust/crates/log/src/deadline/append_step.rs",
     "proof::append_step::cancelling": "rust/crates/log/src/deadline/append_step.rs",
     "proof::append_step::awaits_commit": "rust/crates/log/src/deadline/append_step.rs",
-    "proof::control_client_step::rotation_ask": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_registered": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_reported": "rust/crates/cell/src/peer/control_client_step.rs",
     "proof::control_client_step::is_drained": "rust/crates/cell/src/peer/control_client_step.rs",
@@ -418,23 +417,6 @@
         {
           "file": "rust/crates/log/src/deadline/append_step.rs",
           "function": "awaits_commit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c01_control_rotation_ask": {
-      "defect": "Sends a rotation whose signatures have no bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/peer/control_client_step.rs",
-          "find": "    } else if !bounded {\n        RotationAsk::Oversigned",
-          "replace": "    } else if !bounded {\n        RotationAsk::Sends"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/peer/control_client_step.rs",
-          "function": "rotation_ask",
           "category": "postcondition not satisfied"
         }
       ]

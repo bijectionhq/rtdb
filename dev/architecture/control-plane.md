@@ -206,7 +206,7 @@ Restore re-arms inspection from the restored head.
 Lifecycle seals record the exact due set at the committed head version and LSN from the seal outcome.
 A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.
 For a cold restore that LSN identifies the restore marker; the requested historical version identifies the surviving cut.
-Cell.Restore decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence and the optional kept name before lifecycle dispatch.
+Admin.RestoreDatabase decodes the suspended scope, same-database target, retry key, the suspension's retry key and fence and the optional kept name before lifecycle dispatch.
 A restore undoes commits, and a pin that the caller placed can be one of them.
 The caller therefore suspends the database, looks at what the restore would undo, and orders it for exactly that suspension. The order says nothing about holds.
 [`admit_restore`](../../rust/crates/cell-records/src/records/restore_step.rs) compares the whole suspension under the database's turn, before the kept fork and before the record, and only its token reaches the seal.
@@ -233,7 +233,7 @@ The adapter checks the returned predecessor scope and signed rewind evidence aga
 For an in-place rewind, the full-coverage Mark authenticates the surviving version, the undone interval ending at the marker version, and the home LSN that identifies the new incarnation within the same serving epoch.
 For a cold rewind, the marker frame opens both logical versions and its physical home LSN.
 The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
-Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
+The seal order of Admin.ApplyAssignment admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
 It checks the time carried by the observation of the requested physical position.
 The cut is a version. With a successor it is the version of the head. A split parent parks first, and it ends past the cut only when it decided nothing after it (`decide::terminal_step::ends_past_cut`).
 The ending node records the exact seal of the cut's batch and the frame at the cut in the evidence, outside the digest of the order (`Seats::terminal_cut_seal`).
@@ -285,14 +285,14 @@ After disposal the end is told to a member of that audience whose grant covers t
 The birth key tells one incarnation from another. It is no secret and admits nobody by itself: a database that was created without one was born with its own id as the key, and a holder of a wide grant can narrow it to any id.
 While the birth record still stands, the end is read from the head, and every grant that could read the database is told of it: the birth admits the caller, and the grant covers the pool and the birth key with the right to read. An interval or a whole-cell grant counts there, and after disposal it does not, because a digest cannot be compared with an interval.
 The pool is that of the route. A lost database has no route once its name passed on to the successor. Its head is then read through a pool of the same storage domain, and the pool that the head names is the one that the grant must cover.
-Route questions (`Cell/Route`) and scope questions follow this one rule (`HeadAccess::told_end`).
+Router questions (`PeerPort/Route`) and scope questions follow this one rule (`HeadAccess::told_end`).
 A signed end follows it as well (`HeadAccess::stated_end`), and the head is read for it in every case. `told_end::state_end` decides: only the kind that the head states is signed, and a record that contradicts the head stops it.
 `Cell/DatabaseEnd` answers it (`BoundHeads::database_end`) under the signer of the pool that serves the call, for a database of any pool of the cell, and [the page on the signed end](signed-end-proposal.md) says what it proves.
 The callers are those that a route question tells. A configured principal gets no statement. "It lives" is answered and not signed, and there is no signed "unknown".
 A head that contradicts a record signs nothing: the caller hears `Unavailable`, and the node raises `rtdb_database_end_disagrees_total`, on which `RtdbDatabaseEndDisagrees` alerts. A node without a place to raise it, such as a read follower, signs no end.
 A person then compares the head with the records `EndedDatabase` and `LossRecord` of the database. Either a record is wrong, or the head is, and until that is known nobody deletes anything because of that database.
 Head, seal history, restore chain and sealed reads follow it wherever they refuse the grant itself (`NodeHeads::confirmed_or_end`). A grant that has ended hears only that, for a known and for an unknown id.
-A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/Route`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
+A data read, a write or a subscription tells no cause: it answers `Gone` without one, or `Unauthorized` for a subscription, and the caller asks `Cell/DatabaseEnd`. A database that was never born, or whose standing birth is closed to the caller, answers `Unauthorized` like one that the grant does not cover. A name that passed on to another database is not told to a grant.
 A record from before the audience was kept tells its end to no grant, because nothing says any more whose the database was. An operator still reads it from the registers, or from the head.
 The audience of a fork is that of its attach. A fork that nobody attached has none, so its end is told to no grant after disposal.
 The filter of a fork is opened for the audience of the child, and before its attach for the audience of its parent (`fork_opening_birth_feed_key`).
@@ -451,7 +451,7 @@ An incomplete view allows positive lookups.
 Placement accounts for each counted unreadable advertisement as a saturated node and requires an enumerated census.
 Absence, total pool headroom and member-derived balancing pressure require a complete view.
 
-A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.cell.v1` `Cell.PoolEnvelope`, for clients placing databases and for Control deciding when a class needs another pool.
+A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.peer.v1.PeerPort/PoolEnvelope`, for the router and for Control deciding when a class needs another pool.
 The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool's node configuration, which every node of the pool runs under.
 Membership projects fresh placement capacity separately from observed load.
 An enumerated unreadable member counts as saturated when computing a safe weight.
@@ -576,7 +576,7 @@ Its member record is withdrawn when its membership agent stops, after the drain.
 
 ## Where a database lives
 
-Cell.Create decodes the typed birth placement and retry key after service admission.
+The create order of Admin.ApplyAssignment decodes the typed birth placement and retry key after service admission.
 The lifecycle desk receives that placement with its caller-scoped retry key, and the adapter verifies the returned birth against the admitted database and feed key.
 The first Create of an id reserves it in the birth record with the caller, the digest of the request and the pool.
 The same caller continues that birth with the same request under every later retry key (`Provisioned::owned_by`), also after the first key expired.
@@ -628,7 +628,7 @@ A pool that never held the database answers `rtdb.node/database-not-held` and do
 The Verus area `departure` states this decision.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
 A capability's footprint or census read of a covered database that another pool binds, whether it moved there or was born there, is refused `Moved` with that binding's route pool and generation (`head_evidence::Binding`), since a chain names no pool; an uncovered one, or one outside the caller's audience, is Unauthorized ([Footprint reads](trust.md#footprint-reads)).
-A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
+The router refreshes a binding through `rtdb.peer.v1.PeerPort/Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable. That too is told only to a grant that covers the birth key: route, scope and footprint questions judge coverage before they read the name or the head, and answer any other grant `Unauthorized`.
 A grant that covers the birth key and whose pool ceiling does not cover the serving pool is answered `Unauthorized { outside_pool_ceiling }`, which names no pool and says that a wider ceiling helps (`address_step::pool_told`).
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
@@ -804,7 +804,7 @@ Both peers use `rtdb_frame_evidence::fence_evidence::DiscardOrder` to bind the a
 The v2 reservation length-prefixes the cell and pool and distinguishes no timestamp from a zero timestamp. It forgets the filter contents and their digest.
 The v2 decision commits to this reservation. A hosted unborn answer must open the corresponding Logkeeper receipt. A local vacancy is established by its family directory and carries no simulated receipt bytes.
 On replay the reservation pool still names the order even if the parent moved.
-A reader of the parent asks `Cell.Route` with the child id, exact parent cut and feed key.
+The router asks `PeerPort.Route` on behalf of a reader of the parent with the child id, exact parent cut and feed key.
 RTDB checks the parent audience and birth key, then reads the matching child's immutable reservation pool.
 The reply echoes the query and names the pool only within the reader's pool ceiling.
 It carries no route generation and changes no serving route.
@@ -853,7 +853,7 @@ A reserved birth goes on only where the ceiling covers its pool (`placed_step::g
 An attach needs a ceiling over the preparation pool of the fork, where the fork stays if its placement closes.
 A filtered fork whose preparation pool is the only covered one is attached there without headroom: its data is there, and its range takes no writes before it serves.
 RTDB cannot prove at the attach that the parent is closed to writes, because the terminal seal that names the split children comes after it.
-The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capability with Recover access over the cell, or over the one database to be born.
+The create order of `rtdb.admin.v1.Admin/ApplyAssignment` admits a TLS-key-bound assignment capability with Recover access over the cell, or over the one database to be born.
 A grant over one database names its id and its birth feed key, so the holder of the grant chooses neither.
 Its name begins with that id and a dot, as every name that such a grant binds.
 The node sends the decoded placement request and retry identity to the control lifecycle desk, which chooses an Open pool of the requested class.
@@ -1430,8 +1430,8 @@ New feed positions encode the live and pending merge cursor lists using compact 
 The decoder also accepts v1 JSON positions.
 The feed classifies ended heads for lifecycle notifications and carries the keeper's head details, including the split child filter digests.
 Cell lifecycle replay reads and verifies the selected terminal evidence record.
-Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
-Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
+PeerPort.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
+PeerPort.PoolWatch and the internal feed subscription use the same decoded pool, selected intervals, starting position and database evidence.
 `ParkedHead` (fields 8 and 9) and `PoolWatchEnded` (fields 12 and 13) carry `opaque_root_digest` and `proof` from the head register, and no root, basis or masking position. The numbers and names of those three are reserved.
 `PoolWatchEnded.Split.last_segment` holds the seal evidence of a log that was awake at its split, as in `Terminal`.
 A client verifies them offline with the evidence, and the server reads no root object to answer.

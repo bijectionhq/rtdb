@@ -7,6 +7,8 @@ import "data/refusal.proto";
 // Control alone serves these calls under mutually authenticated operator TLS.
 service Operator {
   rpc RetirePool(RetirePoolRequest) returns (RetirePoolReply);
+  rpc GrantRoots(GrantRootsRequest) returns (GrantRootsReply);
+  rpc RotateGrantRoot(RotateGrantRootRequest) returns (RotateGrantRootReply);
   rpc ReadGrantRoots(ReadGrantRootsRequest) returns (GrantRootSet);
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
@@ -58,6 +60,53 @@ message SetReservationLimitsReply {
   bool recorded = 3;
 }
 
+// ReadGrantRoots returns the cell set alone.
+// GrantRoots also includes the addressed pool's signer as the first root when installed.
+message GrantRootsRequest {
+  string pool = 1;
+}
+
+message GrantRootsReply {
+  oneof outcome {
+    GrantRootSet roots = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+// Control checks the operator and the installed root's signatures.
+// The request names the installed root and the version to
+// replace. Its detached COSE_Sign1 envelopes sign canonical CBOR
+// [cell, root_id, from_version, maximum_scope, next_rule] in the domain
+// "rtdb.trust/root-rotation/v4" (rtdb_trust::rotation::Rotation::statement).
+// Each signatures entry is a tagged COSE_Sign1 envelope with a null payload,
+// as produced by Signed::sign(statement, signer)?.into_detached().
+// The current rule determines the required distinct signers. The unchanged
+// maximum_scope and next_rule use the same JSON encodings as GrantRoot.
+// Once applied, an authorized retry of the installed transition returns the
+// original versions. A superseded or absent root is refused as stale.
+
+message RotateGrantRootRequest {
+  string root_id = 1;
+  uint64 from_version = 2;
+  bytes next_rule = 3;
+  bytes maximum_scope = 4;
+  repeated bytes signatures = 5;
+}
+
+message GrantRootRotated {
+  // The set version assigned by the rotation and the root's installing
+  // version. Both refer to the original publication on retry.
+  uint64 set_version = 1;
+  uint64 root_version = 2;
+}
+
+message RotateGrantRootReply {
+  oneof outcome {
+    GrantRootRotated rotated = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
 message ReadGrantRootsRequest {
   reserved 1;
   reserved "pool";
@@ -87,7 +136,7 @@ message RegisterGrantRootRequest {
   // The next version of the cell's root set.
   uint64 version = 2;
   string root_id = 3;
-  // UTF-8 JSON signature rule and scope, as rtdb.cell.v1 GrantRoot reads them:
+  // UTF-8 JSON signature rule and scope, as GrantRoot reads them:
   // {"kind":"single","key":K} or {"kind":"threshold","k":k,"keys":[K...]}.
   bytes rule = 4;
   bytes maximum_scope = 5;

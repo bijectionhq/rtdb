@@ -83,17 +83,18 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
         include_str!("../../../../../proto/rtdb.cell.v1.proto"),
         include_str!("../../../../../proto/rtdb.admin.v1.proto"),
         include_str!("../../../../../proto/rtdb.operator.v1.proto"),
+        include_str!("../../../../../proto/rtdb.peer.v1.proto"),
         include_str!("../../../../../proto/rtdb.peer.family.v1.proto"),
     ].into_iter().flat_map(|source| {
         source.lines().filter_map(|line| line.trim_start().strip_prefix("rpc "))
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
     }).collect();
-    let classified: BTreeSet<_> = Verb::ALL.iter().map(|verb| verb.name()).collect();
-    let operator_owned = BTreeSet::from([
-        "Admin", "Drain", "FailoverRegion", "FinishBlock", "Move", "SetReservationLimits",
+    let classified: BTreeSet<_> = Verb::METHODS.iter().map(|&(name, _)| name).collect();
+    let separately_served = BTreeSet::from([
+        "Mark", "Admin", "Drain", "FailoverRegion", "FinishBlock", "Move", "SetReservationLimits",
     ]);
-    assert!(classified.is_disjoint(&operator_owned));
-    let covered: BTreeSet<_> = classified.union(&operator_owned).copied().collect();
+    assert!(classified.is_disjoint(&separately_served));
+    let covered: BTreeSet<_> = classified.union(&separately_served).copied().collect();
     assert_eq!(declared, covered);
 }
 
@@ -489,7 +490,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
 #[test]
 fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided() {
     let orders: Vec<_> = Verb::ALL.iter().copied().filter(|verb| verb.is_order()).collect();
-    assert_eq!(orders.len(), 12);
+    assert_eq!(orders.len(), 8);
     for verb in orders {
         for reason in all_reasons() {
             let decided = matches!(reason, Reason::BirthEndedUnborn(_) | Reason::RestoreGivenUp(_));
@@ -515,7 +516,7 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
 fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
     let refused = Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(), "the grant lapsed");
     for verb in [
-        Verb::CreateDatabase, Verb::DeleteDatabase, Verb::ForkDatabase, Verb::RestoreDatabase, Verb::SuspendDatabase,
+        Verb::ApplyAssignment, Verb::CreateDatabase, Verb::DeleteDatabase, Verb::ForkDatabase, Verb::RestoreDatabase, Verb::SuspendDatabase,
         Verb::ResumeDatabase, Verb::RetirePool,
     ] {
         for after_handoff in [false, true] {

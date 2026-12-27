@@ -25,8 +25,6 @@ use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, R
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_client_step;
 
-use control_client_step::RotationAsk;
-
 /// Why Control did not serve a request.
 #[derive(Debug)]
 pub enum Unserved {
@@ -75,26 +73,6 @@ impl ControlLifecycleClient {
     pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
         let births_swept = Mutex::new(BirthsSwept { through: None, heard: HeldSince::now(dialer.monotonic().as_ref()) });
         Self { records, dialer, wall, reported_floor: Mutex::new(None), births_swept }
-    }
-
-    pub async fn rotate_grant_root(
-        &self, rotation: rtdb_trust::rotation::Rotation,
-    ) -> Result<u64> {
-        let stated = rotation.statement(&self.dialer.identity().scope().cell).is_some();
-        match control_client_step::rotation_ask(stated, rotation.has_bounded_signatures()) {
-            RotationAsk::Unstated => {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
-            }
-            RotationAsk::Oversigned => return Err(Anomaly::from_code(
-                rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
-            )),
-            RotationAsk::Sends => {}
-        }
-        let key = rotation.root_id.as_str().to_owned();
-        match self.ask(&key, peer::Request::RotateGrantRoot(rotation)).await? {
-            Answer::GrantRootRotated(rotated) => Ok(rotated),
-            other => Err(unexpected_control_answer(&other)),
-        }
     }
 
     pub async fn original_receipt_birth(&self, caller: KeyCaller, issued_key: &RetryIdentity) -> std::result::Result<Option<ReceiptBirth>, Unserved> {

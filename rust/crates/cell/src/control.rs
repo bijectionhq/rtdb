@@ -925,6 +925,29 @@ impl ControlPlane {
         Ok(())
     }
 
+    /// Read the same two registers as a pool's trust follower, directly at Control.
+    pub async fn pool_grant_roots(&self, pool: Pool) -> Result<rtdb_trust::capability::PoolRoots> {
+        use rtdb_trust::capability::RootRegisterRead;
+        self.grant_roots.for_pool(rtdb_cell_records::pool_name::data_pool(pool.as_str())?).current().await
+    }
+
+    pub async fn rotate_grant_root(&self, rotation: rtdb_trust::rotation::Rotation) -> Result<u64> {
+        use control_step::RotationAsk;
+        let stated = rotation.statement(&self.dialer.identity().scope().cell).is_some();
+        match control_step::rotation_ask(stated, rotation.has_bounded_signatures()) {
+            RotationAsk::Unstated => {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FRAME_SIZE, "Invalid grant root rotation statement"));
+            }
+            RotationAsk::Oversigned => return Err(Anomaly::from_code(
+                rtdb_trust::errors::ROOT_ROTATION_SIGNATURES, "Invalid grant root rotation signature count or size",
+            )),
+            RotationAsk::Sends => {}
+        }
+        let version = self.desk.rotate_grant_root(rotation).await?;
+        self.push_grant_roots(version).await;
+        Ok(version)
+    }
+
     /// One edit of the cell's grant root set, which every pool of the cell then admits under.
     pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.grant_roots.apply(version, transition).await?;
@@ -1703,13 +1726,6 @@ impl ControlHandler {
         records.succeed_route(self.plane.desk.cell(), &pool, &name, lost, successor).await
     }
 
-    async fn rotate_grant_root(&self, peer: Certified, rotation: rtdb_trust::rotation::Rotation) -> Result<u64> {
-        let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
-        self.plane.require_live_node(&peer, &pool).await?;
-        let rotated = self.plane.desk.rotate_grant_root(rotation).await?;
-        self.plane.push_grant_roots(rotated).await;
-        Ok(rotated)
-    }
 }
 
 fn boxed_send<'a, T>(
@@ -1760,7 +1776,6 @@ impl ControlHandler {
         match request {
             peer::Request::ClaimRoute { name, db, vacant } => Self::answer_or_refused(boxed_send(self.claim_route(peer, name, db, vacant)).await, |()| Answer::Done),
             peer::Request::SucceedRoute { name, lost, successor } => Self::answer_or_refused(boxed_send(self.succeed_route(peer, name, lost, successor)).await, |()| Answer::Done),
-            peer::Request::RotateGrantRoot(rotation) => Self::answer_or_refused(boxed_send(self.rotate_grant_root(peer, rotation)).await, Answer::GrantRootRotated),
             _ => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_A_NODE, "Control expects a process request")),
         }
     }

@@ -27,7 +27,6 @@ pub struct HostedOptions {
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
     #[cfg(feature = "servers")]
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
-    pub control_lifecycle: Option<Arc<rtdb_cell::peer::control_client::ControlLifecycleClient>>,
     pub recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// Every key home this process uses: RTDB's, and Logkeeper's where it opens logs.
     pub key_homes: Vec<crate::NodeKeyHome>,
@@ -314,7 +313,6 @@ impl ServerDriver {
             exact_replicas,
             #[cfg(feature = "servers")]
             pool_data,
-            control_lifecycle,
             recovery_coverage,
             key_homes,
             key_births,
@@ -322,7 +320,7 @@ impl ServerDriver {
             stateless_analytical,
         } = placed;
         #[cfg(not(feature = "servers"))]
-        let _ = (&control_lifecycle, &recovery_coverage, &session_state, execution_memory_bytes);
+        let _ = (&recovery_coverage, &session_state, execution_memory_bytes);
         #[cfg(all(feature = "servers", not(feature = "flight-sql")))]
         let _ = execution_memory_bytes;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
@@ -405,7 +403,7 @@ impl ServerDriver {
             }, admission.chains().cloned(), settings.typed_read_time);
             let cell = rtdb_adapter_server::cell::service::CellService::new(
                 rtdb_adapter_server::cell::service::CellRoutes {
-                    lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), control_lifecycle,
+                    lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(),
                     recovery_coverage,
                 },
                 admission.chains().cloned(),
@@ -422,6 +420,7 @@ impl ServerDriver {
                 router.register_admitted(admission.admit(native));
             }
             let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {
+                assignments: config.adapter_lifecycle.clone(),
                 lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
                     lifecycle as Arc<dyn rtdb_adapter_server::cell::lifecycle::DatabaseLifecycle>
                 }),
@@ -429,6 +428,7 @@ impl ServerDriver {
             });
             router.register_admitted(admission.admit(data.family()));
             router.register_admitted(admission.admit(data));
+            router.register_admitted(admission.admit(cell.peer_directory()));
             router.register_admitted(admission.admit(cell));
             router.register_admitted(admission.admit(admin));
             #[cfg(feature = "flight-sql")]

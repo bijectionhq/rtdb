@@ -93,8 +93,7 @@ pub struct FamilyIngress {
 /// Run the caller while the family members and the ingress are live, then drain the hosts.
 pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) -> T) -> T {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
-    use rtdb_adapter_api::data::v1::refusal::Reason;
+    use rtdb_adapter_api::cell::v1::PoolEnvelopeRequest;
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
@@ -157,7 +156,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let tcp = media.network().dial(serving.listen.as_ref().unwrap(), within).await.unwrap();
     let tls = tcp.secure_client("pool-c.memory.localhost".try_into().unwrap(), Arc::new(tls), within).await.unwrap();
     let channel = rtdb_grpc::client::channel(tonic::transport::Endpoint::from_static("http://pool-c.memory.localhost"), tls).await.unwrap();
-    let mut client = rtdb_adapter_api::CellClient::new(channel.clone());
+    let mut client = rtdb_adapter_api::PeerPortClient::new(channel.clone());
     let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
     let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read).with(Right::ReadProtected), Access::READ, media.effects.wall().now());
     let call = |pool: &str| {
@@ -166,21 +165,24 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
         request
     };
 
-    for pool in ["pool-a", "pool-b", "pool-a"] {
-        let reply = tokio::time::timeout(within, async {
+    for pool in ["pool-a", "pool-b", "pool-c"] {
+        assert_eq!(client.pool_envelope(call(pool)).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    }
+    assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    let mut data = rtdb_adapter_api::DataClient::new(channel.clone());
+    for pool in ["pool-a", "pool-b"] {
+        let capabilities = tokio::time::timeout(within, async {
             loop {
-                match client.pool_envelope(call(pool)).await.map(|response| response.into_inner().outcome) {
-                    Err(status) if status.code() == tonic::Code::Unavailable => {}
-                    Ok(Some(Outcome::Refusal(refusal))) if matches!(refusal.reason, Some(Reason::Unavailable(_))) => {}
-                    result => break result.unwrap(),
+                let read = call(pool).map(|_| rtdb_adapter_api::data::v1::Empty {});
+                match data.capabilities(read).await {
+                    Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
+                    result => break result.unwrap().into_inner(),
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }).await.unwrap();
-        assert!(matches!(reply, Some(Outcome::Envelope(envelope)) if envelope.pool == pool));
+        assert!(capabilities.caller.is_some());
     }
-    assert_eq!(client.pool_envelope(call("pool-c")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+
     let root = nodes[0].1.attach("family-root").await.unwrap();
     let root_id = root.serving_scope().r#ref.database_id;
     let founder = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())

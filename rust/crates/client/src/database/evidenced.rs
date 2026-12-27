@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_adapter_api::{
     cell::v1 as cell, data::v1 as proto,
-    evidence::{lineage::LineageEvidence, pool_signer},
+    evidence::lineage::LineageEvidence,
     status,
 };
 use rtdb_client_api::evidence::{
@@ -25,7 +25,7 @@ use evidenced_w40_step::{self as step, Told, Walked};
 use super::HostedDatabase;
 use crate::{
     answers::{self, malformed}, credentials,
-    evidence::{CellTrustAnchors, EvidenceVerifier, PoolKey},
+    evidence::{CellTrustAnchors, EvidenceVerifier},
 };
 
 /// How far an erase is, as the signer of the database's pool states it.
@@ -61,58 +61,8 @@ impl HostedDatabase {
         })
     }
 
-    /// The key under which the pool of this database seals its statements now.
-    ///
-    /// The connection is all that vouches for it. Keep it beside the envelopes of this handle and give it to
-    /// [`CellTrustAnchors::with_pool_key`] when they are read again: the pool changes its key, and nobody tells an old one.
-    pub async fn pool_key(&self) -> Result<PoolKey, Anomaly> {
-        let route = self.repeated(|| self.in_time(async {
-            let request = self.admitted(cell::RouteRequest { database_id: self.id_bytes(), fork_reservation: None }).await?;
-            let mut client = self.connections.cell(self.connections.turn());
-            let reply = client.database_route(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
-            match reply.outcome.ok_or_else(malformed)? {
-                cell::route_reply::Outcome::Route(route) => Ok(route),
-                cell::route_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
-                cell::route_reply::Outcome::ForkReservation(_) => Err(malformed()),
-            }
-        })).await?;
-        self.key_of(&PoolName::try_from(route.pool).map_err(|_| malformed())?).await
-    }
-
-    async fn key_of(&self, pool: &PoolName) -> Result<PoolKey, Anomaly> {
-        let cell_name = self.anchors()?.cell().clone();
-        let signer = self.repeated(|| self.in_time(async {
-            let mut request = Request::new(cell::GrantRootsRequest { pool: pool.as_str().to_owned() });
-            target(&mut request, pool);
-            let mut client = self.connections.cell(self.connections.turn());
-            match client.grant_roots(request).await.map_err(answers::failed)?.into_inner().outcome.ok_or_else(malformed)? {
-                cell::grant_roots_reply::Outcome::Roots(roots) => pool_signer::of_roots(&roots),
-                cell::grant_roots_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
-            }
-        })).await?;
-        let key = PoolKey::told(cell_name, pool.clone(), signer);
-        *self.learned.lock() = Some(key.clone());
-        Ok(key)
-    }
-
-    /// Judges a sealed answer under the anchors and the key that this handle learned last. The pool can have changed its key
-    /// since, or the database its pool, so an answer that does not hold is judged once more under the key of now.
-    async fn judged<T>(
-        &self, pool: Option<&PoolName>, judge: impl Fn(&EvidenceVerifier) -> Result<T, Anomaly>,
-    ) -> Result<T, Anomaly> {
-        let anchors = self.anchors()?;
-        let held = self.learned.lock().clone();
-        let held = match held {
-            Some(key) => anchors.clone().with_pool_key(key)?,
-            None => anchors.clone(),
-        };
-        if let Ok(proven) = judge(&EvidenceVerifier::new(held)) { return Ok(proven); }
-        let key = match pool {
-            Some(pool) => self.key_of(pool).await?,
-            None => self.pool_key().await?,
-        };
-        judge(&EvidenceVerifier::new(anchors.clone().with_pool_key(key)?))
+    fn verifier(&self) -> Result<EvidenceVerifier, Anomaly> {
+        Ok(EvidenceVerifier::new(self.anchors()?.clone()))
     }
 
     /// How far the erase is that a submission named `erasure` in its answer. The call needs a capability, because the pool seals
@@ -138,15 +88,15 @@ impl HostedDatabase {
         let id = self.config.id;
         match reply.outcome.as_ref().ok_or_else(malformed)? {
             Outcome::Purged(_) | Outcome::Retired(_) => {
-                let proven = self.judged(None, |verifier| verifier.purged(id, erasure, &reply)).await?;
+                let proven = self.verifier()?.purged(id, erasure, &reply)?;
                 Ok(EraseProgress::Purged { proven, receipt: PurgeReceipt::from_bytes(reply.encode_to_vec()) })
             }
             Outcome::Pending(pending) => {
-                self.judged(None, |verifier| verifier.unfinished_erase(id, erasure, &reply)).await?;
+                self.verifier()?.unfinished_erase(id, erasure, &reply)?;
                 Ok(EraseProgress::Pending { erase_by: Timestamp(pending.erase_by_micros) })
             }
             Outcome::Unproven(_) => {
-                self.judged(None, |verifier| verifier.unfinished_erase(id, erasure, &reply)).await?;
+                self.verifier()?.unfinished_erase(id, erasure, &reply)?;
                 Ok(EraseProgress::Unproven)
             }
             Outcome::Refusal(refusal) => Err(status::refused(refusal)),
@@ -167,7 +117,7 @@ impl HostedDatabase {
                 proto::restorable_floors_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
         })).await?;
-        let proven = self.judged(None, |verifier| verifier.floors(self.config.id, &stated)).await?;
+        let proven = self.verifier()?.floors(self.config.id, &stated)?;
         Ok((proven, FloorStatement::from_bytes(stated.encode_to_vec())))
     }
 
@@ -179,21 +129,21 @@ impl HostedDatabase {
 
     pub(super) async fn verify_retained(&self, retained: &proto::RetainedFloor) -> Result<(), Anomaly> {
         if !self.hears_seals().await? { return Ok(()); }
-        self.judged(None, |verifier| verifier.retained_floor(retained)).await
+        self.verifier()?.retained_floor(retained)
     }
 
     /// The raise stands whether or not its seal holds, so an error tells that it can have had its effect.
     pub(super) async fn verify_raise(&self, raised: &proto::RaisedFloor) -> Result<(), Anomaly> {
         let verified = async {
             if !self.hears_seals().await? { return Ok(()); }
-            self.judged(None, |verifier| verifier.raised_floor(self.config.id, raised)).await
+            self.verifier()?.raised_floor(self.config.id, raised)
         };
         verified.await.map_err(Anomaly::with_prior_use_unknown)
     }
 
     /// Where the database comes from and which restores it went through, back to its birth or as far as the server keeps them.
     pub async fn lineage(&self) -> Result<(VerifiedLineage, LineageEnvelope), Anomaly> {
-        let verifier = EvidenceVerifier::new(self.anchors()?.clone());
+        let verifier = self.verifier()?;
         let head = self.head().await?;
         let walk = match head.last_restore {
             Some(cell::LastRestoreEvidence { sealed, frame, opening, .. }) => {
@@ -286,9 +236,7 @@ impl HostedDatabase {
             }
         })).await?;
         let Some((statement, challenge)) = answer else { return Ok(None) };
-        let proven = self.judged(Some(pool), |verifier| {
-            verifier.ended(self.config.id, birth_key, &statement, Some(challenge))
-        }).await?;
+        let proven = self.verifier()?.ended(self.config.id, birth_key, &statement, Some(challenge))?;
         Ok(Some((proven, DatabaseEnd::from_bytes(statement.to_vec()))))
     }
 }

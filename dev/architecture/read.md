@@ -1699,7 +1699,7 @@ This section records how release is gated, the endgame in which every release sp
   A Flight statement on an analytical reader node is opened with `ViewedQueryDelivery` as that guard.
   Its cut view never advances, so the statement keeps the view until its last batch and judges each frame against the erase ledgers of its chain (`DatabaseHandle::check_erased_since`), at the same cost per frame as an attached statement.
 - `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
-- `PoolEnvelope` reports pool limits, headroom and writer capacity, and `GrantRoots` publishes public verification material.
+- `PeerPort.PoolEnvelope` reports pool limits, headroom and writer capacity to the router, and `Operator.GrantRoots` supplies verification material to an operator.
   Neither reads database state, so neither takes a release.
 - Subscription acknowledgements and plain refusals take no release.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
