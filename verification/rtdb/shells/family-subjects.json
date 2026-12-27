@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/erasure_bridge.rs"
+        "rust/crates/collection/src/lib.rs"
       ],
       "require": {
         "The domain collector setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"

@@ -5656,37 +5656,6 @@ rust/crates/cell/src/edge/ingress.rs	offer	shell	Tries ranked clients up to k an
 rust/crates/cell/src/edge/ingress.rs	sni_pool	shell	Lowercases the first label selected by label_end and passes it to PoolName validation
 rust/crates/cell/src/edge/ingress.rs	splice	shell	holds the pool permit while offering the hello and forwarding the answered stream
 rust/crates/cell/src/edge/ingress.rs	worker_for_shard	shell	Maps a shard to worker zero or its residue modulo the nonzero worker count
-rust/crates/cell/src/erasure_bridge.rs	admit_pending	shell	passes the call to the reach; a read follower refuses it
-rust/crates/cell/src/erasure_bridge.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
-rust/crates/cell/src/erasure_bridge.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it
-rust/crates/cell/src/erasure_bridge.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (writer/src/due.rs)
-rust/crates/cell/src/erasure_bridge.rs	clear_late_writes	shell	passes its arguments to the erasure reach
-rust/crates/cell/src/erasure_bridge.rs	close_fork_edge	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	close_fork_edge_attempt	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	collect	shell	passes the call to the reach; a read follower refuses it
-rust/crates/cell/src/erasure_bridge.rs	collect_parked	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	damaged_members	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	default	shell	passes on to new
-rust/crates/cell/src/erasure_bridge.rs	dispose	shell	passes the call to dispose_ordered
-rust/crates/cell/src/erasure_bridge.rs	dispose_ended	shell	passes the call to the reach and maps its step to the progress of the writer; a read follower refuses it
-rust/crates/cell/src/erasure_bridge.rs	erase_collector	shell	makes a collector over erasure_for and gives it the follow-ups of the reporter, if the floor has one
-rust/crates/cell/src/erasure_bridge.rs	erase_retirement_windows	shell	gives the windows of the retirement; a read follower has none
-rust/crates/cell/src/erasure_bridge.rs	erasure	shell	passes the parked floor of the opener to erasure_for
-rust/crates/cell/src/erasure_bridge.rs	erasure_behind	shell	asks the registry for the standing of the database; a read follower has the default
-rust/crates/cell/src/erasure_bridge.rs	fork_staging	shell	makes the staging of one database over its own objects and domain
-rust/crates/cell/src/erasure_bridge.rs	history_writer_needed	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	holds_deadline_of	shell	passes the call to the reporter
-rust/crates/cell/src/erasure_bridge.rs	new	shell	takes the parts of a collection into the fields that name them; a read-only reclaim takes the reach that retires nothing
-rust/crates/cell/src/erasure_bridge.rs	owe_root	shell	passes the call to the erasure reach; a read follower refuses it
-rust/crates/cell/src/erasure_bridge.rs	page_kept_suspension	shell	passes the call to the reach; a read follower holds no suspension
-rust/crates/cell/src/erasure_bridge.rs	page_unfinished_drop	shell	passes the call to the reach; open callees: page_unfinished_drop (cell/src/disposal.rs)
-rust/crates/cell/src/erasure_bridge.rs	purge_simulated_answers	shell	for simulations only: purges every held answer of the database
-rust/crates/cell/src/erasure_bridge.rs	retains_terminal_root	shell	asks the terminal decisions, where the domain keeps them; retains_root decides
-rust/crates/cell/src/erasure_bridge.rs	retention_floor	shell	passes the call to the floor
-rust/crates/cell/src/erasure_bridge.rs	run_erasures	shell	passes the call to erase_collector; a read follower refuses it
-rust/crates/cell/src/erasure_bridge.rs	simulated_live_registration	shell	for simulations only: reads the last registration that was observed for the database
-rust/crates/cell/src/erasure_bridge.rs	successors_through	shell	passes the call to the reach
-rust/crates/cell/src/erasure_bridge.rs	withdraw_late_birth	shell	passes the call to the collection records
 rust/crates/cell/src/fence_rebuild.rs	census_of	shell	merges ordered enrollments and standings under the census cursor and membership decisions
 rust/crates/cell/src/fence_rebuild.rs	damaged_ledger	shell	adds the database identifier to HEAD_DAMAGED
 rust/crates/cell/src/fence_rebuild.rs	known_ledgers	shell	checks set-aside heads against both enrollment sources with waits
@@ -7374,6 +7343,17 @@ rust/crates/cell/src/pool_reads/family.rs	list_children	shell	reads one page of 
 rust/crates/cell/src/pool_reads/family.rs	member_read_skew	shell	passes the call to the opener
 rust/crates/cell/src/pool_reads/family.rs	met	shell	reads the disposal records of a member into the verified step family_step::takes
 rust/crates/cell/src/pool_reads/family.rs	require_named_root	shell	reads the name record; family_w34_step::asks_for decides whether the request meant this root
+rust/crates/cell/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
+rust/crates/cell/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
+rust/crates/cell/src/read_only_reclaim.rs	default	shell	passes on to new
+rust/crates/cell/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
+rust/crates/cell/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
+rust/crates/cell/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
+rust/crates/cell/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
+rust/crates/cell/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
+rust/crates/cell/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
+rust/crates/cell/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
+rust/crates/cell/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
 rust/crates/cell/src/residency.rs	admit_wake	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency.rs	after	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	attach	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 5 <= 8)
@@ -7526,6 +7506,36 @@ rust/crates/codec-derive/src/lib.rs	untagged	shell	fills one template
 rust/crates/codec-derive/src/lib.rs	variant_arms	shell	reads the shape of each variant behind its tag
 rust/crates/codec-derive/src/lib.rs	variant_tags	shell	declares_alike, tag_of and is_free decide; words their refusals
 rust/crates/codec-derive/src/lib.rs	variant_tags	shell	variant_tag of the verified derive_step decides; words its refusals
+rust/crates/collection/src/lib.rs	admit_pending	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	arm_frames	shell	destroy_frames names the due time; the reporter arms it; open callees: destroy_frames (cell/src/node_dues.rs)
+rust/crates/collection/src/lib.rs	arm_rewrite	shell	rewrite_condemned names the due time; the reporter arms it
+rust/crates/collection/src/lib.rs	clear_ended	shell	passes the call to the reporter; open callees: clear_ended_row_deadlines (writer/src/due.rs)
+rust/crates/collection/src/lib.rs	clear_late_writes	shell	passes its arguments to the erasure reach
+rust/crates/collection/src/lib.rs	close_fork_edge	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	close_fork_edge_attempt	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	collect	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	collect_parked	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	damaged_members	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	dispose	shell	passes the call to dispose_ordered
+rust/crates/collection/src/lib.rs	dispose_ended	shell	passes the call to the reach and maps its step to the progress of the writer
+rust/crates/collection/src/lib.rs	erase_collector	shell	makes a collector over erasure_for and gives it the follow-ups of the reporter, if the floor has one
+rust/crates/collection/src/lib.rs	erase_retirement_windows	shell	gives the windows of the retirement
+rust/crates/collection/src/lib.rs	erasure	shell	passes the parked floor of the opener to erasure_for
+rust/crates/collection/src/lib.rs	erasure_behind	shell	asks the registry for the standing of the database
+rust/crates/collection/src/lib.rs	fork_staging	shell	makes the staging of one database over its own objects and domain
+rust/crates/collection/src/lib.rs	history_writer_needed	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	holds_deadline_of	shell	passes the call to the reporter
+rust/crates/collection/src/lib.rs	new	shell	takes the parts of a collection into the fields that name them
+rust/crates/collection/src/lib.rs	owe_root	shell	passes the call to the erasure reach
+rust/crates/collection/src/lib.rs	page_kept_suspension	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	page_unfinished_drop	shell	passes the call to the reach; open callees: page_unfinished_drop (cell/src/disposal.rs)
+rust/crates/collection/src/lib.rs	purge_simulated_answers	shell	for simulations only: purges every held answer of the database
+rust/crates/collection/src/lib.rs	retains_terminal_root	shell	asks the terminal decisions, where the domain keeps them; retains_root decides
+rust/crates/collection/src/lib.rs	retention_floor	shell	passes the call to the floor
+rust/crates/collection/src/lib.rs	run_erasures	shell	passes the call to erase_collector
+rust/crates/collection/src/lib.rs	simulated_live_registration	shell	for simulations only: reads the last registration that was observed for the database
+rust/crates/collection/src/lib.rs	successors_through	shell	passes the call to the reach
+rust/crates/collection/src/lib.rs	withdraw_late_birth	shell	passes the call to the collection records
 rust/crates/columnar/src/apply.rs	admit	shell	extends the reservation that only the caller holds
 rust/crates/columnar/src/apply.rs	admit_vector	shell	vector_charge gives the charge
 rust/crates/columnar/src/apply.rs	append_lists	shell	fourfold and is_nullable decide charges and nullability; builds the list array

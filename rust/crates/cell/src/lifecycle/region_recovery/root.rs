@@ -263,7 +263,7 @@ pub(in crate::lifecycle) mod tests {
     /// The writer storage domain of the hosted test Cell.
     pub(in crate::lifecycle) struct Databases {
         opener: DatabaseOpener,
-        collection: Arc<crate::erasure_bridge::DomainCollection>,
+        collection: Arc<rtdb_collection::DomainCollection>,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     }
 
@@ -280,7 +280,7 @@ pub(in crate::lifecycle) mod tests {
         async fn writer_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db.uuid()).await }
         async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
         fn opener(&self) -> &DatabaseOpener { &self.opener }
-        fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
+        fn collection(&self) -> &rtdb_collection::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
         fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
     }

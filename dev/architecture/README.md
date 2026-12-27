@@ -19,7 +19,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `sql` | [sql.allium](../../spec/sql.allium) | `RTDB.Query` | [sql.md](sql.md) | `rtdb-sql-syntax`, `rtdb-sql`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query-operators` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
-| `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger` |
+| `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-collection`, `rtdb-erase-ledger` |
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
@@ -286,7 +286,7 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 
 ## 4. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-collection`, `rtdb-erasure`, `rtdb-maintenance`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
@@ -299,6 +299,8 @@ The cell offers the Mark-only idle-owner protocol to same-pool followers and uns
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
 It declares the `JobWorkers` port that the cell implements for remote job dispatch.
 `rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.
+`rtdb-collection` joins that executor to one storage domain and answers the writer's `DomainReclaim` port.
+The cell drives it by its timers, and it knows no cell.
 
 **Forbidden knowledge.** Keep SQL syntax, planning, expression evaluation, query execution, connection policy and transport out of write application.
 The writer takes a resolved transaction through the resolution port.
@@ -310,6 +312,7 @@ The writer takes a resolved transaction through the resolution port.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
   `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.
+- `rtdb-collection -> rtdb-erasure`, `rtdb-collection -> rtdb-maintenance` and `rtdb-collection -> rtdb-writer` to implement the ports of the writer and of maintenance over the executor.
 
 ## 5. Query engine
 
@@ -591,7 +594,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 The crates below have no normal or build edge to `logkeeper` or `logkeeper-contract`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-analytical-client`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-principal`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtdb-wire`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-analytical-client`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-collection`, `rtdb-database`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-grpc`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-principal`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtdb-wire`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

@@ -18,7 +18,7 @@ BANDS = {
     'Foundation': 'budget client-api codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
-    'Write path': 'erasure maintenance tx writer',
+    'Write path': 'collection erasure maintenance tx writer',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
@@ -86,6 +86,7 @@ USES = {
     'store-fs': 'blob store',
     'writer': 'maintenance reclaim tx',
     'erasure': 'maintenance reclaim',
+    'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.
     'sql': 'lang plan xtql',
     'xtql': 'lang plan',
     'plan': 'lang',

@@ -5,7 +5,7 @@
     "rust/crates/deploy/src/iam.rs",
     "rust/crates/query-operators/src/expressions.rs",
     "rust/crates/query-operators/src/expressions/lists.rs",
-    "rust/crates/cell/src/erasure_bridge.rs",
+    "rust/crates/collection/src/lib.rs",
     "rust/crates/host/src/logging.rs",
     "rust/crates/deploy/src/deployment.rs"
   ],
@@ -55,7 +55,7 @@
     "proof::expressions_step::one_window": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
     "proof::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
-    "proof::erasure_bridge_step::retains_root": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+    "proof::collection_step::retains_root": "rust/crates/collection/src/collection_step.rs",
     "proof::logging_step::is_incident": "rust/crates/host/src/logging/logging_step.rs",
     "proof::logging_step::is_written": "rust/crates/host/src/logging/logging_step.rs",
     "proof::logging_step::setting": "rust/crates/host/src/logging/logging_step.rs",
@@ -689,18 +689,18 @@
         }
       ]
     },
-    "w15_c03_erasure_bridge_retains_root": {
+    "w15_c03_collection_retains_root": {
       "defect": "Retains every root in a domain that keeps no terminal decisions.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+          "file": "rust/crates/collection/src/collection_step.rs",
           "find": "        None => false,",
           "replace": "        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+          "file": "rust/crates/collection/src/collection_step.rs",
           "function": "retains_root",
           "category": "postcondition not satisfied"
         }

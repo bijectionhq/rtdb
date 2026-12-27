@@ -953,7 +953,7 @@ impl Cell {
         &self, registers: &DueStore, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
         parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
         incidents: Arc<dyn rtdb_observe::IncidentSink>, logs: &Arc<dyn PoolLogs>,
-    ) -> Result<(DatabaseOpener, Arc<rtdb_cell::erasure_bridge::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
+    ) -> Result<(DatabaseOpener, Arc<rtdb_collection::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone(), &rtdb_effects::system::effects()).await?;
         let (home, kms) = self.key_home().await?;
@@ -981,13 +981,13 @@ impl Cell {
             hold_lease: rtdb_lineage::lineage::fork_fence::FENCE_LEASE,
         };
         let (keys, retirement) = keys.with_retirement();
-        let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
+        let collection = Arc::new(rtdb_collection::DomainCollection::new(
             ByReachability::new(retirement),
-            rtdb_cell::erasure_bridge::CollectionParts {
+            rtdb_collection::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                options: rtdb_collection::erasure_options(&settings, Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: self.registers.directory().shared().clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: Some(rtdb_cell::databases::terminal_retention(&self.registers, rtdb_store::register::Cell::new(CELL))),
@@ -1210,7 +1210,7 @@ impl Objects for HeadRegisters {
 /// The node's databases over its own opening of the storage domain, as `rtdb_cell::databases::writer_databases` builds them.
 struct DomainDatabases {
     opener: DatabaseOpener,
-    collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
+    collection: Arc<rtdb_collection::DomainCollection>,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     membership: Arc<rtdb_cell_membership::membership::Membership>,
 }
@@ -1220,7 +1220,7 @@ impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.opener.writer_database(db_id.uuid()).await }
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db_id.uuid()).await }
     fn opener(&self) -> &DatabaseOpener { &self.opener }
-    fn collection(&self) -> &rtdb_cell::erasure_bridge::DomainCollection { &self.collection }
+    fn collection(&self) -> &rtdb_collection::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
     fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { Some(self.membership.clone()) }
 }
@@ -1487,7 +1487,7 @@ impl Node {
     pub fn storage(&self) -> &DatabaseOpener { &self.databases.opener }
 
     /// The node's collection of the pool's storage domain.
-    pub fn collection(&self) -> &rtdb_cell::erasure_bridge::DomainCollection { &self.databases.collection }
+    pub fn collection(&self) -> &rtdb_collection::DomainCollection { &self.databases.collection }
 
     pub fn keyrings(&self) -> &Arc<UnitKeyrings> { &self.keyrings }
 

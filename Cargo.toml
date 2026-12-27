@@ -80,6 +80,7 @@ rtdb-tx = { path = "rust/crates/tx" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }
 rtdb-writer = { path = "rust/crates/writer" }
+rtdb-collection = { path = "rust/crates/collection" }
 rtdb-erasure = { path = "rust/crates/erasure" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-log-release = { path = "rust/crates/log-release" }

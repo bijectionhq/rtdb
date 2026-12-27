@@ -132,7 +132,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/erasure_bridge.rs"
+        "rust/crates/collection/src/lib.rs"
       ],
       "require": {
         "the cell collection bridge forwards the same log and head": "async\\s+fn\\s+collect\\(&self,\\s+floor:\\s+&ParkedFloor,\\s+log:\\s+&DatabaseLog,\\s+head:\\s+&Versioned<Head>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.reach\\.collect\\(&self\\.erasure_for\\(floor\\),\\s+log,\\s+head\\)\\.await\\s+\\}"

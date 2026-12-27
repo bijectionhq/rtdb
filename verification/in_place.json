@@ -12652,7 +12652,6 @@
         "rtdb_cell::edge::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
-        "rtdb_cell::erasure_bridge::erasure_bridge_step::retains_root": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
         "rtdb_cell::fence_rebuild::fence_rebuild_step::advance": "rust/crates/cell/src/fence_rebuild_step.rs",
         "rtdb_cell::fence_rebuild::fence_rebuild_step::drained_through": "rust/crates/cell/src/fence_rebuild_step.rs",
         "rtdb_cell::fence_rebuild::fence_rebuild_step::include": "rust/crates/cell/src/fence_rebuild_step.rs",
@@ -15577,12 +15576,6 @@
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
           "find": "Some(seconds) => seconds,",
           "replace": "Some(seconds) => if seconds == 7 { 0 } else { seconds },"
-        },
-        "w15_c03_erasure_bridge_retains_root": {
-          "function": "rtdb_cell::erasure_bridge::erasure_bridge_step::retains_root",
-          "file": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
-          "find": "        None => false,",
-          "replace": "        None => true,"
         },
         "w15_c04_balancer_carries_on": {
           "function": "rtdb_cell::control::balancer::balancer_step::carries_on",
@@ -24854,6 +24847,19 @@
           "file": "rust/crates/cli/src/cli_step.rs",
           "find": "    if recorded {\n        StoreAdmissionOutcome::Recorded\n    } else {\n        StoreAdmissionOutcome::Moved\n    }",
           "replace": "    StoreAdmissionOutcome::Recorded"
+        }
+      }
+    },
+    "rust/crates/collection": {
+      "required": {
+        "rtdb_collection::collection_step::retains_root": "rust/crates/collection/src/collection_step.rs"
+      },
+      "controls": {
+        "w15_c03_collection_retains_root": {
+          "function": "rtdb_collection::collection_step::retains_root",
+          "file": "rust/crates/collection/src/collection_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
         }
       }
     },

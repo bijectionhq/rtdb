@@ -33,7 +33,7 @@ use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, Spil
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts};
-use rtdb_cell::erasure_bridge::{CollectionParts, DomainCollection};
+use rtdb_collection::{CollectionParts, DomainCollection};
 use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
@@ -151,7 +151,7 @@ pub fn node_domain(
         domain: domain.clone(),
         units: opened.units.clone(),
         keys: Arc::clone(&keys),
-        options: rtdb_cell::erasure_bridge::erasure_options(
+        options: rtdb_collection::erasure_options(
             &opened.settings, configuration.domain_storage.collection_interval, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         ),
         registers: opened.registers,
@@ -260,7 +260,7 @@ pub(crate) fn worker_jobs(
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never
 /// writes, collects or disposes of them: it takes `Keys::Shared` and no provider retirement handle, as a worker does,
-/// and its reclaim follows successors and refuses to collect ([`rtdb_cell::erasure_bridge::ReadOnlyReclaim`]). With `cache`, the
+/// and its reclaim follows successors and refuses to collect ([`rtdb_cell::read_only_reclaim::ReadOnlyReclaim`]). With `cache`, the
 /// follower's disk cache, its immutable objects are read from that cache before storage.
 pub(crate) fn follower_opener(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
@@ -289,13 +289,13 @@ pub(crate) fn follower_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(rtdb_cell::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }
 
 /// Read-only storage opener for a disaggregated stateless analytical reader node: drops any retirement handles,
-/// uses [`rtdb_cell::erasure_bridge::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
+/// uses [`rtdb_cell::read_only_reclaim::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
 /// reads under `analytical_memory` with no writer tenure or compaction/reclaim loops.
 #[expect(clippy::too_many_arguments, reason = "the domain's media, caches and pool seat are each the caller's")]
 pub(crate) fn analytical_reader_opener(
@@ -324,7 +324,7 @@ pub(crate) fn analytical_reader_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(rtdb_cell::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }

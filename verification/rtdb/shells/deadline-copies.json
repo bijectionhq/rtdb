@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/erasure_bridge.rs"
+        "rust/crates/collection/src/lib.rs"
       ],
       "require": {
         "every pass of a pool with timers names the pool's deadline copies": "\\)\\.with_deadline_copies\\(floor\\.due_reporter\\(\\)\\.map\\("

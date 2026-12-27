@@ -262,7 +262,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/erasure_bridge.rs"
+        "rust/crates/collection/src/lib.rs"
       ],
       "require": {
         "a domain's writers read the standing its removal job writes, by database (K11)": "self\\.reach\\.behind\\(\\)\\.of\\(database\\)"

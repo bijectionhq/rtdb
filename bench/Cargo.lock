@@ -3473,6 +3473,7 @@ dependencies = [
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-collection",
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",
@@ -3630,6 +3631,30 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "rtdb-collection"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-budget",
+ "rtdb-catalog",
+ "rtdb-erase-ledger",
+ "rtdb-erasure",
+ "rtdb-fold-persisted",
+ "rtdb-keys",
+ "rtdb-lineage",
+ "rtdb-log",
+ "rtdb-maintenance",
+ "rtdb-observe",
+ "rtdb-reclaim-ledger",
+ "rtdb-row-deadlines",
+ "rtdb-store",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "rtdb-writer",
+ "uuid",
 ]
 
 [[package]]
@@ -4187,6 +4212,7 @@ dependencies = [
  "rtdb-cell-due",
  "rtdb-cell-membership",
  "rtdb-cell-records",
+ "rtdb-collection",
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",

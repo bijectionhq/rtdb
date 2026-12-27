@@ -10,8 +10,8 @@ mod binary_op;
 pub use binary_op::BinaryOp;
 #[path = "../../../rust/crates/query-operators/src/expressions/expressions_step.rs"]
 mod expressions_step;
-#[path = "../../../rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs"]
-mod erasure_bridge_step;
+#[path = "../../../rust/crates/collection/src/collection_step.rs"]
+mod collection_step;
 #[path = "../../../rust/crates/host/src/logging/logging_step.rs"]
 mod logging_step;
 #[path = "../../../rust/crates/deploy/src/deployment/deployment_step.rs"]

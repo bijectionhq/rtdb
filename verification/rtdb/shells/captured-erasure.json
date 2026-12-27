@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/erasure_bridge.rs"
+        "rust/crates/collection/src/lib.rs"
       ],
       "require": {
         "the cell's purge takes the same masking register as hosted admission": "ErasureStorage::new\\([\\s\\S]*?\\)\\.with_masking_marks\\(floor\\.masking_marks\\(\\)\\.cloned\\(\\)\\)"

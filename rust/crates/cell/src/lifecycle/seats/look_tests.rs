@@ -177,7 +177,7 @@ impl WriterDatabases for Counted {
     }
     async fn reader_database(&self, db: DatabaseId) -> Result<rtdb_writer::WriterHandle> { self.databases.reader_database(db).await }
     fn opener(&self) -> &rtdb_writer::DatabaseOpener { self.databases.opener() }
-    fn collection(&self) -> &crate::erasure_bridge::DomainCollection { self.databases.collection() }
+    fn collection(&self) -> &rtdb_collection::DomainCollection { self.databases.collection() }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { self.databases.jobs() }
     fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { None }
 }

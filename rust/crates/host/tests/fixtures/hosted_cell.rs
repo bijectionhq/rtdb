@@ -35,7 +35,7 @@ pub struct HostedCell {
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
-    collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
+    collection: Arc<rtdb_collection::DomainCollection>,
     /// The provider leaf the domain is opened at, for a test that loses objects past the domain's retirement.
     leaf: Arc<MemoryBlobStore>,
     /// The clock the cell's keyrings and masking marks are leased on.
@@ -185,13 +185,13 @@ impl HostedCell {
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
         let due_store = rtdb_cell_due::due_store::DueStore::new(spaces.registers.clone());
         let registers = Registers::new(spaces.registers);
-        let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
+        let collection = Arc::new(rtdb_collection::DomainCollection::new(
             ByReachability::new(key_retirement),
-            rtdb_cell::erasure_bridge::CollectionParts {
+            rtdb_collection::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                options: rtdb_collection::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: registers.clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: None,

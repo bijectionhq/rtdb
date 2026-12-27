@@ -1,14 +1,19 @@
 //! The storage domain's collection side: `rtdb-erasure`'s writer-independent [`ByReachability`] executor over the
-//! domain's units and reclaim registers, serving `rtdb-writer`'s [`DomainReclaim`] port and the cell's disposal,
-//! parked collection, fork-edge closing and erase timers.
+//! domain's units and reclaim registers, serving `rtdb-writer`'s [`DomainReclaim`] port and whoever keeps the domain's
+//! duties: a cell's disposal, parked collection, fork-edge closing and erase timers, or a process with one database.
+
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use std::sync::Arc;
 
-use logkeeper_contract::{Head, Versioned};
 use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 use rtdb_catalog::Successors;
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_log::{ended::LogEnded, terminal_register::Registers};
@@ -21,7 +26,7 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, ParkedFloor, reclaim::Domain
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod erasure_bridge_step;
+mod collection_step;
 
 /// Passive port answering whether a database's terminal decision retains its root through `through`.
 #[async_trait::async_trait]
@@ -47,11 +52,11 @@ pub struct CollectionParts {
     pub objects: ObjectRetirement,
 }
 
-/// Passive: the storage domain's collection and erase passes, as the cell's timers and agents ask for them and as the
+/// Passive: the storage domain's collection and erase passes, as the keeper of the domain's duties asks for them and as the
 /// domain's writers ask through [`DomainReclaim`].
 pub struct DomainCollection {
     #[cfg(feature = "test-support")]
-    last_live: std::sync::Mutex<Option<(Uuid, logkeeper_contract::SegmentId)>>,
+    last_live: std::sync::Mutex<Option<(Uuid, rtdb_log::physical::SegmentId)>>,
     reach: ByReachability,
     domain: StorageDomain,
     units: UnitStore,
@@ -147,7 +152,8 @@ impl DomainCollection {
         self.reach.behind()
     }
 
-    pub(crate) fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
+    /// The collector of the erases that this process issued. What it leaves to do is armed through the reporter of `floor`.
+    pub fn erase_collector(&self, floor: &ParkedFloor, time: &KeeperTime) -> rtdb_erasure::Collector {
         let collector = rtdb_erasure::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {
             Some(reporter) => collector.with_follow_ups(Arc::new(FollowUpDues {
@@ -226,7 +232,6 @@ impl DomainReclaim for DomainCollection {
         self.reach.collect(&self.erasure_for(floor), log, head).await
     }
 
-
     async fn run_erasures(&self, floor: &ParkedFloor, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.erase_collector(floor, time).run_erasures(issuer).await.map(drop)
     }
@@ -302,63 +307,6 @@ impl SuccessorSource for DomainCollection {
     }
 }
 
-/// The reclaim of a process that reads a storage domain and never deletes from it, a read follower: it follows a
-/// database's successors as every reader does, and refuses to collect or erase, which only the writing node does.
-pub struct ReadOnlyReclaim {
-    reach: ByReachability,
-}
-
-impl ReadOnlyReclaim {
-    pub fn new() -> Self {
-        Self { reach: ByReachability::without_retirement() }
-    }
-}
-
-impl Default for ReadOnlyReclaim {
-    fn default() -> Self { Self::new() }
-}
-
-#[async_trait::async_trait]
-impl DomainReclaim for ReadOnlyReclaim {
-    async fn admit_pending(&self, _: &ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
-    }
-
-    async fn collect(&self, _: &ParkedFloor, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
-    }
-
-    async fn run_erasures(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
-    }
-
-    async fn owe_root(&self, _: &ParkedFloor, _: Uuid, _: Uuid, _: (u64, [u8; 32]), _: Option<u64>) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
-    }
-
-    /// A read follower holds no writer seat, so it keeps no segment.
-    async fn page_kept_suspension(&self, _: &ParkedFloor, _: &KeeperTime, _: Uuid, _: u64, _: Timestamp) {}
-
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
-
-    /// The standing only throttles writes, and a read follower admits none.
-    fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
-
-    async fn dispose_ended(&self, _: &ParkedFloor, _: &PoolLog, _: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower disposes of no database"))
-    }
-}
-
-impl SuccessorSource for ReadOnlyReclaim {
-    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        self.reach.followed_successors(store, units, database)
-    }
-
-    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        self.reach.successors_through(store, units, database, chain)
-    }
-}
-
 /// A parked database's floor, read independently of the writer opener through [`ParkedFloor`].
 struct OpenedParkedFloor {
     floor: ParkedFloor,
@@ -378,26 +326,26 @@ impl ParkedFloorReader for OpenedParkedFloor {
             Some(terminals) => Some(terminals.retains_terminal_root(database, through).await?),
             None => None,
         };
-        Ok(erasure_bridge_step::retains_root(answer))
+        Ok(collection_step::retains_root(answer))
     }
 }
 
 #[cfg(feature = "test-support")]
 impl DomainCollection {
-    pub(crate) fn observed_live_registration(&self, db: Uuid, id: logkeeper_contract::SegmentId) {
+    pub fn observed_live_registration(&self, db: Uuid, id: rtdb_log::physical::SegmentId) {
         *self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((db, id));
     }
 
-    pub(crate) fn simulated_live_registration(&self, db: Uuid) -> Option<logkeeper_contract::SegmentId> {
+    pub fn simulated_live_registration(&self, db: Uuid) -> Option<rtdb_log::physical::SegmentId> {
         self.last_live.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref().filter(|(database, _)| *database == db).map(|(_, id)| *id)
     }
 
-    pub(crate) fn simulated_records(&self) -> rtdb_reclaim_ledger::collection::CollectionRecords<'_> {
+    pub fn simulated_records(&self) -> rtdb_reclaim_ledger::collection::CollectionRecords<'_> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.units)
     }
 
-    pub(crate) async fn purge_simulated_answers(&self, database: Uuid) -> Result<()> {
+    pub async fn purge_simulated_answers(&self, database: Uuid) -> Result<()> {
         use rtdb_keys::lineage::{LineageKeys, LineageSecrets as _};
 
         let keys = LineageKeys::of(&*self.options.lineage_secrets.of(*database.as_bytes())).await?;
