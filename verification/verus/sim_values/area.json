@@ -33,7 +33,8 @@
     "proof::clock_step::wall_micros": "rust/crates/sim/src/clock/step.rs",
     "proof::link::retry_after_pause": "rust/crates/sim/src/link.rs",
     "proof::trace::link_effect": "rust/crates/sim/src/trace.rs",
-    "proof::faults::DiskFaults::at_crash": "rust/crates/sim/src/faults.rs"
+    "proof::faults::DiskFaults::at_crash": "rust/crates/sim/src/faults.rs",
+    "proof::trace::follow_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
     "sim_new": {
@@ -457,6 +458,23 @@
         {
           "file": "rust/crates/sim/src/faults.rs",
           "function": "at_crash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_follow_effect": {
+      "defect": "Labels an answered follow as an ordinary read.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "Some((found, EffectKind::Called { call: Call::Changes",
+          "replace": "Some((found, EffectKind::Called { call: Call::Read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "follow_effect",
           "category": "postcondition not satisfied"
         }
       ]

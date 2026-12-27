@@ -31325,7 +31325,7 @@ rust/crates/sim/src/database.rs	cut_link	shell	Sends the cut command through the
 rust/crates/sim/src/database.rs	disk_holds	shell	Forwards the byte probe to the simulated disk.
 rust/crates/sim/src/database.rs	draw	shell	Fills the request name from caller entropy and maps a failed read to the typed unavailable anomaly.
 rust/crates/sim/src/database.rs	fmt	shell	Writes the diagnostic for each simulation error and delegates storage details to the source error.
-rust/crates/sim/src/database.rs	follow	shell	Acquires the session through link::connected, polls the supplied look and records only completed observations.
+rust/crates/sim/src/database.rs	follow	shell	Acquires the session through link::connected, polls the supplied look and records the event returned by trace::follow_effect.
 rust/crates/sim/src/database.rs	from	shell	Wraps I/O failures and translates embedded open errors, preserving absence and the underlying storage failure.
 rust/crates/sim/src/database.rs	happens	shell	Reads entropy only when link::needs_draw requests it and applies link::injects to successful draws.
 rust/crates/sim/src/database.rs	head	shell	Reads the running session's head under the state lock and projects its version when available.

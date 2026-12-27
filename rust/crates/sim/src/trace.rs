@@ -74,6 +74,21 @@ pub(crate) fn link_effect(cut: bool) -> EffectKind {
     if cut { EffectKind::LinkCut } else { EffectKind::LinkHealed }
 }
 
+/// A pending look has no observable effect, regardless of how often the follower polls.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        None => answer.is_none(),
+        Some((value, kind)) => answer == Some(value)
+            && kind == (EffectKind::Called { call: Call::Changes, end: CallEnd::Answered, version: None }),
+    },
+))]
+pub(crate) fn follow_effect<T>(answer: Option<T>) -> Option<(T, EffectKind)> {
+    match answer {
+        None => None,
+        Some(found) => Some((found, EffectKind::Called { call: Call::Changes, end: CallEnd::Answered, version: None })),
+    }
+}
+
 /// Every effect up to the moment when it was taken. Two runs of one seed that make the same calls have the same trace.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
@@ -132,6 +147,13 @@ impl EffectTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_completed_look_leaves_a_changes_event() {
+        assert_eq!(follow_effect(None::<u8>), None);
+        let answered = EffectKind::Called { call: Call::Changes, end: CallEnd::Answered, version: None };
+        assert_eq!(follow_effect(Some(42)), Some((42, answered)));
+    }
 
     #[test]
     fn link_events_name_the_resulting_state() {
