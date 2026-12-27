@@ -136874,8 +136874,8 @@
         "submit_decision_record_total_drops_ops": {
           "function": "rtdb_typed_model::submit::submit_step::decision_record_total",
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": "if first <= usize::MAX - ops { first + ops } else { usize::MAX }",
-          "replace": "first"
+          "find": "if guards <= usize::MAX - ops { guards + ops } else { usize::MAX }",
+          "replace": "guards"
         },
         "submit_delete_coverage_always_all": {
           "function": "rtdb_typed_model::submit::submit_step::delete_coverage",

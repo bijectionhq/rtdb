@@ -58,8 +58,8 @@
   {
     "name": "an_unseen_end_is_told",
     "file": "rust/crates/typed-model/src/changes/told.rs",
-    "find": "-> bool { ended || (visible && whole) }\n\n}",
-    "replace": "-> bool { ended || whole }\n\n}",
+    "find": "fn end_told(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }",
+    "replace": "fn end_told(visible: bool, ended: bool, whole: bool) -> bool { ended || whole }",
     "theorem": "link_end_told"
   },
   {
