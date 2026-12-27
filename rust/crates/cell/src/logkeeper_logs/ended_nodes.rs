@@ -140,7 +140,7 @@ impl EndedNodes {
         let assignment = Assignment { turn, given_up: decision.as_ref().ok().copied() };
         if let Some(blocked) = ended.blocked {
             // An unread decision is no permission to retry a refused act.
-            if blocked.turn == turn && (assignment.given_up.is_none() || blocked == assignment) {
+            if ended_nodes_step::remains_blocked(blocked.turn, blocked.given_up, turn, assignment.given_up) {
                 return false;
             }
             ended.blocked = None;

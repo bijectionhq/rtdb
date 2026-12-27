@@ -12853,6 +12853,7 @@
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::answer": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::has_lasted": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::is_named": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+        "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::settled": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
         "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::tells_operator": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -13659,6 +13660,12 @@
           "file": "rust/crates/cell/src/passes/cadence.rs",
           "find": "(Self::Resting, CadenceSource::Due) => Some(1),",
           "replace": "(Self::Resting, CadenceSource::Due) => Some(0),"
+        },
+        "cell_ended_nodes_step_remains_blocked": {
+          "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remains_blocked",
+          "file": "rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
+          "find": "held == turn && match decision {\n        None => true,",
+          "replace": "held == turn && match decision {\n        None => false,"
         },
         "cell_ended_nodes_step_remember": {
           "function": "rtdb_cell::logkeeper_logs::ended_nodes::ended_nodes_step::remember",

@@ -81,3 +81,29 @@ pub(super) fn settled<S, E>(end: Result<(), S>, failure: Option<E>) -> Result<Re
         (end, _) => Ok(end),
     }
 }
+
+/// Only a new turn or a known change of decision releases a permanent refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held == turn && (decision is None || prior == decision)),
+))]
+pub(super) fn remains_blocked(held: i64, prior: Option<bool>, turn: i64, decision: Option<bool>) -> bool {
+    held == turn && match decision {
+        None => true,
+        Some(now) => matches!(prior, Some(then) if then == now),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remains_blocked;
+
+    #[test]
+    fn only_a_new_turn_or_a_known_change_releases_a_refusal() {
+        for prior in [None, Some(false), Some(true)] {
+            for decision in [None, Some(false), Some(true)] {
+                assert_eq!(remains_blocked(1, prior, 1, decision), decision.is_none() || decision == prior);
+                assert!(!remains_blocked(1, prior, 2, decision));
+            }
+        }
+    }
+}

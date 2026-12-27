@@ -2366,7 +2366,7 @@ The table says what is registered. A run record says what passed.
 | [`w42_a06_steps`](../verus/w42_a06_steps/area.json) | 7 | 4 | `rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs`, `rust/crates/typed-engine/src/read/read_w42_step.rs` |
 | [`w42_a07_steps`](../verus/w42_a07_steps/area.json) | 7 | 4 | `rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs`, `rust/crates/lineage/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs` |
 | [`w42_a08_steps`](../verus/w42_a08_steps/area.json) | 10 | 6 | `rust/crates/adapter-api/src/evidence/pool_signer/pool_signer_w42_step.rs`, `rust/crates/typed-memory/src/durable/writer/writer_w42_step.rs` |
-| [`w42_a10_steps`](../verus/w42_a10_steps/area.json) | 8 | 3 | `rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs`, `rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_w42_step.rs`, `rust/crates/log/src/seat/seat_w32_step.rs` |
+| [`w42_a10_steps`](../verus/w42_a10_steps/area.json) | 8 | 4 | `rust/crates/cell/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs`, `rust/crates/log/src/seat/seat_w32_step.rs` |
 | [`w42_a11_steps`](../verus/w42_a11_steps/area.json) | 4 | 4 | `rust/crates/cell/src/logkeeper_logs_w42_step.rs`, `rust/crates/ipc/src/lib_w42_step.rs`, `rust/crates/typed-memory/src/durable/local/family_w42_step.rs` |
 | [`w42_a12_steps`](../verus/w42_a12_steps/area.json) | 4 | 2 | `rust/crates/frame-evidence/src/fence_evidence_w29_step.rs` |
 | [`w42_a13_steps`](../verus/w42_a13_steps/area.json) | 6 | 6 | `rust/crates/catalog/src/publish/publish_w42_step.rs`, `rust/crates/grpc/src/caller/caller_w42_step.rs` |

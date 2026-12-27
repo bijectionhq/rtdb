@@ -12,10 +12,10 @@ fn withdrawal_stands(missing: bool, denied: bool, conflict: bool, later: (bool, 
 }
 
 /// A lost reading cannot unblock a refusal that still applies to the observed decision.
-proof fn unread_decision_keeps_the_block(held: i64, prior: Option<bool>, turn: i64, decision: bool)
-    requires barred(held, prior, turn, Some(decision)),
-    ensures barred(held, prior, turn, None),
-{
+fn unread_decision_keeps_the_block(held: i64, prior: Option<bool>, turn: i64, decision: bool) {
+    let known = crate::ended_nodes_step::remains_blocked(held, prior, turn, Some(decision));
+    let unread = crate::ended_nodes_step::remains_blocked(held, prior, turn, None);
+    assert(known ==> unread);
 }
 
 /// An unfinished plan reports the first transient miss unless a permanent refusal intervenes.
