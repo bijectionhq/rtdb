@@ -32,6 +32,7 @@ macro_rules! require {
 mod checkpoint;
 pub mod archive;
 pub mod transitions;
+pub mod derivation;
 pub mod decisions;
 pub use checkpoint::{AnswerEpoch, Installation, InstalledSession, ReceiptFailure, Rotation, RotationError};
 pub use rtdb_effects::journal::{AnswerGuard, CommitError, Expectation, Position, Settlement};

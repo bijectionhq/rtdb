@@ -1,4 +1,5 @@
 -- allium: 3
+-- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.
 -- An embedded relational statement reads the frozen head under exactly its authorized places.
 -- A mounted relation resolves against the frozen catalog and requires visibility by place.
 -- Final ordering counts its permutation, current column and stable-sort scratch against the same operator budget.

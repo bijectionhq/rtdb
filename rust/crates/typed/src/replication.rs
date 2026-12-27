@@ -7,6 +7,33 @@ pub mod population;
 use serde::{Deserialize, Serialize};
 use std::{collections::VecDeque, num::NonZeroUsize, sync::Arc};
 
+/// A decision about a consumer's independently retained predecessor.
+/// Quiet advancement is a Changes value, even if its projected edits are empty.
+/// The backend must authenticate observations before constructing this value.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Continuation<C, T, I = std::collections::BTreeSet<[u8; 32]>, F = u64> {
+    Current(C),
+    Changes(T),
+    Invalidated { closed: I },
+    Collected { floor: F },
+    Replaced,
+    /// Largest suggested next target. Equal to the predecessor when even
+    /// one step exceeds the current budget.
+    BudgetExceeded { through: u64 },
+}
+
+/// Keep the applied page (including its native receipt) even for a
+/// heartbeat. An advancing empty page still covers a nonempty interval.
+pub fn observed_page<T, I, F>(
+    after: u64, through: u64, page: T,
+) -> Result<Continuation<T, T, I, F>, Refusal> {
+    match through.cmp(&after) {
+        std::cmp::Ordering::Less => Err(Refusal::Regression),
+        std::cmp::Ordering::Equal => Ok(Continuation::Current(page)),
+        std::cmp::Ordering::Greater => Ok(Continuation::Changes(page)),
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -194,6 +221,14 @@ mod tests {
                 assert_eq!(applied, after.filter(|v| visible(v)));
             }
         }
+    }
+
+    #[test]
+    fn quiet_coverage_is_distinct_from_a_heartbeat() {
+        let observe = |through| super::observed_page::<_, (), u64>(4, through, Vec::<u8>::new());
+        assert_eq!(observe(4), Ok(super::Continuation::Current(vec![])));
+        assert_eq!(observe(5), Ok(super::Continuation::Changes(vec![])));
+        assert_eq!(observe(3), Err(Refusal::Regression));
     }
 
     #[test]

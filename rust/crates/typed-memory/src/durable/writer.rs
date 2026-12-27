@@ -64,7 +64,7 @@ impl<'a> LocalSubmission<'a> {
         let ordered = self.order(db);
         match ordered {
             Ok((answer, Some(record))) => {
-                let decision = Submission::checked(record, &answer, db.cut())?;
+                let decision = Submission::checked(record, &answer, db.cut(), db.local_head_digest())?;
                 let step = Transition::submission(before, db.cut(), None)?;
                 Ok(Ok((answer, Some((decision, step)))))
             }
@@ -116,13 +116,14 @@ pub enum SubmissionKind {
 }
 
 pub struct Submission {
+    digest: [u8; 32],
     cut: TimedCut,
     record: DecidedSubmit,
     kind: SubmissionKind,
 }
 
 impl Submission {
-    fn checked(record: DecidedSubmit, answer: &SubmitOrder, after: TimedCut) -> io::Result<Self> {
+    fn checked(record: DecidedSubmit, answer: &SubmitOrder, after: TimedCut, digest: [u8; 32]) -> io::Result<Self> {
         let (head, kind) = match answer {
             SubmitOrder::RecordedRefusal { head, .. } => (*head, SubmissionKind::RecordedRefusal),
             SubmitOrder::Settled(Evidence::Applied { head, batch_digest, erasures, .. }) => {
@@ -132,10 +133,11 @@ impl Submission {
             _ => return Err(invalid("unrecorded answer on a submitted decision")),
         };
         require!(writer_w29_step::recorded_at_head(record.head() == head, receipt_cut(after, head) == Some(after)), "submitted head mismatch");
-        Ok(Self { cut: after, record, kind })
+        Ok(Self { cut: after, record, kind, digest })
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+    pub fn digest(&self) -> [u8; 32] { self.digest }
     pub fn record(&self) -> &DecidedSubmit { &self.record }
     pub fn kind(&self) -> SubmissionKind { self.kind }
 }
@@ -354,7 +356,7 @@ fn install_submission(database: &mut MemoryDatabase, record: &[u8], after: &[u8]
     let answer = database.install_decided(&record).map_err(|_| invalid("divergent submitted decision"))?;
     install_stated_clock(database, after)?;
     let raised = database.install_collection(collection).map_err(io::Error::other)?;
-    let decision = Submission::checked(record, &answer, database.cut())?;
+    let decision = Submission::checked(record, &answer, database.cut(), database.local_head_digest())?;
     Ok(Installed::Submission { decision: Box::new(decision), answer: Box::new(answer), raised })
 }
 
@@ -787,7 +789,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             }
             Judged::Decided(answer, record) => (answer, record),
         };
-        let decision = Submission::checked(record, &answer, proposal.cut()).inspect_err(|_| self.stop())?;
+        let decision = Submission::checked(record, &answer, proposal.cut(), proposal.local_head_digest()).inspect_err(|_| self.stop())?;
         let root = Root::after(prepared.request(), &decision);
         let turn = PreparedTurn { proposal, decision, after, root };
         let projection = match project(&turn.decision) {
@@ -825,7 +827,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
 
     /// The host counts its complete checkpoint metadata at the proposed cut.
     pub fn register<T>(
-        &mut self, host: &[u8], checkpoint_bytes: impl FnOnce(TimedCut) -> io::Result<usize>,
+        &mut self, host: &[u8], checkpoint_bytes: impl FnOnce(TimedCut, [u8; 32]) -> io::Result<usize>,
         apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
     ) -> io::Result<(Result<T, Anomaly>, Transition)> {
         require!(!self.stopped(), "stopped WAL writer");
@@ -842,10 +844,11 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         require!(candidate.publication.belongs_to(&turn), "register callback replaced its candidate");
         let change = candidate.journal_register(basis).map_err(io::Error::other)?;
         let after = candidate.cut();
+        let digest = candidate.local_head_digest();
         drop(candidate);
         let transition = match change {
             Some(record) => {
-                let bound = match checkpoint_bytes(after) {
+                let bound = match checkpoint_bytes(after, digest) {
                     Ok(bound) => bound,
                     Err(error) => {
                         self.flush()?;
@@ -1019,14 +1022,14 @@ mod tests {
         release(&mut candidate).map_err(io::Error::other)?;
         let host = 1024;
         writer.log.file.0 = size(&candidate)? + host;
-        let result = writer.register(b"release", |_| Ok(host + 1), release);
+        let result = writer.register(b"release", |_, _| Ok(host + 1), release);
         assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
         assert_eq!(writer.database().cut(), before);
         assert_eq!(writer.database().storage_witness(), Some(Timestamp(10)));
         assert_eq!(writer.sequence(), 1);
         assert!(writer.idle());
 
-        let (reply, _) = writer.register(b"release", |_| Ok(host), release)?;
+        let (reply, _) = writer.register(b"release", |_, _| Ok(host), release)?;
         reply.map_err(io::Error::other)?;
         assert_eq!(writer.sequence(), 2);
         assert_eq!(writer.database().cut(), candidate.cut());
@@ -1048,12 +1051,12 @@ mod tests {
         let mut owners = crate::memory::family::ManagedFamilies::default();
         owners.register_root(&managed, None).map_err(io::Error::other)?;
         let mut journal = DurableSession::created(Sink, managed);
-        assert!(journal.register(&[], |_| Ok(0), |_| -> Result<(), Anomaly> { panic!("unbound writer admitted") }).is_err());
+        assert!(journal.register(&[], |_, _| Ok(0), |_| -> Result<(), Anomaly> { panic!("unbound writer admitted") }).is_err());
         assert_eq!(journal.sequence(), 0);
         owners.trim_member(journal.database()).map_err(io::Error::other)?;
 
         let mut session = DurableSession::created(Sink, MemoryDatabase::create([1; 16], [9; 32]));
-        assert!(session.register(&[], |_| Ok(0), |candidate| {
+        assert!(session.register(&[], |_, _| Ok(0), |candidate| {
             *candidate = candidate.fork_snapshot();
             Ok(())
         }).is_err());

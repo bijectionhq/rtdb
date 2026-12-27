@@ -238,20 +238,24 @@ A retained unknown reply never authorizes a second provider call.
 
 ## Local writer evidence
 
-`MemoryDatabase::local_commit` takes the installation's private frame
-commitment. RTDB supplies the database, version membership, recorded clock
-and writer signature. An inherited birth, a gap and a future position have
-no local commit. After row collection, a matching retained applied decision
-can still supply its original clock. A restore attests the cap reading, even
-an untimed genesis, separately from the commit time of the rewind.
-A purge attestation is in a separate domain.
+`MemoryDatabase::local_commit` accepts only a logical version. RTDB
+derives the commitment from the keyed native ancestry, local database,
+version and incarnation. This binds the decision identity and selected
+branch. Register steps commit to ordering, not private host metadata.
+An inherited birth, a gap and a future position have no local commit.
+After row collection, a comparable applied decision retains its original
+commitment and clock. A restore commits to the native marker and cap link.
+Its cap reading, including untimed genesis, is signed separately from the
+marker commit reading. A purge signature covers the native completed
+volatile report and erasure identity in a separate domain. Host custody
+fields remain outside all three signatures.
 
 Pin `local_writer()` when opening a trusted database. The Ed25519 key is
 derived from the private database secret and the immutable database identity.
 The public key in a receipt alone cannot establish trust. Recovery retains
 the same pin, while another installation with the same public name and a
 different secret cannot authenticate as this writer. Local evidence assumes
-a trusted installation for the private commitment and rollback protection.
+a trusted installation for secret custody and rollback protection.
 It does not certify replication, stable storage, physical erasure or a
 hosted Logkeeper chain. The operator must supply the journal wrapping key
 on every open and keep it outside the journal's files and backups.

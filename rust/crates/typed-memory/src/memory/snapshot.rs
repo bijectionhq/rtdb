@@ -14,9 +14,9 @@ mod snapshot_w29_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 18;
+const FORMAT: u16 = 20;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 19;
+const FULL_FORMAT: u16 = 21;
 
 struct SnapshotDigest;
 
@@ -608,13 +608,13 @@ fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, 
         snapshot_write!(out, (key.as_bytes(), receipt.position()));
         match receipt {
             MemoryReceipt::Redacted { .. } => snapshot_write!(out, false),
-            MemoryReceipt::Comparable { fingerprint, recorded, units, folded, since } => {
+            MemoryReceipt::Comparable { commitment, fingerprint, recorded, units, folded, since } => {
                 if snapshot_step::receipt_redacted(units.is_disjoint(&closed), family.reached_since(id, folded, *since)) {
                     snapshot_write!(out, false);
                     continue;
                 }
                 let bytes = recorded.checkpoint_bytes().map_err(|_| invalid())?;
-                snapshot_write!(out, (true, fingerprint, bytes, units, &folded.tables, folded.any, since));
+                snapshot_write!(out, (true, commitment, fingerprint, bytes, units, &folded.tables, folded.any, since));
             }
         }
     }
@@ -645,13 +645,13 @@ fn decode_receipt(input: &mut &[u8], id: DatabaseId, head: u64, family: &purge::
     if !snapshot_step::position_decided(position.0, head) { return Err(invalid()); }
     let key = RetryIdentity::decode_ledger_bytes(&key)?;
     if !comparable { return Ok((key, MemoryReceipt::Redacted { position })); }
-    let (fingerprint, bytes, units, tables, any, since): (_, Vec<u8>, _, _, _, usize) = snapshot_read!(input);
+    let (commitment, fingerprint, bytes, units, tables, any, since): (_, _, Vec<u8>, _, _, _, usize) = snapshot_read!(input);
     let recorded = Recorded::from_checkpoint_bytes(&bytes).map_err(|_| invalid())?;
     let (Recorded::Applied { head, .. } | Recorded::Refused { head, .. }) = &recorded;
     if !snapshot_step::receipt_rooted(head.cut.through == position, family.inherits_decision(id, &head.cut), since, family.erase_epoch()) {
         return Err(invalid());
     }
-    Ok((key, MemoryReceipt::Comparable { fingerprint, recorded, units, folded: Folded { tables, any }, since }))
+    Ok((key, MemoryReceipt::Comparable { commitment, fingerprint, recorded, units, folded: Folded { tables, any }, since }))
 }
 
 fn decode_book(input: &mut &[u8]) -> Result<reservation::Book> {

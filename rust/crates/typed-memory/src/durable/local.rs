@@ -510,7 +510,7 @@ impl LocalDatabase {
     fn apply_register<T>(&mut self, apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>) -> io::Result<Result<T, Anomaly>> {
         match &mut self.storage {
             Storage::Memory(db) => Ok(apply(db)),
-            Storage::Durable { journal, .. } => journal.register(&[], |_| Ok(0), apply).map(|(reply, _)| reply),
+            Storage::Durable { journal, .. } => journal.register(&[], |_, _| Ok(0), apply).map(|(reply, _)| reply),
         }
     }
 
@@ -1035,7 +1035,8 @@ mod tests {
     #[test]
     fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
         use crate::durable::transitions::{self as source, Edit};
-        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use crate::durable::{decisions::AttachmentJournal, derivation::{self, Registration}};
+        use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
         use rtdb_value::labels::Visibility;
         use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
         fn complete<F: Future>(future: F) -> F::Output {
@@ -1061,7 +1062,7 @@ mod tests {
                 table: name.clone(),
                 row: PutRow {
                     bound_debits: Default::default(), id: vec![tag], place: place.to_vec(),
-                    units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    units: std::collections::BTreeSet::from([vec![tag]]), valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),
                 },
             };
@@ -1069,18 +1070,68 @@ mod tests {
             assert!(matches!(db.submit(&body, [4; 32], &scope, Timestamp(tag.into()))?, Ok(Evidence::Applied { .. })));
         }
         drop(db);
-        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(4))?;
+        let mut db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(4))?;
         let mut wrong = tip.clone();
         wrong.digest = [0; 32];
         assert!(complete(source::suffix(&db, &wrong, 3)).is_err());
-        complete(source::suffix(&db, &tip, 3)).unwrap().publish(|last, turns| {
+        let last = complete(source::suffix(&db, &tip, 3)).unwrap().publish(|last, turns| {
             assert_eq!(last.position, 3);
             let [silent, changed] = turns.as_slice() else { panic!("missing step") };
             assert!(silent.edits.is_empty());
             let [Edit::Put { after: record, before: None }] = changed.edits.as_slice() else { panic!("missing put") };
             assert_eq!(source::decode(&record.bytes).unwrap().place, b"one");
+            last
         });
+        assert_eq!(last.dependencies, std::collections::BTreeSet::from([source::unit_id(&[3])]));
+        let snapshot = db.snapshot()?;
+        source::with_member(&snapshot, |member| {
+            let base = complete(source::baseline(member, last.relations.clone())).unwrap();
+            base.publish(|member_tip, rows| {
+                assert_eq!(member_tip.dependencies, last.dependencies);
+                assert_eq!(member_tip.ancestry, last.ancestry);
+                assert_eq!(rows.records.len(), 1);
+            });
+            assert!(matches!(complete(source::resume(member, &last, 3)), Ok(source::Continuation::Replaced)));
+        });
+        let mut other = last.clone();
+        other.writer[0] ^= 1;
+        assert!(matches!(complete(source::resume(&db, &other, 3)), Ok(source::Continuation::Replaced)));
+        let private = path.with_extension("view");
+        let dir = || rtdb_embedded::Directory::new(&private);
+        let mut journal = AttachmentJournal::create(dir(), [31; 16], [41; 32], &[])?;
+        let Ok(source::Continuation::Current(export)) = complete(source::resume(&db, &last, 3)) else {
+            panic!("expected a current observation")
+        };
+        export.publish(|tip, ()| derivation::checkpoint(&mut journal, None, &tip, b"private")).unwrap();
+        drop(journal);
+        for (tag, unit) in [(4u8, 2u8), (5, 3)] {
+            let erase = Mutation::Erase(EraseUnits {
+                units: std::collections::BTreeSet::from([vec![unit]]),
+                permit: [tag; 32], hold: None, requested_at: None,
+            });
+            let body = Submit { retry_key: retry_key(tag), ops: vec![erase], ..request() };
+            db.submit(&body, [4; 32], &scope, Timestamp(tag.into()))?.unwrap();
+            if tag == 4 {
+                assert!(matches!(complete(source::resume(&db, &last, 4)), Ok(source::Continuation::Changes(_))));
+                let mut journal = AttachmentJournal::open(dir(), [31; 16], [41; 32])?;
+                assert!(derivation::reconcile(&db, &mut journal).unwrap().is_none());
+                assert!(matches!(derivation::inspect(&journal)?, Registration::Active { image, .. } if image == b"private"));
+            }
+        }
         drop(db);
+        let db = LocalDatabase::open(rtdb_embedded::Directory::new(&path), ID, KEY, || Timestamp(6))?;
+        assert!(matches!(complete(source::resume(&db, &last, 5)),
+            Ok(source::Continuation::Invalidated { closed }) if closed == last.dependencies));
+        let mut journal = AttachmentJournal::open(dir(), [31; 16], [41; 32])?;
+        let proof = derivation::reconcile(&db, &mut journal).unwrap().unwrap();
+        assert_eq!(proof.predecessor, last.digest);
+        drop(journal);
+        let mut journal = AttachmentJournal::open(dir(), [31; 16], [41; 32])?;
+        assert_eq!(derivation::reconcile(&db, &mut journal).unwrap(), Some(proof));
+        assert!(matches!(derivation::inspect(&journal)?, Registration::Retired(e) if e == proof));
+        drop(journal);
+        drop(db);
+        std::fs::remove_dir_all(private)?;
         std::fs::remove_dir_all(path)
     }
 

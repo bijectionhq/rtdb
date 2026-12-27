@@ -884,12 +884,21 @@ impl LocalFamily {
         self.state.erase_status(id, erase)
     }
 
+    /// The callback holds the shared installation lock. Do not reopen or
+    /// mutate this installation from inside the callback.
+    pub fn observe_source<R>(
+        &self, id: Id, read: impl FnOnce(&dyn crate::durable::transitions::Source) -> R,
+    ) -> io::Result<R> {
+        self.observe(|state| {
+            let member = state.member(id).ok_or(io::ErrorKind::NotFound)?;
+            Ok(crate::durable::transitions::with_member(member, read))
+        })?
+    }
+
     /// Inspect a linked snapshot without opening a publication turn. Reads can
     /// retain answer handles internally even through a shared reference, so
     /// this observer cannot alter the installed image. To retain a handle
     /// for a subsequent write, request it inside a transaction instead.
-    /// The callback holds the shared installation lock. Do not reopen or
-    /// mutate this installation from inside the callback.
     pub fn observe<R>(&self, read: impl FnOnce(&FamilyState) -> R) -> io::Result<R> {
         let _answer = self.owner.answer_guard()?;
         Ok(read(&self.state.detached()?))

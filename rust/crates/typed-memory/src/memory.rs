@@ -370,6 +370,7 @@ pub struct MemoryDatabase {
 #[derive(Clone)]
 enum MemoryReceipt {
     Comparable {
+        commitment: Digest,
         fingerprint: Digest,
         recorded: Recorded,
         units: BTreeSet<UnitDigest>,
@@ -410,7 +411,7 @@ impl MemoryReceipt {
     }
 
     fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt<&Recorded> {
-        if let Self::Comparable { fingerprint, recorded, units, folded, since } = self
+        if let Self::Comparable { fingerprint, recorded, units, folded, since, .. } = self
             && memory_step::receipt_stays_comparable(true, units.is_disjoint(closed), reached_since(folded, *since))
         {
             return RetainedReceipt::Comparable { fingerprint: *fingerprint, recorded };

@@ -381,19 +381,20 @@ impl MemoryDatabase {
             Some(erasures) => self.record_erase(decided, &state, &mut effects, family, erasures)?,
             None => BTreeSet::new(),
         };
+        self.publish(position.0, state, effects, &Step::Decided {
+            receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, branch: decided.branch(),
+        });
         let receipt = if decided.withheld {
             MemoryReceipt::Redacted { position }
         } else {
             MemoryReceipt::Comparable {
+                commitment: self.local_head_digest(),
                 fingerprint: decided.fingerprint, recorded: decided.recorded.clone(), units: decided.receipt_units(&own_closed),
                 folded: decided.folded.clone(),
                 since: family.erase_epoch(),
             }
         };
         self.receipts.insert(decided.receipt_key(), receipt);
-        self.publish(position.0, state, effects, &Step::Decided {
-            receipt: &decided.receipt_key(), fingerprint: &decided.fingerprint, branch: decided.branch(),
-        });
         if erasures.is_some() { self.settle_issued(family, position, time); }
         Ok(())
     }

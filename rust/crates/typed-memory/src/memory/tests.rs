@@ -16257,12 +16257,18 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
 #[test]
 fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    assert!(db.local_commit(0, [1; 32]).is_none());
+    assert!(db.local_commit(0).is_none());
     apply(&mut db, 1, vec![definition(), put(1, "one", b"u/one")]);
     let first = db.cut();
     let pin = db.local_writer();
-    let envelope = db.local_commit(1, [1; 32]).unwrap();
-    assert_eq!(pin.open(1, &envelope.seal), Some((first.system_time.0, [1; 32])));
+    let envelope = db.local_commit(1).unwrap();
+    assert_eq!(pin.open(1, &envelope.seal), Some((first.system_time.0, envelope.digest)));
+    let mut other = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut other, 1, vec![definition(), put(1, "other", b"u/one")]);
+    assert_ne!(other.local_commit(1).unwrap().digest, envelope.digest);
+    let bytes = db.export_full_snapshot_bytes().unwrap();
+    let reopened = MemoryDatabase::from_full_snapshot_bytes([9; 32], &bytes).unwrap();
+    assert_eq!(reopened.local_commit(1).unwrap().seal, envelope.seal);
     assert!(pin.open(2, &envelope.seal).is_none());
     assert!(pin.open_restore(1, &envelope.seal).is_none());
     assert!(MemoryDatabase::create([1; 16], [8; 32]).local_writer().open(1, &envelope.seal).is_none());
@@ -16277,11 +16283,10 @@ fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
     assert!(pin.open(1, &trailing).is_none());
     apply(&mut db, 2, vec![put(2, "two", b"u/two")]);
     let marker = db.restore(1, Timestamp(30)).unwrap().basis.position();
-    assert!(db.local_commit(2, [1; 32]).is_none());
-    let rewind = db.local_restore(marker, [3; 32]).unwrap();
-    assert_eq!(pin.open_restore(marker, &rewind.seal), Some((Some(first.system_time.0), [3; 32])));
+    assert!(db.local_commit(2).is_none());
+    let rewind = db.local_restore(marker).unwrap();
+    assert_eq!(pin.open_restore(marker, &rewind.seal), Some((Some(first.system_time.0), rewind.digest)));
     assert!(pin.open(marker, &rewind.seal).is_none());
-    let purge = db.attest_local_purge(b"removed");
-    assert!(pin.verify_purge(b"removed", &purge));
-    assert!(!pin.verify_purge(b"other", &purge));
+    assert_eq!(db.local_commit(marker).unwrap().digest, rewind.digest);
+    assert!(db.attest_local_purge(&[0; 16], false).is_none());
 }

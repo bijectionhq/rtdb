@@ -2,7 +2,9 @@
 //! into replica tokens. Every value is read with an explicit one-place grant.
 use std::collections::{BTreeMap, BTreeSet};
 
+use std::io;
 use bincode::Options;
+use rtdb_value::coord::TimedCut;
 use rtdb_typed::{
     filter::{Column, Filter, Keyset, Predicate, ValidSelect},
     model::{ValidMode, Value},
@@ -16,6 +18,41 @@ pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
 
 use super::{AnswerGuard, LocalDatabase, archive::{MAX_BYTES, Refusal, RowKey, codec}};
 use crate::memory::MemoryDatabase;
+
+/// A live, trusted owner. The holder must exclude writer movement through
+/// release, either by borrow plus guard, or an enclosing family observation.
+pub trait Source: private::Sealed + Sync {
+    fn snapshot(&self) -> io::Result<MemoryDatabase>;
+    fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)>;
+    fn incarnation(&self) -> Option<[u8; 16]>;
+    fn current_cut(&self) -> io::Result<TimedCut> { Ok(self.guard_cut()?.0) }
+}
+
+mod private { pub trait Sealed {} }
+
+impl private::Sealed for LocalDatabase {}
+impl Source for LocalDatabase {
+    fn snapshot(&self) -> io::Result<MemoryDatabase> { LocalDatabase::snapshot(self) }
+    fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { LocalDatabase::guard_cut(self) }
+    fn incarnation(&self) -> Option<[u8; 16]> { self.keeper_incarnation() }
+}
+
+struct Member<'a>(&'a MemoryDatabase);
+impl private::Sealed for Member<'_> {}
+impl Source for Member<'_> {
+    fn snapshot(&self) -> io::Result<MemoryDatabase> { Ok(self.0.fork_snapshot()) }
+    fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { Ok((self.0.cut(), None)) }
+    // A view of a member cannot certify durable continuity after collection.
+    fn incarnation(&self) -> Option<[u8; 16]> { None }
+}
+
+/// Call inside the family's guarded observation. The source cannot escape
+/// the borrow. A detached snapshot confers only its own historical authority.
+pub fn with_member<T>(db: &MemoryDatabase, read: impl FnOnce(&dyn Source) -> T) -> T {
+    read(&Member(db))
+}
+
+pub type Continuation<'a> = rtdb_typed::replication::Continuation<Export<'a, ()>, Export<'a, Vec<Turn>>>;
 
 pub fn relation(table: &TableName, place: &[u8]) -> Relation {
     Relation { table: table.to_string(), place: place.to_vec() }
@@ -65,7 +102,7 @@ pub struct Turn {
 
 /// The keeper generation and in-memory owner borrow cover publication.
 pub struct Export<'a, T> {
-    _owner: &'a LocalDatabase,
+    _owner: &'a dyn Source,
     tip: SourceTip,
     records: T,
     _held: Option<AnswerGuard>,
@@ -107,19 +144,21 @@ fn catalog(db: &MemoryDatabase, relations: &[Relation], at: u64) -> Result<Vec<T
 }
 
 fn tip(
-    db: &MemoryDatabase, owner: &LocalDatabase, relations: &[Relation], position: u64, schema: &[TableDef],
+    db: &MemoryDatabase, owner: &dyn Source, relations: &[Relation], position: u64, schema: &[TableDef], dependencies: BTreeSet<[u8; 32]>,
 ) -> Result<SourceTip, Refusal> {
     let cut = db.retained_stamp(position).ok_or(Refusal::OutsideArchive)?;
     let timestamp_us = u64::try_from(cut.system_time.0).map_err(|_| Refusal::InvalidHistory)?;
     let database = cut.basis.database_id();
-    let incarnation = owner.keeper_incarnation();
-    let mut hash = Sha256::new_with_prefix(b"rtdb/transition/basis/v2\0");
+    let incarnation = owner.incarnation();
+    let writer = db.local_writer().public;
+    let mut hash = Sha256::new_with_prefix(b"rtdb/transition/basis/v4\0");
+    hash.update(writer);
     let ancestry = db.transition_ancestry(position).ok_or(Refusal::OutsideArchive)?;
     hash.update(ancestry);
     hash.update(codec().serialize(&(database, incarnation, relations, position, timestamp_us, schema))
         .map_err(|_| Refusal::TooLarge)?);
-    for unit in db.transition_closures() { hash.update(unit); }
-    Ok(SourceTip { database, incarnation, ancestry, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
+    for unit in &dependencies { hash.update(unit); }
+    Ok(SourceTip { writer, database, incarnation, ancestry, dependencies, relations: relations.to_vec(), position, timestamp_us, digest: hash.finalize().into() })
 }
 
 async fn selected(
@@ -160,7 +199,7 @@ async fn selected(
     Ok(rows)
 }
 
-fn hold(owner: &LocalDatabase, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, Refusal> {
+fn hold(owner: &dyn Source, db: &MemoryDatabase) -> Result<Option<AnswerGuard>, Refusal> {
     let (cut, guard) = owner.guard_cut().map_err(|_| Refusal::InvalidHistory)?;
     if cut != db.cut() { return Err(Refusal::InvalidHistory); }
     Ok(guard)
@@ -170,11 +209,11 @@ fn hold(owner: &LocalDatabase, db: &MemoryDatabase) -> Result<Option<AnswerGuard
 /// match the original keeper store, including across writer replacement.
 /// Do not export the database-wide set to a scoped subscriber.
 pub fn with_closures<T>(
-    owner: &LocalDatabase, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
+    owner: &dyn Source, prior: &SourceTip, publish: impl FnOnce(u64, BTreeSet<[u8; 32]>) -> T,
 ) -> Result<T, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let cut = db.cut().basis;
-    if owner.keeper_incarnation() != prior.incarnation || cut.database_id() != prior.database || cut.position() < prior.position {
+    if db.local_writer().public != prior.writer || owner.incarnation() != prior.incarnation || cut.database_id() != prior.database || cut.position() < prior.position {
         return Err(Refusal::InvalidHistory);
     }
     match db.transition_ancestry(prior.position) {
@@ -183,10 +222,19 @@ pub fn with_closures<T>(
         _ => {}
     }
     let _guard = hold(owner, &db)?;
-    Ok(publish(cut.position(), db.transition_closures()))
+    Ok(publish(cut.position(), affected(&db, prior)))
 }
 
-pub async fn baseline(owner: &LocalDatabase, mut relations: Vec<Relation>) -> Result<Export<'_, Baseline>, Refusal> {
+pub async fn baseline(owner: &dyn Source, relations: Vec<Relation>) -> Result<Export<'_, Baseline>, Refusal> {
+    baseline_tracking(owner, relations, BTreeSet::new()).await
+}
+
+/// A subscriber can still hold units it saw in earlier cuts, even for
+/// rows deleted before the replacement population was sampled.
+pub async fn baseline_tracking(
+    owner: &dyn Source, mut relations: Vec<Relation>, mut dependencies: BTreeSet<[u8; 32]>,
+) -> Result<Export<'_, Baseline>, Refusal> {
+    if dependencies.len() > MAX_BYTES / 32 { return Err(Refusal::TooLarge); }
     relations.sort();
     if !(1..=256).contains(&relations.len()) || relations.windows(2).any(|p| matches!(p, [left, right] if left == right)) {
         return Err(Refusal::InvalidHistory);
@@ -194,13 +242,15 @@ pub async fn baseline(owner: &LocalDatabase, mut relations: Vec<Relation>) -> Re
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let position = db.cut().basis.position();
     let schema = catalog(&db, &relations, position)?;
-    let tip = tip(&db, owner, &relations, position, &schema)?;
     let mut remaining = MAX_BYTES;
-    let mut records = Vec::new();
+    let mut records: Vec<Record> = Vec::new();
     for relation in &relations {
         records.extend(selected(&db, relation, position, None, &mut remaining).await?
             .into_iter().map(|(key, bytes)| Record { key, bytes }));
     }
+    for record in &records { observe(&mut dependencies, record)?; }
+    if !db.transition_closures().is_disjoint(&dependencies) { return Err(Refusal::InvalidHistory); }
+    let tip = tip(&db, owner, &relations, position, &schema, dependencies)?;
     Ok(Export { _owner: owner, tip, records: Baseline { records, schema }, _held: hold(owner, &db)? })
 }
 
@@ -219,28 +269,51 @@ fn difference(mut before: Rows, after: Rows) -> Vec<Edit> {
     edits
 }
 
-/// Validate an independently stored private cursor even when the head
-/// position is unchanged. Check closures before releasing cached answers.
-pub fn current<'a>(owner: &'a LocalDatabase, expected: &SourceTip) -> Result<Export<'a, ()>, Refusal> {
-    let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
-    if db.cut().basis.position() != expected.position { return Err(Refusal::InvalidHistory); }
-    let schema = catalog(&db, &expected.relations, expected.position)?;
-    let checked = tip(&db, owner, &expected.relations, expected.position, &schema)?;
-    if checked != *expected { return Err(Refusal::InvalidHistory); }
-    Ok(Export { _owner: owner, tip: checked, records: (), _held: hold(owner, &db)? })
+fn observe(units: &mut BTreeSet<[u8; 32]>, record: &Record) -> Result<(), Refusal> {
+    for unit in decode(&record.bytes)?.units {
+        units.insert(unit_id(&unit));
+        if units.len() > MAX_BYTES / 32 { return Err(Refusal::TooLarge); }
+    }
+    Ok(())
 }
 
-pub async fn suffix<'a>(owner: &'a LocalDatabase, prior: &SourceTip, through: u64) -> Result<Export<'a, Vec<Turn>>, Refusal> {
+fn affected(db: &MemoryDatabase, prior: &SourceTip) -> BTreeSet<[u8; 32]> {
+    db.transition_closures().intersection(&prior.dependencies).copied().collect()
+}
+
+/// Only a missing or invalidated predecessor permits an automatic reset.
+/// Malformed history, authorization loss and read failures remain errors.
+pub async fn resume<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Continuation<'a>, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
+    let _guard = hold(owner, &db)?;
+    let head = db.cut().basis;
+    if db.local_writer().public != prior.writer || owner.incarnation() != prior.incarnation || head.database_id() != prior.database
+        || head.position() < prior.position {
+        return Ok(Continuation::Replaced);
+    }
     let relations = &prior.relations;
-    if through <= prior.position || through > db.cut().basis.position()
+    if through < prior.position || through > head.position()
         || !(1..=256).contains(&relations.len()) || relations.windows(2).any(|p| matches!(p, [left, right] if left >= right)) {
         return Err(Refusal::InvalidHistory);
     }
-    if through - prior.position > 4096 { return Err(Refusal::TooLarge); }
-    let mut remaining = MAX_BYTES;
+    let floor = db.retained_floor().0;
+    if prior.position < floor { return Ok(Continuation::Collected { floor }); }
+    if db.transition_ancestry(prior.position) != Some(prior.ancestry) { return Ok(Continuation::Replaced); }
     let mut schema = catalog(&db, relations, prior.position)?;
-    if &tip(&db, owner, relations, prior.position, &schema)? != prior { return Err(Refusal::InvalidHistory); }
+    if &tip(&db, owner, relations, prior.position, &schema, prior.dependencies.clone())? != prior {
+        return Err(Refusal::InvalidHistory);
+    }
+    let closed = affected(&db, prior);
+    if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
+    if through == prior.position {
+        if through != head.position() { return Err(Refusal::InvalidHistory); }
+        return Ok(Continuation::Current(Export { _owner: owner, tip: prior.clone(), records: (), _held: _guard }));
+    }
+    if through - prior.position > 4096 {
+        return Ok(Continuation::BudgetExceeded { through: prior.position + 4096 });
+    }
+    let mut remaining = MAX_BYTES;
+    let mut dependencies = prior.dependencies.clone();
     let mut records = Vec::new();
     for position in prior.position + 1..=through {
         let cut = db.retained_stamp(position).ok_or(Refusal::OutsideArchive)?;
@@ -252,19 +325,42 @@ pub async fn suffix<'a>(owner: &'a LocalDatabase, prior: &SourceTip, through: u6
             if ids.as_ref().is_some_and(BTreeSet::is_empty) { continue; }
             // Large key sets use the bounded scan, avoiding an oversized IN filter.
             let ids = ids.as_ref().filter(|keys| keys.len() <= 64);
-            let before = selected(&db, relation, position - 1, ids, &mut remaining).await?;
-            let after = selected(&db, relation, position, ids, &mut remaining).await?;
+            let before = match selected(&db, relation, position - 1, ids, &mut remaining).await {
+                Err(Refusal::TooLarge) => return Ok(Continuation::BudgetExceeded { through: position - 1 }),
+                result => result?,
+            };
+            let after = match selected(&db, relation, position, ids, &mut remaining).await {
+                Err(Refusal::TooLarge) => return Ok(Continuation::BudgetExceeded { through: position - 1 }),
+                result => result?,
+            };
             edits.extend(difference(before, after));
         }
         let changed = if next != schema {
-            charge(&mut remaining, codec().serialized_size(&next).map_err(|_| Refusal::TooLarge)? as usize)?;
+            if charge(&mut remaining, codec().serialized_size(&next).map_err(|_| Refusal::TooLarge)? as usize).is_err() {
+                return Ok(Continuation::BudgetExceeded { through: position - 1 });
+            }
             schema = next;
             Some(schema.clone())
         } else { None };
+        for edit in &edits {
+            if let Some(record) = edit.images().1 { observe(&mut dependencies, record)?; }
+        }
         records.push(Turn { position, timestamp_us, schema: changed, edits });
     }
-    let tip = tip(&db, owner, relations, through, &schema)?;
-    Ok(Export { _owner: owner, tip, records, _held: hold(owner, &db)? })
+    let closed: BTreeSet<_> = db.transition_closures().intersection(&dependencies).copied().collect();
+    if !closed.is_empty() { return Ok(Continuation::Invalidated { closed }); }
+    let tip = tip(&db, owner, relations, through, &schema, dependencies)?;
+    Ok(Continuation::Changes(Export { _owner: owner, tip, records, _held: _guard }))
+}
+
+/// An archive that requires an exact contiguous suffix cannot substitute a baseline.
+pub async fn suffix<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Export<'a, Vec<Turn>>, Refusal> {
+    match resume(owner, prior, through).await? {
+        Continuation::Changes(export) => Ok(export),
+        Continuation::Collected { .. } => Err(Refusal::OutsideArchive),
+        Continuation::BudgetExceeded { .. } => Err(Refusal::TooLarge),
+        Continuation::Invalidated { .. } | Continuation::Current(_) | Continuation::Replaced => Err(Refusal::InvalidHistory),
+    }
 }
 
 #[cfg(test)]

@@ -1157,16 +1157,26 @@ each change, schema replacements and every step with no visible edit.
 Ordinary edits select affected addresses from the retained native changes.
 Whole-table edits, large key sets, erasure and generation changes can require a
 bounded comparison. Each call admits at most 4096 steps and 256 MiB in row
-and key charges. A private predecessor binds the database, durable birth,
-ancestry, selection, system time, catalog and current unit closures. Loss of
-history or a changed closure set requires a new baseline. A durable custody
-owner can still reconcile closures for a collected cut under the same birth.
-In memory, the predecessor must remain retained.
+and key charges. A private predecessor binds the database, writer, durable
+birth where available, ancestry, selection, system time, catalog and the units
+that contributed to this projection. Removing a row does not remove a unit
+already delivered. A closure outside the dependency set leaves the view valid.
+The selected closures stay private. A subscriber sees only host-authorized handles.
 
-The writer borrow and generation guard cover publication. The host owns the
-authorized mounts, signing, scoped tokens and custody. Only a trusted owner
-may see the private predecessor or database-wide closure set. A projection
-grants no writer or quorum rights.
+`resume` distinguishes a current cut, changes, intersecting closures, collection,
+source replacement and a bounded retry target. A zero-length retry means
+one step cannot fit. Malformed history is an error. A durable single writer
+can reconcile closures after collection under the same birth. Memory and
+borrowed family members need the retained predecessor. `LocalFamily::observe_source`
+holds a shared guard over a detached member until publication returns.
+
+An [attached derivation](../../rust/crates/typed-memory/src/durable/derivation.rs)
+checkpoints the predecessor with the opaque application image. Incremental
+replacement requires the exact predecessor and retains its dependencies.
+A host can reconcile an idle journal without decoding the image. Retirement
+publishes a tombstone with the predecessor digest and observation position.
+The host owns the journal inventory, sweep schedule, authorization, keys and
+other copies. A tombstone makes no claim about external copies.
 
 ## Opaque committed images
 

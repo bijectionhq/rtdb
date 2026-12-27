@@ -1,4 +1,5 @@
 -- allium: 3
+-- An observation covers every traversed position, even when the selected edits are empty. A changed writer cannot advance an old projection.
 -- A writer receipt places its authenticated leaf within the signed span and matches the requested version or physical slot.
 -- A birth opens the database's first singleton with ordinary or certified import coordinates.
 -- A new Restore receipt opens an untimed home marker alone at the successor's start.

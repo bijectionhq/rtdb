@@ -1,4 +1,5 @@
 -- allium: 3
+-- An attached derivation checkpoints native dependencies and opaque bytes together. Its exact predecessor can be retired to a tombstone without serving the image.
 -- Byte payloads and opaque application labels use ordinary typed columns.
 -- Applications own label interpretation. The local writer owns unit closure and recovery.
 -- A single writer tracks one removal obligation per erased decision while a reachable checkpoint or WAL can name erased rows.

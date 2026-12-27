@@ -372,13 +372,17 @@ pub struct Relation {
 }
 
 /// Private resumption coordinate for an owner. Never transmit this to a
-/// scoped replica. The digest binds the native ancestry, schema and closures.
+/// scoped replica. The digest binds the writer, native ancestry, schema and accumulated units.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceTip {
+    pub writer: Digest,
     pub database: [u8; 16],
     pub incarnation: Option<[u8; 16]>,
     pub ancestry: Digest,
+    /// Units that contributed to this derivation, including removed images.
+    /// Always private to the custody owner.
+    pub dependencies: std::collections::BTreeSet<Digest>,
     pub relations: Vec<Relation>,
     pub position: u64,
     pub timestamp_us: u64,
