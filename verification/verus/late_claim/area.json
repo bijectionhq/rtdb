@@ -189,6 +189,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retry_damaged_cut": {
+      "defect": "A corrupt cut is treated as a retryable failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "find": "Some(()) => CutStep::Damage,",
+          "replace": "Some(()) => CutStep::Retry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_claim.rs",
+          "function": "cut_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

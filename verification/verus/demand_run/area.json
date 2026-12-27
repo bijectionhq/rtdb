@@ -166,6 +166,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "discard_observed_hint": {
+      "defect": "An observed tag is reported as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "Some(tag) => Told::Hint(tag),",
+          "replace": "Some(_) => Told::NoHint,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "hint_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -404,6 +404,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "publish_short_completion": {
+      "defect": "A fresh completion is published without checking its end and deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "if publishable(bound, record) { Some(record) } else { None }",
+          "replace": "Some(record)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "publication_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1863,6 +1863,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "path_accepts_wrong_end": {
+      "defect": "A discontinuous path passes when no barrier is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "    if end != expected { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "path_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_barrier_copy": {
+      "defect": "The same barrier can be copied twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if seen || !exact_barrier(row, id, base, end) { return None; }",
+          "replace": "if !exact_barrier(row, id, base, end) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "copy_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_ignores_tails": {
+      "defect": "A window stops reading even though tails remain.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if more || tails { return WindowStep::Read; }",
+          "replace": "if more { return WindowStep::Read; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settled_drop_needs_receipt": {
+      "defect": "A settled drop with no receipt is refused again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "if matches!(row.state, Settled(_)) { return Ok(None); }",
+          "replace": "if matches!(row.state, Settled(_)) { return Err(MissingReceipt); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "terminal_drop_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [

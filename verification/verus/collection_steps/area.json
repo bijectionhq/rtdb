@@ -1061,6 +1061,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "forget_unchanged_journal_row": {
+      "defect": "Completing an unchanged journal write loses the proposed row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some(row) if unchanged => JournalWrite::Complete(Some(row)),",
+          "replace": "Some(_) if unchanged => JournalWrite::Complete(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "journal_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_applied_root": {
+      "defect": "An applied root write is retried and loses its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "Ok(RootSend::Applied) => RootOutcome::Applied(answer),",
+          "replace": "Ok(RootSend::Applied) => RootOutcome::Retry(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "root_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cursor_overrides_register": {
+      "defect": "A cursor takes priority over an available register key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if register.is_some() { return register; }",
+          "replace": "if register.is_some() { return cursor; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "unit_key_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terminal_cursor_loses_dirty_bit": {
+      "defect": "A cursor resumed at the same end forgets outstanding work.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if same_end { return (after, dirty); }",
+          "replace": "if same_end { return (after, false); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "function": "terminal_cursor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -188,6 +188,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ignore_changed_pin_ids": {
+      "defect": "Changed pin identifiers do not trigger a write when completion is unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "find": "!same_ids || recorded != complete",
+          "replace": "recorded != complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
+          "function": "pin_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

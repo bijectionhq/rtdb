@@ -253,6 +253,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "absent_settlement_is_final": {
+      "defect": "An absent settlement is reported as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "None => Ok(Told::Reconciled { settled: false }),",
+          "replace": "None => Ok(Told::Reconciled { settled: true }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "settlement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
