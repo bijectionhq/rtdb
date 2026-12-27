@@ -25633,6 +25633,7 @@ rust/crates/maintenance/src/merge/planner.rs	next	shell	Takes the minimum stream
 rust/crates/maintenance/src/merge/planner.rs	passed_over	shell	Counts events outside the leaf time bounds.
 rust/crates/maintenance/src/merge/planner.rs	plan	shell	Walks overlapping nonempty paths and collects one task per leaf group.
 rust/crates/maintenance/src/merge/planner.rs	roots	shell	Expands the metadata root of each input in precedence order.
+rust/crates/maintenance/src/merge/schema.rs	batch	shell	Copies events and appends the empty origin, admission, unit and retry columns selected by schema_step::pad_column
 rust/crates/maintenance/src/merge/schema.rs	field_kind	shell	maps logical scalar variants to the retention policy input
 rust/crates/maintenance/src/merge/schema.rs	merged_put_schema	shell	joins the input put types and requires a struct result
 rust/crates/maintenance/src/merge/schema.rs	put_type	shell	opens the operation union and decodes the first contributing put leg

@@ -55,22 +55,22 @@ impl OutputSchema {
     pub(super) fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency,
             self.redacted_leg, Some(self.positions), memory)?;
-        let batch = if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
+        let batch = if step::pad_column(self.include_origins, batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_some()) {
             rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory)?
         } else {
             batch
         };
-        let batch = if self.include_admissions && batch.as_record_batch().column_by_name(rtdb_format::event::WRITE_ADMISSION_FIELD).is_none() {
+        let batch = if step::pad_column(self.include_admissions, batch.as_record_batch().column_by_name(rtdb_format::event::WRITE_ADMISSION_FIELD).is_some()) {
             rtdb_format::batch::append_empty_write_admissions(&batch, memory)?
         } else {
             batch
         };
-        let batch = if self.include_units && batch.as_record_batch().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_none() {
+        let batch = if step::pad_column(self.include_units, batch.as_record_batch().column_by_name(rtdb_format::event::DELETE_UNITS_FIELD).is_some()) {
             rtdb_format::batch::append_empty_delete_units(&batch, memory)?
         } else {
             batch
         };
-        if self.include_retry_horizons && batch.as_record_batch().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_none() {
+        if step::pad_column(self.include_retry_horizons, batch.as_record_batch().column_by_name(rtdb_format::event::RETRY_HORIZON_FIELD).is_some()) {
             return rtdb_format::batch::append_empty_retry_horizons(&batch, memory);
         }
         Ok(batch)

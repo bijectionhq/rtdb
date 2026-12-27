@@ -89,3 +89,20 @@ pub(crate) fn include_leg(put: bool, fields: Option<usize>) -> bool {
 pub(crate) fn needs_join(count: usize) -> bool {
     count != 0
 }
+
+/// Pad only columns promised by the merged schema that the copied events did not supply.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (required && !present),
+))]
+pub(crate) fn pad_column(required: bool, present: bool) -> bool {
+    required && !present
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn padding_only_fills_a_missing_required_column() {
+    assert!(pad_column(true, false));
+    assert!(!pad_column(false, false));
+    assert!(!pad_column(true, true));
+    assert!(!pad_column(false, true));
+}

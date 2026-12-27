@@ -76,7 +76,8 @@
     "proof::laws::a_time_change_does_not_revive_an_erased_entity": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::a_smaller_row_also_fits": "verification/verus/w23_c20_steps/laws.rs",
     "proof::laws::a_recency_partition_keeps_its_width_even_without_a_put": "verification/verus/w23_c20_steps/laws.rs",
-    "proof::laws::only_an_empty_struct_suppresses_a_put": "verification/verus/w23_c20_steps/laws.rs"
+    "proof::laws::only_an_empty_struct_suppresses_a_put": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::schema_step::pad_column": "rust/crates/maintenance/src/merge/schema_step.rs"
   },
   "controls": {
     "w23_c20_writer_batch_writer_assigns": {
@@ -795,6 +796,23 @@
         {
           "file": "rust/crates/maintenance/src/merge/schema_step.rs",
           "function": "needs_join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "maintenance_pad_column": {
+      "defect": "Overwrites a column already supplied by the copied events.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    required && !present\n",
+          "replace": "    required && present\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "pad_column",
           "category": "postcondition not satisfied"
         }
       ]
