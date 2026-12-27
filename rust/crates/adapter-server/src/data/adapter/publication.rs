@@ -234,10 +234,7 @@ impl WriteCall {
             id, key, expected, part, visibility, &self.cancellation,
         )
             .await.map_err(|error| stage_refusal(error, &bindings))?;
-        Ok(proto::AdmitPublicationPartReply {
-            part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
-            lease_until_micros: Some(until),
-        })
+        Ok(rtdb_adapter_api::evidence::publication::stage_reply(&staged.part, &staged.manifest, until))
     }
 
     async fn publish_order(

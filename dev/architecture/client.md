@@ -79,16 +79,45 @@ Each finished read earns a twentieth of a copy, up to ten, and at most ten copie
 A slow cell therefore gets at most a twentieth more reads, and not twice as many.
 The first answer wins, and a judgement of the request, such as a refusal of its scope, is never hidden behind the other copy.
 
+Adapters use `ExactReads::exchange` with their own clock and response classifier. A simulated host can supply a
+wait that never finishes. Only a served answer earns budget. A final refusal cannot be hidden behind another copy.
+
 ### The order of submissions
 
-Each submission has a footprint: the rows that its guards, its conditions and its operations name, or whole tables where they name no row.
+Each submission reserves its retry identity and the rows its guards, conditions and operations name in either arm.
+A range or family holds the table. An indexed selector also holds its membership registry, even for an empty answer.
+A fence, opaque evidence without a known scope or an operation of unknown reach holds the database.
 Two submissions of one handle whose footprints meet are sent one after the other, in the order in which they were made.
 All others are in flight together, up to 64.
 A guard counts as a write, and an operation that names no row, such as an erase, meets everything.
 A footprint can be wider than the truth, which costs time, and is never narrower.
 
+An adapter can use the same `SubmissionQueue` before encoding an order by projecting its `SubmissionFootprint`.
+It holds a `SubmissionTurn` through the answer, including a staged publication. Cancelling a queued or active turn
+releases its place. The queue controls local dispatch only. The database still decides admission and deduplication.
+
 A repeat keeps its place, so a later submission never overtakes an earlier one that is still being settled.
 The order is that of the first poll, and ends at the handle: two handles, or another process, are ordered by the database alone.
+
+The adapter uses `AppendMode::Submission.limits(expects_epochs)` for the whole request. An epoch premise
+or a publication part takes the smaller indivisible envelope. The meter also checks erases across both arms
+against that envelope and charges the reserved lease and framing before the first send.
+
+The standalone hosted handle sends inline `Submit`. Adapters that also support staged publication use
+`typed::publication::plan` and `evidence::publication::StagingTranscript`. A stage or renewal must echo its lease.
+An exact retry can encounter a longer remote prefix. In that case the transcript withholds both Publish and
+Abandon until its own ordered acknowledgements reproduce the manifest. A renewal can revoke that authority
+but cannot restore it. The caller schedules lease refreshes and retains custody of an unanswered publication.
+
+### Pools
+
+`rtdb_domain::pool` owns the route hint, public capacity snapshot and roster. A complete directory listing
+replaces the live rows together. An omitted pool that previously had a row stops serving locally, including
+when a commissioned entry underlies that row. The refresh deadline is the first stale instant.
+
+The operator supplies commissioned labels, grant limits, order authorization, live route obligations and signed
+receipts. A permanent mark suppresses capacity and calls for reconciliation when the directory lags. An empty
+scan can prompt a fresh retirement request. Only the atomic retirement receipt authorizes teardown.
 
 ### Retries
 

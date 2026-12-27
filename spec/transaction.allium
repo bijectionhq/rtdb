@@ -1,4 +1,9 @@
 -- allium: 3
+-- Submissions with a common retry identity, conflicting access or unbounded scope retain their order through staged fallback.
+-- A second exact read consumes a hedge credit and cannot replace a definitive refusal with a retry.
+-- An inline request without epoch expectations takes the batch envelope.
+-- A publication part or epoch-guarded request takes the smaller submission envelope.
+-- A staged transcript binds the target, ordered manifest and lease acknowledgements through renewal and abandonment.
 -- A cursor checkpoint preserves grants through the warning interval, closures and end-of-commit acknowledgements.
 -- Installing the retained register or its next decision never creates or renews a grant.
 -- A feed item limit identifies a committed row event or a named cell delivery and requires a positive page byte ceiling.

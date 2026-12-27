@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
-use crate::footprint::Footprint;
+use crate::{footprint::Footprint, submission_step};
 
 const IN_FLIGHT: usize = 64;
 
@@ -41,7 +41,7 @@ impl Queue {
         let mut started = Vec::new();
         for (ticket, entry) in &mut self.entries {
             if self.active >= self.most { break; }
-            if entry.active || entry.behind > 0 { continue; }
+            if !submission_step::may_dispatch(self.active, self.most, entry.active, entry.behind) { continue; }
             entry.active = true;
             self.active += 1;
             started.push(*ticket);
@@ -58,7 +58,8 @@ impl Queue {
     }
 }
 
-pub(crate) struct Pipeline(Mutex<State>);
+/// One queue per database handle. Share it across all writers on the handle.
+pub struct Pipeline(Mutex<State>);
 
 struct State {
     queue: Queue,
@@ -75,7 +76,8 @@ impl State {
 }
 
 /// The place of one submission. Dropping it lets those behind it go, whether its turn had come or not.
-pub(crate) struct Place<'a> {
+#[must_use = "hold the turn through the submission decision"]
+pub struct Place<'a> {
     pipeline: &'a Pipeline,
     ticket: u64,
 }
@@ -89,13 +91,17 @@ impl Drop for Place<'_> {
     }
 }
 
+impl Default for Pipeline {
+    fn default() -> Self { Self::new() }
+}
+
 impl Pipeline {
-    pub(crate) fn new() -> Self { Self::bounded(IN_FLIGHT) }
+    pub fn new() -> Self { Self::bounded(IN_FLIGHT) }
 
     fn bounded(most: usize) -> Self { Self(Mutex::new(State { queue: Queue::new(most), waiting: BTreeMap::new() })) }
 
     /// Takes a place now, and returns once it is the turn of the submission. The order is that of the first polls.
-    pub(crate) async fn turn(&self, footprint: Footprint) -> Place<'_> {
+    pub async fn turn(&self, footprint: Footprint) -> Place<'_> {
         let (waiter, turn) = oneshot::channel();
         let place = {
             let mut state = self.0.lock();
@@ -117,7 +123,11 @@ mod tests {
     use super::*;
     use crate::footprint::tests::{delete, request};
 
-    fn row(id: u8) -> Footprint { Footprint::of(&request(vec![], vec![delete("a", id)])) }
+    fn row(id: u8) -> Footprint {
+        let mut submit = request(vec![], vec![delete("a", id)]);
+        submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual([id; 16]).unwrap();
+        Footprint::of(&submit)
+    }
 
     fn poll<T>(future: Pin<&mut impl Future<Output = T>>) -> Option<T> {
         match future.poll(&mut Context::from_waker(Waker::noop())) {
@@ -156,6 +166,20 @@ mod tests {
         drop(one);
         assert!(poll(next.as_mut()).is_some());
         assert!(pipeline.0.lock().queue.entries.is_empty());
+    }
+
+    #[test]
+    fn queued_fence_holds_later_disjoint_work_until_cancelled() {
+        let pipeline = Pipeline::new();
+        let _first = poll(pin!(pipeline.turn(row(1)))).unwrap();
+        let mut all = row(2);
+        all.barrier();
+        let mut fence = Box::pin(pipeline.turn(all));
+        let mut later = pin!(pipeline.turn(row(3)));
+        assert!(poll(fence.as_mut()).is_none());
+        assert!(poll(later.as_mut()).is_none());
+        drop(fence);
+        assert!(poll(later.as_mut()).is_some());
     }
 
     #[test]

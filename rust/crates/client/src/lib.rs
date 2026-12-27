@@ -3,6 +3,8 @@
 //! [`HostedDatabase`] answers `rtdb_client_api::Database` over `rtdb.data.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
 //! `dev/architecture/client.md` states what it promises. It reads no clock of its own: time and randomness come with [`Effects`].
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
@@ -14,12 +16,20 @@ mod database;
 mod feed;
 mod footprint;
 mod hedge;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hedge_step;
 mod pipeline;
 mod retry;
 mod sketch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_step;
 #[cfg(test)]
 mod test_clock;
 
 pub use connections::{Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials};
 pub use database::{HostedConfig, HostedDatabase};
+pub use footprint::Footprint as SubmissionFootprint;
+pub use pipeline::{Pipeline as SubmissionQueue, Place as SubmissionTurn};
+pub use hedge::{HedgeEvent, Hedges as ExactReads};
+pub use hedge_step::{Answer as ReadDisposition, Copied as ReadCopy};

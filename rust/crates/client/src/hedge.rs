@@ -9,7 +9,8 @@ use bijection_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 
-use crate::sketch::Sketch;
+use crate::{hedge_step::{self, Answer}, sketch::Sketch};
+pub(crate) use crate::hedge_step::Copied;
 
 const FLOOR: Duration = Duration::from_millis(1);
 const CEILING: Duration = Duration::from_millis(25);
@@ -23,15 +24,19 @@ const EARNED: u32 = 50;
 const MOST: u32 = 10 * COPY;
 const IN_FLIGHT: u32 = 10;
 
-/// Which of the two copies of a read a call is.
+/// Observable decisions of an exact read. Dropping a copy says nothing
+/// about work that the server might already have done.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Copied {
-    First,
-    Second,
+pub enum HedgeEvent {
+    Denied,
+    Fired,
+    Won,
+    Transient(Copied),
+    Dropped(Copied),
 }
 
 /// The delay and the budget. One is shared by all databases behind the same connections, because they share the load.
-pub(crate) struct Hedges(Mutex<State>);
+pub struct Hedges(Mutex<State>);
 
 struct State {
     latencies: Sketch,
@@ -47,8 +52,12 @@ impl Drop for Permit<'_> {
     fn drop(&mut self) { self.0.0.lock().in_flight -= 1; }
 }
 
+impl Default for Hedges {
+    fn default() -> Self { Self::new() }
+}
+
 impl Hedges {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(Mutex::new(State { latencies: Sketch::new(), delay: CEILING, refreshed: None, tokens: 0, in_flight: 0 }))
     }
 
@@ -56,8 +65,7 @@ impl Hedges {
 
     fn permit(&self) -> Option<Permit<'_>> {
         let mut state = self.0.lock();
-        if state.in_flight >= IN_FLIGHT { return None; }
-        state.tokens = state.tokens.checked_sub(COPY)?;
+        state.tokens = hedge_step::spend(state.in_flight, IN_FLIGHT, state.tokens, COPY)?;
         state.in_flight += 1;
         Some(Permit(self))
     }
@@ -65,7 +73,7 @@ impl Hedges {
     fn finished(&self, now: Tick, latency: Duration) {
         let mut state = self.0.lock();
         state.latencies.add(latency);
-        state.tokens = (state.tokens + EARNED).min(MOST);
+        state.tokens = hedge_step::credit(state.tokens, EARNED, MOST);
         let refreshed = *state.refreshed.get_or_insert(now);
         if state.latencies.count() < WINDOW || now.saturating_duration_since(refreshed) < REFRESH { return; }
         if let Some(p95) = state.latencies.quantile(QUANTILE) { state.delay = p95.clamp(FLOOR, CEILING); }
@@ -79,33 +87,63 @@ impl Hedges {
     where
         F: Future<Output = Result<T, Anomaly>>,
     {
+        self.exchange(clock, |delay| clock.sleep(delay), send, |answer| {
+            if answer.is_ok() { Answer::Served }
+            else if left_to_the_other(answer) { Answer::Transient }
+            else { Answer::Final }
+        }, |_| {}).await
+    }
+
+    /// Race at most two copies of the same idempotent exact read. An adapter
+    /// provides its wait (possibly forever in a frozen simulation), response
+    /// classification and telemetry. Only a served answer earns more credit.
+    pub async fn exchange<T, F, P>(
+        &self, clock: &dyn Monotonic, pause: impl FnOnce(Duration) -> P,
+        send: impl Fn(Copied) -> F, classify: impl Fn(&T) -> Answer, event: impl Fn(HedgeEvent),
+    ) -> T
+    where
+        F: Future<Output = T>,
+        P: Future<Output = ()>,
+    {
         let asked = clock.now();
-        let answer = self.first_of_two(clock, send).await;
-        if answer.is_ok() {
+        let mut first = pin!(send(Copied::First));
+        let answer = async {
+            tokio::select! {
+                biased;
+                answer = &mut first => return answer,
+                () = pause(self.delay()) => {}
+            }
+            let Some(_permit) = self.permit() else {
+                event(HedgeEvent::Denied);
+                return first.as_mut().await;
+            };
+            event(HedgeEvent::Fired);
+            let mut second = pin!(send(Copied::Second));
+            let (copy, answer) = tokio::select! {
+                biased;
+                answer = &mut first => (Copied::First, answer),
+                answer = &mut second => (Copied::Second, answer),
+            };
+            let other = hedge_step::other_copy(copy);
+            let (winner, answer) = if hedge_step::waits_for_copy(classify(&answer)) {
+                event(HedgeEvent::Transient(copy));
+                let next = match other {
+                    Copied::First => first.as_mut().await,
+                    Copied::Second => second.as_mut().await,
+                };
+                (other, next)
+            } else {
+                event(HedgeEvent::Dropped(other));
+                (copy, answer)
+            };
+            if hedge_step::hedge_won(winner, classify(&answer)) { event(HedgeEvent::Won); }
+            answer
+        }.await;
+        if matches!(classify(&answer), Answer::Served) {
             let now = clock.now();
             self.finished(now, now.saturating_duration_since(asked));
         }
         answer
-    }
-
-    async fn first_of_two<T, F>(&self, clock: &dyn Monotonic, send: impl Fn(Copied) -> F) -> Result<T, Anomaly>
-    where
-        F: Future<Output = Result<T, Anomaly>>,
-    {
-        let mut first = pin!(send(Copied::First));
-        let early = tokio::select! {
-            biased;
-            answer = &mut first => Some(answer),
-            () = clock.sleep(self.delay()) => None,
-        };
-        if let Some(answer) = early { return answer; }
-        let Some(_permit) = self.permit() else { return first.await };
-        let mut second = pin!(send(Copied::Second));
-        tokio::select! {
-            biased;
-            answer = &mut first => if left_to_the_other(&answer) { second.await } else { answer },
-            answer = &mut second => if left_to_the_other(&answer) { first.await } else { answer },
-        }
     }
 }
 
@@ -176,6 +214,19 @@ mod tests {
         for _ in 0..19 { hedges.finished(now, FLOOR); }
         assert!(hedges.permit().is_none());
         hedges.finished(now, FLOOR);
+        assert!(hedges.permit().is_some());
+        assert!(hedges.permit().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn credits_and_concurrent_copies_are_both_bounded() {
+        let hedges = Hedges::new();
+        for _ in 0..10_000 { hedges.finished(TestClock.now(), FLOOR); }
+        let held: Vec<_> = (0..IN_FLIGHT).map(|_| hedges.permit().unwrap()).collect();
+        assert!(hedges.permit().is_none());
+        for _ in 0..20 { hedges.finished(TestClock.now(), FLOOR); }
+        assert!(hedges.permit().is_none());
+        drop(held);
         assert!(hedges.permit().is_some());
         assert!(hedges.permit().is_none());
     }

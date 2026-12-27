@@ -20,6 +20,14 @@ use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
 
+impl proto::PublishRequest {
+    /// Compare the attached generation lease with the room reserved before
+    /// any Stage left the client.
+    pub fn lease_fits(&self, reserved: usize) -> bool {
+        append_step::lease_fits(self.generation_lease.len(), reserved)
+    }
+}
+
 impl proto::PublicationPart {
     /// The envelope measured by a sender and lowered at the owner. Never repair the stated condition count on receipt.
     pub fn into_append(
@@ -282,9 +290,9 @@ pub enum AppendMode {
 
 impl AppendMode {
     /// What the whole request may hold. A part is never divided, and neither is a batch under an epoch premise.
-    fn envelope(self, request: &proto::SubmitRequest) -> SubmitEnvelope {
+    pub fn limits(self, expects_epochs: bool) -> SubmitEnvelope {
         match self {
-            Self::Submission if request.expect_epochs.is_none() => SUBMIT_BATCH,
+            Self::Submission if !expects_epochs => SUBMIT_BATCH,
             Self::Submission | Self::PublicationPart => SUBMIT_ENVELOPE,
         }
     }
@@ -379,7 +387,7 @@ pub fn framing(
         request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
     );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
-    let envelope = source.envelope(request);
+    let envelope = source.limits(request.expect_epochs.is_some());
     if !records.within(envelope) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
@@ -588,7 +596,7 @@ pub fn decode_rows(
     mode: AppendMode,
 ) -> Result<(BTreeMap<TableName, Vec<SubmitRow>>, usize), AppendEnvelopeError> {
     let rows = submit_rows(&request.rows)?;
-    let charged = charge_named_rows(request, &rows, append_bytes, mode.envelope(request))?;
+    let charged = charge_named_rows(request, &rows, append_bytes, mode.limits(request.expect_epochs.is_some()))?;
     Ok((rows, charged))
 }
 
@@ -600,7 +608,7 @@ pub fn decode_rows_columnar(
     memory: &Arc<MemoryBudget>,
 ) -> Result<(BTreeMap<TableName, SubmitBatch>, usize), AppendEnvelopeError> {
     let rows = submit_rows_columnar(&request.rows, memory)?;
-    let charged = charge_named_rows_columnar(request, &rows, append_bytes, mode.envelope(request))?;
+    let charged = charge_named_rows_columnar(request, &rows, append_bytes, mode.limits(request.expect_epochs.is_some()))?;
     Ok((rows, charged))
 }
 

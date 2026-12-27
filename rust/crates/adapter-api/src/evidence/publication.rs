@@ -1,4 +1,4 @@
-//! The commitment and pool signature shared by the pages of a Publish reply.
+//! Staging acknowledgements and the signed commitment shared by the pages of a Publish reply.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;
@@ -37,6 +37,83 @@ impl AcknowledgedParts {
         };
         self.0.append(endpoints, &request.part_name, part);
         Ok(self.0.clone().finish())
+    }
+}
+
+/// The server's stage receipt names exactly one digest, directory and lease.
+pub fn stage_reply(part: &[u8; 32], manifest: &[u8; 32], until: i64) -> proto::AdmitPublicationPartReply {
+    proto::AdmitPublicationPartReply {
+        part_digest: Bytes::copy_from_slice(part), manifest: Bytes::copy_from_slice(manifest),
+        lease_until_micros: Some(until),
+    }
+}
+
+/// A Stage receipt checked against this attempt's lease.
+pub struct StagedPart {
+    part: [u8; 32],
+    manifest: [u8; 32],
+    until: i64,
+}
+
+impl StagedPart {
+    pub fn from_reply(sent: Option<i64>, reply: &proto::AdmitPublicationPartReply) -> Result<Self> {
+        let malformed = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid stage receipt or lease");
+        if !publication_step::lease_echoed(sent, reply.lease_until_micros) { return Err(malformed()); }
+        Ok(Self {
+            part: reply.part_digest.as_ref().try_into().map_err(|_| malformed())?,
+            manifest: reply.manifest.as_ref().try_into().map_err(|_| malformed())?,
+            until: sent.ok_or_else(malformed)?,
+        })
+    }
+
+    pub fn digest(&self) -> [u8; 32] { self.part }
+
+    /// Retain the exact old part as the condition for a lease extension.
+    /// The caller owns the deadline and must attach a fresh one before sending.
+    pub fn renewal_template(&self, mut request: proto::AdmitPublicationPartRequest) -> Result<proto::AdmitPublicationPartRequest> {
+        if request.lease_until_micros.take() != Some(self.until) { return Err(invalid()); }
+        request.replaces = Some(proto::admit_publication_part_request::Replaces::ExpectedPart(Bytes::copy_from_slice(&self.part)));
+        Ok(request)
+    }
+}
+
+/// One local ordered pass over a publication. On retry the server can report
+/// a longer prefix than this pass has observed. Neither publication nor
+/// abandonment may use that manifest until this pass catches up.
+pub struct StagingTranscript<'a> {
+    target: &'a proto::PublicationTarget,
+    prefix: AcknowledgedParts,
+    confirmed: Option<[u8; 32]>,
+}
+
+impl<'a> StagingTranscript<'a> {
+    pub fn new(target: &'a proto::PublicationTarget) -> Self {
+        Self { target, prefix: AcknowledgedParts::default(), confirmed: None }
+    }
+
+    pub fn acknowledge(&mut self, request: &proto::AdmitPublicationPartRequest, reply: &StagedPart) -> Result<()> {
+        self.confirmed = None;
+        if request.target.as_ref() != Some(self.target) || request.lease_until_micros != Some(reply.until) {
+            return Err(invalid());
+        }
+        let expected = self.prefix.append(request, &reply.part)?;
+        self.confirmed = publication_step::confirmed_manifest(expected == reply.manifest, reply.manifest);
+        Ok(())
+    }
+
+    /// A disagreement revokes the previous authority, including cleanup.
+    pub fn renewed(&mut self, expected: &[u8; 32], reply: &StagedPart) -> bool {
+        let matches = publication_step::renewal_matches(
+            expected == &reply.part, self.confirmed.is_some(), self.confirmed == Some(reply.manifest),
+        );
+        if !matches { self.confirmed = None; }
+        matches
+    }
+
+    pub fn manifest(&self) -> Option<[u8; 32]> { self.confirmed }
+
+    pub fn abandon(self) -> Option<proto::AbandonRequest> {
+        Some(proto::AbandonRequest { target: Some(self.target.clone()), manifest: Bytes::copy_from_slice(&self.confirmed?) })
     }
 }
 
@@ -143,6 +220,50 @@ pub fn open(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_matching_pass_can_publish_or_abandon() {
+        let target = proto::PublicationTarget { database: "db".into(), ..Default::default() };
+        let part = |name: &'static [u8]| proto::AdmitPublicationPartRequest {
+            target: Some(target.clone()), lease_until_micros: Some(50),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part_name: Bytes::from_static(name),
+            ..Default::default()
+        };
+        let mut complete = AcknowledgedParts::default();
+        complete.append(&part(b"a"), &[7; 32]).unwrap();
+        let manifest = complete.append(&part(b"b"), &[7; 32]).unwrap();
+        let reply = stage_reply(&[7; 32], &manifest, 50);
+        assert!(StagedPart::from_reply(None, &reply).is_err());
+        assert!(StagedPart::from_reply(Some(51), &reply).is_err());
+        let reply = StagedPart::from_reply(Some(50), &reply).unwrap();
+        let mut pass = StagingTranscript::new(&target);
+        pass.acknowledge(&part(b"a"), &reply).unwrap();
+        assert_eq!(pass.manifest(), None);
+        assert!(pass.renewed(&[7; 32], &reply));
+        assert_eq!(pass.manifest(), None);
+        pass.acknowledge(&part(b"b"), &reply).unwrap();
+        assert_eq!(pass.manifest(), Some(manifest));
+        let renewal = reply.renewal_template(part(b"b")).unwrap();
+        assert_eq!(renewal.lease_until_micros, None);
+        let changed = StagedPart::from_reply(Some(70), &stage_reply(&[7; 32], &[1; 32], 70)).unwrap();
+        assert!(!pass.renewed(&[7; 32], &changed));
+        assert!(pass.renewed(&[7; 32], &reply));
+        assert!(pass.abandon().is_none());
+
+        let mut repeated = StagingTranscript::new(&target);
+        repeated.acknowledge(&part(b"a"), &reply).unwrap();
+        repeated.acknowledge(&part(b"a"), &reply).unwrap();
+        assert_eq!(repeated.manifest(), None);
+        assert!(repeated.acknowledge(&Default::default(), &reply).is_err());
+
+        let mut matched = StagingTranscript::new(&target);
+        matched.acknowledge(&part(b"a"), &reply).unwrap();
+        matched.acknowledge(&part(b"b"), &reply).unwrap();
+        let abandon = matched.abandon().unwrap();
+        assert_eq!(abandon.target.as_ref(), Some(&target));
+        assert_eq!(abandon.manifest.as_ref(), manifest.as_slice());
+    }
 
     #[test]
     fn malformed_addresses_leave_the_acknowledged_prefix_unchanged() {

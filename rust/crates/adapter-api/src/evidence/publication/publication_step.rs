@@ -73,3 +73,31 @@ pub(crate) fn last_cell(end: Option<u64>) -> u64 {
 pub(crate) fn manifest_span(start: u64, end: Option<u64>) -> Option<(u64, u64)> {
     Some((start, last_cell(end)))
 }
+
+
+/// Every stage and renewal must echo the requested lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (sent is Some && sent == echoed),
+))]
+pub(super) fn lease_echoed(sent: Option<i64>, echoed: Option<i64>) -> bool {
+    match (sent, echoed) {
+        (Some(sent), Some(echoed)) => sent == echoed,
+        _ => false,
+    }
+}
+
+/// A renewal cannot confirm a longer, previously unacknowledged prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_part && (!confirmed || same_manifest)),
+))]
+pub(super) fn renewal_matches(same_part: bool, confirmed: bool, same_manifest: bool) -> bool {
+    same_part && (!confirmed || same_manifest)
+}
+
+/// Only the exact acknowledged prefix can authorize publication or discard.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same { Some(reported) } else { None },
+))]
+pub(super) fn confirmed_manifest(same: bool, reported: [u8; 32]) -> Option<[u8; 32]> {
+    if same { Some(reported) } else { None }
+}
