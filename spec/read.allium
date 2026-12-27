@@ -161,6 +161,12 @@
 -- An instant-series reduction takes one exact place and id in ascending order, with no row cursor or page limit.
 -- Its half-open predicate is exactly the pane range or the resampler support, and its groups are keyed by start or reading instant.
 -- Input explicitly selects RTN1 fields or RTF1 frames, and a value that is malformed for the selected input refuses the reduction.
+-- Each value starts with the four selected ASCII magic bytes and a big-endian u32 length of the numeric payload beginning at byte 8.
+-- Reject a short header, wrong magic or a length beyond the remaining bytes.
+-- Decode exactly that payload, never completing a malformed field or column from the caller's opaque suffix.
+-- Attachment access checks only the header and extent, and replacement preserves the entire header and payload.
+-- The default encoders append nothing.
+-- The suffix participates in stored value identity but the numeric decoder neither copies it nor charges it to the fold.
 -- A frame scan also seeks the last visible frame strictly before that range.
 -- Replay at an indexed cut covers the support and that single visible predecessor from the index without decoding sample blocks.
 -- Reserve assembly scratch alongside the loaded value and any delivery copy, returning partial admissions on failed selection.

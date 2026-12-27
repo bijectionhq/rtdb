@@ -708,6 +708,14 @@ The cursor binds direction and the half-open `ValidSelect::Overlaps` range, and 
 For a reduction, name one place and id, use ascending order, no cursor, a zero row limit and the range from `series_query::Reduction::support`.
 The read feeds visible starts directly to the operator, including the nearest visible predecessor when reading frames.
 Store numeric fields with `series_query::encode_fields` (RTN1) or frames with `encode_frame` (RTF1).
+Both formats start with the four ASCII magic bytes and a big-endian unsigned 32-bit byte count for the numeric payload alone.
+The payload starts at byte 8 and the caller owns every byte after it.
+Use `encode_fields_with_attachment` or `encode_frame_with_attachment` to append opaque bytes.
+`fields_attachment` and `frame_attachment` borrow that suffix in constant time after checking the magic and extent.
+`replace_fields_attachment` and `replace_frame_attachment` copy the original prefix and new suffix without decoding the payload.
+An empty slice removes the attachment.
+Numeric decoders never parse, copy or charge the suffix to operator state.
+The full stored value still determines the record's content commitment.
 The query refuses malformed values and does not infer a numeric encoding from opaque bytes.
 `Answer::Groups` keys contain a single timestamp.
 Bucket measures follow request order and reading cells are the value, basis (missing 0, observed 1, previous 2, next 3, linear 4), and nullable before and after timestamps.

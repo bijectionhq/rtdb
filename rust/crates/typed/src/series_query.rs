@@ -14,7 +14,10 @@ use crate::{
 };
 
 mod numeric;
-pub use numeric::{encode_fields, encode_frame};
+pub use numeric::{
+    encode_fields, encode_fields_with_attachment, fields_attachment, replace_fields_attachment,
+    encode_frame, encode_frame_with_attachment, frame_attachment, replace_frame_attachment,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Input { Fields, Frames }
