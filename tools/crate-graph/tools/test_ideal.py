@@ -94,12 +94,19 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
 
     def test_cell_crates_depend_toward_records(self):
-        ordered = ('rtdb-cell-records', 'rtdb-cell-membership', 'rtdb-cell-due', 'rtdb-cell')
-        for index, owner in enumerate(ordered):
-            for leaf in ordered[:index]:
+        contracts = {
+            'cell-records': set(),
+            'cell-registers': {'cell-records'},
+            'seal-history': {'cell-registers'},
+            'cell-bridge': {'cell-registers'},
+            'cell-membership': {'cell-registers'},
+            'cell-due': {'cell-records', 'cell-registers', 'cell-membership'},
+            'cell': {'cell-records', 'cell-registers', 'seal-history', 'cell-bridge', 'cell-membership', 'cell-due'},
+        }
+        for owner, leaves in contracts.items():
+            for leaf in contracts.keys() - {owner}:
                 with self.subTest(owner=owner, leaf=leaf):
-                    self.assertTrue(ideal.permits(owner, leaf, 'normal'))
-                    self.assertFalse(ideal.permits(leaf, owner, 'normal'))
+                    self.assertEqual(ideal.permits(f'rtdb-{owner}', f'rtdb-{leaf}', 'normal'), leaf in leaves)
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         for name in ('adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'host', 'iam'):
