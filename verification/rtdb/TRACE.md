@@ -1748,7 +1748,7 @@ The table says what is registered. A run record says what passed.
 | [`section_failure`](../verus/section_failure/area.json) | 5 | 11 | `rust/crates/maintenance/src/jobs/section_step.rs` |
 | [`section_family`](../verus/section_family/area.json) | 14 | 14 | `rust/crates/history/src/section_family.rs` |
 | [`section_fences`](../verus/section_fences/area.json) | 10 | 11 | `rust/crates/index/src/section/key_run.rs` |
-| [`section_fields`](../verus/section_fields/area.json) | 58 | 51 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
+| [`section_fields`](../verus/section_fields/area.json) | 70 | 53 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
 | [`section_group`](../verus/section_group/area.json) | 13 | 11 | `rust/crates/fold-persisted/src/live/section_mark.rs` |
 | [`section_order`](../verus/section_order/area.json) | 8 | 5 | `rust/crates/index/src/section/key.rs`, `rust/crates/index/src/section/key_order.rs` |
 | [`section_page_rows`](../verus/section_page_rows/area.json) | 7 | 6 | `rust/crates/index/src/section/page_rows.rs` |

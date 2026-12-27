@@ -568,6 +568,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`section_activation`](areas/section_activation/Equivalences.lean) | `link_covered_spec`, `link_activates_spec`, `link_serves_spec`, `link_takes_over_spec`, `link_takes_model_spec`, `link_outlives_rows_spec`, `link_trains_again_spec` |
 | [`section_blocks`](areas/section_blocks/Equivalences.lean) | `link_weight`, `link_total` |
 | [`section_carry`](areas/section_carry/Equivalences.lean) | `link_carries_spec`, `link_keeps_entry_spec` |
+| [`section_keys`](areas/section_keys/Equivalences.lean) | `link_number_key`, `link_bytes_key`, `link_truth` |
 | [`section_status`](areas/section_status/Equivalences.lean) | `link_section_status_spec`, `link_segment_covers_spec`, `link_marked_spec` |
 | [`segment_archive`](areas/segment_archive/Equivalences.lean) | `link_same_pack`, `link_previous_position`, `link_needs_page`, `link_pack_budget`, `link_recalled`, `link_silent`, `link_answer`, `link_archive_speaks`, `link_archive_page_spec` |
 | [`segment_drop_journal`](areas/segment_drop_journal/Equivalences.lean) | `link_after_page_spec`, `link_needs_sweep`, `link_check_leases`, `link_clean`, `link_edit_phase`, `link_next` |
