@@ -436,7 +436,7 @@ impl PurgeEvidence {
     fn settlement_well_formed(&self, named: &BTreeMap<StoreSurface, &SurfaceLine>, databases: &BTreeSet<DatabaseId>) -> bool {
         let Some(settlement) = &self.durable_settlement else {
             return step::volatile_shape(
-                self.family_mask_digest.is_some(), self.retired.is_some(), self.key_home.is_some(),
+                self.family_mask_digest.is_some(), self.retired.is_some(), self.erasure_assurance.is_some(),
                 named.contains_key(&StoreSurface::Replica), self.surfaces.iter().any(|line| line.state == SurfaceState::Punctured),
             );
         };

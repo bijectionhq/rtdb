@@ -317,7 +317,7 @@ impl Cell {
     }
 }
 
-fn row_bytes<'v>(values: impl Iterator<Item = &'v Value>) -> Result<u64> {
+fn row_bytes<'v>(mut values: impl Iterator<Item = &'v Value>) -> Result<u64> {
     values.try_fold(size_of::<Vec<Value>>() as u64, |bytes, value| {
         checked_add_bytes(bytes, u64::try_from(value.held_bytes()).map_err(|_| exhausted())?)
     })
