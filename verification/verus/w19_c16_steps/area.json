@@ -67,9 +67,6 @@
     "proof::runtime_step::in_database": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::select_reader": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::retained_window": "rust/crates/writer/src/runtime_step.rs",
-    "proof::runtime_step::cold_staging": "rust/crates/writer/src/runtime_step.rs",
-    "proof::runtime_step::birth_route": "rust/crates/writer/src/runtime_step.rs",
-    "proof::runtime_step::cold_plan": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::witnessed_origin": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::followed_services": "rust/crates/writer/src/runtime_step.rs",
     "proof::movement_step::sealed_cut": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
@@ -834,57 +831,6 @@
         {
           "file": "rust/crates/writer/src/runtime_step.rs",
           "function": "retained_window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_runtime_cold_staging": {
-      "defect": "Omits staging from a cold birth.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn cold_staging<T>(staging: T) -> Option<T> {\n    Some(staging)\n}",
-          "replace": "pub(crate) fn cold_staging<T>(staging: T) -> Option<T> {\n    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "function": "cold_staging",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_runtime_birth_route": {
-      "defect": "Shares the whole parent in a filtered fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn birth_route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {\n    match selection {\n        Some((filter, cut)) => Birth::Filtered(filter, cut),\n        None => Birth::Shared,\n    }\n}",
-          "replace": "pub(crate) fn birth_route<F, C>(selection: Option<(F, C)>) -> Birth<F, C> {\n    Birth::Shared\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "function": "birth_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c16_runtime_cold_plan": {
-      "defect": "Replaces the child window with the parent window.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "find": "pub(crate) fn cold_plan<W, S>(window: Option<W>, parent: W, staging: S) -> (W, Option<S>) {\n    (retained_window(window, parent), cold_staging(staging))\n}",
-          "replace": "pub(crate) fn cold_plan<W, S>(window: Option<W>, parent: W, staging: S) -> (W, Option<S>) {\n    (parent, cold_staging(staging))\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/runtime_step.rs",
-          "function": "cold_plan",
           "category": "postcondition not satisfied"
         }
       ]

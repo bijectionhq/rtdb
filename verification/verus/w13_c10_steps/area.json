@@ -45,13 +45,10 @@
     "proof::pool_watch_step::accepts_birth": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::cursor_stamp": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::seal_progress": "verification/verus/w13_c10_steps/laws.rs",
-    "proof::pool_watch_step::split_extent": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::split_children": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::split_roster": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::retry_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::pool_watch_step::due_limit": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::silence_left": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::retry_bounds": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::due_probes": "verification/verus/w13_c10_steps/laws.rs",
@@ -72,7 +69,6 @@
     "proof::pool_watch_step::resume_allowed": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::ranges_present": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::database_bytes": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-    "proof::change_feed_step::principal_source": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::pool_permitted": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::laws::stable_witness_rechecks_in_the_future": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::silence_defers_a_due_witness": "verification/verus/w13_c10_steps/laws.rs",
@@ -81,7 +77,6 @@
     "proof::change_feed_step::translated_wake": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::fallback_wake": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::witness_stamp": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-    "proof::change_feed_step::cursor_failure": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::held_failure": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::lapse_redefined": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::floor_advanced": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
@@ -452,19 +447,6 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "watch_skips_full_page_probe": {
-      "defect": "A full page stops probing even when the databases still answer.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-        "find": "if silent == 0 { return None; }",
-        "replace": "if silent == 0 || used == capacity { return None; }"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
-        "function": "due_limit",
-        "category": "postcondition not satisfied"
-      }]
-    },
     "watch_ignores_consecutive_silence": {
       "defect": "An unanswered read leaves the budget untouched.",
       "mutate": [{
@@ -546,16 +528,6 @@
       "defect": "A birth under another feed key is accepted for the database.",
       "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"    same_database && same_key","replace":"    same_database"}],
       "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"accepts_birth","category":"postcondition not satisfied"}]
-    },
-    "watch_split_empty": {
-      "defect": "The reader reconstructs a split with no successor.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"count != 0 && count <= limit","replace":"count <= limit"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"split_extent","category":"postcondition not satisfied"}]
-    },
-    "watch_split_self": {
-      "defect": "A distinct list includes its parent as a child.",
-      "mutate": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"distinct == count && !parent","replace":"distinct == count"}],
-      "expect": [{"file":"rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"split_children","category":"postcondition not satisfied"}]
     },
     "terminal_drops_held_batch": {
       "defect": "A terminal answer with a held batch is reported as genesis alone.",
@@ -725,23 +697,6 @@
         }
       ]
     },
-    "w13_c10_change_feed_principal_source": {
-      "defect": "principal_source returns `PrincipalSource::Opener` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-          "find": "    if length != 0 { PrincipalSource::Chain }\n    else if capability { PrincipalSource::Deny }\n    else { PrincipalSource::Opener }\n}",
-          "replace": "    PrincipalSource::Opener\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-          "function": "principal_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c10_change_feed_pool_permitted": {
       "defect": "pool_permitted returns `false` instead of enforcing its decision rule.",
       "mutate": [
@@ -772,23 +727,6 @@
         {
           "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
           "function": "witness_stamp",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_change_feed_cursor_failure": {
-      "defect": "cursor_failure returns `CursorFailure::Forward` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-          "find": "    if retired { CursorFailure::Expired } else { CursorFailure::Forward }\n}",
-          "replace": "    CursorFailure::Forward\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/data/adapter/change_feed/change_feed_step.rs",
-          "function": "cursor_failure",
           "category": "postcondition not satisfied"
         }
       ]

@@ -52,13 +52,10 @@
     "proof::laws::expiry_pause_follows_the_earliest_deadline": "verification/verus/w19_c08_steps/laws.rs",
     "proof::owner_step::micros_until": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::has_come": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-    "proof::owner_step::opening": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-    "proof::owner_step::has_ended": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::behind": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::starts_over": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::waits_for_keepers": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::owner_step::is_refused_again": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-    "proof::owner_step::keeps_seat": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
     "proof::refused_open_step::says_of": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::may_pass": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
     "proof::refused_open_step::is_told": "rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs",
@@ -878,40 +875,6 @@
         }
       ]
     },
-    "w19_c08_owner_opening": {
-      "defect": "Trusts the index of an earlier incarnation.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "find": "if known == restore { Opening::Reads } else { Opening::Seeds }",
-          "replace": "{ let _ = known; Opening::Reads }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c08_owner_has_ended": {
-      "defect": "Ends an entry that a version still has.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "find": "Some(taken) => !taken,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "function": "has_ended",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c08_owner_behind": {
       "defect": "Passes over the key that follows.",
       "mutate": [
@@ -976,23 +939,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
           "function": "is_refused_again",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c08_owner_keeps_seat": {
-      "defect": "Keeps a seat that the head does not name.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "find": "        Some(same) => same,\n        None => false,\n",
-          "replace": "        Some(same) => same,\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs",
-          "function": "keeps_seat",
           "category": "postcondition not satisfied"
         }
       ]

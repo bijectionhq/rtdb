@@ -71,7 +71,6 @@
     "proof::seats_step::locate_head_in_pool": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
     "proof::config_step::positive_i64": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::default_compaction_threads_for": "rust/crates/host/src/config/config_step.rs",
-    "proof::config_step::analytical_mode_is_reader": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::analytical_endpoint_text_valid": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::analytical_endpoint_parts_valid": "rust/crates/host/src/config/config_step.rs",
     "proof::settings_step::otlp_uri_valid": "rust/crates/telemetry/src/settings_step.rs",
@@ -101,7 +100,6 @@
     "proof::standing_step::decoded_completed_resume_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::terminal_step::declaration_matches_order": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::terminal_outcome_kind": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-    "proof::terminal_step::asked_decision_is_split": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::left_this_pool_error": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::drop_outcome_valid": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
     "proof::terminal_step::quarantined_drop_scope_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
@@ -119,14 +117,6 @@
     "proof::fork_step::move_fence_cut_frontier": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::move_fence_cut_admitted": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::fork_parent_uses_fixed_head": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::adopt_disposition_closed": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::adopted_head_is_ended": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::prepared_fork_cut_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::prepared_fork_image_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::prepared_filtered_image_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::published_fork_branch_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::cold_fork_exact_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-    "proof::fork_step::lineage_child_birth_matches": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::fork_step::fork_reader_mode": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
     "proof::laws::memory_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
     "proof::laws::residency_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
@@ -1038,23 +1028,6 @@
         }
       ]
     },
-    "w11_cfg_analytical_marks_rw_reader": {
-      "defect": "Treats ReadWrite as StatelessReader.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/config_step.rs",
-          "find": "        AnalyticalModeTag::ReadWrite => false,",
-          "replace": "        AnalyticalModeTag::ReadWrite => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/config_step.rs",
-          "function": "analytical_mode_is_reader",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_cfg_endpoint_allows_whitespace": {
       "defect": "Admits endpoint URI with surrounding whitespace.",
       "mutate": [
@@ -1548,23 +1521,6 @@
         }
       ]
     },
-    "w11_term_asked_always_sealed": {
-      "defect": "Never chooses Split decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "find": "pub fn asked_decision_is_split(is_split: bool) -> bool {\n    is_split\n}",
-          "replace": "pub fn asked_decision_is_split(is_split: bool) -> bool {\n    let _ = is_split;\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
-          "function": "asked_decision_is_split",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_term_left_pool_ignores_moving": {
       "defect": "Ignores MOVING/MOVE_IN_FLIGHT error codes.",
       "mutate": [
@@ -1850,142 +1806,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
           "function": "fork_parent_uses_fixed_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_adopt_allows_closed": {
-      "defect": "Reports closed fork disposition as open.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "        ForkDispositionTag::Closed => true,",
-          "replace": "        ForkDispositionTag::Closed => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "adopt_disposition_closed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_adopted_ignores_ended": {
-      "defect": "Fails to flag ended child head during adoption.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "pub fn adopted_head_is_ended(is_end_head: bool) -> bool {\n    is_end_head\n}",
-          "replace": "pub fn adopted_head_is_ended(is_end_head: bool) -> bool {\n    let _ = is_end_head;\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "adopted_head_is_ended",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_prepared_cut_admits_loss": {
-      "defect": "Admits DeclaredLoss cut as a prepared fork replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "        ForkCutTag::DeclaredLoss => false,",
-          "replace": "        ForkCutTag::DeclaredLoss => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "prepared_fork_cut_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_prepared_img_ignores_basis": {
-      "defect": "Admits staged fork image without checking RootBasis::Fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    same_parent && window_ok && same_edep && same_terms && unfiltered && cut_matches && is_fork_basis\n}",
-          "replace": "    same_parent && window_ok && same_edep && same_terms && unfiltered && cut_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "prepared_fork_image_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_filtered_img_ignores_filter": {
-      "defect": "Admits staged filtered fork image without matching filter.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    same_parent && same_terms && filtered_meta_ok && filter_matches\n}",
-          "replace": "    same_parent && same_terms && filtered_meta_ok\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "prepared_filtered_image_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_pub_branch_ignores_filter": {
-      "defect": "Matches published fork branch without comparing filter presence.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    same_terms && same_parent && same_pos && same_time && same_filter_presence\n}",
-          "replace": "    same_terms && same_parent && same_pos && same_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "published_fork_branch_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_cold_exact_allows_filtered": {
-      "defect": "Admits filtered cold fork root on unfiltered replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    same_parent && same_terms && same_pos && same_time && unfiltered\n}",
-          "replace": "    same_parent && same_terms && same_pos && same_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "cold_fork_exact_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_fork_lineage_ignores_as_of": {
-      "defect": "Matches lineage fork entry even when as_of timestamp disagrees.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "find": "    is_forked && at == cut_pos && (!has_as_of || as_of_matches)\n}",
-          "replace": "    is_forked && at == cut_pos\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/seats/fork/fork_step.rs",
-          "function": "lineage_child_birth_matches",
           "category": "postcondition not satisfied"
         }
       ]

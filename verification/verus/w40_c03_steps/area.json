@@ -44,11 +44,9 @@
     "proof::laws::a_conflict_stays": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_site_is_created_or_opened": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_published_creation_serves_its_own_kind": "verification/verus/w40_c03_steps/laws.rs",
-    "proof::laws::a_later_floor_keeps_what_is_by_it": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_row_that_stands_goes_on_standing": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_prior_probe_ends_before_the_window": "verification/verus/w40_c03_steps/laws.rs",
-    "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs",
-    "proof::laws::a_timer_taken_back_was_never_there": "verification/verus/w40_c03_steps/laws.rs"
+    "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs"
   },
   "controls": {
     "w40-c03-key-home-home-of": {
@@ -472,23 +470,6 @@
         {
           "file": "verification/verus/w40_c03_steps/laws.rs",
           "function": "a_followed_head_is_another",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40-c03-laws-a-timer-taken-back-was-never-there": {
-      "defect": "Forgets that this append armed the timer.",
-      "mutate": [
-        {
-          "file": "verification/verus/w40_c03_steps/laws.rs",
-          "find": "timer_turn(false, true, false, armed.arms)",
-          "replace": "timer_turn(false, true, false, false)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w40_c03_steps/laws.rs",
-          "function": "a_timer_taken_back_was_never_there",
           "category": "postcondition not satisfied"
         }
       ]

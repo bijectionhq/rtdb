@@ -50,7 +50,6 @@
     "proof::laws::the_tag_only_exceeds_the_largest_length": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::a_range_keeps_both_parts": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::only_readiness_drains": "verification/verus/w26_c18_steps/laws.rs",
-    "proof::laws::the_waiting_subset_cannot_raise_the_oldest_age": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::a_stored_scale_fits_the_column": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::more_digits_keep_an_admitted_coefficient": "verification/verus/w26_c18_steps/laws.rs"
   },

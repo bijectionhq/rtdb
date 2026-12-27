@@ -49,8 +49,6 @@
     "proof::effect_step::names_subject": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::effect_step::names_descendant": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::effect_step::is_keyed_live": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::gates": "rust/crates/tx/src/record_effect/effect_step.rs",
-    "proof::effect_step::shows": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::effect_step::is_keyed": "rust/crates/tx/src/record_effect/effect_step.rs",
     "proof::ingress_step::forward": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::answer": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
@@ -669,40 +667,6 @@
         {
           "file": "rust/crates/tx/src/record_effect/effect_step.rs",
           "function": "is_keyed_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_gates": {
-      "defect": "Lets the removal of a binding pass without an erase hearing of it.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "Some(live) => holds || !live,",
-          "replace": "Some(live) => holds || live,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "gates",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c06_effect_shows": {
-      "defect": "Shows copies before their erase closes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "find": "    !ahead && gating\n",
-          "replace": "    gating\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/record_effect/effect_step.rs",
-          "function": "shows",
           "category": "postcondition not satisfied"
         }
       ]

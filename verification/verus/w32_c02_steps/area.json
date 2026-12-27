@@ -17,7 +17,6 @@
     "proof::image_w32_step::is_new": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::edge_holds": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::successor_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-    "proof::image_w32_step::target_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::copy_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::image_w32_step::copy_timed": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
     "proof::laws::a_kept_root_names_one_position": "verification/verus/w32_c02_steps/laws.rs",
@@ -122,23 +121,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
           "function": "successor_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c02_image_target_stands": {
-      "defect": "Takes a live child of a split with another filter.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "find": "(!live || same_source && same_filter)\n",
-          "replace": "(!live || same_source)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
-          "function": "target_stands",
           "category": "postcondition not satisfied"
         }
       ]

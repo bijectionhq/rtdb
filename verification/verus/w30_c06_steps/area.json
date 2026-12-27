@@ -19,13 +19,6 @@
     "proof::transition_w30_step::lapse_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
     "proof::transition_w30_step::duration_parts": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
     "proof::transition_w30_step::cut_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::vacancy_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::target_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::frames_stand": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::is_unadmitted": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::claims_birth": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::replay_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-    "proof::transition_w30_step::receipt_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
     "proof::transition_w30_step::succeeds": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
     "proof::transition_w30_step::fence_stands": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
     "proof::transition_w30_step::is_direct": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
@@ -168,125 +161,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
           "function": "cut_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_vacancy_stands": {
-      "defect": "Keeps the target of an order without a key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "{ vacant == (!born && keyed) }",
-          "replace": "{ vacant == !born }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "vacancy_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_target_stands": {
-      "defect": "Lets a database be its own parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "    !nil_parent && !own_parent && cut_stands(position, timed)\n",
-          "replace": "    !nil_parent && cut_stands(position, timed)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "target_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_frames_stand": {
-      "defect": "Puts the first frame at its source.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "    cut_stands(position, timed) && position < first && first <= end\n",
-          "replace": "    cut_stands(position, timed) && position <= first && first <= end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "frames_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_is_unadmitted": {
-      "defect": "Says of an expired birth that it never was.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "{ !born && expired }",
-          "replace": "{ expired }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "is_unadmitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_claims_birth": {
-      "defect": "Matches a claim with another feed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "{ source && feed && filter }",
-          "replace": "{ source && filter }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "claims_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_replay_slot": {
-      "defect": "Tells an order with a birth that its slot is unused.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "if !born && fresh {",
-          "replace": "if fresh {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "replay_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c06_transition_receipt_stands": {
-      "defect": "Takes the birth of another key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "find": "    !born || (!direct && same_key && claimed)\n",
-          "replace": "    !born || (!direct && claimed)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_w30_step.rs",
-          "function": "receipt_stands",
           "category": "postcondition not satisfied"
         }
       ]

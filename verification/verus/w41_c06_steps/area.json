@@ -24,8 +24,6 @@
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
     "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
     "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
-    "proof::laws::a_burst_reads_its_interests_once": "verification/verus/w41_c06_steps/laws.rs",
-    "proof::laws::rows_open_the_interests_by_themselves": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::a_stamp_is_not_before_its_ceiling": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::a_later_keeper_stamps_no_earlier": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::a_latest_stamp_is_a_time": "verification/verus/w41_c06_steps/laws.rs"

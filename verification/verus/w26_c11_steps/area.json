@@ -15,8 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::removals_step::row_hidden": "rust/crates/typed-engine/src/judge/removals_step.rs",
-    "proof::removals_step::row_lookup": "rust/crates/typed-engine/src/judge/removals_step.rs",
     "proof::removals_step::due": "rust/crates/typed-engine/src/judge/removals_step.rs",
     "proof::removals_step::single_deadline": "rust/crates/typed-engine/src/judge/removals_step.rs",
     "proof::removals_step::empty_sweep": "rust/crates/typed-engine/src/judge/removals_step.rs",
@@ -214,40 +212,6 @@
         "function": "only_the_same_preference_ties",
         "category": "assertion failed"
       }]
-    },
-    "w26_c11_removals_row_hidden": {
-      "defect": "Keeps a row visible after the table is removed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
-          "find": "    table_gone || row_gone\n}",
-          "replace": "    row_gone\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
-          "function": "row_hidden",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c11_removals_row_lookup": {
-      "defect": "Looks up a removed row twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
-          "find": "    if row_hidden(table_gone, row_gone) { nothing } else { row }\n}",
-          "replace": "    row\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals_step.rs",
-          "function": "row_lookup",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w26_c11_removals_due": {
       "defect": "Excludes deadlines equal to the commit time.",

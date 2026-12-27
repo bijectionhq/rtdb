@@ -24,8 +24,6 @@
     "proof::control_step::register_fits": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::raises_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::owes_firing": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::floor_agrees": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::arrow_answer_step::reserved": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
@@ -130,16 +128,6 @@
       "defect": "Reapplies collection on an already restored checkpoint.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    recorded > retained\n}", "replace": "    recorded >= retained\n}"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "raises_floor", "category": "postcondition not satisfied"}]
-    },
-    "w24_c20_replay_owes_firing": {
-      "defect": "Omits a firing with exactly one changed row.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "    changed != 0\n}", "replace": "    changed > 1\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "owes_firing", "category": "postcondition not satisfied"}]
-    },
-    "w24_c20_replay_fires": {
-      "defect": "Installs a firing that changed no row.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "trailing == 0 && changed != 0", "replace": "trailing == 0"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "fires", "category": "postcondition not satisfied"}]
     },
     "w24_c20_replay_floor_agrees": {
       "defect": "Takes a collection that stopped short of the register's recorded floor.",

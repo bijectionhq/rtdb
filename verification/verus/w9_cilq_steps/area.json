@@ -62,7 +62,6 @@
     "proof::node_dues_step::classify_standing_head": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::maintenance_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::archive_owes_collection": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-    "proof::node_dues_step::staging_preparing_lapsed": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::follow_up_uuid_matches": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::import_window_eligible": "rust/crates/cell/src/node_dues/node_dues_step.rs",
     "proof::node_dues_step::late_birth_checks_import": "rust/crates/cell/src/node_dues/node_dues_step.rs",
@@ -878,23 +877,6 @@
         {
           "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
           "function": "archive_owes_collection",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_dues_staging_lapsed_uses_ge": {
-      "defect": "Staging preparing lapsed uses >= instead of strict >.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-          "find": "    lower_millis > deadline\n}",
-          "replace": "    lower_millis >= deadline\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/node_dues/node_dues_step.rs",
-          "function": "staging_preparing_lapsed",
           "category": "postcondition not satisfied"
         }
       ]

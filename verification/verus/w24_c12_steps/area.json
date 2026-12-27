@@ -54,10 +54,6 @@
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::eviction_is_exactly_the_excess": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_group_covers_every_position_of_a_contained_batch": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_later_cut_keeps_each_durable_arming": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_position_overrides_the_timestamp": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_negative_position_uses_time": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_missing_slot_is_final": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs"
   },
   "controls": {

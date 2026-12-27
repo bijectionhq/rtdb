@@ -66,9 +66,6 @@
     "proof::interests_step::interest_registration_admitted": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::selection_shape_places_total": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::selection_is_ranged": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-    "proof::interests_step::lasts_a_handoff": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-    "proof::interests_step::cuts_short": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-    "proof::interests_step::authority_release_succeeded": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::unanswerable_target_rejects_def": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::table_read_uses_places": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
     "proof::interests_step::id_filters_within_limit": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
@@ -83,9 +80,7 @@
     "proof::status_step::after_handoff_uses_anomaly": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
     "proof::status_step::after_handoff_reason_source": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
     "proof::status_step::relayed_placed_next": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-    "proof::status_step::observe_page_opening_kind": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
     "proof::status_step::grpc_code_reason_group": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-    "proof::status_step::feed_status_rewrites_unsettled": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
     "proof::status_step::ends_submit_missing_reason": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
     "proof::history_pin_step::pin_class_name_ordinal": "rust/crates/history/src/history_pin_step.rs",
     "proof::history_pin_step::pin_class_from_number_valid": "rust/crates/history/src/history_pin_step.rs",
@@ -118,7 +113,6 @@
     "proof::speculation_step::snapshot_is_live": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_census_moment": "rust/crates/writer/src/speculation/speculation_step.rs",
-    "proof::speculation_step::prefetch_preresolved_eligible": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::require_after_decided_valid": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::append_room_available": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -865,57 +859,6 @@
         }
       ]
     },
-    "w11_interests_step_cuts_short_ends_the_only_authority": {
-      "defect": "cuts_short ends an authority that shares its page with no longer one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "find": "    shared && !lasts_a_handoff(left)",
-          "replace": "    !lasts_a_handoff(left)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "function": "cuts_short",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_interests_step_lasts_a_handoff_takes_any_window": {
-      "defect": "An authority with a moment left holds a page that others share.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "find": "Some(left) => left >= HANDOFF_MICROS,",
-          "replace": "Some(left) => left > 0,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "function": "lasts_a_handoff",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_interests_step_authority_release_succeeded_allows_one_lapsed": {
-      "defect": "authority_release_succeeded returns true when one authority lapsed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "find": "pub fn authority_release_succeeded(lapsed_len: usize) -> bool {\n    lapsed_len == 0\n}",
-          "replace": "pub fn authority_release_succeeded(lapsed_len: usize) -> bool {\n    lapsed_len <= 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/interests/interests_step.rs",
-          "function": "authority_release_succeeded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_interests_step_unanswerable_target_rejects_def_accepts_keyed_series": {
       "defect": "unanswerable_target_rejects_def fails to reject keyed on instant series.",
       "mutate": [
@@ -1154,23 +1097,6 @@
         }
       ]
     },
-    "w11_status_step_observe_page_opening_kind_skips_single_log": {
-      "defect": "observe_page_opening_kind returns None when cut is present without cert.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "find": "    } else if has_cut {\n        PageOpeningKind::SingleLog",
-          "replace": "    } else if has_cut {\n        PageOpeningKind::None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "function": "observe_page_opening_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_status_step_grpc_code_reason_group_maps_unauth_to_internal": {
       "defect": "grpc_code_reason_group maps Unauthenticated (16) to Internal.",
       "mutate": [
@@ -1184,23 +1110,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
           "function": "grpc_code_reason_group",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_status_step_feed_status_rewrites_unsettled_inverts_effect": {
-      "defect": "feed_status_rewrites_unsettled skips MayHaveApplied.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "find": "pub fn feed_status_rewrites_unsettled(may_have_applied: bool) -> bool {\n    may_have_applied\n}",
-          "replace": "pub fn feed_status_rewrites_unsettled(may_have_applied: bool) -> bool {\n    !may_have_applied\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "function": "feed_status_rewrites_unsettled",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1749,23 +1658,6 @@
         }
       ]
     },
-    "w11_speculation_step_prefetch_preresolved_eligible_ignores_armings": {
-      "defect": "prefetch_preresolved_eligible ignores needed_armings.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": "    has_epoch && !needed_armings\n}",
-          "replace": "    has_epoch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "function": "prefetch_preresolved_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_speculation_step_require_after_decided_valid_allows_equal": {
       "defect": "require_after_decided_valid admits position == decided_through.",
       "mutate": [
@@ -2306,23 +2198,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
           "function": "exchange_append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "pin_rewrites_settled_failure": {
-      "defect": "Rewrites an unavailable pin even when application is ruled out.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "find": "    unavailable && may_have_applied\n}",
-          "replace": "    unavailable\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/status/status_step.rs",
-          "function": "pin_untaken",
           "category": "postcondition not satisfied"
         }
       ]

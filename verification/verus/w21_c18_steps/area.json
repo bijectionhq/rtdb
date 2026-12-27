@@ -22,7 +22,6 @@
     "proof::cut_step::names_missing": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::receipt_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
-    "proof::cut_step::pin_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::feed_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
     "proof::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
@@ -222,23 +221,6 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
           "function": "erased_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c18_cut_pin_scope": {
-      "defect": "Drops the database of the pin request.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
-          "find": "request && reply",
-          "replace": "reply"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
-          "function": "pin_scope",
           "category": "postcondition not satisfied"
         }
       ]

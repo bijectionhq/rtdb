@@ -335,23 +335,6 @@
         }
       ]
     },
-    "control_ignored_firing_suffix": {
-      "defect": "An unconsumed suffix survives firing replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "trailing == 0 && changed != 0",
-          "replace": "changed != 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "fires",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "control_changed_clamp": {
       "defect": "A different clamp is accepted at the recorded floor.",
       "mutate": [

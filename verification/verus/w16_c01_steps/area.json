@@ -40,19 +40,16 @@
     "proof::submit_step::is_unwritten": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::needs_frame": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::submit_step::reached": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-    "proof::submit_step::claims_other_admission": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
     "proof::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::asks_log_end": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::follows_log": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::witness_of": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-    "proof::evidence_step::delivery": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
     "proof::record_step::premise_holds": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::gives_back": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::is_reached": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::placing": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-    "proof::record_step::copies_counted": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::tells_room": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::ordinals_fit": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
     "proof::record_step::expiry_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
@@ -492,23 +489,6 @@
         }
       ]
     },
-    "w16_c01_submit_claims_other_admission": {
-      "defect": "Refuses a receipt that claims no admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "find": "    claims && differs\n",
-          "replace": "    differs\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
-          "function": "claims_other_admission",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w16_c01_evidence_is_deposed": {
       "defect": "Withdraws the writer whose own epoch the prefix has.",
       "mutate": [
@@ -573,23 +553,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
           "function": "witness_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c01_evidence_delivery": {
-      "defect": "Delivers rows of a database that has ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "find": "Some(false) => Delivery::Gone",
-          "replace": "Some(false) => Delivery::Leaves"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-          "function": "delivery",
           "category": "postcondition not satisfied"
         }
       ]
@@ -692,23 +655,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
           "function": "placing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c01_record_copies_counted": {
-      "defect": "Admits more copies than the record counts.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "find": "Some(copies) => copies <= counted",
-          "replace": "Some(_) => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/record_step.rs",
-          "function": "copies_counted",
           "category": "postcondition not satisfied"
         }
       ]

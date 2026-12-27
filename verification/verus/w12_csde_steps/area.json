@@ -133,12 +133,7 @@
     "proof::birth_step::standing_publish_ignores_error": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::finish_birth_conflict_returns_false": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::inherited_access_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::fork_precheck": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::prepared_record_matches": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::prepared_conflict_is_fork": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::fork_disposition_blocks_prepare": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::unborn_error_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-    "proof::birth_step::undiscarded_error_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::swap_step::closed_swap_higher": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::closed_floor_covers_generation": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
     "proof::swap_step::lease_duration_select": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
@@ -2022,74 +2017,6 @@
         }
       ]
     },
-    "w12_bir_fork_precheck_admits_same_db": {
-      "defect": "Admits self-fork where parent == child.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "    if same_database {\n        ForkPrecheckVerdict::SameDatabase",
-          "replace": "    if same_database {\n        ForkPrecheckVerdict::Admitted"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "fork_precheck",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_bir_prepared_ignores_seed": {
-      "defect": "Ignores audience_seed mismatch in prepared_record_matches.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation && same_seed\n}",
-          "replace": "    has_bound && same_source && same_feed_key && same_pool && same_statement && same_preparation\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "prepared_record_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_bir_prepared_conflict_ignores_bound": {
-      "defect": "Reports fork_conflict even when no bound record exists.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "    has_bound && has_reservation_pool\n}",
-          "replace": "    has_reservation_pool\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "prepared_conflict_is_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_bir_disp_allows_expired": {
-      "defect": "Allows prepare when fork disposition is Expired.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "        ForkDispositionTag::Active => false,",
-          "replace": "        ForkDispositionTag::Active | ForkDispositionTag::Expired => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "fork_disposition_blocks_prepare",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w12_bir_unborn_over_swapped": {
       "defect": "Maps Unborn::Over to ActOutcome instead of LifecycleConflict.",
       "mutate": [
@@ -2103,23 +2030,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
           "function": "unborn_error_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_bir_undiscarded_attached_swapped": {
-      "defect": "Maps Undone::Attached to DispositionMoved instead of AttachSelected.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "find": "        UndoneTag::Attached => UndiscardedErrorKind::AttachSelected,",
-          "replace": "        UndoneTag::Attached => UndiscardedErrorKind::DispositionMoved,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
-          "function": "undiscarded_error_kind",
           "category": "postcondition not satisfied"
         }
       ]

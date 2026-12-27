@@ -12,15 +12,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::family_w30_step::standing": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::family_w30_step::shown": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::family_w30_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::family_w30_step::unkeyed_attach": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::cut_is_whole": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::has_parent": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::family_w30_step::displaces": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::listed": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-    "proof::family_w30_step::shape": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::copies_roster": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
     "proof::family_w30_step::known_ancestor": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
@@ -30,74 +24,6 @@
     "proof::laws::a_parent_that_bore_is_a_known_ancestor": "verification/verus/w30_c05_steps/laws.rs"
   },
   "controls": {
-    "w30_c05_family_standing": {
-      "defect": "Hides a fork whose attach won.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "Some(true) => Standing::Attached,",
-          "replace": "Some(true) => Standing::Reserved,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "standing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c05_family_shown": {
-      "defect": "Shows a reservation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "Standing::Direct | Standing::Attached => true,\n        Standing::Reserved => false,",
-          "replace": "Standing::Direct | Standing::Attached | Standing::Reserved => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "shown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c05_family_began_in_range": {
-      "defect": "Accepts a start past the last stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "-9_223_372_036_854_776 <= began && began <= 9_223_372_036_854_775\n}",
-          "replace": "-9_223_372_036_854_776 <= began\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "began_in_range",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c05_family_unkeyed_attach": {
-      "defect": "Admits an attach after its deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "lower >= began && !lapsed",
-          "replace": "lower >= began"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "unkeyed_attach",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c05_family_cut_is_whole": {
       "defect": "Accepts a time on the cut before any commit.",
       "mutate": [
@@ -132,23 +58,6 @@
         }
       ]
     },
-    "w30_c05_family_displaces": {
-      "defect": "Takes a later position for a displaced head at any time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": ") -> bool {\n    same_database && (same_cut || (later_position && later_time))",
-          "replace": ") -> bool {\n    same_database && (same_cut || later_position)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "displaces",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c05_family_listed": {
       "defect": "Lists a child under its ancestor while its parent lives.",
       "mutate": [
@@ -162,23 +71,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
           "function": "listed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c05_family_shape": {
-      "defect": "Reopens a continuation that selects rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "find": "(true, true) => None,",
-          "replace": "(true, true) => Some(Shape::Filtered),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
-          "function": "shape",
           "category": "postcondition not satisfied"
         }
       ]

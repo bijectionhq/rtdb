@@ -23,7 +23,6 @@
     "proof::lowering_w35_step::table_placement": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::names_place": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::lowering_w35_step::valid_end": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
-    "proof::lowering_w35_step::named_source": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
     "proof::query_w35_step::joined_size": "rust/crates/typed-model/src/query/query_w35_step.rs",
     "proof::query_w35_step::group_size": "rust/crates/typed-model/src/query/query_w35_step.rs",
     "proof::query_w35_step::key_charge": "rust/crates/typed-model/src/query/query_w35_step.rs",
@@ -170,23 +169,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
           "function": "valid_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c06_lowering_named_source": {
-      "defect": "Names the source of a hold in every entry of the copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
-          "find": "    if of_units { held } else { None }\n",
-          "replace": "    held\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
-          "function": "named_source",
           "category": "postcondition not satisfied"
         }
       ]

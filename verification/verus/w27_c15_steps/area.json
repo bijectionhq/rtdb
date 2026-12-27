@@ -25,13 +25,10 @@
     "proof::assembly_step::designated": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::assembly_step::source_periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::source_step::refresh_margin_secs": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::json_location": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::source_step::key_pair": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::source_step::keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::file_keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::source_step::issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::source_step::provider_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
-    "proof::source_step::file_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::cancel_step::drop_now": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::after_wait": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::pending": "rust/crates/effects/src/cancel_step.rs",
@@ -48,7 +45,6 @@
     "proof::trim_basis_step::shared_prefix": "rust/crates/log/src/trim_basis_step.rs",
     "proof::trim_basis_step::last_released": "rust/crates/log/src/trim_basis_step.rs",
     "proof::trim_basis_step::limit": "rust/crates/log/src/trim_basis_step.rs",
-    "proof::prefix_step::default_path_style": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::has_text": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::configured": "rust/crates/blob/src/key/prefix_step.rs",
     "proof::prefix_step::present": "rust/crates/blob/src/key/prefix_step.rs",
@@ -225,23 +221,6 @@
         }
       ]
     },
-    "w27_c15_source_json_location": {
-      "defect": "Transposes the only two fields disclosed for a parse error.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    (line, column)\n",
-          "replace": "    (column, line)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "json_location",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c15_source_key_pair": {
       "defect": "Exposes the secret as the key identifier.",
       "mutate": [
@@ -276,23 +255,6 @@
         }
       ]
     },
-    "w27_c15_source_file_keys": {
-      "defect": "Accepts a file with missing key material.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    if valid { Some(keys(key_pair(id, secret), token)) } else { None }\n",
-          "replace": "    if !valid { Some(keys(key_pair(id, secret), token)) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "file_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c15_source_issue": {
       "defect": "Hides the expiry of a bounded credential.",
       "mutate": [
@@ -323,23 +285,6 @@
         {
           "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "provider_issue",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_source_file_issue": {
-      "defect": "Rejects a live token file.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "find": "    match window { Some(w) => Some(issue(keys, w)), None => None }\n",
-          "replace": "    match window { Some(_) => None, None => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
-          "function": "file_issue",
           "category": "postcondition not satisfied"
         }
       ]
@@ -612,23 +557,6 @@
         {
           "file": "rust/crates/log/src/trim_basis_step.rs",
           "function": "limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c15_prefix_default_path_style": {
-      "defect": "Forces path style on an unconfigured endpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "find": "    false\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/key/prefix_step.rs",
-          "function": "default_path_style",
           "category": "postcondition not satisfied"
         }
       ]

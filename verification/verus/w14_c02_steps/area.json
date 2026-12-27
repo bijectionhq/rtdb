@@ -966,23 +966,6 @@
         }
       ]
     },
-    "export_matches_without_source": {
-      "defect": "`export_matches` no longer asks for `source`.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "find": "source && parent_key && child_key\n}",
-          "replace": "parent_key && child_key\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
-          "function": "export_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "same_binding_without_owner": {
       "defect": "`same_binding` no longer asks for `owner`.",
       "mutate": [

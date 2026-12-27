@@ -14,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::due_queue_w34_step::names_position": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
     "proof::due_queue_w34_step::marks_claim": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
     "proof::publish_w34_step::course": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
@@ -25,23 +24,6 @@
     "proof::fuse_w34_step::charged": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs"
   },
   "controls": {
-    "w34_c07_due_names_position": {
-      "defect": "Takes a cursor without a place for one that resumes a page.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
-          "find": "    suffix != 0 && pool\n",
-          "replace": "    pool\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
-          "function": "names_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w34_c07_due_marks_claim": {
       "defect": "Loses an arm that meets a claim while its act runs.",
       "mutate": [

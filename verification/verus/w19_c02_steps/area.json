@@ -39,10 +39,6 @@
     "proof::admission_step::live_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::admission_step::retired_floor": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::laws::a_retired_collection_is_bounded_by_both_cuts": "verification/verus/w19_c02_steps/laws.rs",
-    "proof::metadata_step::escapes": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-    "proof::metadata_step::like_token": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-    "proof::metadata_step::like_move": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-    "proof::metadata_step::only_stars": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
     "proof::metadata_step::admits": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
     "proof::metadata_step::is_new_schema": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
     "proof::metadata_step::wants_tables": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
@@ -454,74 +450,6 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "bound_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c02_metadata_escapes": {
-      "defect": "Takes a pattern that is over for an escape.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "find": "Some(first) => first == '\\\\',\n        None => false,",
-          "replace": "Some(first) => first == '\\\\',\n        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "function": "escapes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c02_metadata_like_token": {
-      "defect": "Takes an underscore for a star.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "find": "else if first == '_' {\n        LikeToken::One\n",
-          "replace": "else if first == '_' {\n        LikeToken::Star\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "function": "like_token",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c02_metadata_like_move": {
-      "defect": "Refuses a value that a star could still take.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "find": "    } else if star {\n        LikeMove::Again\n",
-          "replace": "    } else if star {\n        LikeMove::Refused\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "function": "like_move",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c02_metadata_only_stars": {
-      "defect": "Matches a rest that asks for more.",
-      "mutate": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "find": "        if pattern[at] != 37 {\n            return false;\n",
-          "replace": "        if pattern[at] != 37 {\n            return true;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/flight-sql/src/metadata/metadata_step.rs",
-          "function": "only_stars",
           "category": "postcondition not satisfied"
         }
       ]

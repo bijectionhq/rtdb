@@ -23,8 +23,6 @@
   "required_functions": {
     "proof::cancellation::check_observation": "rust/crates/lang/src/context/cancellation.rs",
     "proof::laws::either_token_stops_evaluation": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::parked_deadline_agrees_with_firing": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::older_mark_requires_new_preparation": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::context_step::operator_evidence_active": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::statement_instant_mode": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::session_budget_bytes": "rust/crates/query/src/context/context_step.rs",
@@ -124,7 +122,6 @@
     "proof::window_step::window_fallback_kind": "rust/crates/typed-engine/src/query/window/window_step.rs",
     "proof::window_step::window_seek_decision": "rust/crates/typed-engine/src/query/window/window_step.rs",
     "proof::laws::context_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::deadlines_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::collection_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::value_ops_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::catalog_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",

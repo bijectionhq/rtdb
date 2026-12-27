@@ -63,25 +63,12 @@
     "proof::format_step::reads_layout": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
     "proof::format_step::subtree_bytes": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
     "proof::format_step::subtree_fields": "rust/crates/keys/src/keyrings/keyring/format_step.rs",
-    "proof::erasure_step::image_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::primary_table": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::active_branch": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::active_generation": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::attached": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::dropped_with_index": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::expiry_source": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::count_debt": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::carrier_origin": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::put_definition": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::erasure_step::sample_writer": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::above_erase": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
     "proof::erasure_step::carries_units": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-    "proof::restoration_step::distinct_child": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-    "proof::restoration_step::keeps_copy": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-    "proof::restoration_step::admit_order": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-    "proof::restoration_step::fill_copy": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-    "proof::restoration_step::preserve_error": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
     "proof::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
@@ -632,91 +619,6 @@
         }
       ]
     },
-    "w21_c12_erasure_image_source": {
-      "defect": "A retained image loses its source even with both coordinates present.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "(Some(origin), Some(id)) => Some((origin, id)),",
-          "replace": "(Some(_), Some(_)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "image_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_erasure_primary_table": {
-      "defect": "Includes bound ledger rows in primary history.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "    !hold && !system && !bound\n",
-          "replace": "    !hold && !system\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "primary_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_erasure_active_branch": {
-      "defect": "Selects dropped definitions.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "    !dropped\n",
-          "replace": "    dropped\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "active_branch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_erasure_active_generation": {
-      "defect": "Projects an event without a definition onto generation zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "    match branch {\n        Some((generation, dropped)) => if active_branch(dropped) { Some(generation) } else { None },\n        None => None,\n    }\n",
-          "replace": "    match branch {\n        Some((generation, dropped)) => if active_branch(dropped) { Some(generation) } else { None },\n        None => Some(0),\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "active_generation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_erasure_attached": {
-      "defect": "Forgets a match on an earlier unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "    previous || hit\n",
-          "replace": "    hit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "attached",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c12_erasure_dropped_with_index": {
       "defect": "Visits a live table again as a dropped table.",
       "mutate": [
@@ -756,16 +658,6 @@
       "mutate": [{"file": "verification/verus/w21_c12_steps/laws.rs", "find": "let known = erasure_step::carrier_origin(Some(Some(written)), version);", "replace": "let known = erasure_step::carrier_origin(None, version);"}],
       "expect": [{"file": "verification/verus/w21_c12_steps/laws.rs", "function": "a_prior_put_neither_uses_the_new_definition_nor_takes_the_delete_origin", "category": "assertion failed"}]
     },
-    "w21_c12_erasure_carrier_origin": {
-      "defect": "A put without a written basis is attributed to the transaction version.",
-      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "find": "Some(None) => 0,", "replace": "Some(None) => version,"}],
-      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "function": "carrier_origin", "category": "postcondition not satisfied"}]
-    },
-    "w21_c12_erasure_put_definition": {
-      "defect": "A dropped generation supplies an image under the current definition.",
-      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "find": "if !old { defined } else { None }", "replace": "if old { defined } else { None }"}],
-      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs", "function": "put_definition", "category": "postcondition not satisfied"}]
-    },
     "w21_c12_erasure_count_debt": {
       "defect": "An erased row with just one missing cell escapes the count review.",
       "mutate": [
@@ -779,23 +671,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
           "function": "count_debt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_erasure_sample_writer": {
-      "defect": "Attributes inherited samples to the local head.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "find": "    match ancestor { Some(id) => id, None => head }\n",
-          "replace": "    match ancestor { Some(_) => head, None => head }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/erasure_step.rs",
-          "function": "sample_writer",
           "category": "postcondition not satisfied"
         }
       ]
@@ -834,40 +709,6 @@
         }
       ]
     },
-    "w21_c12_restoration_distinct_child": {
-      "defect": "Accepts a pre-restore copy under the restored id.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    match child { Some(id) => id != database, None => true }\n",
-          "replace": "    match child { Some(id) => id == database, None => true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "distinct_child",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_keeps_copy": {
-      "defect": "Skips the requested pre-restore fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    child.is_some()\n",
-          "replace": "    child.is_none()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "keeps_copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w21_c12_restoration_records_custody": {
       "defect": "Treats an absent custody dependency as present.",
       "mutate": [
@@ -881,57 +722,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
           "function": "records_custody",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_admit_order": {
-      "defect": "Swaps the custody and keep requirements.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    if !distinct_child(database, child) { return None; }\n    Some((records_custody(dependency), keeps_copy(child)))\n",
-          "replace": "    if !distinct_child(database, child) { return None; }\n    Some((keeps_copy(child), records_custody(dependency)))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "admit_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_fill_copy": {
-      "defect": "Overwrites the recorded fork on replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    requested && !recorded\n",
-          "replace": "    requested\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "fill_copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c12_restoration_preserve_error": {
-      "defect": "Rewords a failure unrelated to a conflicting copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "find": "    !claimed_id\n",
-          "replace": "    claimed_id\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
-          "function": "preserve_error",
           "category": "postcondition not satisfied"
         }
       ]

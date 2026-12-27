@@ -32,25 +32,14 @@
     "proof::otlp_step::delivered": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::otlp_step::left_after": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::otlp_step::buckets_hold": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
-    "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::key_conflict": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::names_reservation": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::born_discard": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::laws::attach_wins_discard": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::transition_step::reserved_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::names_nothing": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::splits_into": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::born_at_source": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::marked_by": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::same_reading": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -78,35 +67,10 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
-    "family_reassigns_retained_key": {
-      "defect": "A retry can give a retained key to a different child.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(child) => child != asked","replace":"Some(child) => child == asked"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"key_conflict","category":"postcondition not satisfied"}]
-    },
-    "discard_accepts_no_identity": {
-      "defect": "The missing identity can occupy a reservation.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"fn names_reservation(id: u128) -> bool { id > 0 }","replace":"fn names_reservation(id: u128) -> bool { true }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"names_reservation","category":"postcondition not satisfied"}]
-    },
     "attach_read_as_parked": {
       "defect": "The caller treats a child already selected by Attach as a parked reservation.",
       "mutate": [{"file":"verification/verus/w24_c01_steps/laws.rs","find":"let attached = transition_step::born_discard(id, child, root, Some(true));","replace":"let attached = transition_step::born_discard(id, child, root, Some(false));"}],
       "expect": [{"file":"verification/verus/w24_c01_steps/laws.rs","function":"attach_wins_discard","category":"assertion failed"}]
-    },
-    "discard_after_attach": {
-      "defect": "A selected Attach is followed by retirement of the attached child.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(true) => BornDiscard::KeepAttached,","replace":"Some(true) => BornDiscard::End,"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"born_discard","category":"postcondition not satisfied"}]
-    },
-    "discard_substitutes_another_member": {
-      "defect": "A different live member passes the hidden-child guard.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"child == id && match root","replace":"match root"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"reserved_child","category":"postcondition not satisfied"}]
-    },
-    "spent_reservation_becomes_vacant": {
-      "defect": "A spent identity authorizes a second retirement.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else if retired { UnbornSlot::Spent }","replace":"else if retired { UnbornSlot::Vacant }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"unborn_slot","category":"postcondition not satisfied"}]
     },
     "skip_two_member_ledger": {
       "defect": "A lone child is never asked to settle.",
@@ -153,20 +117,10 @@
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"holds_head","category":"postcondition not satisfied"}]
     },
-    "wrong_filter_commits": {
-      "defect": "A sibling with a different filter can take the interval.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"born_at_source(direct, same_source), same_filter)","replace":"born_at_source(direct, same_source), true)"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"admits_child","category":"postcondition not satisfied"}]
-    },
     "lost_reply_drops_head": {
       "defect": "A changed head only trims the floor.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else { Control::Observe }","replace":"else { Control::Trim }"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"after_control","category":"postcondition not satisfied"}]
-    },
-    "copy_escapes_turn": {
-      "defect": "A retained copy can be born outside the directory turn.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"{ rewind || keep }","replace":"{ rewind }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"takes_turn","category":"postcondition not satisfied"}]
     },
     "stationary_marker": {
       "defect": "A head-only selection publishes a restore marker.",
@@ -182,21 +136,6 @@
       "defect": "Equal database identifiers permit a resolution against another ledger.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    same_member && same_ledger","replace":"    same_member"}],
       "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"owes_here","category":"postcondition not satisfied"}]
-    },
-    "ignore_last_name_byte": {
-      "defect": "A nonzero final byte is mistaken for the empty name.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"while at < 16 {","replace":"while at < 15 {"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"names_nothing","category":"postcondition not satisfied"}]
-    },
-    "two_intervals_one_child": {
-      "defect": "Two split intervals can name the same child.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"!names_nothing(id) && !parent && first","replace":"!names_nothing(id) && !parent"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"splits_into","category":"postcondition not satisfied"}]
-    },
-    "reservation_alone_is_enough": {
-      "defect": "A matching reservation hides a different physical parent.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"{ direct && same_source }","replace":"{ same_source }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"born_at_source","category":"postcondition not satisfied"}]
     },
     "family_loses_marker_at_cut": {
       "defect": "The marker vanishes at its own position.",

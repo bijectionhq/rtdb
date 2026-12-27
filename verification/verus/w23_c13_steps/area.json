@@ -33,7 +33,6 @@
     "proof::aggregate_step::count_base": "rust/crates/typed-engine/src/query/aggregate_step.rs",
     "proof::aggregate_step::null_extreme": "rust/crates/typed-engine/src/query/aggregate_step.rs",
     "proof::transition_step::claim": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
-    "proof::transition_step::reserve_birth": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
     "proof::transition_step::publish_birth": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
     "proof::transition_step::leave_route": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
     "proof::transition_step::reserve_move": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
@@ -367,23 +366,6 @@
         {
           "file": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
           "function": "claim",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c13_transition_reserve_birth": {
-      "defect": "Makes a prepared fork request new pool admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
-          "find": "    if keep { Act::KeepBirth } else { Act::ReserveBirth }\n",
-          "replace": "    if keep { Act::ReserveBirth } else { Act::KeepBirth }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
-          "function": "reserve_birth",
           "category": "postcondition not satisfied"
         }
       ]

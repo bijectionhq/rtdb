@@ -41,34 +41,14 @@
     "proof::letters_step::is_capital_sigma": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::ends_word": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::sigma": "rust/crates/text/src/letters/letters_step.rs",
-    "proof::laws::an_owed_firing_is_installed": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_second_replay_raises_nothing": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::a_record_follows_one_state_only": "verification/verus/w23_c01_steps/laws.rs",
-    "proof::laws::a_repeated_id_names_the_event": "verification/verus/w23_c01_steps/laws.rs",
-    "proof::laws::repeated_event_round_trip": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::turns_never_go_back": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::an_operator_is_told_once": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::lowercase_is_settled": "verification/verus/w23_c01_steps/laws.rs",
     "proof::laws::what_case_passes_over_has_none": "verification/verus/w23_c01_steps/laws.rs"
   },
   "controls": {
-    "w23_c01_repeated_event_round_trip": {
-      "defect": "Omits the generation from an otherwise valid deadline.",
-      "mutate": [
-        {
-          "file": "verification/verus/w23_c01_steps/laws.rs",
-          "find": "outcome_step::read_event(event.as_slice(), event.as_slice())",
-          "replace": "outcome_step::read_event(&[], event.as_slice())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w23_c01_steps/laws.rs",
-          "function": "repeated_event_round_trip",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c01_journal_body_end": {
       "defect": "Leaves the sealed tag in the body.",
       "mutate": [

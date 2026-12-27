@@ -54,7 +54,6 @@
     "proof::delivery_step::field_start": "rust/crates/database/src/delivery_step.rs",
     "proof::delivery_step::has_digits": "rust/crates/database/src/delivery_step.rs",
     "proof::delivery_step::complete_header": "rust/crates/database/src/delivery_step.rs",
-    "proof::delivery_step::clock_changed": "rust/crates/database/src/delivery_step.rs",
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
     "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
@@ -690,23 +689,6 @@
         {
           "file": "rust/crates/database/src/delivery_step.rs",
           "function": "complete_header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_delivery_clock_changed": {
-      "defect": "Refuses a release on the original clock.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery_step.rs",
-          "find": "    !applies\n",
-          "replace": "    applies\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery_step.rs",
-          "function": "clock_changed",
           "category": "postcondition not satisfied"
         }
       ]

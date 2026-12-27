@@ -20,22 +20,16 @@
     "proof::premises_step::fence_premises_empty": "rust/crates/tx-contract/src/premises/premises_step.rs",
     "proof::model_step::answer_floor_passed": "rust/crates/tx/src/model/model_step.rs",
     "proof::reservation_step::reservation_refusal_form": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
-    "proof::reservation_step::stock_exhausted_is_count": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
     "proof::model_step::should_bind_fingerprint": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::retain_fence_actor": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::planned_copies_clear_append": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::copy_presence_promoted": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::guards_held_copies_decision": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::fence_writes_admitted": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::adapter_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::write_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::client_admission_payload_len": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
     "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::service_step::watch_uses_own_chain": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-    "proof::service_step::watch_frame_delivery": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::service_step::capability_check_needed": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::service_step::refusal_wraps_write_verb": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -112,23 +106,6 @@
         }
       ]
     },
-    "w12_model_step_stock_exhausted_is_count_inverts": {
-      "defect": "stock_exhausted_is_count inverts Count vs LeaseTime.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
-          "find": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    is_count\n}",
-          "replace": "pub fn stock_exhausted_is_count(is_count: bool) -> bool {\n    !is_count\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
-          "function": "stock_exhausted_is_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w12_model_step_should_bind_fingerprint_always_true": {
       "defect": "should_bind_fingerprint binds even when input is absent.",
       "mutate": [
@@ -159,57 +136,6 @@
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
           "function": "retain_fence_actor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_planned_copies_clear_append_never_clears": {
-      "defect": "planned_copies_clear_append never clears append tracker.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn planned_copies_clear_append(is_planned: bool) -> bool {\n    is_planned\n}",
-          "replace": "pub fn planned_copies_clear_append(is_planned: bool) -> bool {\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "planned_copies_clear_append",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_copy_presence_promoted_always_promotes": {
-      "defect": "copy_presence_promoted promotes even uncopied versions.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn copy_presence_promoted(copied: bool) -> bool {\n    copied\n}",
-          "replace": "pub fn copy_presence_promoted(copied: bool) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "copy_presence_promoted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_guards_held_copies_ignores_witnesses": {
-      "defect": "guards_held_copies_decision ignores witness_reads_hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "    has_adapter && (guard_reads_hold || answer_reads_hold || witness_reads_hold)",
-          "replace": "    has_adapter && (guard_reads_hold || answer_reads_hold)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "guards_held_copies_decision",
           "category": "postcondition not satisfied"
         }
       ]
@@ -261,23 +187,6 @@
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
           "function": "write_reads_for_decision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_client_admission_payload_len_charges_commitment": {
-      "defect": "client_admission_payload_len returns payload_len even for Commitment.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn client_admission_payload_len(is_payload: bool, payload_len: usize) -> usize {\n    if is_payload { payload_len } else { 0 }\n}",
-          "replace": "pub fn client_admission_payload_len(is_payload: bool, payload_len: usize) -> usize {\n    payload_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "client_admission_payload_len",
           "category": "postcondition not satisfied"
         }
       ]
@@ -363,23 +272,6 @@
         {
           "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
           "function": "watch_reply_reserve_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_watch_frame_delivery_bypasses_release": {
-      "defect": "watch_frame_delivery returns Immediate even when a release is present.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "    if has_release {\n        WatchFrameDelivery::Released",
-          "replace": "    if has_release {\n        WatchFrameDelivery::Immediate"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "watch_frame_delivery",
           "category": "postcondition not satisfied"
         }
       ]

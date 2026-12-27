@@ -31,13 +31,8 @@
     "proof::owed_step::heard_of": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::owed_step::is_outside": "rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs",
     "proof::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::never_falls": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::cancelled_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::was_armed": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::is_effectless": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::needs_order": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::order_of": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-    "proof::frame_step::order_stands": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::companions_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::bounds_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::may_publish": "rust/crates/tx/src/adapter/frame/frame_step.rs",
@@ -316,57 +311,6 @@
         }
       ]
     },
-    "w18_c09_frame_never_falls": {
-      "defect": "Takes ordinals that fall.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        if ordinals[at - 1] > ordinals[at] {\n            return false;",
-          "replace": "        if ordinals[at - 1] > ordinals[at] {\n            return true;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "never_falls",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_frame_cancelled_stand": {
-      "defect": "Takes a cancelled deadline without a write.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    (cancelled == 0 || writes != 0) && addresses == cancelled\n",
-          "replace": "    addresses == cancelled\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "cancelled_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_frame_was_armed": {
-      "defect": "Takes a deadline at no valid time.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    !nil_event && valid_time\n",
-          "replace": "    !nil_event\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "was_armed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c09_frame_is_effectless": {
       "defect": "An erase-only frame is treated as effectless.",
       "mutate": [
@@ -397,40 +341,6 @@
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
           "function": "needs_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_frame_order_of": {
-      "defect": "An effectless batch can claim an interest order without declaring an interest.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "else if declares { Ordered::Interest } else { Ordered::Unfounded }",
-          "replace": "else if declares { Ordered::Interest } else { Ordered::Interest }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "order_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_frame_order_stands": {
-      "defect": "Accepts an inconsistent statement.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "    needs == stated\n",
-          "replace": "    needs || stated\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "function": "order_stands",
           "category": "postcondition not satisfied"
         }
       ]

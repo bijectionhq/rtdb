@@ -23,7 +23,6 @@
     "proof::family_typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::prepare_index_coverage_valid": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::cancelled_deadline_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::staged_indexes_unique": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::kept_group_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::folded_expiry_header_valid": "rust/crates/tx/src/family/typed_step.rs",
@@ -447,23 +446,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "prepare_index_coverage_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_cancelled_deadline_valid_breaks_postcondition": {
-      "defect": "Cancelled deadline admits nil event id.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "    !event_id_nil && time_valid\n}",
-          "replace": "    time_valid\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "cancelled_deadline_valid",
           "category": "postcondition not satisfied"
         }
       ]

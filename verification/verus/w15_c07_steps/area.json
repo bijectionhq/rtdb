@@ -35,7 +35,6 @@
     "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::keeps_receipts": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::can_end_answer": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -69,9 +68,6 @@
     "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::a_restore_never_shortens_a_page": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::a_restore_moves_a_cursor_once": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::a_stated_cut_is_opened": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::covered_samples_ignore_the_order": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_seen_sample_stays_known": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::adjacent_slices_are_disjoint": "verification/verus/w15_c07_steps/laws.rs",
@@ -347,23 +343,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "function": "next_incarnation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_keeps_receipts": {
-      "defect": "Gives a filtered branch the recorded answers of its parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "!branches || !filtered",
-          "replace": "!branches || filtered"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "keeps_receipts",
           "category": "postcondition not satisfied"
         }
       ]

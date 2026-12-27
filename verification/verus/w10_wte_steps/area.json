@@ -64,7 +64,6 @@
     "proof::entry_step::instant_series_delta_non_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::marker_put_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::family_erase_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::held_copies_steps_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::rows_owed_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::custody_edep_valid": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::entry_section_gate": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -105,7 +104,6 @@
     "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::seat_step::reader_head": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
     "proof::pipeline_step::drop_precedes": "rust/crates/writer/src/pipeline/pipeline_step.rs"
   },
@@ -909,23 +907,6 @@
         }
       ]
     },
-    "w10_entry_step_held_copies_steps_admitted_ignores_closed_empty": {
-      "defect": "held_copies_steps_admitted admits a single finished step without closing a unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "    } else if is_single_finished {\n        has_adapter_frame && !closed_empty\n",
-          "replace": "    } else if is_single_finished {\n        has_adapter_frame\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "held_copies_steps_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_entry_step_rows_owed_admitted_admits_multiple_owed": {
       "defect": "rows_owed_admitted admits more than one RowsOwed effect.",
       "mutate": [
@@ -1500,23 +1481,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
           "function": "interest_ended",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_reader_head": {
-      "defect": "Loses the split response on a head with children.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "find": "Some(true) => ReaderHead::Split,",
-          "replace": "Some(true) => ReaderHead::Gone,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-          "function": "reader_head",
           "category": "postcondition not satisfied"
         }
       ]

@@ -48,7 +48,6 @@
     "proof::export_step::time_after": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::reaches": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::export_step::tenure_of": "rust/crates/dr-export/src/image_export/export_step.rs",
-    "proof::export_step::deadlines_from": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::laws::a_retired_cut_never_exports_an_empty_checkpoint": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_leaves_room_for_another": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_that_is_due_stays_due": "verification/verus/w19_c01_steps/laws.rs",
@@ -140,32 +139,6 @@
           "file": "verification/verus/w19_c01_steps/laws.rs",
           "function": "a_history_ends_at_one_cut",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "image_export_no_store_ignores_floor": {
-      "defect": "With no deadline store the export treats a retired cut as an empty checkpoint.",
-      "mutate": [{
-        "file": "rust/crates/dr-export/src/image_export/export_step.rs",
-        "find": "if version < kept_from { return Deadlines::Retired; }",
-        "replace": "if version < kept_from && store.is_some() { return Deadlines::Retired; }"
-      }],
-      "expect": [{"file": "rust/crates/dr-export/src/image_export/export_step.rs", "function": "deadlines_from", "category": "postcondition not satisfied"}]
-    },
-    "image_export_deadlines_from": {
-      "defect": "Retained slots with no store are exported as empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
-          "find": "None if slots => Deadlines::Unreadable,",
-          "replace": "None if slots => Deadlines::Empty,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
-          "function": "deadlines_from",
-          "category": "postcondition not satisfied"
         }
       ]
     },

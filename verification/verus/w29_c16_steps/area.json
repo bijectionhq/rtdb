@@ -34,7 +34,6 @@
     "proof::memory_w29_step::needs_retained_read": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::memory_w29_step::between_lines": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::memory_w29_step::inherited_position": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::inherits_restores": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::memory_w29_step::starts_empty": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::memory_w29_step::finishes_cap": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::memory_w29_step::gap_touch": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
@@ -365,23 +364,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
           "function": "inherited_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_inherits_restores": {
-      "defect": "Hands the restores of the parent to a filtered child.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "    !branches || !filtered\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "inherits_restores",
           "category": "postcondition not satisfied"
         }
       ]

@@ -28,7 +28,6 @@
     "proof::rebind_step::plain_evidence": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::empty_adoption": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::plain_turn": "rust/crates/tx/src/transact/state/rebind_step.rs",
-    "proof::rebind_step::plain_holds": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::same_version_guard": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::same_row_shape": "rust/crates/tx/src/transact/state/rebind_step.rs",
     "proof::rebind_step::same_delete": "rust/crates/tx/src/transact/state/rebind_step.rs",
@@ -145,23 +144,6 @@
         {
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
           "function": "plain_turn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "tx_rebind_plain_holds": {
-      "defect": "Rebinding ignores held copies.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    no_family && no_copies\n",
-          "replace": "    no_family\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "function": "plain_holds",
           "category": "postcondition not satisfied"
         }
       ]

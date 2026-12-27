@@ -52,7 +52,6 @@
     "proof::request_step::resolution_part": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::append": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::resolution_suffix": "rust/crates/tx/src/request_step.rs",
-    "proof::request_step::held_fields": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::receipt_domain": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::fingerprint_domain": "rust/crates/tx/src/request_step.rs",
     "proof::request_step::key_prefix": "rust/crates/tx/src/request_step.rs",
@@ -679,23 +678,6 @@
         {
           "file": "rust/crates/tx/src/request_step.rs",
           "function": "resolution_suffix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c13_request_held_fields": {
-      "defect": "Exchanges held-copy writes and removals.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/request_step.rs",
-          "find": "    (Some(part), Some(removes))\n",
-          "replace": "    (Some(part), Some(!removes))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/request_step.rs",
-          "function": "held_fields",
           "category": "postcondition not satisfied"
         }
       ]

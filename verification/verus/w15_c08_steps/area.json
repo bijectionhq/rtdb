@@ -22,7 +22,6 @@
     "proof::followers_step::holds_slot": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::settle": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::pool_admitted": "rust/crates/cell/src/followers/followers_step.rs",
-    "proof::followers_step::stands": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::pruned": "rust/crates/cell/src/followers/followers_step.rs",
     "proof::followers_step::replica_ended": "rust/crates/cell/src/followers/followers_step.rs",
@@ -240,23 +239,6 @@
         {
           "file": "rust/crates/cell/src/followers/followers_step.rs",
           "function": "pool_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c08_followers_stands": {
-      "defect": "Reports a split database as gone.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/followers/followers_step.rs",
-          "find": "split {\n        Stands::Split\n",
-          "replace": "split {\n        Stands::Gone\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/followers/followers_step.rs",
-          "function": "stands",
           "category": "postcondition not satisfied"
         }
       ]

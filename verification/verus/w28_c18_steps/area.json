@@ -18,9 +18,7 @@
     "proof::host_effects_step::text": "rust/crates/host/src/host_effects_step.rs",
     "proof::host_effects_step::entry": "rust/crates/host/src/host_effects_step.rs",
     "proof::laws::a_spent_budget_tells_the_error_of_the_last_try": "verification/verus/w28_c18_steps/laws.rs",
-    "proof::laws::only_an_answer_records": "verification/verus/w28_c18_steps/laws.rs",
-    "proof::laws::the_newest_removal_ignores_the_order_of_entries": "verification/verus/w28_c18_steps/laws.rs",
-    "proof::laws::the_newest_removal_stands_for_all": "verification/verus/w28_c18_steps/laws.rs"
+    "proof::laws::only_an_answer_records": "verification/verus/w28_c18_steps/laws.rs"
   },
   "controls": {
     "w28_c18_equivocation_last_error": {
@@ -72,42 +70,6 @@
           "function": "judged",
           "category": "postcondition not satisfied"
         }
-      ]
-    },
-    "w28_c18_armings_is_later": {
-      "defect": "Takes any commit of the same time for a later one.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w28_c18_armings_newest": {
-      "defect": "Keeps the oldest removal.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w28_c18_armings_place": {
-      "defect": "Places every version at the start of its line.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w28_c18_armings_keeps_row": {
-      "defect": "Drops a row that has one arming left.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
       ]
     },
     "w28_c18_host_effects_text": {

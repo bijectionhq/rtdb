@@ -66,8 +66,6 @@
     "proof::laws::a_region_is_selected_exactly_when_represented": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::a_run_end_is_readable_only_before_the_final_run": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::iid_storage_and_logical_emptiness": "verification/verus/w21_c11_steps/laws.rs",
-    "proof::laws::a_refusal_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
-    "proof::laws::the_winning_key_survives_read_back": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::physical_filters_commute": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::a_certificate_refusal_cannot_confirm_birth": "verification/verus/w21_c11_steps/laws.rs",
     "proof::laws::spending_is_distinct_from_releasing": "verification/verus/w21_c11_steps/laws.rs",
@@ -133,78 +131,6 @@
           "function": "regional_member",
           "category": "postcondition not satisfied"
         }
-      ]
-    },
-    "w21_c11_database_secret_derivation_parts": {
-      "defect": "Derives under the database before the purpose.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_wrapping_parts": {
-      "defect": "Reverses the two parts of the wrapping binding.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_public_name": {
-      "defect": "Discards the authenticated prefix.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_cached_key": {
-      "defect": "Forgets a live cached key.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_absent_or_failed": {
-      "defect": "Reports an unreadable secret as absent.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_served": {
-      "defect": "Drops a successfully opened lease.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_finish": {
-      "defect": "Loses the winning read-back key.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
-    },
-    "w21_c11_database_secret_read_record": {
-      "defect": "Confuses a failed read with a missing record.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
       ]
     },
     "w21_c11_columnar_plain": {

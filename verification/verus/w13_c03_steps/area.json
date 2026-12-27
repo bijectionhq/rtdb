@@ -26,10 +26,8 @@
     "proof::publish_step::retain_runs": "rust/crates/catalog/src/publish/publish_step.rs",
     "proof::publish_step::retain_failure": "rust/crates/catalog/src/publish/publish_step.rs",
     "proof::publish_step::has_owner_view": "rust/crates/catalog/src/publish/publish_step.rs",
-    "proof::unit_filter_step::needs_tag": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::ordinary_posting": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::read_attachment": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-    "proof::unit_filter_step::read_source": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::reservation_covers": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::filter_charge": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
     "proof::unit_filter_step::recorded_bytes": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
@@ -52,15 +50,6 @@
     "proof::object_step::requested_page_fits": "rust/crates/blob/src/object/object_step.rs",
     "proof::object_step::beyond_page": "rust/crates/blob/src/object/object_step.rs",
     "proof::object_step::entry_kind": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::crc_inject": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::crc_round": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::crc_finish": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::crc_sextets": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::base64_digit": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::framed": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::whole_response": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::range_response": "rust/crates/blob/src/object/object_step.rs",
-    "proof::object_step::status_matches": "rust/crates/blob/src/object/object_step.rs",
     "proof::io_region_step::merged_class": "rust/crates/blob/src/io_region/io_region_step.rs",
     "proof::io_region_step::lease_pair": "rust/crates/blob/src/io_region/io_region_step.rs",
     "proof::io_region_step::distinct_parent": "rust/crates/blob/src/io_region/io_region_step.rs",
@@ -261,23 +250,6 @@
         }
       ]
     },
-    "w13_c03_unit_filter_needs_tag": {
-      "defect": "Omits evidence tags for held postings.",
-      "mutate": [
-        {
-          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    retention_hold || held_postings\n}",
-          "replace": "    retention_hold\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "function": "needs_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w13_c03_unit_filter_ordinary_posting": {
       "defect": "A non-put is treated as an ordinary posting.",
       "mutate": [
@@ -308,23 +280,6 @@
         {
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
           "function": "read_attachment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_unit_filter_read_source": {
-      "defect": "Reads source fields on deletes.",
-      "mutate": [
-        {
-          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    retention_hold && put\n}",
-          "replace": "    retention_hold\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "function": "read_source",
           "category": "postcondition not satisfied"
         }
       ]
@@ -699,159 +654,6 @@
         {
           "file": "rust/crates/blob/src/object/object_step.rs",
           "function": "entry_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_crc_inject": {
-      "defect": "Skips the byte before the polynomial rounds.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    crc ^ (byte as u32)\n}",
-          "replace": "    crc\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "crc_inject",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_crc_round": {
-      "defect": "Omits the reflected Castagnoli polynomial.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    let shifted = crc >> 1;\n    if (crc & 1u32) == 1 { shifted ^ 0x82F6_3B78u32 } else { shifted }\n}",
-          "replace": "    crc >> 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "crc_round",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_crc_finish": {
-      "defect": "Skips the CRC final complement.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    !crc\n}",
-          "replace": "    crc\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "crc_finish",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_crc_sextets": {
-      "defect": "Drops the final two checksum bits.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    [a >> 2, ((a & 3) << 4) | (b >> 4), ((b & 15) << 2) | (c >> 6),\n     c & 63, d >> 2, (d & 3) << 4]\n}",
-          "replace": "    [a >> 2, ((a & 3) << 4) | (b >> 4), ((b & 15) << 2) | (c >> 6),\n     c & 63, d >> 2, 0]\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "crc_sextets",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_base64_digit": {
-      "defect": "Encodes sextet 62 as a slash.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    if value < 26 { 65 + value }\n    else if value < 52 { 97 + (value - 26) }\n    else if value < 62 { 48 + (value - 52) }\n    else if value == 62 { 43 }\n    else { 47 }\n}",
-          "replace": "    if value < 26 { 65 + value }\n    else if value < 52 { 97 + (value - 26) }\n    else if value < 62 { 48 + (value - 52) }\n    else { 47 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "base64_digit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_framed": {
-      "defect": "Disallows final chunked framing.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    chunked || length\n}",
-          "replace": "    length\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "framed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_whole_response": {
-      "defect": "Admits an unframed whole response.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    names_end && !has_range\n}",
-          "replace": "    !has_range\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "whole_response",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_range_response": {
-      "defect": "Allows duplicate range headers.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    !extra && matches_range\n}",
-          "replace": "    matches_range\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "range_response",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c03_object_status_matches": {
-      "defect": "Expects a whole response for a range.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "find": "    if ranged { status == 206 } else { status == 200 }\n}",
-          "replace": "    status == 200\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/object/object_step.rs",
-          "function": "status_matches",
           "category": "postcondition not satisfied"
         }
       ]

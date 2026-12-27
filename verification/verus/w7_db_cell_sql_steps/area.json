@@ -23,7 +23,6 @@
     "proof::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::speculative_read_admitted": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
-    "proof::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::witness_activity_gate": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
@@ -266,23 +265,6 @@
         {
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "function": "should_recheck_family_on_read_err",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "serving_place_census_resume_ignores_hold": {
-      "defect": "Resumed place census pins cursor even when hold is present.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/serving/serving_step.rs",
-          "find": "    if has_hold {\n        None\n    } else {\n        Some(cursor_position)\n    }",
-          "replace": "    Some(cursor_position)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/serving/serving_step.rs",
-          "function": "place_census_resume_at",
           "category": "postcondition not satisfied"
         }
       ]

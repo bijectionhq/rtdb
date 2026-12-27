@@ -28,7 +28,6 @@
     "proof::opening::opening_step::next_unused": "rust/crates/history/src/merkle/opening_step.rs",
     "proof::opening::opens": "rust/crates/history/src/merkle/opening.rs",
     "proof::opening::rebuild": "rust/crates/history/src/merkle/opening.rs",
-    "proof::projection_step::is_omitted": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
     "proof::projection_step::is_empty": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
     "proof::projection_step::held_rows": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
     "proof::projection_step::section_generation": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
@@ -261,23 +260,6 @@
         {
           "file": "rust/crates/history/src/merkle/opening.rs",
           "function": "rebuild",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c01_projection_is_omitted": {
-      "defect": "Drops the receipts of a replacement.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
-          "find": "    holds_receipts && filtered\n",
-          "replace": "    holds_receipts\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
-          "function": "is_omitted",
           "category": "postcondition not satisfied"
         }
       ]

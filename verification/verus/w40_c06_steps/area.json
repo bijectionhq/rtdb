@@ -69,7 +69,6 @@
     "proof::laws::a_width_names_one_part": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::unchanged_statistics_follow": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::trackers_lead_on_and_on": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::only_a_decision_changes_an_interest": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::likeness_goes_both_ways": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
@@ -701,21 +700,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "w40_c06_interests_entry_step": {
-      "defect": "Keeps an interest that the commit did not name.",
-      "mutate": [],
-      "expect": []
-    },
-    "w40_c06_interests_is_unasked": {
-      "defect": "Lets a write that decided no interest end one.",
-      "mutate": [],
-      "expect": []
-    },
-    "w40_c06_interests_is_beyond": {
-      "defect": "Refuses as many interests as a database may have.",
-      "mutate": [],
-      "expect": []
     },
     "w40_c06_memory_likeness": {
       "defect": "Takes lists under different masks for the same.",

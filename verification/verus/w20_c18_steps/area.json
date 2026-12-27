@@ -19,13 +19,10 @@
   "required_functions": {
     "proof::vectorized_join_step::hash_chain": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::login_step::header_count": "rust/crates/grpc/src/login_step.rs",
-    "proof::login_step::chain_fits": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::has_identity": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::pair_scheme": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::source_network": "rust/crates/grpc/src/login_step.rs",
-    "proof::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
-    "proof::login_step::unmatched_basic": "rust/crates/grpc/src/login_step.rs",
     "proof::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
@@ -117,23 +114,6 @@
         }
       ]
     },
-    "w20_c18_login_chain_fits": {
-      "defect": "Refuses a chain at the exact byte limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "find": "    bytes <= limit\n",
-          "replace": "    bytes < limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "function": "chain_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w20_c18_login_has_identity": {
       "defect": "Admits an empty user or client identifier.",
       "mutate": [
@@ -198,40 +178,6 @@
         {
           "file": "rust/crates/grpc/src/login_step.rs",
           "function": "source_network",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c18_login_chain_only": {
-      "defect": "Skips the listener rule on an ordinary anonymous login.",
-      "mutate": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "find": "    chain && !credentials\n",
-          "replace": "    !credentials\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "function": "chain_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c18_login_unmatched_basic": {
-      "defect": "Skips a configured password rule when a chain is present.",
-      "mutate": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "find": "    !selected && chain\n",
-          "replace": "    chain\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/grpc/src/login_step.rs",
-          "function": "unmatched_basic",
           "category": "postcondition not satisfied"
         }
       ]

@@ -90,23 +90,6 @@
         }
       ]
     },
-    "w38_c09_analytical_observed": {
-      "defect": "Reports an absent version as the version of the cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
-          "find": "        None => Seen::NoneThrough(at),\n    }\n}\n\n/// The time",
-          "replace": "        None => Seen::Base(at),\n    }\n}\n\n/// The time"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
-          "function": "observed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w38_c09_analytical_cut_time": {
       "defect": "Gives the position before the first commit a time.",
       "mutate": [

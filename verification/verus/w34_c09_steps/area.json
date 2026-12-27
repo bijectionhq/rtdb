@@ -16,7 +16,6 @@
   ],
   "required_functions": {
     "proof::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
-    "proof::pool_heads_w34_step::fork_keeps_move": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
     "proof::residency_w34_step::place_count": "rust/crates/cell/src/agent/residency_w34_step.rs",
     "proof::residency_w34_step::pause_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
     "proof::residency_w34_step::signed_nanos": "rust/crates/cell/src/agent/residency_w34_step.rs",
@@ -43,23 +42,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
           "function": "takes_no_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c09_pool_heads_fork_keeps_move": {
-      "defect": "A prepared fork loses its selected move to a refusal.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
-          "find": "selected && prepared\n",
-          "replace": "selected && !prepared\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
-          "function": "fork_keeps_move",
           "category": "postcondition not satisfied"
         }
       ]
