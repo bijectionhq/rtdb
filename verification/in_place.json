@@ -108302,6 +108302,12 @@
         "rtdb_unit_store::unit_store_step::view_needs_header_check": "rust/crates/unit-store/src/unit_store_step.rs"
       },
       "controls": {
+        "a_successful_read_loses_its_value": {
+          "function": "rtdb_unit_store::answer_step::unless",
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "Ok(value) => Ok(Some(value)),",
+          "replace": "Ok(_) => Ok(None),"
+        },
         "birth_is_unrecorded_ignores_over": {
           "function": "rtdb_unit_store::lineage::lineage_step::birth_is_unrecorded",
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",

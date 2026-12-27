@@ -41403,6 +41403,7 @@ rust/crates/unit-store/src/unit_store.rs	existing_stream	shell	delegates pure st
 rust/crates/unit-store/src/unit_store.rs	forget	shell	drops the copies of the tiers, if there are any; open callees: tiers (this file)
 rust/crates/unit-store/src/unit_store.rs	forget_objects	shell	evicts the objects from the cache, if there is one; open callees: evict_objects (unit-store/src/plaintext_cache.rs)
 rust/crates/unit-store/src/unit_store.rs	forget_view_tiers	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
+rust/crates/unit-store/src/unit_store.rs	found	shell	gives answer_step::unless the provider result and the MissingObject pattern checked by shared-reach
 rust/crates/unit-store/src/unit_store.rs	from_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_reserved_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	get_reserved_range	shell	reads one range; check_range and finish of the reservation decide; open callees: check_range (blob/src/read_reservation.rs), read_object (this file)

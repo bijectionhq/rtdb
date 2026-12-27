@@ -93,7 +93,7 @@ impl Passthrough {
 
 /// Deletes `key`, treating an already absent object as deleted.
 pub async fn delete_missing_ok(store: &UnitStore, key: &ObjectKey) -> rtdb_value::error::Result<()> {
-    crate::answer_step::found(store.delete(key).await)?;
+    crate::unit_store::found(store.delete(key).await)?;
     Ok(())
 }
 

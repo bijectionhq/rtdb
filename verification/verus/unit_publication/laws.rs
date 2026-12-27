@@ -9,13 +9,13 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A read that failed says neither that the object is gone nor that it is there.
-fn a_failed_read_says_nothing_of_the_object(lost: u8) {
-    let missing = |error: &u8| -> (out: bool) ensures out == (*error == 0) { *error == 0 };
-    let read: Result<u64, u8> = Err(lost);
+/// Model the missing-object refusal as None and every other failure by its own payload.
+fn a_failed_read_says_nothing_of_the_object<T, E>(read: Result<T, Option<E>>) {
+    let missing = |error: &Option<E>| -> (out: bool) ensures out == ((*error) is None) { error.is_none() };
     let answer = unless(read, missing);
-    assert(lost != 0 ==> answer is Err);
-    assert(lost == 0 ==> answer == Ok::<Option<u64>, u8>(None));
+    assert(read matches Ok(value) ==> answer == Ok(Some(value)));
+    assert(answer == Ok(None) <==> read == Err(None));
+    assert(read matches Err(Some(error)) ==> answer == Err(Some(error)));
 }
 
 /// An upload is spared only where the object under the name has the size and the digest of the unit.

@@ -192,7 +192,7 @@ impl ObjectRetirement {
 
 /// Whether a fresh read found no object. A read that failed says neither.
 fn is_absent<T>(read: StorageResult<T>) -> StorageResult<bool> {
-    Ok(crate::answer_step::found(read)?.is_none())
+    Ok(crate::unit_store::found(read)?.is_none())
 }
 
 fn remains(key: &ObjectKey) -> Anomaly {

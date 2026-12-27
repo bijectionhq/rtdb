@@ -10,7 +10,7 @@ mod publication_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod writer_kind;
 
-use crate::{answer_step::{Content, compared, found, read_back}, retirement::Retired, unit_store::UnitStore};
+use crate::{answer_step::{Content, compared, read_back}, retirement::Retired, unit_store::UnitStore};
 use claims::{ClaimName, Claimant};
 use lease::UploadLease;
 use std::{

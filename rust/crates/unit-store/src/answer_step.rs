@@ -15,6 +15,7 @@ use crate::digest_step::digest_is;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires answer matches Err(error) ==> call_requires(known, (&error,)),
     ensures
+        (out matches Ok(Some(_))) == (answer is Ok),
         answer matches Ok(value) ==> out == Ok::<Option<T>, E>(Some(value)),
         answer matches Err(error) ==> {
             ||| call_ensures(known, (&error,), true) && out == Ok::<Option<T>, E>(None)
@@ -26,13 +27,6 @@ pub(crate) fn unless<T, E>(answer: Result<T, E>, known: impl FnOnce(&E) -> bool)
         Ok(value) => Ok(Some(value)),
         Err(error) => if known(&error) { Ok(None) } else { Err(error) },
     }
-}
-
-/// What a fresh read found under a name: `None` where the provider answered that it has no such object.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-pub(crate) fn found<T>(read: rtdb_blob::error::Result<T>) -> rtdb_blob::error::Result<Option<T>> {
-    unless(read, |error| matches!(error, rtdb_blob::error::Error::MissingObject(_)))
 }
 
 /// What stands under a name, against the content that a caller would store there.
@@ -74,15 +68,7 @@ pub(crate) fn read_back(same: bool, size: u64, digest: &[u8; 32], own_size: u64,
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use rtdb_blob::error::Error;
     use super::*;
-
-    #[test]
-    fn only_a_missing_object_reads_as_none() {
-        assert_eq!(found(Ok(3)).unwrap(), Some(3));
-        assert_eq!(found::<u8>(Err(Error::MissingObject("a".into()))).unwrap(), None);
-        assert!(matches!(found::<u8>(Err(Error::ReadQueueFull)), Err(Error::ReadQueueFull)));
-    }
 
     #[test]
     fn an_object_is_the_callers_only_with_its_size_and_its_digest() {

@@ -32,7 +32,7 @@ use rtdb_blob::{
 };
 use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
-use crate::answer_step::{found, unless};
+use crate::answer_step::unless;
 use crate::copy_trust::{FromCopy, stands};
 use crate::publication::writer_kind::{Announcement, announcement};
 use crate::digest_step::digest_is;
@@ -228,6 +228,11 @@ fn from_copy(error: &Error) -> FromCopy {
         | Error::KeyHomeDamaged { .. } | Error::KeyHomeInvalid { .. } => FromCopy::NoKey,
         _ => FromCopy::Broken,
     }
+}
+
+/// Only the provider's missing-object refusal establishes absence.
+pub(crate) fn found<T>(read: Result<T>) -> Result<Option<T>> {
+    unless(read, |error| matches!(error, Error::MissingObject(_)))
 }
 
 /// The recovery bucket gave the copy up for good, so no copy stands there and none arrives.
@@ -2012,6 +2017,13 @@ mod tests {
     use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 
     const LINEAGE: LineageId = LineageId([6; 16]);
+
+    #[test]
+    fn only_a_missing_object_reads_as_none() {
+        assert_eq!(found(Ok(3)).unwrap(), Some(3));
+        assert_eq!(found::<u8>(Err(Error::MissingObject("a".into()))).unwrap(), None);
+        assert!(matches!(found::<u8>(Err(Error::ReadQueueFull)), Err(Error::ReadQueueFull)));
+    }
 
     #[test]
     fn a_unit_name_is_made_only_of_a_sealed_familys_key() {
