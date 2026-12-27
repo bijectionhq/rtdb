@@ -88,6 +88,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "gone_drops_wire_scope": {
+      "defect": "A retirement with scope on the wire loses its retry when the decoded anomaly has no scope.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a20_steps/laws.rs",
+          "find": "retry_writer(Writer::Gone { held }, scoped_retirement, false, false, false)",
+          "replace": "retry_writer(Writer::Gone { held }, false, false, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a20_steps/laws.rs",
+          "function": "gone_needs_scope_without_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "relay_drops_parking_notice": {
+      "defect": "A relayed reply omits parking even when it is the only reason to retry.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a20_steps/laws.rs",
+          "find": "retry_writer(relayed, scoped_retirement, stale, false, parked)",
+          "replace": "retry_writer(relayed, scoped_retirement, stale, false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a20_steps/laws.rs",
+          "function": "forwarding_parking_preserves_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -165,6 +165,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "stale_answer_treated_as_current": {
+      "defect": "The wait reports quiet for a stale answer that still needs another page.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a15_steps/laws.rs",
+          "find": "wait_page(Poll::Unanswered, selected, current)",
+          "replace": "wait_page(Poll::Unanswered, selected, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a15_steps/laws.rs",
+          "function": "a_quiet_roster_and_one_answer_preserve_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
