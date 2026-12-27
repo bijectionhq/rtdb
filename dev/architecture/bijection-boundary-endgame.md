@@ -1,0 +1,142 @@
+# Where RTDB ends and Bijection begins
+
+This is the plan for the last cut between RTDB and Bijection.
+Its first step is built, as [the order of the cut](#the-order-of-the-cut) says. The rest is a proposal.
+
+## The rule
+
+RTDB owns general-purpose ordered, versioned, scope-isolated, transactional relational storage, and the pools that hold it.
+Bijection owns task and reaction scheduling, duties, legal process, custody journals, unit-lineage graphs and installations.
+
+Two tests decide a doubtful case.
+
+- **Would a second application want it as it is?** If the answer needs a word such as "installation" or "legal", the concept belongs to the caller.
+- **Must it be atomic with a commit, or outlive an erase?** Then RTDB keeps the mechanism, and the caller keeps its meaning.
+
+The second test is why the cut is not a deletion.
+A caller outside the log cannot arm a wake in the commit that caused it, nor keep a row that an erase passes over.
+RTDB keeps those two mechanisms and stops naming what they are for.
+
+## What is there today
+
+The six gRPC services declare 112 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 42, `rtdb.cell.v1.Cell` 35, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 2 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 113.
+
+## The six primitives
+
+| Primitive | Shape | What it is |
+| --- | --- | --- |
+| **Commit** | stream of requests, answered in order | One guarded atomic batch at one version: row edits, deadline edits, counter additions, bound debits, declared interests, erasures by unit and retention edits. The guards are conditions on rows, fences, generations and earlier answers. |
+| **Read** | stream of pages at one cut | Rows, index entries and system tables under one visibility. A bound, a counter, a fence, a hold, a pin and a pending deadline are each a row of a system table. |
+| **Watch** | stream after a cursor | Everything that became true after a cut: changed rows, fired deadlines and generations, with one cursor and one rule for its loss. |
+| **Database** | one call with a declared state | Create, fork, restore, suspend, resume and drop one logical database, named by its id. |
+| **Retain** | one call with a declared state | Hold history or rows against collection and erasure until released: a pin, a floor or a retention hold. |
+| **Attest** | one call | A signed statement on one database: recoverable, erased or ended. |
+
+`Capabilities` stays beside them as the negotiation of a connection, and says nothing about data.
+No primitive names a pool, a member, a shard or a route.
+
+## Where each RPC goes
+
+"Peer" means the authenticated plane between RTDB's own processes, which no caller reaches.
+"Bijection" means that the caller composes it from the primitives, and RTDB keeps nothing of it.
+
+### `rtdb.data.v1.Data`
+
+| Today | Endgame |
+| --- | --- |
+| `Submit`, `AdmitPublicationPart`, `Publish`, `PublishPages`, `Abandon` | Commit. A large batch arrives in parts on the same stream. |
+| `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
+| `Read`, `PlanJoinOrder`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. A join order is a planner's matter and leaves the wire. |
+| `ReadFences`, `ListFenceEnrollments`, `ReadGlobalGenerations`, `OwnerCounterPage`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
+| `ReadFenceActor` | Read, over the row of the caller itself. |
+| `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
+| `Changes`, `SubscribeGlobalChanges`, `SealedChanges`, `WatchIndexCoverage`, `ObserveTransitions` | Watch. |
+| `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
+| `Handoff` | Peer. |
+| `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
+| `ReadRecoveryCertificate` | Attest. |
+| `LookupReactionLane`, `LookupReactionLayout`, `ReactionDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |
+| `Capabilities` | `Capabilities`. |
+
+### `rtdb.cell.v1.Cell`
+
+| Today | Endgame |
+| --- | --- |
+| `Create`, `Drop`, `Fork`, `DiscardFork`, `Attach`, `Restore`, `SealTerminal`, `Suspend`, `Resume` | Database. |
+| `ReadSuspension`, `ListForks`, `Heads`, `SealsAfter`, `RestoreChain`, `ForkFilterOpening`, `ServingScope`, `ForkAttachable`, `ConfirmScopes`, `WriterContinuation` | Read, over the system table of databases. |
+| `DatabaseEnd` | Attest. |
+| `WatchSession` | Watch, as its transport. |
+| `ArmedDeadlines`, `FiredDeadlines`, `PendingOwnerCounterWakes` | Read over the table of pending deadlines, then Watch. The caller names databases or a feed-key interval, never a pool. |
+| `PoolWatch`, `PoolHeadReplay`, `FeedPosition`, `Route`, `RouteChanges`, `RouteSnapshot`, `PoolEnvelope` | Peer. The [router](#the-router) is their only reader. |
+| `GrantRoots`, `RotateGrantRoot` | Operator surface. |
+| `ReadLossHolds`, `DecideLossHolds` | Retain. The caller states that its retention holds are released. Why it may say so is Bijection's. |
+
+### The other services
+
+| Today | Endgame |
+| --- | --- |
+| `Rtdb`: `Query`, `Transact`, `TxStatus`, `Changes`, `Capabilities` | The SQL form of Read, Commit and Watch. `TxStatus` is the repeat of a Commit under its retry key. |
+| `Admin`: `CreateDatabase`, `DeleteDatabase` | Database and Attest. |
+| `Operator`: all 27 | They stay on the operator listener, as RTDB's own administration of its cell. No application calls them. |
+| `Maintenance.Apply`, `PeerPort.Mark` | Peer, as today. |
+
+## The router
+
+A caller names a database. RTDB finds the pool, the member and the writer.
+
+Today the caller finds the pool: it reads `Route`, follows `RouteChanges` and `PoolWatch`, and names the pool in `x-rtdb-pool-target-bin`.
+A move of a database is then a protocol between RTDB and each of its callers.
+
+`rtdb_adapter_server::ingress::PoolRouter` is the boundary.
+The cell ingress takes from it the members that can answer a call, and nothing else.
+`CellRouter` implements it from the membership and the route registers.
+The endgame adds one question to it, the home of a database id, and removes `PoolTarget` from the request.
+
+That step changes what a client certificate proves.
+Today it grants pools, and the ingress checks the named pool against it before it forwards the call.
+Once no caller names a pool, the certificate has to grant databases or feed-key intervals, or the ingress has to check the pool that it resolved itself.
+The second keeps the present authority and is the one to build.
+
+## What the names hide
+
+Not every word that sounds like Bijection is Bijection's. These stay.
+
+| Name | What it is |
+| --- | --- |
+| `rtdb_value::held::Held` | One SQL value as Verus contracts see it. It has nothing to do with a hold. |
+| `CellAccount` and its three operator calls | An AWS account in which RTDB may run pools, with the revision that guards its certificate issuance. It is no tenant and no installation. |
+| `owner_counter`, `bound`, `fence` | Commit-local counters, escrowed limits and actor fences. Each has to be judged in the commit, and none names an application concept. |
+| `custody` in `unit-store`, `store` and `log` | Who answers for a stored key or object. It is a storage term. The custody of a unit's lineage is the other meaning, and leaves. |
+
+## The order of the cut
+
+Each step is a hard cutover that lands alone, and none leaves an alias.
+
+1. **Neutral names where no wire message changes (built, unverified).**
+   `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-value`.
+   The ingress reads membership through `PoolRouter`.
+   `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
+2. **The router resolves a database.**
+   The ingress takes the database id, and `PoolTarget` goes.
+   The seven topology calls move to the peer plane once Bijection has stopped reading them.
+3. **One table of deadlines.**
+   `ArmedDeadlines`, `FiredDeadlines`, `PendingRowDues` and `PendingOwnerCounterWakes` become one system table and one Watch.
+4. **Interests in place of reactions.**
+   RTDB keeps a declared selector that arms a deadline in the matching commit.
+   Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.
+   This is the largest step: `reaction` stands on 2,557 lines of the storage crates.
+5. **Retention holds in place of legal holds.**
+   `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
+   The identifiers `legal_hold` follow once the work on opaque scopes in `rtdb-value` and `rtdb-database` has landed, because they share those files.
+6. **System tables in place of register reads**, and the forms of Submit joined into Commit.
+7. **The wakeup pair leaves RTDB.**
+   `rtdb_typed::wakeup` composes a row, a payload row and a deadline from public types.
+   Bijection's store port already declares its own table for it, and can own the rest, with its proofs.
+
+## What Bijection has to change for step 1
+
+Bijection pins an RTDB revision, so nothing breaks until it moves the pin.
+Then the `duty` module of its store port takes `rtdb_typed::wakeup::{self, WakeupAddress}`.
+Its `DEADLINE_ROLE` follows `wakeup::PURPOSE`, whose stored value changed from `duty` to `wakeup`: a deadline armed before is not found under the new purpose, so its databases are reset.

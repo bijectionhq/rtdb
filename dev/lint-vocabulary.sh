@@ -102,6 +102,7 @@ python3 -I -B tools/crate-graph/tools/test_production_features.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1
 python3 -I -B tools/crate-graph/sealed.py --selftest || failed=1
 python3 -I -B tools/crate-graph/root_entrypoints.py --self-test || failed=1
+python3 -I -B tools/crate-graph/kernel_vocabulary.py --selftest || failed=1
 
 # Protobuf numbering, reservations, and owner-crate compilation across rust/proto/ and rust/crates/*/proto/.
 python3 -I -B dev/lint-proto-schemas.py || failed=1

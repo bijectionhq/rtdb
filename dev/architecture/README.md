@@ -89,6 +89,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Instant series leave the head](series-form-proposal.md) is a proposal, and nothing in it is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 [One moment at which old databases stop opening](format-break-plan.md) is the plan for that proposal, and nothing in it is built.
+[Where RTDB ends and Bijection begins](bijection-boundary-endgame.md) maps each RPC of today to six storage primitives, a database router or the caller, and only its first step is built.
 [Where code under the Functional Source License came from](license-provenance.md) says why four crates once declared that license, why none does now, and what the owner must still decide.
 
 ## 1. Foundation
@@ -425,7 +426,7 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
-`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell-membership::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
+`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through its port `PoolRouter`, which `rtdb-cell-membership::routing::CellRouter` implements, and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-analytical-client` uses the Data bindings and shared field admission from `rtdb-wire` for one exact-cut PrimaryRows query.
@@ -585,6 +586,8 @@ Take a name off the list when an RTDB type replaces it, and add none that an RTD
 - `tools/crate-graph/third_party.json` puts each third-party crate under the premise it is trusted for and names the deciding crates that may use it.
   A deciding crate does without a new library, or the same change adds its entry.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
+- `tools/crate-graph/kernel_vocabulary.py` refuses a new line that names an application's kernel (`installation`, `legal_hold`, `custody`, `reaction`, `cell_account`) in the storage crates.
+  Its baseline holds what is there now and only falls.
 - `verification/preflight.py` reads what a branch changed and reports stale controls, shell laws, Link markers and inventory rows before it lands.
   It compiles nothing and gates nothing, and a clean result proves nothing.
 
