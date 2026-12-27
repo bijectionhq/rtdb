@@ -79,8 +79,14 @@ impl<'a> KeyColumn<'a> {
         let (array, logical) = flat(column, len)?;
         let column = ColumnKind::of(array.data_type())?;
         let Some(kind) = binding::physical(column)? else { return Some((None, Self::Nulls)); };
+        let cells = Self::reader(kind, array)?;
+        if !step::kind_stands(logical.map(|logical| binding::agrees(kind, KeyKind::of(logical)))) { return None; }
+        Some((Some(kind), cells))
+    }
+
+    fn reader(kind: KeyKind, array: &'a dyn Array) -> Option<Self> {
         // Each reader takes an array of its own type and no other.
-        let cells = match kind {
+        Some(match kind {
             KeyKind::I64 => integers::<Int64Type>(array)?,
             KeyKind::Instant(TimeUnit::Second) => integers::<TimestampSecondType>(array)?,
             KeyKind::Instant(TimeUnit::Millisecond) => integers::<TimestampMillisecondType>(array)?,
@@ -89,25 +95,19 @@ impl<'a> KeyColumn<'a> {
             KeyKind::Bool => Self::Bool(array.as_any().downcast_ref()?),
             KeyKind::Utf8 => Self::Utf8(array.as_any().downcast_ref()?),
             KeyKind::Binary => Self::Binary(array.as_any().downcast_ref()?),
-        };
-        if !step::kind_stands(logical.map(|logical| binding::agrees(kind, KeyKind::of(logical)))) { return None; }
-        Some((Some(kind), cells))
+        })
     }
 
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(crate) fn cell(self, row: usize) -> KeyCell<'a> {
-        let missing = |mask: Option<&NullBuffer>| step::is_missing(mask.map(|bits| bits.is_valid(row)));
+        let validity = |mask: Option<&NullBuffer>| mask.map(|bits| bits.is_valid(row));
         match self {
             Self::Nulls => KeyCell::Null,
-            Self::I64(_, nulls) if missing(nulls) => KeyCell::Null,
-            Self::I64(values, _) => KeyCell::I64(values[row]),
-            Self::Bool(array) if missing(array.nulls()) => KeyCell::Null,
-            Self::Bool(array) => KeyCell::Bool(array.value(row)),
-            Self::Utf8(array) if missing(array.nulls()) => KeyCell::Null,
-            Self::Utf8(array) => KeyCell::Bytes(array.value(row).as_bytes()),
-            Self::Binary(array) if missing(array.nulls()) => KeyCell::Null,
-            Self::Binary(array) => KeyCell::Bytes(array.value(row)),
+            Self::I64(values, mask) => step::read_cell_step(validity(mask), KeyCell::Null, || KeyCell::I64(values[row])),
+            Self::Bool(array) => step::read_cell_step(validity(array.nulls()), KeyCell::Null, || KeyCell::Bool(array.value(row))),
+            Self::Utf8(array) => step::read_cell_step(validity(array.nulls()), KeyCell::Null, || KeyCell::Bytes(array.value(row).as_bytes())),
+            Self::Binary(array) => step::read_cell_step(validity(array.nulls()), KeyCell::Null, || KeyCell::Bytes(array.value(row))),
         }
     }
 }

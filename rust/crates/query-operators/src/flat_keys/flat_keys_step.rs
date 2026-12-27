@@ -82,3 +82,23 @@ pub(super) fn kind_stands(agrees: Option<bool>) -> bool {
 pub(super) fn reads_nulls(missing: usize) -> bool {
     missing != 0
 }
+
+/// A masked physical slot has no readable key. A missing mask means every slot is valid.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires valid != Some(false) ==> call_requires(read, ()),
+    ensures
+        valid == Some(false) ==> out == null,
+        valid != Some(false) ==> call_ensures(read, (), out),
+))]
+pub(super) fn read_cell_step<T, F: FnOnce() -> T>(valid: Option<bool>, null: T, read: F) -> T {
+    if is_missing(valid) { null } else { read() }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn masked_keys_do_not_read_the_physical_value() {
+    assert_eq!(read_cell_step(Some(false), 0, || panic!()), 0);
+    assert_eq!(read_cell_step(Some(true), 0, || 3), 3);
+    assert_eq!(read_cell_step(None, 0, || 4), 4);
+}

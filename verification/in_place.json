@@ -84182,6 +84182,7 @@
         "rtdb_query_operators::flat_keys::flat_keys_step::kind_stands": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_keys::flat_keys_step::place_number": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_keys::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+        "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_keys::flat_keys_step::reads_nulls": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_scan::integers_against": "rust/crates/query-operators/src/flat_scan.rs",
         "rtdb_query_operators::flat_scan::integers_beside": "rust/crates/query-operators/src/flat_scan.rs",
@@ -84810,6 +84811,7 @@
         "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::window::order::layout_step::arrow_step": "rust/crates/query-operators/src/window/order.rs",
         "rtdb_query_operators::window::top_k::top_k_step::candidate_order": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -85777,6 +85779,20 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "if agrees { declared } else { infer() }",
           "replace": "declared"
+        },
+        "query_operators_read_cell_step": {
+          "function": "rtdb_query_operators::flat_keys::flat_keys_step::read_cell_step",
+          "file": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+          "find": "if is_missing(valid) { null } else { read() }",
+          "replace": "if is_missing(valid) || valid.is_none() { null } else { read() }",
+          "defect": "Without a validity mask every key becomes null."
+        },
+        "query_operators_window_arrow_step": {
+          "function": "rtdb_query_operators::window::order::layout_step::arrow_step",
+          "file": "rust/crates/query-operators/src/window/order.rs",
+          "find": "C::Int32 => K::I32,",
+          "replace": "C::Int32 => K::I64,",
+          "defect": "A 32-bit physical column binds a 64-bit window reader."
         },
         "record_accepts_unstable_column": {
           "function": "rtdb_query_operators::batch_shape::record_layout",
