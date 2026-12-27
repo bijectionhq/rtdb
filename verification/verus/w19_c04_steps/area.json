@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::bound_step::add_mass": "rust/crates/typed-engine/src/read/bound_step.rs",
     "proof::laws::unread_expiry_survives_without_a_root": "verification/verus/w19_c04_steps/laws.rs",
     "proof::query_step::trailer_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::query_progress": "rust/crates/native-api/src/grpc/query/query_step.rs",
@@ -102,6 +103,23 @@
     "proof::bound_step::unit_exhausted": "rust/crates/typed-engine/src/read/bound_step.rs"
   },
   "controls": {
+    "w19_c04_steps_add_mass": {
+      "defect": "An exact fit is rejected as an overflowing aggregate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
+          "find": "if rows < 0 || rows > (u64::MAX - total) as i128",
+          "replace": "if rows < 0 || rows >= (u64::MAX - total) as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
+          "function": "add_mass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "native_trailer_progress": {
       "defect": "Discloses the system time of a hidden cut.",
       "mutate": [

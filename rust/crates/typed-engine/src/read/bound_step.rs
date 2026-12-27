@@ -63,6 +63,27 @@ pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {
     !grouped && in_ranges
 }
 
+/// A signed section must contribute a nonnegative mass that fits alongside the previous ranges.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (0 <= rows && total as int + rows as int <= u64::MAX as int),
+    out matches Some(pair) ==> pair.1 as int == rows as int && pair.0 as int == total as int + rows as int,
+))]
+pub(super) fn add_mass(total: u64, rows: i128) -> Option<(u64, u64)> {
+    if rows < 0 || rows > (u64::MAX - total) as i128 { return None; }
+    let added = rows as u64;
+    Some((total + added, added))
+}
+
+#[cfg(test)]
+#[test]
+fn signed_mass_fits_exactly_up_to_the_remaining_capacity() {
+    assert_eq!(add_mass(1, -1), None);
+    assert_eq!(add_mass(u64::MAX, 0), Some((u64::MAX, 0)));
+    assert_eq!(add_mass(u64::MAX - 2, 2), Some((u64::MAX, 2)));
+    assert_eq!(add_mass(u64::MAX - 2, 3), None);
+    assert_eq!(add_mass(0, i128::MAX), None);
+}
+
 /// The counted rows that are left after a group of `rows`. None where the group has more than were counted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

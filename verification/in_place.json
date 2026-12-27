@@ -132914,6 +132914,7 @@
         "rtdb_typed_engine::read::arrow_answer::arrow_answer_step::reserved": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
         "rtdb_typed_engine::read::arrow_answer::arrow_answer_step::valid_from": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
         "rtdb_typed_engine::read::arrow_answer::arrow_answer_step::valid_score": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+        "rtdb_typed_engine::read::bound_step::add_mass": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::awaits_calibration": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::counts_whole_ranges": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::filters_versions": "rust/crates/typed-engine/src/read/bound_step.rs",
@@ -133442,6 +133443,13 @@
           "file": "rust/crates/typed-engine/src/judge/bounds/moved.rs",
           "find": " && a.lease_until == b.lease_until",
           "replace": ""
+        },
+        "bound_step_add_mass": {
+          "function": "rtdb_typed_engine::read::bound_step::add_mass",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
+          "find": "if rows < 0 || rows > (u64::MAX - total) as i128",
+          "replace": "if rows < 0 || rows >= (u64::MAX - total) as i128",
+          "defect": "An exact fit is rejected as an overflowing aggregate."
         },
         "changed_block_is_settled_without_a_mark": {
           "function": "rtdb_typed_engine::judge::bounds::moved::Moved::settle_block",

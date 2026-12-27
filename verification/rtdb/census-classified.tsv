@@ -35846,11 +35846,19 @@ rust/crates/typed-engine/src/query/window.rs	value	shell	thin partitioned window
 rust/crates/typed-engine/src/query/window.rs	window_fallback_strategy	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed-engine/src/query/window.rs	window_nulls_last	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
 rust/crates/typed-engine/src/query/window.rs	window_rejection_reason	shell	thin partitioned window wrapper delegating spec validation, cursor/page bounds, release clamping, finish settlement, row-total accounting, and declarative seek planning to window_step
+rust/crates/typed-engine/src/read.rs	add_batch	shell	Visits the residual selection mask and records nonempty groups selected by takes_group.
+rust/crates/typed-engine/src/read.rs	add_range	shell	Reads a signed count and contributor digest and applies bound_step::add_mass to the running count.
+rust/crates/typed-engine/src/read.rs	add_whole_ranges	shell	Visits each admitted range and reports the total counted by add_range.
 rust/crates/typed-engine/src/read.rs	admits_row	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	admitted_staged_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	admitted_versions	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	aggregate_answer	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-engine/src/read.rs	aggregate_fold	shell	Projects the query into a count or the requested group fold and rejects other operators.
+rust/crates/typed-engine/src/read.rs	aggregate_fragment	shell	Encodes a partial group fold or count as an aggregate fragment.
+rust/crates/typed-engine/src/read.rs	aggregate_page	shell	Selects whole ranges via counts_whole_ranges or opens a bounded prefix walk before folding identical counted inputs.
+rust/crates/typed-engine/src/read.rs	aggregate_prefixes	shell	Walks the requested ranges, applies buffered candidates to the mass and forwards the first stop.
 rust/crates/typed-engine/src/read.rs	aggregate_ranges	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-engine/src/read.rs	aggregate_resume	shell	Builds the section cursor and clips the footprint at the stop returned by the prefix walk.
 rust/crates/typed-engine/src/read.rs	aligned_binary_page	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	answer	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	append	shell	groups matching slices by row key, reports examined work and hands each key below is_full to push
@@ -35863,6 +35871,7 @@ rust/crates/typed-engine/src/read.rs	compare_windows	shell	open_next and measure
 rust/crates/typed-engine/src/read.rs	context	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	costed_seek	shell	compare_windows decides; copies the entries of the window that it chose
 rust/crates/typed-engine/src/read.rs	cut	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-engine/src/read.rs	decode_prefix	shell	Reserves the candidate ceiling before decoding the ordered prefix.
 rust/crates/typed-engine/src/read.rs	describe	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-engine/src/read.rs	distance_entries	shell	Batches postings in each ring, hydrates their nominated versions and repeats while the probe widens.
 rust/crates/typed-engine/src/read.rs	enclosing_range	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -35873,7 +35882,9 @@ rust/crates/typed-engine/src/read.rs	evaluate_pages	shell	Dispatches a page batc
 rust/crates/typed-engine/src/read.rs	evaluate_sequence	shell	Executes dependent queries at one cut, retaining their answers and work in input order.
 rust/crates/typed-engine/src/read.rs	expand_queries	shell	Checks fusion cursors and projections and expands component requests alongside their slot markers.
 rust/crates/typed-engine/src/read.rs	expiry_order	shell	Checks lifetime index eligibility with may_order_expiry before obtaining the admitted expiry range.
+rust/crates/typed-engine/src/read.rs	finish_aggregate	shell	Uses is_fragment to assemble the resumed page or final summary with the selected contributor digest.
 rust/crates/typed-engine/src/read.rs	first_fact	shell	checks a cursor against proved bounds
+rust/crates/typed-engine/src/read.rs	fold_groups	shell	Streams tuples to the fold under the is_full bound and checks counted mass with mass_left.
 rust/crates/typed-engine/src/read.rs	for_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	for_ranges	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	fronts	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -35887,6 +35898,7 @@ rust/crates/typed-engine/src/read.rs	index_entries	shell	thin collection travers
 rust/crates/typed-engine/src/read.rs	index_families	shell	indexes decoded member values by family and ordered key for reuse across intervals
 rust/crates/typed-engine/src/read.rs	indexed_members	shell	uses table access from the scope to fetch admitted registry versions, charges the resulting members and records their places
 rust/crates/typed-engine/src/read.rs	indexed_places	shell	Projects the entries of the place index to their places.
+rust/crates/typed-engine/src/read.rs	invalid_count	shell	Constructs the typed ordered-summary anomaly for invalid section mass.
 rust/crates/typed-engine/src/read.rs	is_dearer	shell	compares the costs of two counted windows
 rust/crates/typed-engine/src/read.rs	join_answer	shell	reads each side in turn; where the page stops is a proved rule
 rust/crates/typed-engine/src/read.rs	join_side	shell	runs one side read and records its work
@@ -35913,6 +35925,7 @@ rust/crates/typed-engine/src/read.rs	new	shell	thin collection traversal shell o
 rust/crates/typed-engine/src/read.rs	open_alternative	shell	opens a window under the speculative allowance, which decides
 rust/crates/typed-engine/src/read.rs	open_candidate	shell	delegates direct vs speculative opening to read_step::opens_candidate_directly
 rust/crates/typed-engine/src/read.rs	open_next	shell	read_w30_step::turn decides; opens the window
+rust/crates/typed-engine/src/read.rs	open_prefixes	shell	Projects the requested completeness and column width into the prefix walk.
 rust/crates/typed-engine/src/read.rs	opens_found_places	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	opens_whole_section	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	ordered	shell	thin variant projection or dispatch shell over typed enum variants
@@ -35925,6 +35938,8 @@ rust/crates/typed-engine/src/read.rs	page_rows	shell	copies the rows that page_b
 rust/crates/typed-engine/src/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	point_ids_for	shell	passes the placed row and closed-place facts to admits_point_key_query and the full row conjunction to point_ids
 rust/crates/typed-engine/src/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
+rust/crates/typed-engine/src/read.rs	prefix_batch	shell	Uses batch_has_room, aggregate_stops and aggregate_batch_splits to buffer whole prefixes and leave the first excluded key pending.
+rust/crates/typed-engine/src/read.rs	prefix_bytes	shell	Translates checked scratch addition failure into resource exhaustion.
 rust/crates/typed-engine/src/read.rs	primary_is_restricted	shell	reads the first place window only without a point set and forwards both observations to restricts_primary
 rust/crates/typed-engine/src/read.rs	project_nearest_left	shell	projects each row of the left page
 rust/crates/typed-engine/src/read.rs	push	shell	charges a complete key through page_takes and appends projected slices in valid-start order
@@ -35954,9 +35969,11 @@ rust/crates/typed-engine/src/read.rs	replay_ranked	shell	dispatches recorded rea
 rust/crates/typed-engine/src/read.rs	report_total_plan	shell	Reports the total index plan after table scope sanitization.
 rust/crates/typed-engine/src/read.rs	require_membership_table	shell	names the refusal of read_step::check_membership_table
 rust/crates/typed-engine/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed-engine/src/read.rs	reserve_prefix	shell	Charges the scratch difference returned by select_step::shortfall.
 rust/crates/typed-engine/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-engine/src/read.rs	resume	shell	builds the cursor that a proved resume mode names
 rust/crates/typed-engine/src/read.rs	resume_unit_ranges	shell	advances every posting range past the cursor with key_walk::after and retains the open ranges
+rust/crates/typed-engine/src/read.rs	retain_group	shell	Charges the tuple and group key, accumulating multiplicities and releasing duplicate storage.
 rust/crates/typed-engine/src/read.rs	ring_candidates	shell	Collects the versions that meet the probe ring and have no staged edit.
 rust/crates/typed-engine/src/read.rs	routers	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	row_answer	shell	thin forwarding shell delegating to its underlying helper or verified rule

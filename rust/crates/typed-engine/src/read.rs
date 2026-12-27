@@ -2456,164 +2456,264 @@ fn aggregate_page(
     cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], read: Option<&Reads<'_>>, mut work: Option<&mut QueryWork>,
     budget: &mut impl Admission,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let (mut groups, group_keys) = match &query.shape {
-        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
-            (Some(AggregateFold::new(group_by, measures)), group_by.as_slice()),
-        Shape::Count | Shape::CompleteCount => (None, &[][..]),
-        _ => return Err(rtdb_typed_model::query::other_shape()),
+    let mut groups = aggregate_fold(query)?;
+    let mut mass = AggregateMass {
+        count: 0, contributors: Default::default(), group_inputs: GroupInputs::new(),
+        window: ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0)),
     };
-    let mut count = 0u64;
-    let mut contributors = rtdb_index::section::ContributorDigest::default();
-    let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
-    let mut stop = None;
-    let mut group_inputs = GroupInputs::new();
-    let invalid_count = || Anomaly::from_code(rtdb_typed_model::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
-    if let Some(read) = read {
-        let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-        let mut rows_in = |read: &IndexRead<'_>, range: &KeyRange| {
-            let (rows, selected) = read.count(range, window);
-            contributors = contributors.combine(selected);
-            rows
-        };
-        if bound_step::counts_whole_ranges(groups.is_some(), plan.predicate_in_ranges) {
-            count = ranges.iter().try_fold(0u64, |total, range| {
-                u64::try_from(rows_in(read.at(range)?, range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
-            })?;
-            if let Some(work) = &mut work { work.examined(count, true); }
-        } else {
-            let residual = query.predicate.row_filter().filter(|_| !plan.predicate_in_ranges);
-            let selection = analytics::Selection::new(def, residual);
-            let names = def.columns.iter().map(|column| column.name.len()).max().unwrap_or(0);
-            let field_overhead = plan.fields().width().saturating_mul(256usize.saturating_add(names));
-            let mut scratch = 0;
-            let mut examined = 0;
-            for range in &ranges {
-                let read = read.at(range)?;
-                let mut remaining = range.clone();
-                let mut exhausted = false;
-                while !exhausted {
-                    let mut batch = Vec::new();
-                    let mut bytes = 0usize;
-                    while page_policy::batch_has_room(batch.len(), analytics::ROWS) {
-                        let Some(entry) = read.first_counted_key(&remaining) else {
-                            exhausted = true;
-                            break;
-                        };
-                        // Reserve the candidate's ceiling before decoding it.
-                        let reserved = bytes.checked_add(analytics::Candidate::ceiling(entry.len(), &remaining, field_overhead))
-                            .ok_or_else(|| Anomaly::from_code(
-                                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
-                                "Ordered aggregate scratch exceeds addressable memory",
-                            ))?;
-                        if let Some(more) = select_step::shortfall(scratch, reserved) {
-                            budget.charge(more as u64)?;
-                            scratch = reserved;
-                        }
-                        let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
-                            rtdb_typed_model::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
-                        ))?;
-                        if page_policy::aggregate_stops(complete, examined, SECTION_PAGE_WORK) {
-                            stop = Some(stopped(&remaining.0, prefix.key));
-                            break;
-                        }
-                        let (selected, rest) = group_part(&remaining, prefix.key);
-                        let candidate = analytics::Candidate { prefix, range: selected };
-                        let next = bytes.checked_add(candidate.scratch())
-                            .ok_or_else(|| Anomaly::from_code(
-                                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
-                                "Ordered aggregate scratch exceeds addressable memory",
-                            ))?;
-                        // A single large prefix stays scalar. Leave the first
-                        // unbuffered key untouched for the next iteration.
-                        if read_step::aggregate_batch_splits(next, analytics::BYTES, batch.is_empty()) { break; }
-                        if let Some(more) = select_step::shortfall(scratch, next) {
-                            budget.charge(more as u64)?;
-                            scratch = next;
-                        }
-                        bytes = next;
-                        batch.push(candidate);
-                        examined += 1;
-                        let Some(rest) = rest else {
-                            exhausted = true;
-                            break;
-                        };
-                        remaining.0 = rest;
-                    }
-                    if batch.is_empty() { break; }
-                    let mask = selection.mask(def, &batch, budget)?;
-                    for i in mask.set_indices() {
-                        let analytics::Candidate { prefix, range: selected } = batch.get(i).ok_or_else(invalid_count)?;
-                        let rows = rows_in(read, selected);
-                        let added = u64::try_from(rows).map_err(|_| invalid_count())?;
-                        count = count.checked_add(added).ok_or_else(invalid_count)?;
-                        if let Some(work) = &mut work { work.examined(added, true); }
-                        if page_policy::takes_group(added, groups.is_some()) {
-                            let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
-                            type InputKey = (rtdb_typed_model::query::tuple_expr::GroupKey, rtdb_typed_model::summary_witness::Tuple);
-                            let entry = rtdb_typed_model::workspace::entry_bytes::<InputKey, i64>() as u64;
-                            // The tuple keeps its fields and the bytes that they show: a count of 8 bytes, and then no more than is held.
-                            let held = workspace::checked_fields_bytes(&prefix.fields)?;
-                            let shown = rtdb_typed_model::workspace::checked_add_bytes(held, size_of::<u64>() as u64)?;
-                            let bytes = rtdb_typed_model::workspace::checked_add_bytes(entry, rtdb_typed_model::workspace::checked_add_bytes(held, shown)?)?;
-                            let bytes = group_keys.iter().try_fold(bytes, |total, name| {
-                                // The key keeps the value and the bytes by which its group is found, which are not longer.
-                                let held = prefix.fields.get(name).unwrap_or(&TypedValue::Null).held_bytes() as u64;
-                                rtdb_typed_model::workspace::checked_add_bytes(rtdb_typed_model::workspace::checked_add_bytes(total, held)?, held)
-                            })?;
-                            budget.charge(bytes)?;
-                            let group = rtdb_typed_model::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
-                            let tuple = rtdb_typed_model::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
-                            let key = (group, tuple);
-                            if let Some(input) = group_inputs.get_mut(&key) {
-                                *input = input.checked_add(rows).ok_or_else(invalid_count)?;
-                                drop(key);
-                                budget.release(bytes);
-                            } else {
-                                group_inputs.insert(key, rows);
-                            }
-                        }
-                    }
-                    if stop.is_some() { break; }
-                }
-                if stop.is_some() { break; }
+    let stop = match read {
+        None => None,
+        Some(read) if bound_step::counts_whole_ranges(groups.is_some(), plan.predicate_in_ranges) => {
+            mass.add_whole_ranges(read, &ranges, work.as_deref_mut())?;
+            None
+        }
+        Some(read) => aggregate_prefixes(
+            def, query, plan, &ranges, read, groups.as_ref().map(|group| group.keys), &mut mass, work.as_deref_mut(), budget,
+        )?,
+    };
+    if let Some(groups) = &mut groups { fold_groups(groups, mass.count, &mass.group_inputs, budget)?; }
+    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
+    finish_aggregate(query, plan, key, ranges, cut, context, stop, groups, mass)
+}
+
+fn aggregate_fold(query: &Query) -> Result<Option<AggregateFold<'_>>> {
+    match &query.shape {
+        Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
+            Ok(Some(AggregateFold::new(group_by, measures))),
+        Shape::Count | Shape::CompleteCount => Ok(None),
+        _ => Err(rtdb_typed_model::query::other_shape()),
+    }
+}
+
+fn invalid_count() -> Anomaly {
+    Anomaly::from_code(rtdb_typed_model::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count")
+}
+
+struct AggregateMass {
+    count: u64,
+    contributors: rtdb_index::section::ContributorDigest,
+    group_inputs: GroupInputs,
+    window: Option<(rtdb_index::section::ValidSlice, i64)>,
+}
+
+impl AggregateMass {
+    fn add_whole_ranges(&mut self, read: &Reads<'_>, ranges: &[KeyRange], work: Option<&mut QueryWork>) -> Result<()> {
+        for range in ranges { self.add_range(read.at(range)?, range)?; }
+        if let Some(work) = work { work.examined(self.count, true); }
+        Ok(())
+    }
+
+    fn add_range(&mut self, read: &IndexRead<'_>, range: &KeyRange) -> Result<u64> {
+        let (rows, selected) = read.count(range, self.window);
+        self.contributors = self.contributors.combine(selected);
+        let (count, added) = bound_step::add_mass(self.count, rows).ok_or_else(invalid_count)?;
+        self.count = count;
+        Ok(added)
+    }
+
+    fn add_batch(
+        &mut self, def: &TableDef, selection: &analytics::Selection<'_>, batch: &[analytics::Candidate<'_>],
+        read: &IndexRead<'_>, group_keys: Option<&[String]>, mut work: Option<&mut QueryWork>, budget: &mut impl Admission,
+    ) -> Result<()> {
+        let mask = selection.mask(def, batch, budget)?;
+        for i in mask.set_indices() {
+            let analytics::Candidate { prefix, range } = batch.get(i).ok_or_else(invalid_count)?;
+            let added = self.add_range(read, range)?;
+            if let Some(work) = &mut work { work.examined(added, true); }
+            if page_policy::takes_group(added, group_keys.is_some()) && let Some(keys) = group_keys {
+                let rows = i64::try_from(added).map_err(|_| invalid_count())?;
+                retain_group(&mut self.group_inputs, keys, prefix, rows, budget)?;
             }
         }
+        Ok(())
     }
-    // Publish the fold of the very same ordered tuples the matcher reopens.
-    // The independently counted section mass must be exhausted exactly.
-    if let Some(groups) = &mut groups {
-        let mut remaining = count;
+}
+
+fn retain_group(
+    group_inputs: &mut GroupInputs, group_keys: &[String], prefix: &rtdb_typed_model::seek::AggregatePrefix<'_>,
+    rows: i64, budget: &mut impl Admission,
+) -> Result<()> {
+    type InputKey = (rtdb_typed_model::query::tuple_expr::GroupKey, rtdb_typed_model::summary_witness::Tuple);
+    let entry = rtdb_typed_model::workspace::entry_bytes::<InputKey, i64>() as u64;
+    // The tuple keeps its fields and the bytes that they show: a count of 8 bytes, and then no more than is held.
+    let held = workspace::checked_fields_bytes(&prefix.fields)?;
+    let shown = rtdb_typed_model::workspace::checked_add_bytes(held, size_of::<u64>() as u64)?;
+    let bytes = rtdb_typed_model::workspace::checked_add_bytes(entry, rtdb_typed_model::workspace::checked_add_bytes(held, shown)?)?;
+    let bytes = group_keys.iter().try_fold(bytes, |total, name| {
+        // The key keeps the value and the bytes by which its group is found, which are not longer.
+        let held = prefix.fields.get(name).unwrap_or(&TypedValue::Null).held_bytes() as u64;
+        rtdb_typed_model::workspace::checked_add_bytes(rtdb_typed_model::workspace::checked_add_bytes(total, held)?, held)
+    })?;
+    budget.charge(bytes)?;
+    let group = rtdb_typed_model::summary_witness::input_group(group_keys, &prefix.fields).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
+    let tuple = rtdb_typed_model::summary_witness::tuple(prefix.fields.clone()).ok_or_else(rtdb_typed_model::workspace::exhausted)?;
+    let key = (group, tuple);
+    if let Some(input) = group_inputs.get_mut(&key) {
+        *input = input.checked_add(rows).ok_or_else(invalid_count)?;
+        drop(key);
+        budget.release(bytes);
+    } else {
+        group_inputs.insert(key, rows);
+    }
+    Ok(())
+}
+
+struct PrefixWalk {
+    complete: bool,
+    examined: usize,
+    scratch: usize,
+    field_overhead: usize,
+    stop: Option<Stop>,
+}
+
+fn prefix_bytes(bytes: usize, extra: usize) -> Result<usize> {
+    bytes.checked_add(extra).ok_or_else(|| Anomaly::from_code(
+        rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
+        "Ordered aggregate scratch exceeds addressable memory",
+    ))
+}
+
+impl PrefixWalk {
+    fn open_prefixes(def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>) -> Self {
+        let names = def.columns.iter().map(|column| column.name.len()).max().unwrap_or(0);
+        Self {
+            complete: matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. }),
+            examined: 0, scratch: 0, stop: None,
+            field_overhead: plan.fields().width().saturating_mul(256usize.saturating_add(names)),
+        }
+    }
+
+    fn reserve_prefix(&mut self, next: usize, budget: &mut impl Admission) -> Result<()> {
+        if let Some(more) = select_step::shortfall(self.scratch, next) {
+            budget.charge(more as u64)?;
+            self.scratch = next;
+        }
+        Ok(())
+    }
+
+    fn decode_prefix<'a>(
+        &mut self, plan: &index::AggregateIndex<'_>, entry: &'a [u8], remaining: &KeyRange, bytes: usize,
+        budget: &mut impl Admission,
+    ) -> Result<rtdb_typed_model::seek::AggregatePrefix<'a>> {
+        // Reserve the candidate's ceiling before decoding it.
+        let ceiling = analytics::Candidate::ceiling(entry.len(), remaining, self.field_overhead);
+        self.reserve_prefix(prefix_bytes(bytes, ceiling)?, budget)?;
+        plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
+            rtdb_typed_model::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
+        ))
+    }
+
+    fn prefix_batch<'a>(
+        &mut self, plan: &index::AggregateIndex<'_>, read: &IndexRead<'a>,
+        pending: &mut Option<KeyRange>, budget: &mut impl Admission,
+    ) -> Result<Vec<analytics::Candidate<'a>>> {
         let mut batch = Vec::new();
-        for ((_, fields), rows) in &group_inputs {
-            let live = LiveRows::new(*rows).ok_or_else(invalid_count)?;
-            remaining = bound_step::mass_left(remaining, live.get() as u64).ok_or_else(invalid_count)?;
-            batch.push((fields.held(), live));
-            if bound_step::is_full(batch.len(), analytics::ROWS) {
-                groups.push_section(&batch, budget)?;
-                batch.clear();
+        let mut bytes = 0usize;
+        while page_policy::batch_has_room(batch.len(), analytics::ROWS) {
+            let Some(remaining) = pending.as_mut() else { break };
+            let Some(entry) = read.first_counted_key(remaining) else {
+                *pending = None;
+                break;
+            };
+            let prefix = self.decode_prefix(plan, entry, remaining, bytes, budget)?;
+            if page_policy::aggregate_stops(self.complete, self.examined, SECTION_PAGE_WORK) {
+                self.stop = Some(stopped(&remaining.0, prefix.key));
+                break;
+            }
+            let (selected, rest) = group_part(remaining, prefix.key);
+            let candidate = analytics::Candidate { prefix, range: selected };
+            let next = prefix_bytes(bytes, candidate.scratch())?;
+            // Leave an unbuffered key in place. A single oversized prefix stays scalar.
+            if read_step::aggregate_batch_splits(next, analytics::BYTES, batch.is_empty()) { break; }
+            self.reserve_prefix(next, budget)?;
+            bytes = next;
+            batch.push(candidate);
+            self.examined += 1;
+            match rest {
+                Some(start) => remaining.0 = start,
+                None => *pending = None,
             }
         }
-        if remaining != 0 { return Err(invalid_count()); }
-        groups.push_section(&batch, budget)?;
+        Ok(batch)
     }
-    if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
+}
+
+fn aggregate_prefixes(
+    def: &TableDef, query: &Query, plan: &index::AggregateIndex<'_>, ranges: &[KeyRange], reads: &Reads<'_>,
+    group_keys: Option<&[String]>, mass: &mut AggregateMass, mut work: Option<&mut QueryWork>, budget: &mut impl Admission,
+) -> Result<Option<Stop>> {
+    let residual = query.predicate.row_filter().filter(|_| !plan.predicate_in_ranges);
+    let selection = analytics::Selection::new(def, residual);
+    let mut walk = PrefixWalk::open_prefixes(def, query, plan);
+    for range in ranges {
+        let read = reads.at(range)?;
+        let mut pending = Some(range.clone());
+        while pending.is_some() {
+            let batch = walk.prefix_batch(plan, read, &mut pending, budget)?;
+            if !batch.is_empty() {
+                mass.add_batch(def, &selection, &batch, read, group_keys, work.as_deref_mut(), budget)?;
+            }
+            if walk.stop.is_some() { return Ok(walk.stop); }
+        }
+    }
+    Ok(None)
+}
+
+// Publish the fold of the very same ordered tuples the matcher reopens.
+// The independently counted section mass must be exhausted exactly.
+fn fold_groups(
+    groups: &mut AggregateFold<'_>, count: u64, group_inputs: &GroupInputs, budget: &mut impl Admission,
+) -> Result<()> {
+    let mut remaining = count;
+    let mut batch = Vec::new();
+    for ((_, fields), rows) in group_inputs {
+        let live = LiveRows::new(*rows).ok_or_else(invalid_count)?;
+        remaining = bound_step::mass_left(remaining, live.get() as u64).ok_or_else(invalid_count)?;
+        batch.push((fields.held(), live));
+        if bound_step::is_full(batch.len(), analytics::ROWS) {
+            groups.push_section(&batch, budget)?;
+            batch.clear();
+        }
+    }
+    if remaining != 0 { return Err(invalid_count()); }
+    groups.push_section(&batch, budget)?;
+    Ok(())
+}
+
+fn aggregate_resume(
+    key: &SectionKey, ranges: Vec<KeyRange>, cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], stop: Option<Stop>,
+) -> (Vec<KeyRange>, Option<SectionCursor>) {
     let (left, resume) = match stop {
         None => (None, None),
         Some(Stop { next, left }) => {
             let position = SectionPosition::Aggregate { next };
-            (Some(left), Some(SectionCursor { cut: cut.basis, context: context(&key), position }))
+            (Some(left), Some(SectionCursor { cut: cut.basis, context: context(key), position }))
         }
     };
     let ranges = end_page(GroupsRead { ranges }, left.as_deref());
+    (ranges, resume)
+}
+
+fn aggregate_fragment(groups: Option<AggregateFold<'_>>, count: u64) -> AggregateFragment {
+    match groups {
+        Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
+        None => AggregateFragment::Count(count),
+    }
+}
+
+fn finish_aggregate(
+    query: &Query, plan: &index::AggregateIndex<'_>, key: SectionKey, ranges: Vec<KeyRange>,
+    cut: Cut, context: impl FnOnce(&SectionKey) -> [u8; 32], stop: Option<Stop>, groups: Option<AggregateFold<'_>>,
+    mass: AggregateMass,
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    let AggregateMass { count, contributors, group_inputs, .. } = mass;
+    let (ranges, resume) = aggregate_resume(&key, ranges, cut, context, stop);
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
     let mut count_contributor_digest = None;
     let mut aggregate_contributor_digest = None;
     let (answer, dependency) = if bound_step::is_fragment(query.section_after.is_some(), resume.is_some()) {
-        let fragment = match groups {
-            Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
-            None => AggregateFragment::Count(count),
-        };
+        let fragment = aggregate_fragment(groups, count);
         (Answer::SectionAggregate { fragment, resume }, DerivedFootprint::ranges(key, ranges))
     } else {
         let (answer, summary) = match (&query.shape, groups) {

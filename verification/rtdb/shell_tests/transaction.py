@@ -4790,9 +4790,9 @@ class TransactionShellTests(ShellCase):
     def test_answer_guard_replays_signed_aggregate_page_boundaries(self):
         for law, original, replacement in (
             ("aggregate capture and replay evaluate the same bounded signed prefix page",
-             "read.first_counted_key(&remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
+             "read.first_counted_key(remaining)", "read.entries(&remaining, ScanDirection::Forward).next().map(|entry| entry.key.as_slice())"),
             ("aggregate capture and replay evaluate the same bounded signed prefix page",
-             "let (selected, rest) = group_part(&remaining, prefix.key);", "let (selected, rest) = (remaining.clone(), None::<Vec<u8>>);"),
+             "let (selected, rest) = group_part(remaining, prefix.key);", "let (selected, rest) = (remaining.clone(), None::<Vec<u8>>);"),
             ("a region page that spent its work notes the cell of the entry that it left",
              "Met::Left(cut) => return Ok(Some((cut, order.0))),", "Met::Left(_) => return Ok(None),"),
             ("only an observation flagged by its matcher requests a signed comparison",
