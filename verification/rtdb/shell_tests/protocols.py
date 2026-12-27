@@ -1642,7 +1642,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_roll_and_park_require_their_own_authenticated_continuity_evidence(self):
         held = "final_seal.is_none_or(|seal| seal.reseals(held))"
-        checkpoint = "&& !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
+        checkpoint = "matches!(&cp.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
             ("a recovered fence uses the consistent segment and its own append limit", "crate::same_policy(verifier, segment.members())?;", ("",)),
             ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.now().replication())",
@@ -1657,13 +1657,13 @@ class ProtocolsShellTests(ShellCase):
              ("true, self.feed_key == prior.feed_key", "self.log_ref.same_log(&prior.log_ref), true")),
             ("a roll must use the named predecessor and its roster", "same_members: members == &prior.members,",
              ("same_members: true,",)),
-            ("a roll must use the named predecessor and its roster", "names_prior: *id == prior_id && *base == prior.base,",
-             ("names_prior: *id == prior_id,",)),
-            ("a roll must start immediately after the certified end", "carried_end(carried, self.base.0)?",
+            ("a roll must use the named predecessor and its roster", "names_prior: prior_step::names_prior(id.0, prior_id.0, base.0, prior.base.0),",
+             ("names_prior: prior_step::names_prior(id.0, prior_id.0, base.0, base.0),",)),
+            ("a roll must start immediately after the certified end", "carried_end(carried, successor.base.0)?",
              ("carried_end(carried, end_of(&carried) + 1)?",)),
             ("continuity succeeds only after matching the held evidence", held, ("true",)),
-            ("checkpoint continuation names the held predecessor header", "checkpoint.genesis() == &prior_header && ", ("",)),
-            ("a parked continuation requires verified sealed evidence and its masking mark", checkpoint, ("&& false",)),
+            ("checkpoint continuation names the held predecessor header", "checkpoint.genesis() == &prior_header, ", ("true, ",)),
+            ("a parked continuation requires verified sealed evidence and its masking mark", checkpoint, ("true",)),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, replacements)
 

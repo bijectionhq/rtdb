@@ -25040,8 +25040,11 @@ rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell de
 rust/crates/log/src/seat.rs	with_lease_clock	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	with_segment_registration	shell	turn::registered decides; thin structural adapter
 rust/crates/log/src/seat.rs	withdraw	shell	thin async I/O shell delegating to head, segment, or keeper ports
-rust/crates/log/src/segment_continuity.rs	from	shell	maps BadSignature and BadSpan one for one to continuity refusals
+rust/crates/log/src/segment_continuity.rs	authenticate_roll	shell	Checks the replication and writer binding through Logkeeper and gives the checkpoint evidence to prior_step::fenced.
+rust/crates/log/src/segment_continuity.rs	continuation_of	shell	Checks same_stream, obtains the carried end, authenticates the roll and passes a verified held seal to held_agrees.
+rust/crates/log/src/segment_continuity.rs	from	shell	Maps each seal or genesis verification failure to its corresponding continuity refusal.
 rust/crates/log/src/segment_continuity.rs	matches_cold_install	shell	projects the installed and planned bounds and predecessor equality into cold_install::same_plan
+rust/crates/log/src/segment_continuity.rs	predecessor_end	shell	Projects segment or checkpoint evidence through names_prior and checkpoint_of before carried_end checks roster and gap.
 rust/crates/log/src/segment_log.rs	acknowledged	shell	authority::seated decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	adjacent	shell	prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	adjacent_packets	shell	authority::route, cover::remaining, authority::goes_on decides; thin structural adapter

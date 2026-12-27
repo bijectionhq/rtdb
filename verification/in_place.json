@@ -71175,6 +71175,7 @@
         "rtdb_log::segment_continuity::carried::same_stream": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::cold_install::same_plan": "rust/crates/log/src/segment_continuity/cold_install.rs",
         "rtdb_log::segment_continuity::prior_step::checkpoint_of": "rust/crates/log/src/segment_continuity/prior_step.rs",
+        "rtdb_log::segment_continuity::prior_step::fenced": "rust/crates/log/src/segment_continuity/prior_step.rs",
         "rtdb_log::segment_continuity::prior_step::names_prior": "rust/crates/log/src/segment_continuity/prior_step.rs",
         "rtdb_log::segment_log::authority::ObservedAuthority::judged": "rust/crates/log/src/segment_log/authority.rs",
         "rtdb_log::segment_log::authority::ObservedAuthority::with": "rust/crates/log/src/segment_log/authority.rs",

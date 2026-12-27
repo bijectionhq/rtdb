@@ -55,55 +55,78 @@ impl SegmentContinuation for SegmentGenesis {
         if !carried::same_stream(self.log_ref.same_log(&prior.log_ref), self.feed_key == prior.feed_key) {
             return Err(OtherPredecessor);
         }
-        let prior_header = prior.header();
-        let prior_id = prior_header.id();
-        // The carried end and the gap are decided by the verified `carried_end`.
-        let (carried, final_seal) = match &self.predecessor {
-            Predecessor::Segment { id, base, end, members, chain, seal, .. } => (
-                Carried::Segment {
-                    names_prior: prior_step::names_prior(id.0, prior_id.0, base.0, prior.base.0),
-                    same_members: members == &prior.members,
-                    end: end.0,
-                    chain: *chain,
-                },
-                seal.as_ref(),
-            ),
-            Predecessor::Checkpoint(checkpoint) if prior_step::checkpoint_of(
-                checkpoint.genesis() == &prior_header, checkpoint.log_ref.same_log(&prior.log_ref),
-            ) => {
-                (Carried::Checkpoint { through: checkpoint.through.0, chain: checkpoint.chain }, None)
-            }
-            _ => (Carried::Other, None),
-        };
-        let (last, chain) = carried_end(carried, self.base.0)?;
-        let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
+        let (end, final_seal) = predecessor_end(self, prior)?;
         let verifier = verifier.ok_or(Unfenced)?;
-        let replication = verifier.now().replication();
-        if replication.refuse_other(&self.members).is_err() { return Err(OtherReplication); }
-        if !prior.well_formed_with_replication(replication) || !prior.verify_kept_writer_binding(verifier) {
-            return Err(MalformedGenesis);
-        }
-        // Only Logkeeper authenticates the carried predecessor. A writer commit
-        // alone can certify a cut, but cannot end the prior segment.
-        self.verify_kept(verifier).map_err(|why| match why {
-            KeptGenesisError::Malformed => MalformedGenesis,
-            KeptGenesisError::BadSpan => BadSpan,
-            KeptGenesisError::BadSignature => BadSignature,
-            KeptGenesisError::WrongEnd => WrongEnd,
-            KeptGenesisError::Unfenced => Unfenced,
-            KeptGenesisError::BadCheckpoint => BadCheckpoint,
-        })?;
-        if let Predecessor::Checkpoint(checkpoint) = &self.predecessor
-            && !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })
-        {
-            return Err(Unfenced);
-        }
+        authenticate_roll(self, prior, verifier)?;
         if let Some(held) = held {
             let held_end = VerifiedSeal::verify(prior, held)?.end();
             let reseals = final_seal.is_none_or(|seal| seal.reseals(held));
             held_agrees(held_end.last.0, end.last.0, held_end == end, reseals)?;
         }
         Ok(end)
+    }
+}
+
+fn predecessor_end<'a>(
+    successor: &'a SegmentGenesis, prior: &SegmentGenesis,
+) -> Result<(BatchEnd, Option<&'a BatchSeal>), ContinuityRefusal> {
+    let prior_header = prior.header();
+    let prior_id = prior_header.id();
+    // The carried end and the gap are decided by the verified `carried_end`.
+    let (carried, final_seal) = match &successor.predecessor {
+        Predecessor::Segment { id, base, end, members, chain, seal, .. } => (
+            Carried::Segment {
+                names_prior: prior_step::names_prior(id.0, prior_id.0, base.0, prior.base.0),
+                same_members: members == &prior.members,
+                end: end.0,
+                chain: *chain,
+            },
+            seal.as_ref(),
+        ),
+        Predecessor::Checkpoint(checkpoint) if prior_step::checkpoint_of(
+            checkpoint.genesis() == &prior_header, checkpoint.log_ref.same_log(&prior.log_ref),
+        ) => {
+            (Carried::Checkpoint { through: checkpoint.through.0, chain: checkpoint.chain }, None)
+        }
+        _ => (Carried::Other, None),
+    };
+    let (last, chain) = carried_end(carried, successor.base.0)?;
+    let end = BatchEnd { segment: prior_id, last: Lsn(last), chain };
+    Ok((end, final_seal))
+}
+
+fn authenticate_roll(
+    successor: &SegmentGenesis, prior: &SegmentGenesis, verifier: &dyn EvidenceVerifier,
+) -> Result<(), ContinuityRefusal> {
+    use ContinuityRefusal::*;
+
+    let replication = verifier.now().replication();
+    if replication.refuse_other(&successor.members).is_err() { return Err(OtherReplication); }
+    if !prior.well_formed_with_replication(replication) || !prior.verify_kept_writer_binding(verifier) {
+        return Err(MalformedGenesis);
+    }
+    // Only Logkeeper authenticates the carried predecessor. A writer commit
+    // alone can certify a cut, but cannot end the prior segment.
+    successor.verify_kept(verifier)?;
+    let checkpoint = match &successor.predecessor {
+        Predecessor::Checkpoint(cp) => Some(matches!(&cp.evidence, CheckpointEvidence::Sealed { .. })),
+        Predecessor::Segment { .. } | Predecessor::Empty { .. } => None,
+    };
+    if !prior_step::fenced(checkpoint) { return Err(Unfenced); }
+    Ok(())
+}
+
+impl From<KeptGenesisError> for ContinuityRefusal {
+    fn from(why: KeptGenesisError) -> Self {
+        use ContinuityRefusal::*;
+        match why {
+            KeptGenesisError::Malformed => MalformedGenesis,
+            KeptGenesisError::BadSpan => BadSpan,
+            KeptGenesisError::BadSignature => BadSignature,
+            KeptGenesisError::WrongEnd => WrongEnd,
+            KeptGenesisError::Unfenced => Unfenced,
+            KeptGenesisError::BadCheckpoint => BadCheckpoint,
+        }
     }
 }
 
