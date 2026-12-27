@@ -43283,7 +43283,6 @@ rust/crates/writer/src/pipeline/erasure.rs	floor_history_flags	shell	thin writer
 rust/crates/writer/src/pipeline/erasure.rs	folded_erase	shell	Pairs the owed notice position with the ledger’s hold_erase_at observation for that position.
 rust/crates/writer/src/pipeline/erasure.rs	follow_successors	shell	erasure_step::followed_pipeline_valid decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
-rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_keeping	shell	erasure_step::fast_closure_ready decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	hold_family_closure_slow	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	into_settled	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	is_collection_pending	shell	erasure_step::floor_collection_pending decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -43365,26 +43364,6 @@ rust/crates/writer/src/pipeline/erasure/adoption.rs	issuer_basis	shell	takes the
 rust/crates/writer/src/pipeline/erasure/adoption.rs	keep_probes	shell	copies the probes of an earlier attempt
 rust/crates/writer/src/pipeline/erasure/adoption.rs	shared_cut	shell	adoption_step::project_cut and adoption_w35_step::later_cut decide; reads the path of the issuer
 rust/crates/writer/src/pipeline/erasure/adoption.rs	source_path	shell	read lineage links and accumulate cuts approved by the parent step
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	all_bytes	shell	folds copy_bytes with the proved sum_bytes
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	copy_bytes	shell	held_copies_step::unit_bytes, sum_bytes and copy_bytes count; reads the lengths of the image and the units
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	held_copies_plan	shell	erasure_step::copies_need_parts decides over the counts of held_copies_step::sum_bytes and with_subjects
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	of	shell	erasure_step::may_prepare_copies decides; gathers the held erases and the units that the batch closes
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	of_version	shell	makes one copy for each hold that covers the version; Copies::takes_back says whether the batch keeps none. Text held by shells/held-copy-subject-erase.json
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	preparation_mark	shell	digests the request, the writer epoch and the head into the unit of the preparation
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	remove_open_copies	shell	erasure_step::resolution_part_matches refuses a record that the head does not show; removes one part after another
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	remove_unfinished_copies	shell	asks the head whether copies stand open, removes them and tells of a failure
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	takes_back	shell	held_copies_step::takes_back decides for each unit of the copy
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	write_held_copies	shell	erasure_step::write_copy_part and held_copies_step::is_last decide what each record carries
-rust/crates/writer/src/pipeline/erasure/held_copies.rs	write_one_part	shell	applies one record; a unit that another erase closed ends the copies, and any other refusal is handed on
-rust/crates/writer/src/pipeline/erasure/hold.rs	arm_family_hold	shell	Reads the slot version and stores the issuer wake timer before returning its timed fence.
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_blocked	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_children	shell	Checks manifest membership against indexed children and asks hold_step::capture_children to admit the set.
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_family	shell	Walks the admitted children from the issuer, capturing every member’s undone cuts and masked head before sealing.
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_hold_head	shell	reads the undone intervals in the order that hold_step decides
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_issuer_head	shell	Applies the issuer masks, loading their omitted rows from the ledger if needed.
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_sibling_head	shell	Reads the settled sibling under the requested lineage and attaches its whole masks.
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_undone_cut	shell	reads the undone intervals in the order that hold_step decides
-rust/crates/writer/src/pipeline/erasure/hold.rs	capture_undone_cuts	shell	reads the undone intervals in the order that hold_step decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	closes	shell	reads the masking ledger and hands its answer on
 rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	builds the value from its own arguments
@@ -43396,14 +43375,8 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	family_member_address	shell	read
 rust/crates/writer/src/pipeline/erasure/hold.rs	head_state	shell	names the state of a head for hold_w41_step, which decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_arm_wait	shell	adds the transaction bound to two leases
 rust/crates/writer/src/pipeline/erasure/hold.rs	hold_takeover_wait	shell	adds the transaction bound to two leases
-rust/crates/writer/src/pipeline/erasure/hold.rs	hold_targets	shell	Projects hold ids and hashed unit names from the erase operations in a guarded request.
 rust/crates/writer/src/pipeline/erasure/hold.rs	mark	shell	reads the masking ledger and hands its answer on
-rust/crates/writer/src/pipeline/erasure/hold.rs	open_family_hold	shell	Arms the close timer before opening the observed slot and consults probe_issuer before trying to settle a busy issuer.
 rust/crates/writer/src/pipeline/erasure/hold.rs	parked_root	shell	Loads the image for the parked cut and maps missing evidence to the fence refusal.
-rust/crates/writer/src/pipeline/erasure/hold.rs	prepare_family_hold	shell	orders the store calls of one hold; the fence and the lease decide
-rust/crates/writer/src/pipeline/erasure/hold.rs	prepare_hold	shell	Releases a stale restore party, opens the fence and records captured versions on a fresh request, closing on failure.
-rust/crates/writer/src/pipeline/erasure/hold.rs	read_family_member	shell	reads a settled member at its fenced cut; the fence decides what is settled
-rust/crates/writer/src/pipeline/erasure/hold.rs	read_restore_base	shell	reads a settled member at its fenced cut; the fence decides what is settled
 rust/crates/writer/src/pipeline/erasure/hold.rs	read_settled_member	shell	reads a settled member at its fenced cut; the fence decides what is settled
 rust/crates/writer/src/pipeline/erasure/hold.rs	release	shell	orders the store calls of one hold; the fence and the lease decide
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_ended_issuer	shell	orders the store calls of one hold; the fence and the lease decide
@@ -43416,11 +43389,8 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	settle_subtree	shell	reads a set
 rust/crates/writer/src/pipeline/erasure/hold.rs	take_restore_hold_party	shell	Acquires the restore party with the lease timeout and fence_poll backoff, releasing on timeout.
 rust/crates/writer/src/pipeline/erasure/hold.rs	takeover_blocked	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	try_restore_party	shell	Attempts one party acquisition, wakes a busy issuer and releases on the error selected by restore_failure.
-rust/crates/writer/src/pipeline/erasure/hold.rs	turn_page	shell	reads the undone intervals in the order that hold_step decides
 rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	wake_hold_issuer	shell	Attempts to settle an ended issuer before asking the due reporter to wake it and logs failures.
-rust/crates/writer/src/pipeline/erasure/hold.rs	whole_masks_of	shell	reads the masking ledger and hands its answer on
-rust/crates/writer/src/pipeline/erasure/hold.rs	with_capture_masks	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/expiry.rs	expiry_indexes	shell	holds_rows decides; walks the tables of the head
 rust/crates/writer/src/pipeline/expiry.rs	has_expiry_indexes	shell	asks whether the cut names an expiry index
 rust/crates/writer/src/pipeline/expiry.rs	holds_rows	shell	holds_rows of expiry_w35_step decides; asks memory and the catalog
@@ -44455,8 +44425,6 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	admit_resolution	shell	thin 
 rust/crates/writer/src/pipeline/writer/decisions.rs	answer_decided	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	append_ceiling	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	append_clock	shell	Offers the provisional grant to window_check, provisional_fits and holds_to_horizon before assembling clock evidence.
-rust/crates/writer/src/pipeline/writer/decisions.rs	apply_held_copies	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	apply_held_copies_loop	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_own_order	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	apply_resolution_loop	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -44483,7 +44451,6 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_census_moment	shell	Ex
 rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_fence_head	shell	Borrows the speculative head or reads durable transaction metadata when unseated.
 rust/crates/writer/src/pipeline/writer/decisions.rs	fresh_kernel	shell	Assembles the kernel request through erasure ancestry, issued fence authorization, local fence gate and drain checks.
 rust/crates/writer/src/pipeline/writer/decisions.rs	grant_fits	shell	Presents provisional assignments to provisional_fits and holds_to_horizon before requesting key admission.
-rust/crates/writer/src/pipeline/writer/decisions.rs	handle_held_copies_refusal	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	handle_resolution_refusal	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	inherited	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	invalidate	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
@@ -44496,9 +44463,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	pinned	shell	thin resolve-st
 rust/crates/writer/src/pipeline/writer/decisions.rs	plan_serial_transaction	shell	Verifies claims, retries after lags_an_erase via successor and ledger refresh and sends the result to answer_decided.
 rust/crates/writer/src/pipeline/writer/decisions.rs	prepare_reads	shell	Runs rebase_locally and read_action, returns deferred evidence intact or joins the read task for replay, prefetch and deadlines.
 rust/crates/writer/src/pipeline/writer/decisions.rs	prepare_serial_erase	shell	Checks predecessor delivery and ledger room through erasure before advancing generation and routes either refusal to recovery.
-rust/crates/writer/src/pipeline/writer/decisions.rs	recover_failed_hold	shell	recovers the writer, publishes the hold of an erase that landed and finishes what it owes
 rust/crates/writer/src/pipeline/writer/decisions.rs	recover_or_answer	shell	decisions_w31_step::after_failure decides
-rust/crates/writer/src/pipeline/writer/decisions.rs	rehearse	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_available_for_admission	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_covered	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	require_fresh_transaction_order	shell	checks the scope and the firing admission of an order and forwards its authority to require_ordered_authority
@@ -44515,17 +44480,14 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	resolve_missed_transaction	s
 rust/crates/writer/src/pipeline/writer/decisions.rs	resolve_prefetched	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	resolve_reads	shell	Feeds prepared reads to decide_kernel, carries requested keys into the next round and checks local order before finishing staged admission.
 rust/crates/writer/src/pipeline/writer/decisions.rs	resolve_serial_transaction	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	retained_occupancy	shell	Visits the probed index ranges and gathers the positive has_retained answers.
 rust/crates/writer/src/pipeline/writer/decisions.rs	retry_or_order	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	retry_transaction	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	settle_serial_answer	shell	Fences an answered pin, returns descendant binding misses unrecorded and joins attempt and replay completion otherwise.
-rust/crates/writer/src/pipeline/writer/decisions.rs	shrink_held_copies_work	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	stage_witnessed	shell	Obtains the census moment, rechecks opening and turn, and resolves at the witnessed grant frame before staging.
 rust/crates/writer/src/pipeline/writer/decisions.rs	try_resolve_preresolved	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	validated_answer	shell	maps the resolved decision of a validation to its answer or its typed refusal
 rust/crates/writer/src/pipeline/writer/decisions.rs	validation_frame	shell	puts the bounds of the witness, if there is one, on the frame of a validation
 rust/crates/writer/src/pipeline/writer/decisions.rs	waits_for_reserve	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
-rust/crates/writer/src/pipeline/writer/decisions.rs	write_held_copies	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	closes_append_bound	shell	Dispatches Open and UntilDecided directly. Only the common keeper lapse rule can open a dated hold.
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	default	shell	Constructs the initial Open hold without a refusal or a lapse.
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	observe	shell	Converts an erase-stamp refusal to the armed deadline or an unbounded wait, then applies decision and next to the observed member.

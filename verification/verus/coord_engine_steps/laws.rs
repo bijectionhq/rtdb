@@ -2,31 +2,12 @@
 //! `registry`, `membership`, `erasure`, and `row-deadlines`.
 
 use crate::deadline_step::*;
-use crate::erasure_step::*;
 use crate::membership_step::*;
 use crate::publish_record_step::*;
 use crate::registry_step::*;
 use vstd::prelude::*;
 
 verus! {
-
-/// Validation or a guard that reads held copies keeps the copies in the deciding record even for an oversized batch.
-/// A prepared batch stops at the last version only once the queue is empty.
-pub fn held_copies_respect_the_decision(
-    validation: bool, reads: bool, bytes: u64, limit: u64, waiting: bool,
-) {
-    if may_prepare_copies(validation, reads) && copies_need_parts(bytes, limit) {
-        assert(!validation && !reads && bytes > limit);
-        let full = write_copy_part(waiting, false, bytes, limit);
-        assert(full == waiting);
-    }
-    let final_part = write_copy_part(waiting, true, bytes, limit);
-    assert(final_part == waiting);
-    let at_limit = write_copy_part(waiting, false, limit, limit);
-    assert(at_limit == waiting);
-    let fits = copies_need_parts(limit, limit);
-    assert(!fits);
-}
 
 /// Backfill outcome superseding is irreflexive and asymmetric (a strict partial order).
 proof fn backfill_yields_is_strict_order(a: BackfillOutcomeKind, b: BackfillOutcomeKind)

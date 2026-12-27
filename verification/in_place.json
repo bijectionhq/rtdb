@@ -122781,7 +122781,6 @@
         "rtdb_writer::pipeline::erasure::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::cover_step::needs_a_person": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::ancestry_probe_needed": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-        "rtdb_writer::pipeline::erasure::erasure_step::copies_need_parts": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::family_erase_wrap_cause": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::fast_closure_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::finish_pause_select": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -122790,7 +122789,6 @@
         "rtdb_writer::pipeline::erasure::erasure_step::inherited_erase_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::ledger_growth_incident": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::lost_mark_is_silent": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-        "rtdb_writer::pipeline::erasure::erasure_step::may_prepare_copies": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::overdue_unsettled_action": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::publish_unmasked_due": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -122801,18 +122799,9 @@
         "rtdb_writer::pipeline::erasure::erasure_step::unmarked_already_covered": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::unmasked_erase_version": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-        "rtdb_writer::pipeline::erasure::erasure_step::write_copy_part": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
         "rtdb_writer::pipeline::erasure::finish_run::FinishRun::step": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::begin": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
         "rtdb_writer::pipeline::erasure::finish_run::the_log_is_judged_after_the_last_append": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::copy_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::is_last": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::next_part": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::removal_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::sum_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::takes_back": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::unit_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-        "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::with_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::capture_children": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
         "rtdb_writer::pipeline::erasure::hold::hold_step::missed": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
@@ -123305,7 +123294,6 @@
         "rtdb_writer::pipeline::writer::decisions::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-        "rtdb_writer::pipeline::writer::decisions::decision_step::held_copies_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -126013,54 +126001,6 @@
           "find": "held.0 == asked.0 && same_cursor && same_class",
           "replace": "held.0 == asked.0 && same_class"
         },
-        "w22_c05_copies_copy_bytes": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::copy_bytes",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    sum_bytes(sum_bytes(image, units), 1024)\n",
-          "replace": "    sum_bytes(image, units)\n"
-        },
-        "w22_c05_copies_is_last": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::is_last",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    index < versions && versions - index == 1\n",
-          "replace": "    index < versions && versions - index == 2\n"
-        },
-        "w22_c05_copies_next_part": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::next_part",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ part + 1 } else { part }",
-          "replace": "{ part } else { part }"
-        },
-        "w22_c05_copies_removal_subjects": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::removal_subjects",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ 3 + 2 * units } else",
-          "replace": "{ 3 + units } else"
-        },
-        "w22_c05_copies_sum_bytes": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::sum_bytes",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ one + other } else { u64::MAX }",
-          "replace": "{ one + other } else { 0 }"
-        },
-        "w22_c05_copies_takes_back": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::takes_back",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    held_unit && closing\n",
-          "replace": "    closing\n"
-        },
-        "w22_c05_copies_unit_bytes": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::unit_bytes",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ 2 * len + 128 } else { u64::MAX }",
-          "replace": "{ 2 * len + 128 } else { 0 }"
-        },
-        "w22_c05_copies_with_subjects": {
-          "function": "rtdb_writer::pipeline::erasure::held_copies::held_copies_step::with_subjects",
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    if !first {\n        held\n",
-          "replace": "    if !first {\n        usize::MAX\n"
-        },
         "w22_c06_boundary_checkpoint_agrees": {
           "function": "rtdb_writer::pipeline::fork::boundary::boundary_step::checkpoint_agrees",
           "file": "rust/crates/writer/src/pipeline/fork/boundary_step.rs",
@@ -127348,12 +127288,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "find": "pub fn grant_expired(now_micros: i64, expiry_micros: i64) -> bool {\n    now_micros >= expiry_micros\n}",
           "replace": "pub fn grant_expired(now_micros: i64, expiry_micros: i64) -> bool {\n    now_micros > expiry_micros\n}"
-        },
-        "w9_decisions_held_copies_retries_without_wait": {
-          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::held_copies_retry_action",
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "    } else if reserve_lent && waited {\n        HeldCopiesRetryAction::WaitAndRetry\n",
-          "replace": "    } else if reserve_lent {\n        HeldCopiesRetryAction::WaitAndRetry\n"
         },
         "w9_decisions_lags_erase_drops_key_lost": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error",

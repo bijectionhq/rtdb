@@ -8,8 +8,6 @@ mod spatial_join_step;
 mod unrooted_step;
 #[path = "../../../rust/crates/typed-engine/src/judge/bounds/movement.rs"]
 mod movement;
-#[path = "../../../rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs"]
-mod held_copies_step;
 #[path = "../../../rust/crates/identity/src/operator/operator_step.rs"]
 mod operator_step;
 

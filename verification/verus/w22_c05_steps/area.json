@@ -1,10 +1,9 @@
 {
-  "summary": "Bounds of spatial joins and requests, ended uploads, moved bounds, held copies and operator names.",
+  "summary": "Bounds of spatial joins and requests, ended uploads, moved bounds and operator names.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/spatial_join.rs",
     "rust/crates/erasure/src/passes/collection/unrooted_uploads.rs",
     "rust/crates/geometry/src/spatial_read.rs",
-    "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
     "rust/crates/identity/src/operator.rs"
   ],
   "flags": [
@@ -43,14 +42,6 @@
     "proof::selection::rankable": "rust/crates/geometry/src/spatial_read/selection.rs",
     "proof::selection::within_radius": "rust/crates/geometry/src/spatial_read/selection.rs",
     "proof::selection::Predicate::accepts_origin": "rust/crates/geometry/src/spatial_read/selection.rs",
-    "proof::held_copies_step::unit_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::sum_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::copy_bytes": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::removal_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::with_subjects": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::is_last": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::takes_back": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-    "proof::held_copies_step::next_part": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
     "proof::operator_step::speaks_h2": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_control_endpoint": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_node": "rust/crates/identity/src/operator/operator_step.rs",
@@ -74,8 +65,6 @@
     "proof::laws::only_a_read_by_distance_takes_a_radius": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_radius_only_narrows_a_nearest_read": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_row_that_ends_takes_back_what_it_moved": "verification/verus/w22_c05_steps/laws.rs",
-    "proof::laws::a_plan_ignores_the_order_of_copies": "verification/verus/w22_c05_steps/laws.rs",
-    "proof::laws::more_units_never_lower_a_removal": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::reserved_names_stay_apart": "verification/verus/w22_c05_steps/laws.rs"
   },
   "controls": {
@@ -324,142 +313,6 @@
         {
           "file": "rust/crates/gc/src/unrooted_step.rs",
           "function": "earliest",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_unit_bytes": {
-      "defect": "Counts an endless unit for nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ 2 * len + 128 } else { u64::MAX }",
-          "replace": "{ 2 * len + 128 } else { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "unit_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_sum_bytes": {
-      "defect": "Starts the count again where it leaves its range.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ one + other } else { u64::MAX }",
-          "replace": "{ one + other } else { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "sum_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_copy_bytes": {
-      "defect": "Leaves out what the key of a copy takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    sum_bytes(sum_bytes(image, units), 1024)\n",
-          "replace": "    sum_bytes(image, units)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "copy_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_removal_subjects": {
-      "defect": "Counts one posting for two of a unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ 3 + 2 * units } else",
-          "replace": "{ 3 + units } else"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "removal_subjects",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_with_subjects": {
-      "defect": "Counts the removal of a copy for each version that makes it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    if !first {\n        held\n",
-          "replace": "    if !first {\n        usize::MAX\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "with_subjects",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_is_last": {
-      "defect": "Takes the version before the last for the last.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    index < versions && versions - index == 1\n",
-          "replace": "    index < versions && versions - index == 2\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "is_last",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_takes_back": {
-      "defect": "Takes a copy back for a unit that marks none.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "    held_unit && closing\n",
-          "replace": "    closing\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "takes_back",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c05_copies_next_part": {
-      "defect": "Writes the same part again.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "find": "{ part + 1 } else { part }",
-          "replace": "{ part } else { part }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs",
-          "function": "next_part",
           "category": "postcondition not satisfied"
         }
       ]

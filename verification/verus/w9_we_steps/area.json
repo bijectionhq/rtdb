@@ -90,7 +90,6 @@
     "proof::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::erase_memory_fault_kind": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::resolution_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-    "proof::decision_step::held_copies_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::enrich_group_needed": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
     "proof::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -1220,23 +1219,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "resolution_retry_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_decisions_held_copies_retries_without_wait": {
-      "defect": "held_copies_retry_action retries on reserve_lent even when wait timed out.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "find": "    } else if reserve_lent && waited {\n        HeldCopiesRetryAction::WaitAndRetry\n",
-          "replace": "    } else if reserve_lent {\n        HeldCopiesRetryAction::WaitAndRetry\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
-          "function": "held_copies_retry_action",
           "category": "postcondition not satisfied"
         }
       ]

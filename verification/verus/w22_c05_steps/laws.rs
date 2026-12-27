@@ -1,6 +1,6 @@
-//! Laws over the bounds of spatial joins, ended uploads, spatial requests, moved bounds, held copies and operator names.
+//! Laws over the bounds of spatial joins, ended uploads, spatial requests, moved bounds and operator names.
 
-use crate::{held_copies_step, movement, operator_step, unrooted_step};
+use crate::{movement, operator_step, unrooted_step};
 use crate::spatial_join_step::{LeftPage, LeftRank, Scope, join_fault, nearest_fault, nearest_page};
 use crate::selection::{Predicate, rankable, within_radius};
 use crate::spatial_read_step::{DistanceKind, distance_request};
@@ -99,21 +99,6 @@ proof fn a_row_that_ends_takes_back_what_it_moved(changes: Seq<(i64, i128)>)
 {
     assert(movement::level(changes, 0) == 0);
     assert(movement::level(changes, 1) == changes[0].1);
-}
-
-/// The size of a plan does not depend on the order in which its copies are counted.
-proof fn a_plan_ignores_the_order_of_copies(one: nat, other: nat, more: nat)
-    ensures
-        held_copies_step::capped(held_copies_step::capped((one + other) as int) + more)
-            == held_copies_step::capped(held_copies_step::capped((one + more) as int) + other),
-{
-}
-
-/// More units never make the removal of a copy count for less.
-proof fn more_units_never_lower_a_removal(units: nat, more: nat)
-    requires units <= more,
-    ensures held_copies_step::bounded((3 + 2 * units) as int) <= held_copies_step::bounded((3 + 2 * more) as int),
-{
 }
 
 /// The protocol of a connection is the name of no process, and no two of the shorter names are alike.
