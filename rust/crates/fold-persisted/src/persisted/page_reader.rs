@@ -2905,8 +2905,9 @@ pub(in crate::persisted) mod zone_map_tests {
             ipc::{pages::ARROW_FILE, write_file},
             metadata::MetadataBuilder,
             table_keys::TrieKey,
-            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt, label_bit, label_mask},
+            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
+        use rtdb_value::zone_label::{label_bit, label_mask};
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
             id::StatsSeed,

@@ -1,6 +1,6 @@
 // What page pruning relies on.
 
-use crate::algebra_join::{covers, raises_cover};
+use crate::algebra_join::{covers, join, raises_cover};
 use crate::tag_marks::{Tag, a_mark_is_set, mark, marks, marks_of, meet, unions, unions_are_lawful};
 use vstd::prelude::*;
 
@@ -28,6 +28,14 @@ fn a_shared_tag_is_never_missed(page: &[Tag], query: &[Tag], in_page: Ghost<int>
             by (bit_vector);
     }
     assert(found);
+}
+
+proof fn a_repeated_tag_adds_no_mark(held: u64, tag: Tag)
+    ensures
+        join(unions(), join(unions(), held, mark(tag@[0])), mark(tag@[0])) == join(unions(), held, mark(tag@[0])),
+{
+    let bit = mark(tag@[0]);
+    assert(((held | bit) | bit) == (held | bit)) by (bit_vector);
 }
 
 }

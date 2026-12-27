@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::{Join, covers, join, lawful, raised_by};
+use crate::algebra::join::{Join, covers, join, lawful, raised_by};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -21,10 +21,6 @@
     "proof::reads_step::take_head": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::take_page": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::accept": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
-    "proof::zone_map_step::label_length": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::label_slot": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::label_bit": "rust/crates/index/src/zone_map_step.rs",
-    "proof::zone_map_step::include_label": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
     "proof::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
@@ -56,7 +52,6 @@
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_measurement_never_certifies_the_final_footprint": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs"
   },
   "controls": {
@@ -277,74 +272,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
           "function": "accept",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_zone_map_label_length": {
-      "defect": "Hashes every label with an empty length.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    bytes as u64",
-          "replace": "    0u64"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "function": "label_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_zone_map_label_slot": {
-      "defect": "Clips the slot to the lower half of the mask.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    first & 63u8",
-          "replace": "    first & 31u8"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "function": "label_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_zone_map_label_bit": {
-      "defect": "Drops the selected label bit.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    1u64 << slot",
-          "replace": "    0u64"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "function": "label_bit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_zone_map_include_label": {
-      "defect": "Intersects consecutive labels.",
-      "mutate": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    bits | bit",
-          "replace": "    bits & bit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "function": "include_label",
           "category": "postcondition not satisfied"
         }
       ]

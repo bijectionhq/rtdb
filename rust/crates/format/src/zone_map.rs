@@ -12,7 +12,9 @@ use rtdb_value::{
     error::{Anomaly, Result},
     time::{EventHeader, EventOp},
     key_id::{UNITS, KeyId, attached},
+    tag_marks::{Tag as Stem, joined, tag_mark},
     value::Value,
+    zone_label::label_tag,
 };
 use sha2::{Digest, Sha256};
 
@@ -21,7 +23,6 @@ use crate::{
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
     label_slots::Stems,
     page_facts::{PageFold, Seen},
-    tag_marks::{Tag as Stem, joined, tag_mark},
 };
 
 pub use crate::page_facts::{
@@ -70,33 +71,6 @@ pub fn derive_zone_map_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-salt/v1\0");
     hash.update(unit_salt);
     hash.finalize().into()
-}
-
-/// Maps a label or place identifier to a single salted bit in a 64-bit bloom/bitset.
-///
-/// Uses a domain-separated SHA-256 keyed by the erasure-puncturable `zone_map_salt`,
-/// so raw label plaintext is never exposed and cryptographic erasure destroys linkability.
-pub fn label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
-    tag_mark(&label_stem(zone_map_salt, label))
-}
-
-fn label_stem(zone_map_salt: &[u8; 32], label: &[u8]) -> Stem {
-    let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-label/v1\0");
-    hash.update(zone_map_salt);
-    hash.update((label.len() as u64).to_be_bytes());
-    hash.update(label);
-    hash.finalize().into()
-}
-
-/// Computes the 64-bit union mask for an iterator of labels or place bytes under `zone_map_salt`.
-pub fn label_mask<I, B>(zone_map_salt: &[u8; 32], labels: I) -> u64
-where
-    I: IntoIterator<Item = B>,
-    B: AsRef<[u8]>,
-{
-    labels
-        .into_iter()
-        .fold(0, |marks, label| joined(marks, label_bit(zone_map_salt, label.as_ref())))
 }
 
 /// Maps an exact interned label or unit slot (`0..64`) to its bit position in a 64-bit bitset.
@@ -256,7 +230,7 @@ impl ZoneMapQuery {
         let mask = if self.prune_closed_units { unit_mask(salt, self.closed_unit_digests.iter()) } else { 0 };
         let closed_unit_bloom = zone_map_step::compile_closed_unit_bloom(self.prune_closed_units, mask);
         compiled::compiled(
-            self, lattice, *salt, |label| label_stem(salt, label), |unit| salted_unit_tag(salt, unit), closed_unit_bloom,
+            self, lattice, *salt, |label| label_tag(salt, label), |unit| salted_unit_tag(salt, unit), closed_unit_bloom,
         )
     }
 
@@ -584,7 +558,7 @@ impl PageZoneMapBuilder {
         let units = units.unwrap_or_default();
         let same_col = self.label_column.as_deref() == label_column;
         let label = label.filter(|label| zone_map_step::observe_label_valid(label.is_empty(), same_col))
-            .map(|label| label_stem(&self.zone_map_salt, label));
+            .map(|label| label_tag(&self.zone_map_salt, label));
         let seen = match zone_map_step::observe_op_kind(header.op == EventOp::Put, header.op == EventOp::Erase) {
             zone_map_step::ObserveOpKind::Put => Seen::Put { label: label.as_ref(), units },
             zone_map_step::ObserveOpKind::Control => Seen::Control,
@@ -657,6 +631,7 @@ mod tests {
         timestamp::Timestamp,
         key_id::KeyId,
         value::Value,
+        zone_label::{label_bit, label_mask},
     };
 
     use super::*;

@@ -2327,11 +2327,11 @@ mod tests {
         assert_eq!(expected_a.min_valid_from, 100);
         assert_eq!(expected_a.max_valid_to, 279);
         assert!(expected_a.may_match(
-            Some(crate::zone_map::section_label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(rtdb_value::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
             Some(ValidSlice { from: 120, to: 130 }),
         ));
         assert!(!expected_a.may_match(
-            Some(crate::zone_map::section_label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(rtdb_value::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
             Some(ValidSlice { from: 300, to: 400 }),
         ));
 

@@ -443,13 +443,13 @@ mod tests {
     use rtdb_value::{
         id::TableRef,
         index_key::{FieldValue, OrderedField, ordered_place, prefix_range},
+        zone_label::label_bit,
     };
 
     use crate::{
         derive::{IndexTarget, ProjectableImage, derive_event, signed},
         projection::{Kind, Ordered, Projection, RowImage, VersionId},
         section::{EraseMask, IndexDelta, IndexRead, ScanDirection, Section, Sign, ValidSlice},
-        zone_map::section_label_bit,
     };
 
     use super::*;
@@ -725,7 +725,7 @@ mod tests {
         let mask = EraseMask::new([r4_erased.version]);
         let window = ValidSlice { from: 200, to: 300 };
         let now = 500;
-        let us_mask = Some(section_label_bit(&salt, b"us"));
+        let us_mask = Some(label_bit(&salt, b"us"));
 
         let read = IndexRead::new(&sections, 2, &mask).with_zone_maps(&zone_maps, us_mask, Some(window));
         assert_eq!(read.zone_map_counts(), (3, 1), "eu section pruned by SectionZoneMap");

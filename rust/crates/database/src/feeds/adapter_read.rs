@@ -3711,7 +3711,8 @@ async fn count_entries(
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     budget: &mut ReadBudget,
 ) -> Result<(u64, rtdb_index::section::ContributorDigest)> {
-    use rtdb_index::{coverage::IndexCoverageExecutor, zone_map::section_label_mask};
+    use rtdb_index::coverage::IndexCoverageExecutor;
+    use rtdb_value::zone_label::label_mask;
 
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
         return Ok((0, rtdb_index::section::ContributorDigest::default()));
@@ -3724,7 +3725,7 @@ async fn count_entries(
         .iter()
         .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
         .collect();
-    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let read = base_read.with_zone_maps(&zone_maps, scope_mask, valid_win);
     let executor = IndexCoverageExecutor::new(&planned.descriptor);
@@ -3964,10 +3965,8 @@ async fn eval_index_only_rows(
     now_clock: &(dyn Fn() -> std::time::Instant + Sync),
     budget: &mut ReadBudget,
 ) -> Result<(TypedAnswer, Option<read::ColumnarRows>, Option<QueryWork>)> {
-    use rtdb_index::{
-        encoding::decode_ordered_entry,
-        zone_map::section_label_mask,
-    };
+    use rtdb_index::encoding::decode_ordered_entry;
+    use rtdb_value::zone_label::label_mask;
     use rtdb_typed::{
         filter::Keyset,
         index_projection::ordered_slices,
@@ -4042,7 +4041,7 @@ async fn eval_index_only_rows(
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
 
     let mut total_considered = 0usize;
@@ -4258,8 +4257,8 @@ async fn eval_late_materialize_rows(
     use rtdb_index::{
         derive::entry_row,
         encoding::decode_ordered_entry,
-        zone_map::section_label_mask,
     };
+    use rtdb_value::zone_label::label_mask;
     use rtdb_typed::{
         filter::Keyset,
         index_projection::ordered_slices,
@@ -4352,7 +4351,7 @@ async fn eval_late_materialize_rows(
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let covered_cols = planned.descriptor.lossless_column_names();
     let ranges_enforce_filter = page_plan.predicate_in_ranges();

@@ -2388,8 +2388,9 @@ mod batch_tests {
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
-            zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt, label_bit},
+            zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
+        use rtdb_value::zone_label::label_bit;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
             id::StatsSeed,

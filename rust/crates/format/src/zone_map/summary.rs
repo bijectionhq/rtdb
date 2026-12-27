@@ -18,9 +18,9 @@ use crate::{
         FLAG_ALL_ROWS_UNIT_BOUND, FLAG_EMPTY_PAGE, FLAG_EXACT_UNIT_BITSET, FLAG_HAS_UNLABELED_OR_CONTROL, PageFold,
         facts_of, flags_of,
     },
-    tag_marks::{Tag, joined, meet},
     zone_skip::{PageFacts, UnitTag},
 };
+use rtdb_value::tag_marks::{Tag, joined, meet};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -93,7 +93,7 @@ impl PageZoneMap {
             assert forall|rows: Seq<TaggedRow>| #[trigger] labels_marked(u64::MAX, rows) by {
                 assert forall|i: int| 0 <= i < rows.len() implies
                     ((#[trigger] rows[i]).label matches Some(label) ==> crate::page_facts::marked(u64::MAX, label)) by {
-                    if let Some(label) = rows[i].label { assert(has_all(u64::MAX, crate::tag_marks::mark(label[0]))); }
+                    if let Some(label) = rows[i].label { assert(has_all(u64::MAX, rtdb_value::tag_marks::mark(label[0]))); }
                 }
             }
         }

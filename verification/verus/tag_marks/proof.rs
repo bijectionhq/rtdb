@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/format/src/tag_marks.rs"]
+#[path = "../../../rust/crates/value/src/tag_marks.rs"]
 mod tag_marks;
 
 mod laws;

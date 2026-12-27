@@ -17,9 +17,9 @@ use rtdb_value::{algebra::join::join, lex::{before, order, transitive}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::tag_marks::{Tag, joined, tag_mark};
+use rtdb_value::tag_marks::{Tag, joined, tag_mark};
 #[cfg(verus_keep_ghost)]
-use crate::tag_marks::{mark, unions};
+use rtdb_value::tag_marks::{mark, unions};
 
 /// The most tags that a slot can name.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

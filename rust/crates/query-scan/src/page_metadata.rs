@@ -14,7 +14,7 @@ use rtdb_format::{
     held::Held,
     metadata::{ColumnStatistics, LeafStatistics, byte_bounds_admit, byte_bounds_contain},
     trie::TemporalSummary,
-    zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap, label_bit},
+    zone_map::{FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, PageZoneMap},
 };
 use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
 use rtdb_value::{
@@ -28,6 +28,7 @@ use rtdb_value::{
     key_id::KeyId,
     value::Value,
     zone::{FixedOffset, ZoneId},
+    zone_label::label_bit,
 };
 
 use self::page_metadata_step::{Clock, Side, Times};

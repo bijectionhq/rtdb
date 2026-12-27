@@ -11,14 +11,16 @@
 use std::sync::Arc;
 
 use super::entry::{EMPTY, PageZoneMap};
-use crate::{label_slots::{Dictionary, Slots, Stems, WIDTH}, tag_marks::{Tag, marks_of}};
+use crate::label_slots::{Dictionary, Slots, Stems, WIDTH};
+use rtdb_value::tag_marks::{Tag, marks_of};
 use rtdb_value::field;
 #[cfg(verus_keep_ghost)]
 use {
-    crate::{label_slots::marks_in, tag_marks::{marks, unions}},
+    crate::label_slots::marks_in,
     rtdb_value::{
         algebra::join::raised_by,
         field::{a_take_splits, bytes32, joined, numbers_have_one_form, one_more_entry},
+        tag_marks::{marks, unions},
     },
     vstd::{bytes::*, prelude::*},
 };

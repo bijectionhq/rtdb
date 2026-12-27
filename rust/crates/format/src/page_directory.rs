@@ -575,11 +575,12 @@ mod tests {
             timestamp::Timestamp,
             key_id::KeyId,
             value::Value,
+            zone_label::label_bit,
         };
         use crate::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
-            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapDecision, ZoneMapFilter, label_bit},
+            zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapDecision, ZoneMapFilter},
         };
 
         let make_ev = |id: u8, valid: (i64, i64), label: &[u8], unit: &[u8]| StoredEvent {

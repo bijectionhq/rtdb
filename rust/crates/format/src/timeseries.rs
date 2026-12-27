@@ -25,7 +25,8 @@ pub use crate::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};
-use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
+use crate::zone_map::{PageZoneMap, salted_unit_tag, unit_mask};
+use rtdb_value::zone_label::label_mask;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

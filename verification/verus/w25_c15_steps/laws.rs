@@ -1,6 +1,6 @@
 //! Consequences of composing the production decisions.
 
-use crate::{errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
+use crate::{errors_step, lex, limits, parked_floor_step, range, reads_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,16 +46,6 @@ proof fn a_missing_head_is_an_answer_but_not_a_page()
         reads_step::checked(reads_step::head(reads_step::Reply::<u64, u64>::Head(None))) == Ok(None),
         reads_step::checked(reads_step::page(reads_step::Reply::<u64, u64>::Head(None))) == Err(()),
 {
-}
-
-proof fn repeating_a_label_preserves_the_mask(mask: u64, first: u8)
-    ensures
-        zone_map_step::combined(zone_map_step::combined(mask, zone_map_step::bit_at(zone_map_step::position(first))),
-            zone_map_step::bit_at(zone_map_step::position(first)))
-            == zone_map_step::combined(mask, zone_map_step::bit_at(zone_map_step::position(first))),
-{
-    let bit = zone_map_step::bit_at(zone_map_step::position(first));
-    assert(((mask | bit) | bit) == (mask | bit)) by (bit_vector);
 }
 
 proof fn numeric_and_temporal_overflow_share_only_the_range_class()

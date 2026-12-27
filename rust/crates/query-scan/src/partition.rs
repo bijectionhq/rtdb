@@ -1997,7 +1997,8 @@ mod pruning_tests {
 
     #[test]
     fn visibility_lattice_prunes_bloom_collisions_and_matches_place_lists() {
-        use rtdb_format::zone_map::{IndexedZoneMaps, PageZoneMapBuilder, ZoneMapQuery, label_bit};
+        use rtdb_format::zone_map::{IndexedZoneMaps, PageZoneMapBuilder, ZoneMapQuery};
+        use rtdb_value::zone_label::label_bit;
         let salt = [3; 32];
         let tags: Vec<_> = (0u16..260).map(|i| i.to_be_bytes().to_vec()).collect();
         for width in [128, 129] {

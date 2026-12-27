@@ -49108,12 +49108,6 @@
         "rtdb_format::table_name::read_version": "rust/crates/format/src/table_name.rs",
         "rtdb_format::table_name::the_pieces_stand": "rust/crates/format/src/table_name.rs",
         "rtdb_format::table_name::write_artefact": "rust/crates/format/src/table_name.rs",
-        "rtdb_format::tag_marks::a_mark_is_set": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::tag_marks::joined": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::tag_marks::marks_of": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::tag_marks::meet": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::tag_marks::tag_mark": "rust/crates/format/src/tag_marks.rs",
-        "rtdb_format::tag_marks::unions_are_lawful": "rust/crates/format/src/tag_marks.rs",
         "rtdb_format::time_bounds::joined": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::time_bounds::merged": "rust/crates/format/src/time_bounds.rs",
         "rtdb_format::timeline_segments::segments_step::columns_end": "rust/crates/format/src/timeline_segments/segments_step.rs",
@@ -66074,11 +66068,7 @@
         "rtdb_index::total::total_step::observe": "rust/crates/index/src/total_step.rs",
         "rtdb_index::total::total_step::row_count": "rust/crates/index/src/total_step.rs",
         "rtdb_index::zone_map::zone_map_step::bypass_allowed": "rust/crates/index/src/zone_map_step.rs",
-        "rtdb_index::zone_map::zone_map_step::include_label": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::interval": "rust/crates/index/src/zone_map_step.rs",
-        "rtdb_index::zone_map::zone_map_step::label_bit": "rust/crates/index/src/zone_map_step.rs",
-        "rtdb_index::zone_map::zone_map_step::label_length": "rust/crates/index/src/zone_map_step.rs",
-        "rtdb_index::zone_map::zone_map_step::label_slot": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::placed": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_map::zone_map_step::reuse": "rust/crates/index/src/zone_map_step.rs",
         "rtdb_index::zone_rules::SectionZoneMap::empty": "rust/crates/index/src/zone_rules.rs",
@@ -67086,35 +67076,11 @@
           "find": "    !empty",
           "replace": "    empty"
         },
-        "w25_c15_zone_map_include_label": {
-          "function": "rtdb_index::zone_map::zone_map_step::include_label",
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    bits | bit",
-          "replace": "    bits & bit"
-        },
         "w25_c15_zone_map_interval": {
           "function": "rtdb_index::zone_map::zone_map_step::interval",
           "file": "rust/crates/index/src/zone_map_step.rs",
           "find": "    (from, to)",
           "replace": "    (to, from)"
-        },
-        "w25_c15_zone_map_label_bit": {
-          "function": "rtdb_index::zone_map::zone_map_step::label_bit",
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    1u64 << slot",
-          "replace": "    0u64"
-        },
-        "w25_c15_zone_map_label_length": {
-          "function": "rtdb_index::zone_map::zone_map_step::label_length",
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    bytes as u64",
-          "replace": "    0u64"
-        },
-        "w25_c15_zone_map_label_slot": {
-          "function": "rtdb_index::zone_map::zone_map_step::label_slot",
-          "file": "rust/crates/index/src/zone_map_step.rs",
-          "find": "    first & 63u8",
-          "replace": "    first & 31u8"
         },
         "w25_c15_zone_map_placed": {
           "function": "rtdb_index::zone_map::zone_map_step::placed",
@@ -127877,6 +127843,12 @@
         "rtdb_value::table_versions::stated_step::is_well_formed": "rust/crates/value/src/table_versions/stated_step.rs",
         "rtdb_value::table_versions::stated_step::names_any": "rust/crates/value/src/table_versions/stated_step.rs",
         "rtdb_value::table_versions::stated_step::names_once": "rust/crates/value/src/table_versions/stated_step.rs",
+        "rtdb_value::tag_marks::a_mark_is_set": "rust/crates/value/src/tag_marks.rs",
+        "rtdb_value::tag_marks::joined": "rust/crates/value/src/tag_marks.rs",
+        "rtdb_value::tag_marks::marks_of": "rust/crates/value/src/tag_marks.rs",
+        "rtdb_value::tag_marks::meet": "rust/crates/value/src/tag_marks.rs",
+        "rtdb_value::tag_marks::tag_mark": "rust/crates/value/src/tag_marks.rs",
+        "rtdb_value::tag_marks::unions_are_lawful": "rust/crates/value/src/tag_marks.rs",
         "rtdb_value::tally::a_key_is_set": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::a_key_leaves": "rust/crates/value/src/tally.rs",
         "rtdb_value::tally::any_listing_totals": "rust/crates/value/src/tally.rs",

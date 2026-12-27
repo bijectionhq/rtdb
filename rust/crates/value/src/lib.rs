@@ -211,6 +211,9 @@ pub mod stretch;
 pub mod submessage;
 // After `lawful_keys`: a set of tables needs the law of their order first.
 pub mod table_versions;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod tag_marks;
 pub mod temporal_text;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod tighter_limit;
@@ -238,6 +241,7 @@ pub mod valid_coverage;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod walks;
 pub mod zone;
+pub mod zone_label;
 pub mod key_id;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod unit_evidence;

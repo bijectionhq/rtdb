@@ -21,12 +21,12 @@ use {
     crate::{
         label_slots::{holds, one_place, slot, slots_that_miss},
         page_facts::{TaggedRow, marked},
-        tag_marks::{a_mark_is_set, mark, marks, unions, unions_are_lawful},
         zone_skip::{Names, Row, covers_row, describes, out_of_epoch},
     },
     rtdb_value::{
         algebra::join::{covers, raised_by, raises_cover},
         field::{joined as end_to_end, joined_length, numbers_have_one_form, one_more_entry},
+        tag_marks::{a_mark_is_set, mark, marks, unions, unions_are_lawful},
     },
     vstd::{bytes::*, prelude::*},
 };
@@ -39,9 +39,9 @@ use super::{
 use crate::{
     label_slots::{Dictionary, Slots, Stems, WIDTH},
     page_facts::FLAG_EXACT_UNIT_BITSET,
-    tag_marks::{Tag, marks_of, meet},
     zone_skip::{Asked, UnitTag, ZoneMapDecision, decide},
 };
+use rtdb_value::tag_marks::{Tag, marks_of, meet};
 
 /// The labels of a question as a directory names them. The slots are those of the dictionary beside them.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
