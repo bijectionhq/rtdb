@@ -169,3 +169,11 @@ pub fn saturating_duration_micros(micros: u128) -> u64 {
 pub(super) fn interest_ended(all_taken: bool, ended: bool) -> bool {
     all_taken || ended
 }
+
+/// Without an explicit lost image the birth root must belong to this database and start an empty line.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (lost || (own && empty_basis && empty_predecessor)),
+))]
+pub fn loss_image_owned(lost: bool, own: bool, empty_basis: bool, empty_predecessor: bool) -> bool {
+    lost || (own && empty_basis && empty_predecessor)
+}

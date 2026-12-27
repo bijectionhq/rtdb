@@ -1323,8 +1323,8 @@ impl Forks<'_> {
         parked: rtdb_fold_persisted::durable_roots::RootRef, placed: Placed, admission: ParkAdmission, to: TerminalCut,
         order: RestoreOrder, custody_edep: Option<u64>,
     ) -> Result<RestoreStep<Prepared>> {
-        let Placed { scope, epoch, at, .. } = &placed;
-        let (epoch, at) = (*epoch, *at);
+        let Placed { scope, at, .. } = &placed;
+        let at = *at;
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through)?;
         let recovered = attempt.recover(at, hold_gate.as_deref()).await?;
         let (pending_frame, accepted, restore_opening) = match &recovered {
@@ -1339,58 +1339,96 @@ impl Forks<'_> {
                 (None, accepted, opening)
             },
             None => {
-                let port = HiddenPort {
-                    forks: &mut *self, log, base, working: attempt.working(), to, order, at, time: None, proof: None, floor: 0,
+                let Some(frame) = self.new_rewind(log, attempt, base, &placed, &parked, to, order, custody_edep).await? else {
+                    return Ok(RestoreStep::Unchanged);
                 };
-                let Ok((found, port)) = drive(lent(rewind_run::begin(true), port), |(ask, mut port)| async move {
-                    let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
-                    Ok::<_, Infallible>((told, port))
-                }).await;
-                let HiddenPort { time, proof, .. } = port;
-                let position = match found.map_err(no_rewind)? {
-                    rewind_run::Point::Unchanged => return Ok(RestoreStep::Unchanged),
-                    rewind_run::Point::Back { position, .. } => position,
-                };
-                let proof = proof.ok_or_else(invalid_restore)?;
-                let history = self.database.fork_history();
-                let cap = if admit_step::looks_up_time(matches!(proof, RestoreCutProof::ForkBirth(_)), time.is_some()) {
-                    history.restore_cap_time(Version(to.position)).await?
-                } else {
-                    time
-                };
-                let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
-                let cap_time = Timestamp(evidence_step::cap_time(cap.map(|time| time.0)));
-                let version = self.database.require_prefix()?.stream.version(at)?;
-                let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
-                let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-                let previous_marker = head.meta.last_restore_marker();
-                let fence = match self.database.options.census_fence_reader.as_ref() {
-                    Some(reader) => Some(reader.read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?),
-                    None => None,
-                };
-                let fence = Timestamp(restore_step::fence_time(fence));
-                let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
-                let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
-                    .max(fence).max(head.meta.census_floor());
-                let time = assign_restore_commit(previous, observed)?;
-                let restore = Restore {
-                    position, cap: cap_time, marker_commit: Some(time), at: version.0,
-                    through: parked.root_publish.through.0, root: parked.root_publish.root,
-                    scope_change: Some(record_scope),
-                    previous_marker: previous_marker.map(|marker| marker.0),
-                };
-                let (sections, stored_census) = self.restore_sections(epoch, at, &restore, &parked, custody_edep).await?;
-                let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(scope.successor_epoch));
-                let segment = attempt.reserve(at).await?;
-                let frame_log = self.restore_frame_log(log, &segment, entry.epoch);
-                let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
-                self.claim_restore_census(version, &stored_census).await;
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (Some(frame.record), frame.accepted, restore_opening)
             }
         };
+        let DecodedEntry { entry, charge, digest, .. } = self.checked_rewind(&placed, to, &parked, &accepted)?;
+        let custody_edep = entry.sections.decode_section::<rtdb_fold_persisted::history::custody_edep::CustodyEdep>()?
+            .map(|dependency| dependency.0);
+        let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
+        self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
+        let erased = self.database.erasure_reader.require_reading()?.mark().clone();
+        let prepared = Prepared::Rewind(PreparedRewind {
+            placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
+        });
+        handed(recovered, pending_frame, at, hold_gate, prepared)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn new_rewind(
+        &mut self, log: &DatabaseLog, attempt: &mut RestoreAttempt<'_>, base: &Versioned<Head>, placed: &Placed,
+        parked: &rtdb_fold_persisted::durable_roots::RootRef, to: TerminalCut, order: RestoreOrder, custody_edep: Option<u64>,
+    ) -> Result<Option<rtdb_log::segment_log::PreparedFrame>> {
+        let Placed { scope, epoch, at, .. } = placed;
+        let (epoch, at) = (*epoch, *at);
+        let port = HiddenPort {
+            forks: &mut *self, log, base, working: attempt.working(), to, order, at, time: None, proof: None, floor: 0,
+        };
+        let Ok((found, port)) = drive(lent(rewind_run::begin(true), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(rewind_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        let HiddenPort { time, proof, .. } = port;
+        let position = match found.map_err(no_rewind)? {
+            rewind_run::Point::Unchanged => return Ok(None),
+            rewind_run::Point::Back { position, .. } => position,
+        };
+        let proof = proof.ok_or_else(invalid_restore)?;
+        let history = self.database.fork_history();
+        let cap = if admit_step::looks_up_time(matches!(proof, RestoreCutProof::ForkBirth(_)), time.is_some()) {
+            history.restore_cap_time(Version(to.position)).await?
+        } else {
+            time
+        };
+        let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
+        let cap_time = Timestamp(evidence_step::cap_time(cap.map(|time| time.0)));
+        let version = self.database.require_prefix()?.stream.version(at)?;
+        let restore = self.rewind_marker(log, parked, version, position, cap_time, record_scope).await?;
+        let (sections, stored_census) = self.restore_sections(epoch, at, &restore, parked, custody_edep).await?;
+        let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(scope.successor_epoch));
+        let segment = attempt.reserve(at).await?;
+        let frame_log = self.restore_frame_log(log, &segment, entry.epoch);
+        let frame = self.seal_restore_entry(&frame_log, at, &mut entry).await?;
+        self.claim_restore_census(version, &stored_census).await;
+        Ok(Some(frame))
+    }
+
+    async fn rewind_marker(
+        &self, log: &DatabaseLog, parked: &rtdb_fold_persisted::durable_roots::RootRef, version: Version,
+        position: u64, cap_time: Timestamp, record_scope: RestoreScopeChange,
+    ) -> Result<Restore> {
+        let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
+        let previous_marker = head.meta.last_restore_marker();
+        let fence = match self.database.options.census_fence_reader.as_ref() {
+            Some(reader) => Some(reader.read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?),
+            None => None,
+        };
+        let fence = Timestamp(restore_step::fence_time(fence));
+        let previous = head.meta.grant_predecessor(Some(head.cut().system_time), erased);
+        let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
+            .max(fence).max(head.meta.census_floor());
+        let time = assign_restore_commit(previous, observed)?;
+        let restore = Restore {
+            position, cap: cap_time, marker_commit: Some(time), at: version.0,
+            through: parked.root_publish.through.0, root: parked.root_publish.root,
+            scope_change: Some(record_scope),
+            previous_marker: previous_marker.map(|marker| marker.0),
+        };
+        Ok(restore)
+    }
+
+    fn checked_rewind(
+        &self, placed: &Placed, to: TerminalCut, parked: &rtdb_fold_persisted::durable_roots::RootRef, accepted: &bytes::Bytes,
+    ) -> Result<DecodedEntry> {
+        let scope = &placed.scope;
         let expected_previous = self.database.require_prefix()?.transactions.head().meta.last_restore_marker();
-        let DecodedEntry { entry, charge, digest, masking, .. } = self.database.db_log.decode_charged(at, &accepted)?;
+        let decoded = self.database.db_log.decode_charged(placed.at, accepted)?;
+        let DecodedEntry { ref entry, masking, .. } = decoded;
         let Some(restored_section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
             return Err(invalid_restore());
         };
@@ -1406,15 +1444,7 @@ impl Forks<'_> {
         {
             return Err(invalid_restore());
         }
-        let custody_edep = entry.sections.decode_section::<rtdb_fold_persisted::history::custody_edep::CustodyEdep>()?
-            .map(|dependency| dependency.0);
-        let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
-        self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
-        let erased = self.database.erasure_reader.require_reading()?.mark().clone();
-        let prepared = Prepared::Rewind(PreparedRewind {
-            placed, admission, parked, accepted, restore_opening, digest, custody_edep, erased,
-        });
-        handed(recovered, pending_frame, at, hold_gate, prepared)
+        Ok(decoded)
     }
 
     /// The sections of the record of `restore` over `parked`. A finisher makes them again from the receipt, so its fold makes the
@@ -2437,29 +2467,36 @@ impl ForkHistory<'_> {
         };
         let root = match (point, fork.import_cut()) {
             (None, _) => LossRoot::Unread,
-            (Some(_), Some(cut)) => {
-                let cold = rtdb_fold_persisted::durable_roots::birth_object(
-                    self.database.store.as_ref(), self.database.options.database,
-                ).await?.ok_or_else(birth_evidence_missing)?;
-                let ColdRoot::Imported(imported) = cold.decode()? else { return Err(invalid_restore()) };
-                let genesis = &birth.witness.genesis;
-                LossRoot::Imported {
-                    signed: cut.agrees(
-                        logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
-                        imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
-                    ),
-                    placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
-                    owned: imported.lost.is_some() || (imported.owner == log.database()
-                        && matches!(cold.basis, rtdb_log::RootBasis::Empty)
-                        && matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. })),
-                }
-            }
+            (Some(_), Some(cut)) => self.imported_loss_root(log, &birth, fork, cut).await?,
             (Some(_), None) => LossRoot::Inherited(
                 self.database.require_prefix()?.transactions.head().meta.inherited_birth_version().map(|version| version.0),
             ),
         };
         let position = floor_step::loss_floor(signed, root).ok_or_else(invalid_restore)?;
         Ok(RestorableFloor { position, time_micros: point.and_then(|point| point.time_micros()) })
+    }
+
+    async fn imported_loss_root(
+        &self, log: &DatabaseLog, birth: &SealedBirth, fork: rtdb_history::lineage::ForkedBirth,
+        cut: rtdb_history::lineage::Imported,
+    ) -> Result<LossRoot> {
+        let cold = rtdb_fold_persisted::durable_roots::birth_object(
+            self.database.store.as_ref(), self.database.options.database,
+        ).await?.ok_or_else(birth_evidence_missing)?;
+        let ColdRoot::Imported(imported) = cold.decode()? else { return Err(invalid_restore()) };
+        let genesis = &birth.witness.genesis;
+        Ok(LossRoot::Imported {
+            signed: cut.agrees(
+                logkeeper_contract::root_digest(&cold.root), log.database().into_bytes(),
+                imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
+            ),
+            placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),
+            owned: super::pipeline_step::loss_image_owned(
+                imported.lost.is_some(), imported.owner == log.database(),
+                matches!(cold.basis, rtdb_log::RootBasis::Empty),
+                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty { .. }),
+            ),
+        })
     }
 
     /// The version this database's own history begins at: the cut its fork parent's history was selected at, or a

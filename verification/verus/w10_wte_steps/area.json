@@ -105,7 +105,8 @@
     "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::seat_step::reader_head": "rust/crates/writer/src/pipeline/seat/seat_step.rs"
+    "proof::seat_step::reader_head": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs"
   },
   "controls": {
     "tx_home_counter": {
@@ -1515,6 +1516,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
           "function": "reader_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_loss_image_owned": {
+      "defect": "Accept a local fallback image with a nonempty predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    lost || (own && empty_basis && empty_predecessor)\n",
+          "replace": "    lost || (own && empty_basis)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "loss_image_owned",
           "category": "postcondition not satisfied"
         }
       ]

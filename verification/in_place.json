@@ -117061,6 +117061,7 @@
         "rtdb_writer::pipeline::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::interest_ended": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::keeper_time_source_kind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+        "rtdb_writer::pipeline::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::restorable_floor_advances": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -121280,6 +121281,13 @@
           "find": "if last < through && count < limit",
           "replace": "if last <= through && count < limit",
           "defect": "Request a further link after reaching the vote."
+        },
+        "writer_loss_image_owned": {
+          "function": "rtdb_writer::pipeline::pipeline_step::loss_image_owned",
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    lost || (own && empty_basis && empty_predecessor)\n",
+          "replace": "    lost || (own && empty_basis)\n",
+          "defect": "Accept a local fallback image with a nonempty predecessor."
         },
         "writer_member_moment": {
           "function": "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment",
