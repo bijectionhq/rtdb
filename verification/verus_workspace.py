@@ -137,6 +137,14 @@ def fill(root: Path, place: Path, patches: str = "") -> str:
             path = Path(folder) / name
             if path.relative_to(place).as_posix() not in kept:
                 path.unlink()
+    for folder, _, _ in os.walk(place, topdown=False):
+        path = Path(folder)
+        if path == place or path == place / "target" or (place / "target") in path.parents:
+            continue
+        try:
+            path.rmdir()
+        except OSError:
+            pass
     return identity.hexdigest()
 
 

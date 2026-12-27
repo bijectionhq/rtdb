@@ -191,7 +191,7 @@ def continued (parent own : Nat → R) (cap : Nat) : Nat → R :=
   fun p => if p ≤ cap then parent p else own (p - cap)
 
 theorem continued_agrees (parent own : Nat → R) (cap : Nat) : Agree (continued parent own cap) parent cap :=
-  fun _ _ low => if_pos low
+  fun _ _ low => by simp [continued, low]
 
 /-- Two spans of equal records are equal. -/
 theorem span_congr {f g : Nat → R} : ∀ (n a b : Nat), (∀ i, i < n → f (a + i + 1) = g (b + i + 1)) →
@@ -219,12 +219,13 @@ theorem a_birth_continues_its_parent (hash : ChainInjective H) {s : Sys Nat W R 
   obtain ⟨_, _, later⟩ := child.exact hash
   have before : span (continued (history s) own q.through) origin (q.through - origin) =
       span (history s) origin (q.through - origin) :=
-    span_congr _ _ _ fun i low => if_pos (by omega)
+    span_congr _ _ _ fun i low => by dsimp only [continued]; split; rfl; omega
   have after : span (continued (history s) own q.through) (origin + (q.through - origin)) c.through =
       span own 0 c.through :=
     span_congr _ _ _ fun i _ => by
-      unfold continued
-      rw [if_neg (by omega), show origin + (q.through - origin) + i + 1 - q.through = 0 + i + 1 by omega]
+      dsimp only [continued]; split
+      · omega
+      · congr 1; omega
   refine ⟨continued_agrees _ _ _, ?_⟩
   rw [span_append, before, after, List.foldl_append, ← folded]
   exact later

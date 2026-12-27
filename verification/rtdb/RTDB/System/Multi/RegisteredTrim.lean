@@ -173,7 +173,7 @@ theorem advance_iff
         (fun _ => RegisterObservation.carried (object r codec control mark) none) w.ref =
           some w.ref ∧
       Transfer d policy r.material.digest noRoot w (object r codec control mark) ∧
-      Opens d policy r.material.digest noRoot w read (t, [GuardedClock.payload]) ∧
+      Log.RootStore.Opens d policy r.material.digest noRoot w read (t, [GuardedClock.payload]) ∧
       18 ≤ Reclaim.trimBound s) ↔
       caller = 2 ∧ sample = expected ∧ w.ref ∈ keys ∧ (r.material.db, 3) ∈ delivered ∧
       ¬ s.reach (.pos 18) := by
@@ -287,7 +287,7 @@ theorem protected_restart
       2 liveGen.base 18 (fun _ => PhysicalRetirement.slotReply x) (fun _ => false) 0 3
     let reading := Reclaim.ReplicaTrimAdmission.setHold (Reclaim.Replacement.finished 11 18)
       2 (some 18)
-    Opens (disk r codec control mark u issued checked keys) policy r.material.digest noRoot
+    Log.RootStore.Opens (disk r codec control mark u issued checked keys) policy r.material.digest noRoot
       (candidate r codec control mark) read (tree, [GuardedClock.payload]) ∧
     MultiRoot.Advance.durable r codec control mark (MultiRoot.candidate r).ref =
       some (MultiRoot.object r) ∧

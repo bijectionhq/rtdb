@@ -226,7 +226,7 @@ theorem stale_root {P : Type} (db : Core.Incarnation)
     (pages : Repr.Catalog.Pages.CheckpointPages Nat) (files : Nat → Option Repr.Catalog.Pages.Bytes) :
     let x := run.input
     Eligible x (releasedGraph db) 11 ∧
-    ∀ result, ¬ Opens disk policy x.digest noRoot x.candidate
+    ∀ result, ¬ Log.RootStore.Opens disk policy x.digest noRoot x.candidate
       (RootOpening.directRead access x.db (RootOpening.fromRegister x.project x.hash x.enc
         decode x.db 11 x.base.mask (afterRelease db).floor (some rival) (some pages) files)) result :=
   ⟨eligible run db, (NativeCustody.catalog_conflict received run.input.project rival collision

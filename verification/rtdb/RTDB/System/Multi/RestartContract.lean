@@ -167,8 +167,7 @@ theorem openCut
     rw [retainedPages, present]; exact decoded
   let fetched : Opened store ref :=
     ⟨got, stored, loss, lookup, completed.matched, Nat.le_of_eq mask,
-      fun lt => False.elim ((Nat.ne_of_lt lt) mask), pages, media.trans physical,
-      checked, valid, canonical⟩
+      pages, media.trans physical, checked, valid, canonical⟩
   have samePages : pages = writePages ⟨m, Retained.project (events xs)⟩ :=
     (pub.toProtected.selected binding fetched).2.1
   have position : got.through = 24 := through.trans (pub.history HistoryA.inj).1
