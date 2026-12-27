@@ -68399,8 +68399,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -70019,8 +70019,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -102595,8 +102595,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
-          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
+          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
+          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -145771,45 +145771,6 @@
           "replace": "table: false, row: self.rows.holds(row) })"
         }
       }
-    },
-    "rust/crates/typed": {
-      "required": {},
-      "areas_only": [
-        "rust/crates/typed/src/changes/prior_slices.rs",
-        "rust/crates/typed/src/count_contributors/value_bytes.rs",
-        "rust/crates/typed/src/expiry.rs",
-        "rust/crates/typed/src/filter/kernels.rs",
-        "rust/crates/typed/src/filter/mask.rs",
-        "rust/crates/typed/src/filter/meaning.rs",
-        "rust/crates/typed/src/filter/needs.rs",
-        "rust/crates/typed/src/filter/shape.rs",
-        "rust/crates/typed/src/judge/row_history.rs",
-        "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-        "rust/crates/typed/src/model/index_value.rs",
-        "rust/crates/typed/src/ordered_merge/keyset.rs",
-        "rust/crates/typed/src/ordered_merge/position.rs",
-        "rust/crates/typed/src/page_note.rs",
-        "rust/crates/typed/src/query/equijoin/join_key.rs",
-        "rust/crates/typed/src/query/tuple_expr/alike.rs",
-        "rust/crates/typed/src/query/tuple_expr/group_key.rs",
-        "rust/crates/typed/src/query/tuple_expr/number_form.rs",
-        "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
-        "rust/crates/typed/src/query/tuple_expr/value_order.rs",
-        "rust/crates/typed/src/query/tuple_expr/written_order.rs",
-        "rust/crates/typed/src/query/tuple_expr/written_value.rs",
-        "rust/crates/typed/src/read/point_ids.rs",
-        "rust/crates/typed/src/read/walk_ranges.rs",
-        "rust/crates/typed/src/read/window_rows.rs",
-        "rust/crates/typed/src/recorded_answer/early_page.rs",
-        "rust/crates/typed/src/reservation/book.rs",
-        "rust/crates/typed/src/seek/posting.rs",
-        "rust/crates/typed/src/seek/reach.rs",
-        "rust/crates/typed/src/seek/row_postings.rs",
-        "rust/crates/typed/src/seek/window.rs",
-        "rust/crates/typed/src/submit/decision/layout.rs",
-        "rust/crates/typed/src/submit/erase_only.rs"
-      ],
-      "controls": {}
     },
     "rust/crates/served": {
       "required": {
