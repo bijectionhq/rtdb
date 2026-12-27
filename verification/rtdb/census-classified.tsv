@@ -15934,7 +15934,7 @@ rust/crates/fold-persisted/src/live/transaction.rs	new	shell	thin live transacti
 rust/crates/fold-persisted/src/live/transaction.rs	next_ordinals	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	placement	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	prepare_index	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
-rust/crates/fold-persisted/src/live/transaction.rs	primary_key	shell	Looks up the newest matching staged table and otherwise reads the base primary key.
+rust/crates/fold-persisted/src/live/transaction.rs	primary_key	shell	Borrows the key from the last pending declaration accepted by declares_table or asks the pinned snapshot when absent.
 rust/crates/fold-persisted/src/live/transaction.rs	push_batch	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	put	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
 rust/crates/fold-persisted/src/live/transaction.rs	put_byte_key	shell	thin live transaction buffer wrapper delegating pure admission, staging, reservation-bound, and visibility decisions to transaction_step/index_step/placing_step/write_order
@@ -16076,8 +16076,7 @@ rust/crates/fold-persisted/src/obligations.rs	arm_erase_collection	shell	forward
 rust/crates/fold-persisted/src/obligations.rs	arm_finish_erase	shell	Reports the single FinishErase purpose for the database at the initial cover position.
 rust/crates/fold-persisted/src/obligations.rs	arm_hold_fence_close	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-persisted/src/obligations.rs	arm_hold_takeover	shell	forwards an invitation to the due reporter or returns the port's default response
-rust/crates/fold-persisted/src/obligations.rs	arm_index_activation	shell	Returns the staged-index refusal when the reporter has no activation expiry sink.
-rust/crates/fold-persisted/src/obligations.rs	arm_index_stage_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
+rust/crates/fold-persisted/src/obligations.rs	arm_index_activation	shell	Returns the typed STAGED_INDEX_UNCOVERED refusal when the reporter has no activation sink.
 rust/crates/fold-persisted/src/obligations.rs	arm_restore	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-persisted/src/obligations.rs	arm_row_expiry	shell	forwards an invitation to the due reporter or returns the port's default response
 rust/crates/fold-persisted/src/obligations.rs	derive	shell	maps the disposition and each recorded time to its duty; owed decides for the flags

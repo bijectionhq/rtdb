@@ -35180,6 +35180,7 @@
         "rtdb_fold_persisted::live::transaction::transaction_step::batch_has_rows": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::batch_header_reservation_bytes": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::column_type_unchanged": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
+        "rtdb_fold_persisted::live::transaction::transaction_step::declares_table": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::delete_event_accepts_units": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::event_accepts_admission": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::event_admission_bytes": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
@@ -37041,6 +37042,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
+        },
+        "fold-transaction-step-declares-table": {
+          "function": "rtdb_fold_persisted::live::transaction::transaction_step::declares_table",
+          "file": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
+          "find": "schema == wanted_schema && name == wanted_name",
+          "replace": "name == wanted_name"
         },
         "fold-values-step-directory-cut": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::values::values_step::directory_cut",

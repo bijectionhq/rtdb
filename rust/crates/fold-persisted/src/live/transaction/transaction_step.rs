@@ -134,3 +134,11 @@ pub fn column_type_unchanged(has_existing: bool, types_equal: bool) -> bool {
 pub fn placement_requires_declaration(is_home: bool) -> bool {
     !is_home
 }
+
+/// Both coordinates must match before a pending SQL declaration can shadow the snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> schema@ == wanted_schema@ && name@ == wanted_name@,
+))]
+pub(super) fn declares_table(schema: &str, name: &str, wanted_schema: &str, wanted_name: &str) -> bool {
+    schema == wanted_schema && name == wanted_name
+}

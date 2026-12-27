@@ -565,7 +565,9 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crat
 
 impl TransactionBuffer<crate::snapshot::Snapshot> {
     pub fn primary_key(&self, table: &TableRef) -> &[String] {
-        self.sql_tables.iter().rev().find(|created| created.table == *table)
+        self.sql_tables.iter().rfind(|created| transaction_step::declares_table(
+            &created.table.schema, &created.table.table, &table.schema, &table.table,
+        ))
             .map_or_else(|| self.base.primary_key(table), |created| created.primary_key.as_slice())
     }
 }

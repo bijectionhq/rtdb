@@ -112,6 +112,7 @@
     "proof::tables_step::table_page_changed": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
     "proof::tables_step::table_retiring_eligible": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
     "proof::tables_step::table_slot_equal": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
+    "proof::transaction_step::declares_table": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
     "proof::transaction_step::batch_can_concat": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
     "proof::transaction_step::batch_has_rows": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
     "proof::transaction_step::batch_header_reservation_bytes": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
@@ -1754,6 +1755,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/tables_step.rs",
           "function": "table_slot_equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-transaction-step-declares-table": {
+      "defect": "Shadows a table with a declaration in another schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
+          "find": "schema == wanted_schema && name == wanted_name",
+          "replace": "name == wanted_name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
+          "function": "declares_table",
           "category": "postcondition not satisfied"
         }
       ]
