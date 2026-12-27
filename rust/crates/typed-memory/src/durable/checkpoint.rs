@@ -306,7 +306,9 @@ impl<D> DurableSession<KeeperMedium, D> {
 
 impl DurableSession<local::LogMedium> {
     /// Only date removal once the log has signed the removal of the entire covered prefix.
-    pub(super) fn checkpoint(&mut self, format: &[u8; 8], now: impl FnOnce() -> Timestamp) -> io::Result<()> {
+    pub(super) fn checkpoint(
+        &mut self, format: &[u8; 8], now: impl FnOnce() -> io::Result<Timestamp>,
+    ) -> io::Result<()> {
         require!(self.idle(), "checkpoint requires an idle writer");
         let sequence = self.sequence();
         require!(self.log.file.holds(sequence), "log checkpoint coverage mismatch");
@@ -321,7 +323,9 @@ impl DurableSession<local::LogMedium> {
         }
         self.replaced = self.database.cut().basis.version();
         self.checkpoint = sequence;
-        self.record_barrier(settled, now).map(drop)
+        if settled.is_empty() { return Ok(()); }
+        let removed = now()?;
+        self.record_barrier(settled, || removed).map(drop)
     }
 }
 

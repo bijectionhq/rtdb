@@ -77,6 +77,8 @@
 -- Only that kind may clear its unfinished payload after syncing the creation marker. A missing marker over data, mixed kinds or unrelated contents block both creation and opening.
 -- The exclusive creator creates a fresh keeper. Reopen requires its recorded incarnation, intact store and installed Hot head.
 -- The birth and checkpoint roots and their images authenticate that keeper incarnation, database identity and distinct purpose before takeover.
+-- A decision record is its position and digest before the sealed entry. The log alone authenticates the record and its place, and replay requires consecutive ordinals through the end of the log.
+-- A checkpoint dates the erases that it settles by a time read after the signed removal. Without that time they stay pending.
 -- Only a matching unpublished creation claim under the simulated host lock permits discarding a keeper after power loss.
 -- A standalone directory uses the embedded worker for keeper tasks and offloads. A simulated disk rebinds the default host executor there and preserves an injected simulation scheduler.
 -- The caller supplies time and entropy. Append observation waits ten seconds on that timeline. A ready reply wins at equality and a timeout leaves the append unknown.

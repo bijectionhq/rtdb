@@ -121807,12 +121807,6 @@
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::owes_replay": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::root_bytes": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::suffix": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::behind_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::divide_bit": "rust/crates/typed-memory/src/durable_w29_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::divide_byte": "rust/crates/typed-memory/src/durable_w29_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::live_start": "rust/crates/typed-memory/src/durable_w29_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::stated_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
-        "rtdb_typed_memory::durable::durable_w29_step::table_slot": "rust/crates/typed-memory/src/durable_w29_step.rs",
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::common_prefix": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::common_suffix": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
         "rtdb_typed_memory::durable::local::family::delta::delta_run_step::copy_at": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
@@ -124682,42 +124676,6 @@
           "file": "rust/crates/typed-memory/src/durable/local/family/delta_run_step.rs",
           "find": "{ Some(at + BLOCK) }",
           "replace": "{ Some(at) }"
-        },
-        "w29_c02_durable_behind_sequence": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::behind_sequence",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "    size - width\n",
-          "replace": "    size\n"
-        },
-        "w29_c02_durable_divide_bit": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::divide_bit",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "const fn divide_bit(remainder: u32) -> u32 {\n    if remainder & 1u32 == 1u32 { (remainder >> 1u32) ^ 0xedb8_8320u32 }",
-          "replace": "const fn divide_bit(remainder: u32) -> u32 {\n    if remainder & 1u32 == 1u32 { remainder >> 1u32 }"
-        },
-        "w29_c02_durable_divide_byte": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::divide_byte",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "-> u32 {\n    (remainder >> 8u32) ^ entry\n",
-          "replace": "-> u32 {\n    entry\n"
-        },
-        "w29_c02_durable_live_start": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::live_start",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "    if covered { end } else { start }\n",
-          "replace": "    start\n"
-        },
-        "w29_c02_durable_stated_sequence": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::stated_sequence",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "        None => u64::MAX,\n",
-          "replace": "        None => 0,\n"
-        },
-        "w29_c02_durable_table_slot": {
-          "function": "rtdb_typed_memory::durable::durable_w29_step::table_slot",
-          "file": "rust/crates/typed-memory/src/durable_w29_step.rs",
-          "find": "    low as usize\n",
-          "replace": "    byte as usize\n"
         },
         "w29_c02_purge_is_new_entry": {
           "function": "rtdb_typed_memory::memory::purge::purge_w29_step::is_new_entry",

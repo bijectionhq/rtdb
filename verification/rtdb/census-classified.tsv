@@ -34130,8 +34130,7 @@ rust/crates/tx/src/values.rs	schema_bytes	shell	certified: grown adds what each 
 rust/crates/tx/src/values.rs	single_arrow_page	shell	reads the only chunk where it is an Arrow page
 rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reserves what the types take
 rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
-rust/crates/typed-memory/src/durable.rs	crc	shell	divide_bit, table_slot and divide_byte decide; folds the bytes over the table
-rust/crates/typed-memory/src/durable.rs	decide	shell	stated_sequence decides; records the framed decision
+rust/crates/typed-memory/src/durable.rs	decide	shell	puts the stamp of a decision in front of its sealed entry and records both
 rust/crates/typed-memory/src/durable.rs	head	shell	writes the header image, its checksum and the sequence in order
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
 rust/crates/typed-memory/src/durable.rs	keep	shell	reads an uncovered body whole after its allocation is admitted
@@ -34142,6 +34141,7 @@ rust/crates/typed-memory/src/durable.rs	replay	shell	covered, live_start and rec
 rust/crates/typed-memory/src/durable.rs	require_chained	shell	wal::chain decides; names the refusal
 rust/crates/typed-memory/src/durable.rs	require_stamped	shell	wal::stamp_matches decides; names the refusal
 rust/crates/typed-memory/src/durable.rs	skim	shell	read_width bounds each read of a covered body
+rust/crates/typed-memory/src/durable.rs	stamped	shell	splits a record into the stamp and the sealed entry, and refuses a short one
 rust/crates/typed-memory/src/durable.rs	take_frame	shell	read_width, behind_sequence and covered decide; checks the payload against its checksum
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
 rust/crates/typed-memory/src/durable/checkpoint.rs	advance_retention	shell	probes the collection on a detached fork and logs it only where checkpoint_w29_step::retention_moves says so
@@ -34242,6 +34242,7 @@ rust/crates/typed-memory/src/durable/local.rs	submit_with_lease	shell	passes the
 rust/crates/typed-memory/src/durable/local.rs	sweep_expired	shell	plans one expiry page, folds the witness first and hands the page to sweep_page
 rust/crates/typed-memory/src/durable/local.rs	sweep_page	shell	publishes one page and tells its end by swept_cut
 rust/crates/typed-memory/src/durable/local.rs	sync_directory	shell	opens the directory and propagates the filesystem sync result
+rust/crates/typed-memory/src/durable/local.rs	try_checkpoint	shell	hands the clock to the journal, and refuses a database without one
 rust/crates/typed-memory/src/durable/local.rs	witness_time	shell	folds the witness through the journal, or on the database in memory
 rust/crates/typed-memory/src/durable/local/family.rs	admission_error	shell	Words an image that is too large as a capacity refusal and passes every other error on.
 rust/crates/typed-memory/src/durable/local/family.rs	admit_generation	shell	Installs one newly allocated generation on the directory and every supplied member.

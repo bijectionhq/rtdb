@@ -4,7 +4,6 @@ use std::{io, sync::Arc};
 #[cfg(test)]
 use std::fs;
 
-use logkeeper_durable::segment;
 use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use rtdb_history::{
     certificate::SealedFrame,
@@ -196,14 +195,10 @@ impl Medium for LogMedium {
 
     /// One append of the log carries all the records, so they are durable together or not at all.
     fn append(&mut self, through: u64, records: &[Vec<u8>]) -> io::Result<()> {
-        let mut body = Vec::new();
         for record in records {
-            let mut bytes = record.as_slice();
-            let frame = segment::read(&mut bytes, record.len() as u64, None, &mut body)?
-                .ok_or_else(|| invalid("incomplete typed decision"))?;
-            let decision = Decision::new(self.tip, decision_kind(&body)?, Version(frame.stamp.position), record)
+            let (stamp, entry) = super::stamped(record)?;
+            let decision = Decision::new(self.tip, decision_kind(entry)?, Version(stamp.position), record)
                 .ok_or_else(|| SubmissionFailure::Refused(LogRefusal::OutOfOrder))?;
-            require!(bytes.is_empty() && decision.next().sequence == frame.sequence, "unexpected decision ordinal");
             self.log.append(decision).map_err(SubmissionFailure::Refused)?;
             self.tip = decision.next();
         }
@@ -254,15 +249,14 @@ where T::Error: From<super::RotationError> {
             super::RotationError::Repair { through: at, error: error.into() }.into()
         })
     }, |apply| {
-        let mut body = Vec::new();
+        let mut last = at;
         let mut failed = None;
         let result = keeper.replay(&mut |ordinal, raw| {
-            let mut bytes = raw;
-            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
-                .ok_or_else(|| invalid("incomplete keeper decision"))?;
-            require!(bytes.is_empty() && frame.sequence == ordinal, "misbound keeper decision");
-            match apply(&body) {
-                Ok(stamp) => super::require_stamped(stamp, frame.stamp),
+            require!(last.checked_add(1) == Some(ordinal), "misplaced keeper decision");
+            last = ordinal;
+            let (stated, entry) = super::stamped(raw)?;
+            match apply(entry) {
+                Ok(stamp) => super::require_stamped(stamp, stated),
                 Err(error) => {
                     failed = Some(error);
                     Err(invalid("decision projection failed"))
@@ -272,6 +266,7 @@ where T::Error: From<super::RotationError> {
         if let Some(error) = failed { return Err(error); }
         result?;
         let end = keeper.end();
+        require!(last == end, "incomplete keeper suffix");
         Ok(super::wal::Log::opened(KeeperMedium(keeper), end))
     })
 }
@@ -290,22 +285,19 @@ fn recover(
     DurableSession::<LogMedium>::recover_with(root.sequence, restored.database, (), target, |writer, retired| {
         writer.record_barrier(retired, now)
     }, |apply| {
-        let mut body = Vec::new();
         let mut tip = root;
         log.replay(&mut |decision| {
             let raw = decision.body();
-            let mut bytes = raw;
-            let frame = segment::read(&mut bytes, raw.len() as u64, None, &mut body)?
-                .ok_or_else(|| invalid("incomplete keeper decision"))?;
+            let (stamp, entry) = super::stamped(raw)?;
             // The signed header of a frame and its sealed body say the same, and each decision follows the last one.
-            let stated = Decision::new(tip, decision_kind(&body)?, Version(frame.stamp.position), raw);
+            let stated = Decision::new(tip, decision_kind(entry)?, Version(stamp.position), raw);
             require!(
-                bytes.is_empty() && decision.next().sequence == frame.sequence && stated.is_some_and(|stated| {
+                stated.is_some_and(|stated| {
                     stated.kind() == decision.kind() && stated.prior() == decision.prior() && stated.next() == decision.next()
                 }),
                 "misbound keeper decision"
             );
-            super::require_stamped(apply(&body)?, frame.stamp)?;
+            super::require_stamped(apply(entry)?, stamp)?;
             tip = decision.next();
             Ok(())
         })?;
@@ -764,7 +756,11 @@ impl LocalDatabase {
 
     /// The log selects the new image, retires the keys of what it covers, drops it and waits for the signed removal.
     /// Sample the caller's Store clock only after that retirement completes.
-    pub fn checkpoint(&mut self, now: impl FnOnce() -> Timestamp) -> io::Result<()> {
+    pub fn checkpoint(&mut self, now: impl FnOnce() -> Timestamp) -> io::Result<()> { self.try_checkpoint(|| Ok(now())) }
+
+    /// The same checkpoint, dated by a clock that can fail. Then the removal is done and stays undated, so its erases stay
+    /// pending until a later checkpoint dates them.
+    pub fn try_checkpoint(&mut self, now: impl FnOnce() -> io::Result<Timestamp>) -> io::Result<()> {
         self.turn(|writer| match &mut writer.storage {
             Storage::Memory(_) => Err(io::ErrorKind::Unsupported.into()),
             Storage::Durable { journal } => journal.checkpoint(FORMAT, now),

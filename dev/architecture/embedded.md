@@ -83,7 +83,10 @@ An installed session returns the held checkpoint expectation from `finish_rotati
 Receipt and delivery failures preserve the held checkpoint. Recovery can separately report a failed receipt repair.
 Pass `uncertain()`'s expectation to `Installation::recover_and_settle`. Its callback runs after replay and host admission, before repair can write a new receipt.
 The callback reports physical settlement even if opening subsequently fails. It grants no right to serve a logical answer.
-The framed decision and the complete checkpoint must each fit the keeper object limit.
+A record in the log is the 40-byte stamp of its decision, which is the resulting position and digest, and the sealed entry.
+Logkeeper authenticates each record and its position, so RTDB adds no checksum, length or sequence of its own.
+Replay requires consecutive ordinals up to the end of the log and compares each stamp with the decision that the entry leads to.
+The stamped decision and the complete checkpoint must each fit the keeper object limit.
 A standalone decision fits one append of the log, which is less than an image.
 Capacity refusal leaves the writer live and settles any previously witnessed clock separately.
 A standalone image is limited to 256 MiB by default, and a configuration above 1 GiB is refused.

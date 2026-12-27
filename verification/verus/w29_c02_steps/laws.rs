@@ -1,6 +1,5 @@
-//! What the shares of a sweep, the arrays of a time of day, a publication and a checksum promise beyond their single steps.
+//! What the shares of a sweep, the arrays of a time of day and a publication promise beyond their single steps.
 
-use crate::durable_w29_step::divided;
 use crate::feed_coverage_step::slot;
 use crate::purge_w29_step::climbs;
 use crate::scalar_list_w29_step::{TimeArray, layout};
@@ -41,14 +40,6 @@ proof fn a_publication_names_no_position_twice(positions: Seq<u64>, one: int, ot
     if one < other - 1 {
         a_publication_names_no_position_twice(positions, one, other - 1);
     }
-}
-
-/// Without a remainder a zero bit adds none, so the table entry of the zero byte is zero.
-proof fn zero_bits_leave_no_remainder()
-    ensures divided(0) == 0,
-{
-    assert((0u32 & 1u32) == 0u32) by (bit_vector);
-    assert((0u32 >> 1u32) == 0u32) by (bit_vector);
 }
 
 }

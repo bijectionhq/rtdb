@@ -20,6 +20,13 @@ pub struct CheckpointSequence {
     pub sequence: [u8; 8],
 }
 
+/// Stands in front of the sealed entry of a decision: the version that the decision leaves behind, and its digest.
+#[derive(CanonicalCodec)]
+pub struct DecisionStamp {
+    pub position: [u8; 8],
+    pub digest: [u8; 32],
+}
+
 /// Both checkpoints and edits carry the ordered key before the encoded body length.
 #[derive(CanonicalCodec)]
 pub struct FamilyRecordHeader {

@@ -203,7 +203,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
   These components have no internal dependencies.
   The typed and hosted engines take no dependency on the experimental store.
 - `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded`, `rtdb-typed-memory` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
-  The typed database uses its passive local segments for journal frames, retaining decisions and independent replay of their stamps in RTDB.
+  `rtdb-typed-memory` takes the checkpoint checksum and the `Stamp` type from it, and leaves the framing of its decisions to the log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.

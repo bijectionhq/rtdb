@@ -668,7 +668,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
 
     fn admit(&mut self, next: &MemoryDatabase, host_bytes: usize, sealed_bytes: usize, root: Root) -> io::Result<()> {
         let limit = self.log.file.record_limit();
-        if sealed_bytes.checked_add(logkeeper_durable::segment::PREFIX).is_none_or(|length| length > limit) {
+        if sealed_bytes.checked_add(super::STAMP_BYTES).is_none_or(|length| length > limit) {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         let limit = match root {

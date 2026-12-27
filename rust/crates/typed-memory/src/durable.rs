@@ -2,16 +2,13 @@
 //! A sequence counts decisions, including decisions that leave the cut unchanged.
 use std::io::{self, Write};
 
-use logkeeper_durable::segment;
+use logkeeper_durable::segment::crc;
 pub use logkeeper_durable::segment::Stamp;
 use rtdb_value::codec::{CanonicalCodec, image};
 
 #[path = "durable/checkpoint/checkpoint_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_step;
-#[path = "durable_w29_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod durable_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -50,37 +47,25 @@ pub use local::family::{
     ManagedFamilyDirectory,
 };
 
-// IEEE CRC-32. Protect the length independently so a flipped length cannot
-// turn a complete record into an apparently incomplete final write.
-#[allow(clippy::indexing_slicing, reason = "A byte indexes a table of 256 entries.")]
-fn crc(seed: u32, bytes: &[u8]) -> u32 {
-    const TABLE: [u32; 256] = {
-        let mut table = [0; 256];
-        let mut i = 0;
-        while i < 256 {
-            let mut c = i as u32;
-            let mut bit = 0;
-            while bit < 8 {
-                c = durable_w29_step::divide_bit(c);
-                bit += 1;
-            }
-            table[i] = c;
-            i += 1;
-        }
-        table
-    };
-    !bytes
-        .iter()
-        .fold(!seed, |c, b| durable_w29_step::divide_byte(c, TABLE[durable_w29_step::table_slot(c, *b)]))
-}
-
 impl<F: wal::Medium> wal::Log<F> {
-    pub fn decide(&mut self, stamp: Stamp, body: &[u8]) -> Result<(), wal::Stop<F::Error>> {
-        let header = segment::prefix(durable_w29_step::stated_sequence(self.next()), stamp, body);
-        let mut record = header.to_vec();
-        record.extend_from_slice(body);
+    /// A record is the stamp of its decision and the sealed entry. The log authenticates the record and its position, so the
+    /// record repeats neither a checksum nor its sequence.
+    pub fn decide(&mut self, stamp: Stamp, entry: &[u8]) -> Result<(), wal::Stop<F::Error>> {
+        let mut record = image(&stored::DecisionStamp {
+            position: checkpoint_step::stamped(stamp.position), digest: stamp.digest,
+        });
+        record.extend_from_slice(entry);
         self.record(record)
     }
+}
+
+/// What [`wal::Log::decide`] puts in front of an entry.
+const STAMP_BYTES: usize = 40;
+
+/// The stamp of a record, and its sealed entry.
+fn stamped(record: &[u8]) -> io::Result<(Stamp, &[u8])> {
+    let (stamp, entry) = stored::DecisionStamp::restore(record).map_err(|_| invalid("incomplete durable decision"))?;
+    Ok((Stamp { position: checkpoint_step::unstamped(stamp.position), digest: stamp.digest }, entry))
 }
 
 fn require_stamped(stamp: Stamp, frame: Stamp) -> io::Result<()> {
@@ -154,10 +139,13 @@ mod tests {
         assert_eq!(restored.image, checkpoint.image);
         assert!(stored::CheckpointHeader::restore(&bytes[..63]).is_err());
 
-        let prefix = segment::prefix(7, Stamp { position: 9, digest: [8; 32] }, &[1, 2]);
-        let payload = [&7u64.to_le_bytes()[..], &[1, 2]].concat();
-        let fields = [&10u64.to_le_bytes()[..], &9u64.to_le_bytes(), &[8; 32], &crc(0, &payload).to_le_bytes()].concat();
-        assert_eq!(prefix.as_slice(), [fields.as_slice(), &crc(0, &fields).to_le_bytes(), &7u64.to_le_bytes()].concat());
+        let stamp = stored::DecisionStamp { position: checkpoint_step::stamped(9), digest: [8; 32] };
+        let record = [image(&stamp).as_slice(), &[1, 2]].concat();
+        assert_eq!(record, [&9u64.to_le_bytes()[..], &[8; 32], &[1, 2]].concat());
+        let (found, entry) = stamped(&record)?;
+        assert_eq!((found.position, found.digest, entry), (9, [8; 32], &[1, 2][..]));
+        assert_eq!(stamped(&record[..STAMP_BYTES])?.1, &[] as &[u8]);
+        assert!(stamped(&record[..STAMP_BYTES - 1]).is_err());
         Ok(())
     }
 
