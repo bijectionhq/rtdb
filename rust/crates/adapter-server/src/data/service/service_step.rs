@@ -115,10 +115,10 @@ pub fn relayed_page_database_matches(has_certified: bool, has_cut: bool, same_db
 /// Whether a read request is an empty head-opening read that should carry `witnessed_hi_micros`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (queries_empty && is_head && !describes),
+        out == (queries_empty && is_head && !describes && !joined),
 ))]
-pub fn is_opening_head_read(queries_empty: bool, is_head: bool, describes: bool) -> bool {
-    queries_empty && is_head && !describes
+pub fn is_opening_head_read(queries_empty: bool, is_head: bool, describes: bool, joined: bool) -> bool {
+    queries_empty && is_head && !describes && !joined
 }
 
 /// Whether the serving writer counts certified follower demand on a local catalog answer.

@@ -5825,6 +5825,12 @@
           "find": "    frame.saturating_sub(credit)\n",
           "replace": "    frame.saturating_sub(credit).saturating_sub(credit)\n"
         },
+        "service_opening_admits_join": {
+          "function": "rtdb_adapter_server::data::service::service_step::is_opening_head_read",
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "    queries_empty && is_head && !describes && !joined\n}",
+          "replace": "    queries_empty && is_head && !describes\n}"
+        },
         "service_step_cap_holds_right_always_true": {
           "function": "rtdb_adapter_server::data::service::service_step::capability_holds_right",
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -5864,8 +5870,8 @@
         "service_step_opening_head_allows_describes": {
           "function": "rtdb_adapter_server::data::service::service_step::is_opening_head_read",
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    queries_empty && is_head && !describes\n}",
-          "replace": "{\n    queries_empty && is_head\n}"
+          "find": "{\n    queries_empty && is_head && !describes && !joined\n}",
+          "replace": "{\n    queries_empty && is_head && !joined\n}"
         },
         "service_step_place_census_skips_epoch": {
           "function": "rtdb_adapter_server::data::service::service_step::place_census_has_epoch",
