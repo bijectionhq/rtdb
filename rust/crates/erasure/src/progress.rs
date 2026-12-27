@@ -432,6 +432,10 @@ impl EraseEvidence {
             }
         }
         if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }
+        Self::confirm_keyrings(store, receipts).await
+    }
+
+    async fn confirm_keyrings(store: &UnitStore, receipts: Vec<rtdb_keys::keyrings::ClosedSwaps>) -> Result<bool> {
         let mut confirmed = Ok(true);
         for closure in receipts {
             let current = store.keys().confirm_swaps(&closure).await;

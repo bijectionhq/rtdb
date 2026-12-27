@@ -89,3 +89,9 @@ pub(super) open spec fn log_complete_spec(prepared: bool, gone: bool) -> bool {
 pub(super) fn log_complete(prepared: bool, gone: bool) -> bool {
     prepared && gone
 }
+
+/// A blocked withdrawal warrants an alert only if an urgent erase has superseded objects waiting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !late || !waiting || released))]
+pub(super) fn warn_custody(late: bool, waiting: bool, released: bool) -> bool {
+    late && waiting && !released
+}

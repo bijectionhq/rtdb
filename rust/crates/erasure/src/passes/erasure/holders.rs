@@ -50,6 +50,13 @@ impl Collector {
             if !retained::needs_writer(turn) { continue; }
             if owner == member { held.insert((at, digest)); } else { holders.insert(RootHolder::Inherited { owner }); }
         }
+        self.member_holders(member, held, newest, holders).await
+    }
+
+    async fn member_holders(
+        &self, member: Uuid, held: BTreeSet<(u64, [u8; 32])>, newest: Option<(u64, [u8; 32])>, mut holders: BTreeSet<RootHolder>,
+    ) -> Result<BTreeSet<RootHolder>> {
+        let store = self.storage.store();
         if held.is_empty() { return Ok(holders); }
         for (child, edge) in lineage::lineage(store.as_ref(), member).await?.edges {
             if edge.pinned().any(|root| held.contains(root)) { holders.insert(RootHolder::ForkEdge { child }); }

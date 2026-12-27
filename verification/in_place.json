@@ -29349,6 +29349,7 @@
         "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -31331,6 +31332,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
           "find": "    no_data && !routed\n",
           "replace": "    no_data\n"
+        },
+        "warn-custody": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::warn_custody",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    late && waiting && !released\n",
+          "replace": "    late && !released\n"
         },
         "w50-a01-claim-waits": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::claim_waits",

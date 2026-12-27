@@ -87,6 +87,20 @@ impl Reclamation<'_> {
         let roots = Roots::of(db, inventory, newest, &live);
         let Some(&(oldest, _)) = roots.kept.first() else { return Ok(()) };
 
+        let going = self.superseded_objects(db, oldest, &live).await?;
+        let released = released_by_custody(db.as_u128());
+        let mut next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
+        if next == Step::Withdraw {
+            self.withdraw_points(db, &roots).await?;
+            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
+        }
+        if next == Step::Collect { self.collect_superseded(log, head, oldest).await?; }
+        if collection_w50_step::warn_custody(late, !going.is_empty(), released) { warn_held(db); }
+        Ok(())
+    }
+
+    async fn superseded_objects(&self, db: Uuid, oldest: u64, live: &BTreeSet<CatalogRoot>) -> Result<BTreeSet<ObjectKey>> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
         let mut going: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
         for (_, record) in records.retirements(db).await? {
             if falls_under(record.at, oldest) { going.extend(record.retired_keys()); }
@@ -95,16 +109,7 @@ impl Reclamation<'_> {
         let walked: Vec<_> = live.iter().map(|&(owner, at, digest)| db_root(owner, at, digest)).collect();
         self.reach(&walked, &mut reached).await?;
         going.retain(|key| superseded(reached.contains(key), durable_roots::root_key_position(db, key).is_some()));
-
-        let released = released_by_custody(db.as_u128());
-        let mut next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
-        if next == Step::Withdraw {
-            self.withdraw_points(db, &roots).await?;
-            next = step(late, !going.is_empty(), released, self.point_needs(db, &roots, &going).await?);
-        }
-        if next == Step::Collect { self.collect_superseded(log, head, oldest).await?; }
-        if late && !going.is_empty() && !released { warn_held(db); }
-        Ok(())
+        Ok(going)
     }
 
     /// Whether the recovery history may claim a point of `db` that needs one of `going`. What a kept root names stays anyway.

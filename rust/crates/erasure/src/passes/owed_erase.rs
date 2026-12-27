@@ -246,6 +246,10 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     };
     // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
     if !born { return Ok(()); }
+    settle_lost_instances(store, database, closed).await
+}
+
+async fn settle_lost_instances(store: &UnitStore, database: Uuid, closed: ClosedMark) -> Result<()> {
     // A record that failed keeps the instances in the slot. The release of the lost pins writes it anew, and a later pass goes on.
     match closed.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
         Ok(_) => Ok(()),
