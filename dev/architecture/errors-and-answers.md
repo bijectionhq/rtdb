@@ -30,6 +30,7 @@ A new one gets a row here.
 `rtdb_value::outcome::Outcome` is the one reading of a reply: decided, refused for good, of unknown fate, or transient.
 `Anomaly::fate_after_send` reads an error as the reply to a send, and `Anomaly::fate` reads it as the end of a request.
 `bind`, `map_refusal`, `retry_boundary` and `redact_for_audience` keep the fate, which `RTDB.Core.Outcome` states.
+[Storage outcomes](storage-outcomes.md) states the four classes that a caller reads from it.
 
 These read a reply by it:
 

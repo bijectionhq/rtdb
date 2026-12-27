@@ -221,6 +221,8 @@ message Refusal {
   message Busy {
     // The RTDB code declared by the producer.
     string code = 1;
+    // Why the storage refused, as RTDB classes it. Unspecified if nothing about the request is why: the cause passes.
+    StorageRefusal class = 2;
   }
   message NotAfterPredecessor { optional sint64 predecessor_micros = 1; }
   message AssertFailed {
@@ -430,6 +432,8 @@ message Refusal {
     // Set if the request carries a field that this build does not read. The field can be a condition or a limit, so nothing
     // of the request was done. Leave the field out, or send the request to a build that has it.
     UnreadField unread = 2;
+    // Why the storage refused, as RTDB classes it. Unspecified if the request itself is malformed or not served.
+    StorageRefusal class = 3;
   }
   // A field that is unknown to the build or retired in it.
   message UnreadField {
@@ -655,6 +659,22 @@ message Refusal {
     EFFECT_UNSPECIFIED = 0;
     EFFECT_NOT_APPLIED = 1;
     EFFECT_MAY_HAVE_APPLIED = 2;
+  }
+
+  // The mechanical reason of a refusal. Every other reason of this message implies one, so only Busy and InvalidRequest state
+  // it. It says nothing of what the caller does next. dev/architecture/storage-outcomes.md lists what each one means.
+  enum StorageRefusal {
+    STORAGE_REFUSAL_UNSPECIFIED = 0;
+    STORAGE_REFUSAL_GUARD_CONFLICT = 1;
+    STORAGE_REFUSAL_SCOPE_DENIED = 2;
+    STORAGE_REFUSAL_KEY_EXHAUSTED = 3;
+    STORAGE_REFUSAL_HISTORY_TRIMMED = 4;
+    STORAGE_REFUSAL_BASIS_AHEAD = 5;
+    STORAGE_REFUSAL_QUOTA_EXCEEDED = 6;
+    STORAGE_REFUSAL_INVALID_REQUEST = 7;
+    STORAGE_REFUSAL_NOT_FOUND = 8;
+    STORAGE_REFUSAL_CLOSED = 9;
+    STORAGE_REFUSAL_CANCELLED = 10;
   }
 
   // Closed set of protocol limits reported by LimitExceeded.

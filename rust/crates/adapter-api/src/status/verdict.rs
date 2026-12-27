@@ -137,7 +137,7 @@ mod tests {
         let refused = |cause: i32, repeat: Repeat| data_wire::Refusal {
             effect: Effect::NotApplied.into(),
             reason: Some(Reason::InvalidRequest(InvalidRequest {
-                remedy: Some(Remedy { cause, repeat: repeat.into(), ..Default::default() }), unread: None,
+                remedy: Some(Remedy { cause, repeat: repeat.into(), ..Default::default() }), ..Default::default()
             })),
             ..Default::default()
         };

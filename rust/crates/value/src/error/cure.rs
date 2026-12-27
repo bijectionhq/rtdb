@@ -1,4 +1,8 @@
-//! What cures a refusal, and whether the same request can be sent again.
+//! The fact that a refusal names beside its kind, such as the greatest position that a request could name, and whether the
+//! same request is refused each time.
+//!
+//! A caller that asks only what became of its request reads `OutcomeClass` in `storage.rs`, which takes the reason from the
+//! fact and never from [`Repeat`].
 //!
 //! `verification/verus/error_table` mounts this file.
 

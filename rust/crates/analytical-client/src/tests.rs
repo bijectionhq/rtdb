@@ -422,7 +422,7 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
         reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
     }))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
-    let busy = |code: &str| refusal(Reason::Busy(wire::refusal::Busy { code: code.into() }));
+    let busy = |code: &str| refusal(Reason::Busy(wire::refusal::Busy { code: code.into(), ..Default::default() }));
     let erased = super::ANOMALY_ERASED_SINCE_BASIS;
     assert_eq!(busy(erased), ReadError::ErasedSinceBasis);
     let extended = format!("{erased}-other");
@@ -460,7 +460,7 @@ fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
     let erased = super::ANOMALY_ERASED_SINCE_BASIS;
     for code in [format!("{erased}é"), format!("x{erased}"), erased.to_uppercase()] {
         let refusal = wire::Refusal {
-            reason: Some(Reason::Busy(wire::refusal::Busy { code: code.clone() })),
+            reason: Some(Reason::Busy(wire::refusal::Busy { code: code.clone(), ..Default::default() })),
             effect: wire::refusal::Effect::NotApplied as i32,
             ..Default::default()
         };

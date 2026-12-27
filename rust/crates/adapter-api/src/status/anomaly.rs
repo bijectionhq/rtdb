@@ -20,7 +20,7 @@ use proto::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anomaly_step;
 use anomaly_step::{Early, Signs};
-use super::refusal_step::{self, Fallback, Limit, Pressure};
+use super::{refusal_step::{self, Fallback, Limit, Pressure}, storage::class_told};
 
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
@@ -44,7 +44,7 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
         Pressure::ErasureBehind => Reason::ErasureBehind(Empty {}),
         Pressure::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
         Pressure::ErasureFenced => Reason::ErasureFenced(Empty {}),
-        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned() }),
+        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(Kind::Busy(kind).unapplied_class()) }),
     }
 }
 
@@ -195,7 +195,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             earliest_until_micros: earliest_until(error).map(|earliest| earliest.0),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => limit_reason(error, class),
-        Kind::Incorrect(_) => Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None }),
+        Kind::Incorrect(_) => invalid_request(error),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => unauthorized(error),
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
@@ -357,7 +357,9 @@ pub fn absent_reason(missing: NotFoundKind) -> Reason {
         NotFoundKind::CutRetired | NotFoundKind::NotRetained => Reason::BasisRetired(Default::default()),
         NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory => Reason::IncompleteHistory(Empty {}),
         NotFoundKind::MissingObject => Reason::Unavailable(Empty {}),
-        _ => Reason::InvalidRequest(Default::default()),
+        _ => Reason::InvalidRequest(proto::refusal::InvalidRequest {
+            class: class_told(Kind::NotFound(missing).unapplied_class()), ..Default::default()
+        }),
     }
 }
 
@@ -369,9 +371,16 @@ fn conflict_reason(error: &Anomaly) -> Reason {
     let head_moved = matches!(error.kind, Kind::Conflict(ConflictKind::HeadMoved));
     let structural = error.code == rtdb_value::errors::STRUCTURAL_EPOCHS_MOVED;
     if anomaly_step::may_repeat(passes, head_moved, structural, error.remedy().is_some()) {
-        return Reason::Busy(Busy { code: error.diagnostic_code().to_owned() });
+        return Reason::Busy(Busy { code: error.diagnostic_code().to_owned(), class: class_told(error.unapplied_class()) });
     }
-    Reason::InvalidRequest(proto::refusal::InvalidRequest { remedy: error.remedy().map(wire_remedy), unread: None })
+    invalid_request(error)
+}
+
+/// The refusal of a request whose kind has no reason of its own. It states the class, and the fact that the error names.
+fn invalid_request(error: &Anomaly) -> Reason {
+    Reason::InvalidRequest(proto::refusal::InvalidRequest {
+        remedy: error.remedy().map(wire_remedy), unread: None, class: class_told(error.unapplied_class()),
+    })
 }
 
 /// Map an [`Anomaly`] to its typed refusal reason without losing structured anomaly fields.
@@ -452,9 +461,13 @@ mod tests {
         assert!(matches!(reason(Kind::Conflict(ConflictKind::GenerationBelowFloor)),
             Reason::GenerationBelowFloor(floor) if floor == Default::default()));
         // Unrun.
-        for later in [ConflictKind::ReadExpired, ConflictKind::OptimisticConflict, ConflictKind::SerializationFailure] {
+        use proto::refusal::StorageRefusal::{GuardConflict, Unspecified};
+        for (later, class) in [
+            (ConflictKind::ReadExpired, Unspecified), (ConflictKind::OptimisticConflict, GuardConflict),
+            (ConflictKind::SerializationFailure, GuardConflict),
+        ] {
             let code = Kind::Conflict(later.clone()).name().to_owned();
-            assert_eq!(reason(Kind::Conflict(later)), Reason::Busy(Busy { code }));
+            assert_eq!(reason(Kind::Conflict(later)), Reason::Busy(Busy { code, class: class.into() }));
         }
         assert!(matches!(reason(Kind::Conflict(ConflictKind::Conflict)), Reason::InvalidRequest(_)));
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
@@ -619,7 +632,7 @@ mod tests {
                     context: Default::default(),
                     diagnostics: Default::default(),
                 }),
-                Some(Reason::Busy(Busy { code: overload.code().to_owned() }))
+                Some(Reason::Busy(Busy { code: overload.code().to_owned(), ..Default::default() }))
             );
             let name = dimension
                 .as_str_name()
@@ -686,7 +699,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIPELINE_FULL, "")),
-            Some(Reason::Busy(Busy { code: PIPELINE_FULL.name.to_owned() }))
+            Some(Reason::Busy(Busy { code: PIPELINE_FULL.name.to_owned(), ..Default::default() }))
         );
     }
 
@@ -703,7 +716,7 @@ mod tests {
                 cause: proto::refusal::remedy::Cause::PinEndTooEarly.into(),
                 earliest_until_micros: Some(51), ..Default::default()
             }),
-            unread: None,
+            ..Default::default()
         };
         assert_eq!(reason_for_anomaly(&late), Reason::InvalidRequest(expected.clone()));
         Empty::decode(expected.encode_to_vec().as_slice()).unwrap();

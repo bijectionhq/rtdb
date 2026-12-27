@@ -39,6 +39,8 @@ pub use pool_need::{PoolNeed, PoolWork};
 mod cure;
 mod remedy;
 pub use cure::{Remedy, Repeat};
+mod storage;
+pub use storage::{Failure, OutcomeClass, StorageRefusal};
 pub use kind::{
     AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind,
     LimitKind, NotFoundKind, Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion,

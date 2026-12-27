@@ -131,7 +131,8 @@ mod tests {
     #[test]
     fn a_continued_read_hears_one_refusal_for_each_cause() {
         let causes = || [
-            Reason::Busy(Busy { code: ERASED_SINCE_BASIS.name.to_owned() }), Reason::CutRetired(refusal::CutRetired { cut: None }),
+            Reason::Busy(Busy { code: ERASED_SINCE_BASIS.name.to_owned(), ..Default::default() }),
+            Reason::CutRetired(refusal::CutRetired { cut: None }),
             Reason::EraseRetired(Empty {}),
             Reason::BasisRetired(Default::default()), Reason::IncarnationChanged(Empty {}), Reason::RankedContinuationStale(Empty {}),
         ];

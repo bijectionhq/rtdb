@@ -249,6 +249,11 @@
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
 -- (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- A request ends in one of four classes: done, refused with a mechanical reason, unknown, or failed for a cause that passes or that stays (dev/architecture/storage-outcomes.md).
+-- The class is unknown wherever the effect is open or an earlier use of the key is in doubt, and only the caller's own retry key settles it.
+-- A refusal has one of ten reasons: guard conflict, scope denied, key exhausted, history trimmed, basis ahead, quota exceeded, invalid request, not found, closed or cancelled.
+-- Every reason on the wire implies its class, except that Busy and InvalidRequest state it in their field `class`.
+-- The class advises nothing: when to ask again and what to tell a person belong to the caller.
 -- A native document Put or Insert with inverted validity bounds reports the target table with the bounds.
 -- The invalid entity ID diagnostic names a date as `date` for both calendar objects and admitted date cells.
 -- SQL PATCH accumulates admitted documents in the input's order and omits absent fields while retaining explicit nulls.
@@ -2601,6 +2606,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- === Typed retry identity ===
 --
 -- Every transaction, typed submit, staged publication, and client session key carries a typed `RetryIdentity` whose lifetime class is explicit (`Perpetual` or `Bounded`).
+-- A caller states an opaque key of 16 to 56 bytes and, beside it, an optional horizon; only the ledger word joins the two.
 -- A perpetual identity encodes `[0x00, ..payload]` with 16 to 63 non-zero payload bytes (17 to 64 canonical ledger bytes) and has no horizon.
 -- A bounded identity encodes `[(horizon_be | 0x80), ..nonce]` with a nonnegative microsecond horizon and 16 to 56 non-zero nonce bytes (24 to 64 canonical ledger bytes).
 -- Untagged raw bytes with a leading byte in `0x01..=0x7F`, empty keys, all-zero payloads or nonces, negative horizons, and out-of-range lengths are refused at every constructor, protobuf boundary, serde decoder, and ledger decoder (`INVALID_RETRY_IDENTITY`).

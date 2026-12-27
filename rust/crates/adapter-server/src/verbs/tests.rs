@@ -4018,7 +4018,7 @@ async fn watch_session_mid_stream_budget_exhaustion_refuses_only_that_registrati
     );
     let upstream = rtdb_budget::memory::MemoryBudget::new(1).reserve(2).unwrap_err();
     assert_eq!(watch_subscription_refusal(&upstream), Reason::Busy(proto::refusal::Busy {
-        code: upstream.code.name.to_owned(),
+        code: upstream.code.name.to_owned(), class: proto::refusal::StorageRefusal::QuotaExceeded.into(),
     }));
 }
 

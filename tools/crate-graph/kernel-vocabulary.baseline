@@ -35,7 +35,7 @@ rtdb-typed-memory reaction 469
 rtdb-unit-store custody 100
 rtdb-value custody 4
 rtdb-value legal_hold 14
-rtdb-value reaction 16
+rtdb-value reaction 18
 rtdb-writer custody 188
 rtdb-writer installation 26
 rtdb-writer legal_hold 30

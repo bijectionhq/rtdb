@@ -204,7 +204,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::FencesUnenrolled(refusal::FencesUnenrolled::default()),
         Reason::IncarnationChanged(Empty {}),
         Reason::FenceLineageSuperseded(refusal::FenceLineageSuperseded::default()),
-        Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into() }),
+        Reason::Busy(refusal::Busy { code: "rtdb/fence-registers-unavailable".into(), ..Default::default() }),
         Reason::FenceEnrolledCellMove(Empty {}),
         Reason::Forbidden(Empty {}),
         Reason::DatabaseIdTaken(Empty {}),
@@ -611,9 +611,13 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
 fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
     use rtdb_value::error::Code as AnomalyCode;
 
-    let coded = |code: &str| Reason::Busy(refusal::Busy { code: code.to_owned() });
     let generic = |code: AnomalyCode| {
-        let expected = coded(code.name);
+        let class = match code.kind {
+            Kind::Busy(BusyKind::BasisAhead) => refusal::StorageRefusal::BasisAhead,
+            Kind::Busy(BusyKind::ResourceExhausted | BusyKind::FlushPressure | BusyKind::LogFull) => refusal::StorageRefusal::QuotaExceeded,
+            _ => refusal::StorageRefusal::Unspecified,
+        };
+        let expected = Reason::Busy(refusal::Busy { code: code.name.to_owned(), class: class.into() });
         (code, expected)
     };
     let mut cases = vec![
@@ -656,7 +660,7 @@ fn resource_exhausted_status_needs_a_typed_dimension_to_report_overload() {
 
     let raw = status_from_external(Status::resource_exhausted("no dimension"), RefusalEffect::NotApplied);
     assert_eq!(decode_status_refusal(&raw).unwrap().reason, Some(Reason::Busy(refusal::Busy {
-        code: Kind::Busy(BusyKind::ResourceExhausted).name().to_owned(),
+        code: Kind::Busy(BusyKind::ResourceExhausted).name().to_owned(), class: refusal::StorageRefusal::QuotaExceeded.into(),
     })));
     for (dimension, wire) in [
         (Overload::Connections, OverloadDimension::Connections),

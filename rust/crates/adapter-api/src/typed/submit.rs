@@ -23,12 +23,11 @@ mod submit_step;
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
 pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
     use proto::retry_key::Kind;
-    let kind = match key {
-        RetryIdentity::Perpetual(perpetual) => Kind::Perpetual(Bytes::copy_from_slice(perpetual.payload())),
-        RetryIdentity::Bounded(bounded) => Kind::Bounded(proto::BoundedRetryKey {
-            horizon_micros: bounded.horizon().0,
-            nonce: Bytes::copy_from_slice(bounded.nonce()),
-        }),
+    let (bytes, horizon) = key.parts();
+    let bytes = Bytes::copy_from_slice(bytes);
+    let kind = match horizon {
+        None => Kind::Perpetual(bytes),
+        Some(horizon) => Kind::Bounded(proto::BoundedRetryKey { horizon_micros: horizon.0, nonce: bytes }),
     };
     proto::RetryKey { kind: Some(kind) }
 }

@@ -1,5 +1,8 @@
 //! Status details shared by the adapter codec and request admission.
 //!
+//! A client that needs no more than what became of its request reads [`storage::outcome_class`].
+//! The tables below are for one that also reads the fact beside a refusal.
+//!
 //! # Refusals that the caller can cure
 //!
 //! An `InvalidRequest` without a `Remedy` is never repeated. With one, `Remedy.repeat` says what is safe:
@@ -56,6 +59,7 @@ mod refusal_step;
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 
 pub mod admission;
+pub mod storage;
 pub mod verdict;
 
 use prost::Message;
@@ -79,7 +83,7 @@ pub fn field_refused(refused: rtdb_wire::told::field::Refused) -> Status { inval
 /// The effect is that of a request that nobody has read. A write under a retry key says beside it that its key stays unsettled.
 pub fn unread_field_status(message: &str, number: u32) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(refusal::InvalidRequest {
-        remedy: None, unread: Some(refusal::UnreadField { message: message.to_owned(), number }),
+        unread: Some(refusal::UnreadField { message: message.to_owned(), number }), ..Default::default()
     }), RefusalEffect::NotApplied);
     Status::with_details(Code::InvalidArgument, format!("Field {number} of {message} is not one that this build reads"),
         refusal.encode_to_vec().into())

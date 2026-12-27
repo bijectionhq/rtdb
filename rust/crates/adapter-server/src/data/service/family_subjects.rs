@@ -359,6 +359,7 @@ fn member_error(error: Anomaly) -> Status {
         Told::Protected => Reason::ProtectedRowUnreadable(proto::Empty {}),
         Told::Busy => Reason::Busy(proto::refusal::Busy {
             code: rtdb_database::errors::incomplete_family_member("A family member is incomplete").code.name.to_owned(),
+            ..Default::default()
         }),
         Told::Own => reason_for_anomaly(&error),
     };

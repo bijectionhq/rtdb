@@ -53,6 +53,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Evidence types](evidence.md) states the one shape of a value that permits a step which cannot be undone, and lists each such type with its constructor, kind and consumer.
 [What 100% proof coverage would cost](coverage-cost.md) estimates what is open, and gives three meanings of 100%. It holds no decision.
 [Errors and answers](errors-and-answers.md) lists each place on the deletion, close and reply paths where an error becomes an answer, with its verdict.
+[Storage outcomes](storage-outcomes.md) states the four classes in which a request ends, the ten reasons of a refusal, and how a caller names a request.
 [What a cell stores, and what ends it](stored-growth.md) has a row for each stored kind: who deletes it, on what beat, and what grows without bound.
 [Version fence](version-fence.md) lists each stored format and each connection with the tag or version that is checked before anything behind it is decoded.
 [Who may write a new schema during an upgrade](schema-admission-proposal.md) is a proposal, and nothing in it is built.

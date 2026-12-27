@@ -1,5 +1,8 @@
 //! The retry key's canonical bytes determine its lifetime and horizon.
 //!
+//! A caller states an opaque [`IdempotencyKey`] and its horizon apart, and [`RetryIdentity::keyed`] joins them.
+//! The layout below is the ledger's own, and no caller builds it.
+//!
 //! A [`RetryIdentity::Perpetual`] has a leading zero and 16 to 63 payload bytes.
 //! A [`RetryIdentity::Bounded`] starts with a big-endian horizon in microseconds
 //! since the Unix epoch, tagged with the high bit, followed by 16 to 56 nonce bytes.
@@ -50,9 +53,11 @@ pub const RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_sec
 mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod minted_step;
+mod idempotency;
 mod receipt;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slot;
+pub use idempotency::IdempotencyKey;
 pub use slot::same_slot;
 pub use ledger::{
     BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
