@@ -1804,7 +1804,7 @@ The table says what is registered. A run record says what passed.
 | [`stored_nowhere`](../verus/stored_nowhere/area.json) | 7 | 6 | `rust/crates/log/src/unread/nowhere.rs` |
 | [`stored_op`](../verus/stored_op/area.json) | 2 | 3 | `rust/crates/format/src/event/stored_op.rs` |
 | [`stored_values`](../verus/stored_values/area.json) | 22 | 24 | `rust/crates/scalar/src/signed_bytes.rs`, `rust/crates/tx/src/family/stored_values.rs`, `rust/crates/typed-model/src/model/decimal_type.rs` |
-| [`stored_words`](../verus/stored_words/area.json) | 33 | 48 | `rust/crates/tx/src/family/words.rs` |
+| [`stored_words`](../verus/stored_words/area.json) | 29 | 29 | `rust/crates/tx/src/family/words.rs` |
 | [`subject_order`](../verus/subject_order/area.json) | 5 | 3 | - |
 | [`submit_order`](../verus/submit_order/area.json) | 8 | 7 | `rust/crates/typed-engine/src/judge/arm.rs`, `rust/crates/typed-model/src/submit/order.rs`, `rust/crates/typed-model/src/submit/page.rs` |
 | [`submit_told`](../verus/submit_told/area.json) | 7 | 6 | `rust/crates/adapter-services/src/verbs/submitted_step.rs` |
