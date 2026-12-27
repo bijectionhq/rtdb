@@ -9,7 +9,7 @@
     "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
     "rust/crates/maintenance/src/compact/cold_tier.rs",
     "rust/crates/maintenance/src/merge.rs",
-    "rust/crates/cell/src/pool_feed.rs",
+    "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/query/src/point_read/entity_history.rs",
     "rust/crates/typed-engine/src/judge/bounds.rs",
     "rust/crates/typed-model/src/planning/join_runs.rs",

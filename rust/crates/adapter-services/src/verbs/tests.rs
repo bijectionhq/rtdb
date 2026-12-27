@@ -2515,7 +2515,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
-            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(),
+            feed_position: rtdb_pool_feed::FeedPosition::default().encode().unwrap().into(),
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None, follow: Vec::new(),
     };

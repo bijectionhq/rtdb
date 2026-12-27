@@ -17,6 +17,7 @@ default-members = [
     "rust/crates/buggify",
     "rust/crates/catalog",
     "rust/crates/cell",
+    "rust/crates/pool-feed",
     "rust/crates/cell-custody",
     "rust/crates/cell-ingress",
     "rust/crates/cell-bridge",
@@ -272,6 +273,7 @@ dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23e
 fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "e23eef9cca6d08275183978c546b99b1952fb451" }
 rtdb-cell = { path = "rust/crates/cell" }
+rtdb-pool-feed = { path = "rust/crates/pool-feed" }
 rtdb-cell-custody = { path = "rust/crates/cell-custody" }
 rtdb-cell-ingress = { path = "rust/crates/cell-ingress" }
 rtdb-cell-evidence = { path = "rust/crates/cell-evidence" }

@@ -10,7 +10,7 @@ mod delivery_step;
 mod frame_step;
 #[path = "../../../rust/crates/crypto/src/sign_step.rs"]
 mod sign_step;
-#[path = "../../../rust/crates/cell/src/pool_feed/feed_step.rs"]
+#[path = "../../../rust/crates/pool-feed/src/feed_step.rs"]
 mod feed_step;
 
 mod laws;

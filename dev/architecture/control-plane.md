@@ -397,7 +397,7 @@ It orders route journal pages under a control-provided appender authority and pu
 `rtdb-cell-due` depends on both crates and owns timer invitations, shard scheduling, reports and the fired-due index.
 `DueStore` shares register access with the directory and keeps the timer maps and notices local to the process.
 `rtdb-cell` supplies the timer executor and remote disposal transport, drives lifecycle acts, and supervises writer residency.
-`rtdb-cell::pool_feed` owns the pool change feed over Logkeeper's head-advance stream, including its positions and continuity checks.
+`rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream, including its positions and continuity checks.
 The host supplies the projection from the annex's `Standing` with each keeper advance, and the feed refuses a decode error when it selects the advance.
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.

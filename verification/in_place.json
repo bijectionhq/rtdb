@@ -12022,71 +12022,6 @@
         "rtdb_cell::peer::served_claims::served_claims_step::reused": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::text": "rust/crates/cell/src/peer/served_claims_step.rs",
         "rtdb_cell::peer::served_claims::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
-        "rtdb_cell::pool_feed::advance::bridge": "rust/crates/cell/src/pool_feed/advance.rs",
-        "rtdb_cell::pool_feed::advance::classify": "rust/crates/cell/src/pool_feed/advance.rs",
-        "rtdb_cell::pool_feed::cursor_step::body_complete": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::covers_bound": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::join_u16": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::join_u32": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::join_u64": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::position_empty": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::recorded_seal": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::cursor_step::seal_bound": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-        "rtdb_cell::pool_feed::feed_step::backoff_shift": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::birth_predecessor_matches": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::classify_head_step": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::genesis_scope_valid": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::head_binding_matches": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::hot_genesis_matches": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::non_hot_seal_is_duplicate": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::page_disposition": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::sealed_end_matches": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::successor_entry_valid": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::successors_header_valid": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::time_at_page_exact": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::feed_step::time_at_window": "rust/crates/cell/src/pool_feed/feed_step.rs",
-        "rtdb_cell::pool_feed::following::Following::end": "rust/crates/cell/src/pool_feed/following.rs",
-        "rtdb_cell::pool_feed::following::Following::ending": "rust/crates/cell/src/pool_feed/following.rs",
-        "rtdb_cell::pool_feed::following::Following::new": "rust/crates/cell/src/pool_feed/following.rs",
-        "rtdb_cell::pool_feed::following::Following::settling": "rust/crates/cell/src/pool_feed/following.rs",
-        "rtdb_cell::pool_feed::following::Following::turn": "rust/crates/cell/src/pool_feed/following.rs",
-        "rtdb_cell::pool_feed::head_read::Claim::pages": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::Claim::through_us": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadReads::new": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadReads::overdue": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadReads::read": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadReads::unread": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::begin": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::claim": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::finish": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::missed": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::new": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::HeadSweeps::settled": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::OwnerWord::is_given": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::OwnerWord::new": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::head_read::covers": "rust/crates/cell/src/pool_feed/head_read.rs",
-        "rtdb_cell::pool_feed::page_step::charge_page": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::gives_seals": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::has_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::hot_point": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::page_budget": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::pause_factor": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::queue_successor": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::range_limit": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::settle_before_gap": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::stationary": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::waits_on_range": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::page_step::window_below": "rust/crates/cell/src/pool_feed/page_step.rs",
-        "rtdb_cell::pool_feed::pool_feed_w43_step::links": "rust/crates/cell/src/pool_feed/pool_feed_w43_step.rs",
-        "rtdb_cell::pool_feed::position_step::advances_horizon": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::end_follows": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::end_tag": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::first_seal": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::holds_record": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::read_whole_span": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::scan_floor": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::spread_us": "rust/crates/cell/src/pool_feed/position_step.rs",
-        "rtdb_cell::pool_feed::position_step::still_writes": "rust/crates/cell/src/pool_feed/position_step.rs",
         "rtdb_cell::pool_reads::family_step::member_gate": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::family_step::read_by": "rust/crates/cell/src/pool_reads/family_step.rs",
         "rtdb_cell::pool_reads::pool_reads_step::addresses": "rust/crates/cell/src/pool_reads/pool_reads_step.rs",
@@ -13068,12 +13003,6 @@
           "find": "Evidence::Coverage(covered) => matches!(covered, Some(true)),",
           "replace": "Evidence::Coverage(covered) => !matches!(covered, Some(false)),"
         },
-        "advance_classify_ignores_segment": {
-          "function": "rtdb_cell::pool_feed::advance::classify",
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
-          "find": "if held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }",
-          "replace": "if false && held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }"
-        },
         "an_act_stops_in_the_middle": {
           "function": "rtdb_cell::lifecycle::started_step::goes_on",
           "file": "rust/crates/cell/src/lifecycle/started_step.rs",
@@ -13290,12 +13219,6 @@
           "find": "rate.saturating_mul(units)",
           "replace": "rate"
         },
-        "cell_charge_page": {
-          "function": "rtdb_cell::pool_feed::page_step::charge_page",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined < entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}",
-          "replace": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined <= entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}"
-        },
         "cell_clear_before_disposal": {
           "function": "rtdb_cell::disposal::disposal_step::clear_before_disposal",
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -13392,23 +13315,11 @@
           "find": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned && local\n}",
           "replace": "pub(super) fn founder_reserved(owned: bool, local: bool) -> bool {\n    owned\n}"
         },
-        "cell_has_budget": {
-          "function": "rtdb_cell::pool_feed::page_step::has_budget",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    remaining > 0\n}",
-          "replace": "    remaining > 1\n}"
-        },
         "cell_held_seat_ignores_epoch": {
           "function": "rtdb_cell::agent::residency_step::held_seat_serves",
           "file": "rust/crates/cell/src/agent/residency_step.rs",
           "find": "    seats_serves && occupancy_holds && same_seat && epoch_matches\n}",
           "replace": "    seats_serves && occupancy_holds && same_seat\n}"
-        },
-        "cell_hot_point": {
-          "function": "rtdb_cell::pool_feed::page_step::hot_point",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
-          "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
         },
         "cell_key_proof_expires_at_deadline": {
           "function": "rtdb_cell::lifecycle::succession::key_act",
@@ -13524,12 +13435,6 @@
           "find": "pub(super) fn published_child(child: bool, placement: bool) -> bool {\n    child && placement\n}",
           "replace": "pub(super) fn published_child(child: bool, placement: bool) -> bool {\n    child\n}"
         },
-        "cell_queue_successor": {
-          "function": "rtdb_cell::pool_feed::page_step::queue_successor",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live && !pending\n}",
-          "replace": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live || !pending\n}"
-        },
         "cell_rate_sample_boundary": {
           "function": "rtdb_cell::control::balancer::balancer_step::rate_sample",
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
@@ -13632,23 +13537,11 @@
           "find": "{ tip - budget } else { previous }",
           "replace": "{ tip } else { previous }"
         },
-        "cell_settle_before_gap": {
-          "function": "rtdb_cell::pool_feed::page_step::settle_before_gap",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    advanced || changes != 0\n}",
-          "replace": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    changes != 0\n}"
-        },
         "cell_stale_seat_skips_release": {
           "function": "rtdb_cell::residency::held_step::Asking::next_act",
           "file": "rust/crates/cell/src/residency/held_step.rs",
           "find": "Self::Releasing => Some(AskingAct::Release),",
           "replace": "Self::Releasing => Some(AskingAct::Enter),"
-        },
-        "cell_stationary": {
-          "function": "rtdb_cell::pool_feed::page_step::stationary",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }\n}",
-          "replace": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if replay { Stationary::Expired } else if examined != 0 { Stationary::Examined } else { Stationary::Sample }\n}"
         },
         "cell_unbound_timer": {
           "function": "rtdb_cell::disposal::disposal_step::unbound_timer",
@@ -13710,18 +13603,6 @@
           "find": "Rest::Ended => ReadBy::Prefix(Prefix::Ended),",
           "replace": "Rest::Ended => ReadBy::Prefix(Prefix::Recorded),"
         },
-        "feed_step_classify_admits_ended_hot": {
-          "function": "rtdb_cell::pool_feed::feed_step::classify_head_step",
-          "file": "rust/crates/cell/src/pool_feed/feed_step.rs",
-          "find": "StandingTag::Ended => match head {\n            HeadShape::End => Some(ClassifiedChange::Ended),\n            HeadShape::Hot | HeadShape::Cold => None,\n        },",
-          "replace": "StandingTag::Ended => Some(ClassifiedChange::Ended),"
-        },
-        "feed_step_time_window_starts_at_floor": {
-          "function": "rtdb_cell::pool_feed::feed_step::time_at_window",
-          "file": "rust/crates/cell/src/pool_feed/feed_step.rs",
-          "find": "let from = if floor + 1 > low { floor + 1 } else { low };",
-          "replace": "let from = if floor > low { floor } else { low };"
-        },
         "first_write_ignored_at_delivery": {
           "function": "rtdb_cell::lifecycle::started_step::left_open",
           "file": "rust/crates/cell/src/lifecycle/started_step.rs",
@@ -13763,12 +13644,6 @@
           "file": "rust/crates/cell/src/lifecycle/receipt_step.rs",
           "find": "matches!(preparation, Some(true))",
           "replace": "!matches!(preparation, Some(false))"
-        },
-        "head_read_unread_returns_false": {
-          "function": "rtdb_cell::pool_feed::head_read::HeadReads::unread",
-          "file": "rust/crates/cell/src/pool_feed/head_read.rs",
-          "find": "let before = self.unread;\n        self.unread = true;\n        before",
-          "replace": "let _ = self.unread;\n        self.unread = true;\n        false"
         },
         "held_follower_ignores_one_pool": {
           "function": "rtdb_cell::head_access::head_access_step::has_reads",
@@ -18148,60 +18023,6 @@
           "find": "    published == requested\n}",
           "replace": "    published != requested\n}"
         },
-        "w26_c03_position_advances_horizon": {
-          "function": "rtdb_cell::pool_feed::position_step::advances_horizon",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    !same && given\n}",
-          "replace": "    given\n}"
-        },
-        "w26_c03_position_end_follows": {
-          "function": "rtdb_cell::pool_feed::position_step::end_follows",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "        Some(true)\n    } else {\n        None\n    }",
-          "replace": "        Some(true)\n    } else {\n        Some(true)\n    }"
-        },
-        "w26_c03_position_end_tag": {
-          "function": "rtdb_cell::pool_feed::position_step::end_tag",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether an end key",
-          "replace": "    if present { 0 } else { 0 }\n}\n\n/// Whether an end key"
-        },
-        "w26_c03_position_first_seal": {
-          "function": "rtdb_cell::pool_feed::position_step::first_seal",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    } else if previous == start && same_chain {\n",
-          "replace": "    } else if previous == start {\n"
-        },
-        "w26_c03_position_holds_record": {
-          "function": "rtdb_cell::pool_feed::position_step::holds_record",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    from == asked && records > 0\n}",
-          "replace": "    from == asked\n}"
-        },
-        "w26_c03_position_read_whole_span": {
-          "function": "rtdb_cell::pool_feed::position_step::read_whole_span",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    before == floor\n}\n\n/// Whether the answer",
-          "replace": "    before <= floor\n}\n\n/// Whether the answer"
-        },
-        "w26_c03_position_scan_floor": {
-          "function": "rtdb_cell::pool_feed::position_step::scan_floor",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    if before < start { start } else { before }\n}\n\n/// Whether a scan",
-          "replace": "    if before < start { before } else { before }\n}\n\n/// Whether a scan"
-        },
-        "w26_c03_position_spread_us": {
-          "function": "rtdb_cell::pool_feed::position_step::spread_us",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "(behind + ahead) as i64 } else { i64::MAX }",
-          "replace": "(behind + ahead) as i64 } else { 0 }"
-        },
-        "w26_c03_position_still_writes": {
-          "function": "rtdb_cell::pool_feed::position_step::still_writes",
-          "file": "rust/crates/cell/src/pool_feed/position_step.rs",
-          "find": "    !lost && hot_here\n}",
-          "replace": "    hot_here\n}"
-        },
         "w26_c13_writer_equivocation": {
           "function": "rtdb_cell::lifecycle::acts::on_writer::on_writer_step::park_result",
           "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
@@ -18760,102 +18581,12 @@
           "find": "Some(r) => retire(r),",
           "replace": "Some(_) => Work::Done,"
         },
-        "w27_c19_cursor_body_complete": {
-          "function": "rtdb_cell::pool_feed::cursor_step::body_complete",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    remaining == 0\n",
-          "replace": "    remaining <= 1\n"
-        },
-        "w27_c19_cursor_covers_bound": {
-          "function": "rtdb_cell::pool_feed::cursor_step::covers_bound",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    match floor { Some(low) => recorded >= low, None => true }\n",
-          "replace": "    match floor { Some(low) => recorded > low, None => true }\n"
-        },
-        "w27_c19_cursor_join_u16": {
-          "function": "rtdb_cell::pool_feed::cursor_step::join_u16",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    (high as u16) * 256 + low as u16\n",
-          "replace": "    (low as u16) * 256 + high as u16\n"
-        },
-        "w27_c19_cursor_join_u32": {
-          "function": "rtdb_cell::pool_feed::cursor_step::join_u32",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    (high as u32) * 65536 + low as u32\n",
-          "replace": "    (low as u32) * 65536 + high as u32\n"
-        },
-        "w27_c19_cursor_join_u64": {
-          "function": "rtdb_cell::pool_feed::cursor_step::join_u64",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    (high as u64) * 4294967296 + low as u64\n",
-          "replace": "    (low as u64) * 4294967296 + high as u64\n"
-        },
-        "w27_c19_cursor_position_empty": {
-          "function": "rtdb_cell::pool_feed::cursor_step::position_empty",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    live == 0 && pending == 0\n",
-          "replace": "    live == 0\n"
-        },
-        "w27_c19_cursor_recorded_seal": {
-          "function": "rtdb_cell::pool_feed::cursor_step::recorded_seal",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    match recorded { None => false, Some(at) => at >= last }\n",
-          "replace": "    match recorded { None => true, Some(at) => at >= last }\n"
-        },
-        "w27_c19_cursor_seal_bound": {
-          "function": "rtdb_cell::pool_feed::cursor_step::seal_bound",
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-          "find": "    if commit < last { commit } else { last }\n",
-          "replace": "    if commit < last { last } else { commit }\n"
-        },
         "w28_c13_floor_is_empty_image": {
           "function": "rtdb_cell::floor_evidence::floor_step::is_empty_image",
           "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
           "find": "    through == 0 && empty_basis\n",
           "replace": "    empty_basis\n",
           "defect": "Takes a log with records for one that never held any."
-        },
-        "w28_c13_page_gives_seals": {
-          "function": "rtdb_cell::pool_feed::page_step::gives_seals",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    seals > 0\n",
-          "replace": "    seals != 1\n",
-          "defect": "Drops a page of one seal and takes an empty one."
-        },
-        "w28_c13_page_page_budget": {
-          "function": "rtdb_cell::pool_feed::page_step::page_budget",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    if limit == 0 { 1 } else { limit }\n",
-          "replace": "    limit\n",
-          "defect": "Lets a page examine nothing, so its reader never goes on."
-        },
-        "w28_c13_page_pause_factor": {
-          "function": "rtdb_cell::pool_feed::page_step::pause_factor",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    1u32 << shift\n",
-          "replace": "    1u32\n",
-          "defect": "Never makes a pause longer."
-        },
-        "w28_c13_page_range_limit": {
-          "function": "rtdb_cell::pool_feed::page_step::range_limit",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    if short { 1 } else { remaining }\n",
-          "replace": "    if short { 0 } else { remaining }\n",
-          "defect": "Asks a range for no advance."
-        },
-        "w28_c13_page_waits_on_range": {
-          "function": "rtdb_cell::pool_feed::page_step::waits_on_range",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    live > 0\n",
-          "replace": "    live == 0\n",
-          "defect": "Waits on a position without a range."
-        },
-        "w28_c13_page_window_below": {
-          "function": "rtdb_cell::pool_feed::page_step::window_below",
-          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
-          "find": "    from - 1\n",
-          "replace": "    from\n",
-          "defect": "Reads the start of the last window again."
         },
         "w28_c17_placement_names_database": {
           "function": "rtdb_cell::lifecycle::placement::placement_step::names_database",
@@ -19272,12 +19003,6 @@
           "find": "        Asks::Roots { version } => FollowerAction::CheckRoots(version),",
           "replace": "        Asks::Roots { version } => FollowerAction::CheckRoots(if version == 1 { 0 } else { version }),",
           "defect": "Checks the preceding version for the first root rotation."
-        },
-        "w43-a08-pool-feed-links": {
-          "function": "rtdb_cell::pool_feed::pool_feed_w43_step::links",
-          "file": "rust/crates/cell/src/pool_feed/pool_feed_w43_step.rs",
-          "find": "        Opening::Checkpoint(None) | Opening::Segment => false,\n",
-          "replace": "        Opening::Checkpoint(None) | Opening::Segment => true,\n"
         },
         "w44-a10-admission-next-wait": {
           "function": "rtdb_cell::agent::admission::admission_w44_step::next_wait",
@@ -141988,6 +141713,288 @@
           "file": "rust/crates/flush-cut/src/cut_step.rs",
           "find": "Some(total + label + value)",
           "replace": "Some(total + label)"
+        }
+      }
+    },
+    "rust/crates/pool-feed": {
+      "areas_only": [],
+      "required": {
+        "rtdb_pool_feed::advance::bridge": "rust/crates/pool-feed/src/advance.rs",
+        "rtdb_pool_feed::advance::classify": "rust/crates/pool-feed/src/advance.rs",
+        "rtdb_pool_feed::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::covers_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::join_u16": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::join_u32": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::join_u64": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::position_empty": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::recorded_seal": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::cursor_step::seal_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+        "rtdb_pool_feed::feed_step::backoff_shift": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::birth_predecessor_matches": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::classify_head_step": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::genesis_scope_valid": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::head_binding_matches": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::hot_genesis_matches": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::page_disposition": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::sealed_end_matches": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::successor_entry_valid": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::successors_header_valid": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
+        "rtdb_pool_feed::following::Following::end": "rust/crates/pool-feed/src/following.rs",
+        "rtdb_pool_feed::following::Following::ending": "rust/crates/pool-feed/src/following.rs",
+        "rtdb_pool_feed::following::Following::new": "rust/crates/pool-feed/src/following.rs",
+        "rtdb_pool_feed::following::Following::settling": "rust/crates/pool-feed/src/following.rs",
+        "rtdb_pool_feed::following::Following::turn": "rust/crates/pool-feed/src/following.rs",
+        "rtdb_pool_feed::head_read::Claim::pages": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::Claim::through_us": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadReads::unread": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::begin": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::OwnerWord::is_given": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::OwnerWord::new": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::covers": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::page_step::charge_page": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::has_budget": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::queue_successor": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::range_limit": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::settle_before_gap": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::stationary": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::waits_on_range": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::pool_feed_w43_step::links": "rust/crates/pool-feed/src/pool_feed_w43_step.rs",
+        "rtdb_pool_feed::position_step::advances_horizon": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::end_follows": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::end_tag": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::first_seal": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::holds_record": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::read_whole_span": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::scan_floor": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::spread_us": "rust/crates/pool-feed/src/position_step.rs",
+        "rtdb_pool_feed::position_step::still_writes": "rust/crates/pool-feed/src/position_step.rs"
+      },
+      "controls": {
+        "advance_classify_ignores_segment": {
+          "function": "rtdb_pool_feed::advance::classify",
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }",
+          "replace": "if false && held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }"
+        },
+        "cell_charge_page": {
+          "function": "rtdb_pool_feed::page_step::charge_page",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined < entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}",
+          "replace": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined <= entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}"
+        },
+        "cell_has_budget": {
+          "function": "rtdb_pool_feed::page_step::has_budget",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    remaining > 0\n}",
+          "replace": "    remaining > 1\n}"
+        },
+        "cell_hot_point": {
+          "function": "rtdb_pool_feed::page_step::hot_point",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
+          "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
+        },
+        "cell_queue_successor": {
+          "function": "rtdb_pool_feed::page_step::queue_successor",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live && !pending\n}",
+          "replace": "pub(super) fn queue_successor(live: bool, pending: bool) -> bool {\n    !live || !pending\n}"
+        },
+        "cell_settle_before_gap": {
+          "function": "rtdb_pool_feed::page_step::settle_before_gap",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    advanced || changes != 0\n}",
+          "replace": "pub(super) fn settle_before_gap(advanced: bool, changes: usize) -> bool {\n    changes != 0\n}"
+        },
+        "cell_stationary": {
+          "function": "rtdb_pool_feed::page_step::stationary",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }\n}",
+          "replace": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if replay { Stationary::Expired } else if examined != 0 { Stationary::Examined } else { Stationary::Sample }\n}"
+        },
+        "feed_step_classify_admits_ended_hot": {
+          "function": "rtdb_pool_feed::feed_step::classify_head_step",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "StandingTag::Ended => match head {\n            HeadShape::End => Some(ClassifiedChange::Ended),\n            HeadShape::Hot | HeadShape::Cold => None,\n        },",
+          "replace": "StandingTag::Ended => Some(ClassifiedChange::Ended),"
+        },
+        "feed_step_time_window_starts_at_floor": {
+          "function": "rtdb_pool_feed::feed_step::time_at_window",
+          "file": "rust/crates/pool-feed/src/feed_step.rs",
+          "find": "let from = if floor + 1 > low { floor + 1 } else { low };",
+          "replace": "let from = if floor > low { floor } else { low };"
+        },
+        "head_read_unread_returns_false": {
+          "function": "rtdb_pool_feed::head_read::HeadReads::unread",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "let before = self.unread;\n        self.unread = true;\n        before",
+          "replace": "let _ = self.unread;\n        self.unread = true;\n        false"
+        },
+        "w26_c03_position_advances_horizon": {
+          "function": "rtdb_pool_feed::position_step::advances_horizon",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    !same && given\n}",
+          "replace": "    given\n}"
+        },
+        "w26_c03_position_end_follows": {
+          "function": "rtdb_pool_feed::position_step::end_follows",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "        Some(true)\n    } else {\n        None\n    }",
+          "replace": "        Some(true)\n    } else {\n        Some(true)\n    }"
+        },
+        "w26_c03_position_end_tag": {
+          "function": "rtdb_pool_feed::position_step::end_tag",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    if present { 1 } else { 0 }\n}\n\n/// Whether an end key",
+          "replace": "    if present { 0 } else { 0 }\n}\n\n/// Whether an end key"
+        },
+        "w26_c03_position_first_seal": {
+          "function": "rtdb_pool_feed::position_step::first_seal",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    } else if previous == start && same_chain {\n",
+          "replace": "    } else if previous == start {\n"
+        },
+        "w26_c03_position_holds_record": {
+          "function": "rtdb_pool_feed::position_step::holds_record",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    from == asked && records > 0\n}",
+          "replace": "    from == asked\n}"
+        },
+        "w26_c03_position_read_whole_span": {
+          "function": "rtdb_pool_feed::position_step::read_whole_span",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    before == floor\n}\n\n/// Whether the answer",
+          "replace": "    before <= floor\n}\n\n/// Whether the answer"
+        },
+        "w26_c03_position_scan_floor": {
+          "function": "rtdb_pool_feed::position_step::scan_floor",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    if before < start { start } else { before }\n}\n\n/// Whether a scan",
+          "replace": "    if before < start { before } else { before }\n}\n\n/// Whether a scan"
+        },
+        "w26_c03_position_spread_us": {
+          "function": "rtdb_pool_feed::position_step::spread_us",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "(behind + ahead) as i64 } else { i64::MAX }",
+          "replace": "(behind + ahead) as i64 } else { 0 }"
+        },
+        "w26_c03_position_still_writes": {
+          "function": "rtdb_pool_feed::position_step::still_writes",
+          "file": "rust/crates/pool-feed/src/position_step.rs",
+          "find": "    !lost && hot_here\n}",
+          "replace": "    hot_here\n}"
+        },
+        "w27_c19_cursor_body_complete": {
+          "function": "rtdb_pool_feed::cursor_step::body_complete",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        },
+        "w27_c19_cursor_covers_bound": {
+          "function": "rtdb_pool_feed::cursor_step::covers_bound",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    match floor { Some(low) => recorded >= low, None => true }\n",
+          "replace": "    match floor { Some(low) => recorded > low, None => true }\n"
+        },
+        "w27_c19_cursor_join_u16": {
+          "function": "rtdb_pool_feed::cursor_step::join_u16",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u16) * 256 + low as u16\n",
+          "replace": "    (low as u16) * 256 + high as u16\n"
+        },
+        "w27_c19_cursor_join_u32": {
+          "function": "rtdb_pool_feed::cursor_step::join_u32",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u32) * 65536 + low as u32\n",
+          "replace": "    (low as u32) * 65536 + high as u32\n"
+        },
+        "w27_c19_cursor_join_u64": {
+          "function": "rtdb_pool_feed::cursor_step::join_u64",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    (high as u64) * 4294967296 + low as u64\n",
+          "replace": "    (low as u64) * 4294967296 + high as u64\n"
+        },
+        "w27_c19_cursor_position_empty": {
+          "function": "rtdb_pool_feed::cursor_step::position_empty",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    live == 0 && pending == 0\n",
+          "replace": "    live == 0\n"
+        },
+        "w27_c19_cursor_recorded_seal": {
+          "function": "rtdb_pool_feed::cursor_step::recorded_seal",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    match recorded { None => false, Some(at) => at >= last }\n",
+          "replace": "    match recorded { None => true, Some(at) => at >= last }\n"
+        },
+        "w27_c19_cursor_seal_bound": {
+          "function": "rtdb_pool_feed::cursor_step::seal_bound",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
+          "find": "    if commit < last { commit } else { last }\n",
+          "replace": "    if commit < last { last } else { commit }\n"
+        },
+        "w28_c13_page_gives_seals": {
+          "function": "rtdb_pool_feed::page_step::gives_seals",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    seals > 0\n",
+          "replace": "    seals != 1\n",
+          "defect": "Drops a page of one seal and takes an empty one."
+        },
+        "w28_c13_page_page_budget": {
+          "function": "rtdb_pool_feed::page_step::page_budget",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    if limit == 0 { 1 } else { limit }\n",
+          "replace": "    limit\n",
+          "defect": "Lets a page examine nothing, so its reader never goes on."
+        },
+        "w28_c13_page_pause_factor": {
+          "function": "rtdb_pool_feed::page_step::pause_factor",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    1u32 << shift\n",
+          "replace": "    1u32\n",
+          "defect": "Never makes a pause longer."
+        },
+        "w28_c13_page_range_limit": {
+          "function": "rtdb_pool_feed::page_step::range_limit",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    if short { 1 } else { remaining }\n",
+          "replace": "    if short { 0 } else { remaining }\n",
+          "defect": "Asks a range for no advance."
+        },
+        "w28_c13_page_waits_on_range": {
+          "function": "rtdb_pool_feed::page_step::waits_on_range",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    live > 0\n",
+          "replace": "    live == 0\n",
+          "defect": "Waits on a position without a range."
+        },
+        "w28_c13_page_window_below": {
+          "function": "rtdb_pool_feed::page_step::window_below",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "    from - 1\n",
+          "replace": "    from\n",
+          "defect": "Reads the start of the last window again."
+        },
+        "w43-a08-pool-feed-links": {
+          "function": "rtdb_pool_feed::pool_feed_w43_step::links",
+          "file": "rust/crates/pool-feed/src/pool_feed_w43_step.rs",
+          "find": "        Opening::Checkpoint(None) | Opening::Segment => false,\n",
+          "replace": "        Opening::Checkpoint(None) | Opening::Segment => true,\n"
         }
       }
     }

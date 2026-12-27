@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{AdvanceReplayChange, AdvanceReplayPage, AdvanceRouting, BoxFuture, LogId, OwnerPage, OwnerRoute, SegmentId};
 use logkeeper_proto::{OwnerRefusal, OwnerReply, OwnerRequest, SegRefusal, SegReply, SegRequest};
-use rtdb_cell::pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
+use rtdb_pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
 use rtdb_log::feed_key::FeedInterval;
 use tokio_util::sync::CancellationToken;
 
@@ -108,7 +108,7 @@ impl KeeperPort for OwnerFeedPort {
 
 struct OwnerFeed {
     logs: Arc<LogkeeperLogs>,
-    feed: Arc<rtdb_cell::pool_feed::PoolFeed>,
+    feed: Arc<rtdb_pool_feed::PoolFeed>,
     selection: Vec<FeedInterval>,
     position: FeedPosition,
     calls: Arc<AtomicUsize>,

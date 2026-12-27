@@ -6,13 +6,13 @@
 //! joins it and is woken by its answer. A read is polled by the subscribers waiting on it, never by a task of its own,
 //! and dropping the last of them drops the read, which cancels a held read at its keeper.
 //!
-//! This is sharing below the port `rtdb_cell::pool_feed::KeeperAdvanceSource`, and no broker: it subscribes to nothing, keeps no
+//! This is sharing below the port `rtdb_pool_feed::KeeperAdvanceSource`, and no broker: it subscribes to nothing, keeps no
 //! answer after its read lands, and wakes nobody except by the keepers' answer. Who decides what:
 //!
 //! - `logkeeper_contract::GroupFeed::await_advance` holds one read at the owner and view that it is told. It never looks routes up,
 //!   so an owner that moved and one at its cap both answer `Busy`.
 //! - [`held_wait`] tells those two apart by the routes, and holds again only where they changed. It never waits before it asks.
-//! - `rtdb_cell::pool_feed::FeedSubscription` alone backs off, and alone reads the pages.
+//! - `rtdb_pool_feed::FeedSubscription` alone backs off, and alone reads the pages.
 
 #![allow(clippy::disallowed_types, reason = "Flights are joined and removed by exact cursor or head, never iterated.")]
 
@@ -30,7 +30,7 @@ use logkeeper_contract::{
 use parking_lot::Mutex;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::scoped_head::HeadObservation;
-use rtdb_cell::pool_feed::{AdvanceWait, ReadRangeError};
+use rtdb_pool_feed::{AdvanceWait, ReadRangeError};
 
 use advance_reads_step::{AfterHold, Routed, after_hold, lands, next_flight, routed};
 

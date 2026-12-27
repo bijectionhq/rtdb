@@ -7822,72 +7822,72 @@ rust/crates/cell/src/peer/served_claims.rs	nodes	shell	takes the held membership
 rust/crates/cell/src/peer/served_claims.rs	open	shell	asks until a node opens its log, and leaves the end of the attempts to gives_up
 rust/crates/cell/src/peer/served_claims.rs	read_view	shell	reads the published membership once and holds it; a pool without one is no_node
 rust/crates/cell/src/peer/served_claims.rs	reply_of	shell	names the form of one answer for heard
-rust/crates/cell/src/pool_feed.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order
-rust/crates/cell/src/pool_feed.rs	advance_hot_seal	shell	classifies prior seal via verified advance::classify or initializes from genesis
-rust/crates/cell/src/pool_feed.rs	advance_page	shell	Installs a validated continuation or expands a drained cursor and records horizons only on stationary::Sample.
-rust/crates/cell/src/pool_feed.rs	apply_more	shell	advances one live RangeCursor after validate_more_range
-rust/crates/cell/src/pool_feed.rs	at_gap	shell	Uses settle_before_gap to deliver a verified prefix or the exact reset span without moving the refused cursor.
-rust/crates/cell/src/pool_feed.rs	bridge_seal_gap	shell	pages keeper seals and advances through verified advance::bridge
-rust/crates/cell/src/pool_feed.rs	carry_out	shell	executes one FeedAct chosen by verified Following actor core
-rust/crates/cell/src/pool_feed.rs	check_hot_point	shell	verifies held cursor reaches certified continuation end and chain
-rust/crates/cell/src/pool_feed.rs	check_seal_step	shell	verifies genesis and seal then dispatches via non_hot_seal_step and advance_hot_seal
-rust/crates/cell/src/pool_feed.rs	classify_head	shell	classifies committed head transition via verified feed_step::classify_head_step
-rust/crates/cell/src/pool_feed.rs	classify_head_error	shell	constructs POOL_FEED_CODEC Anomaly for head/standing mismatch
-rust/crates/cell/src/pool_feed.rs	clock_spread_us	shell	Reads the fleet clock bounds and delegates the saturated sum to position_step::spread_us.
-rust/crates/cell/src/pool_feed.rs	current_head	shell	one observation of the head
-rust/crates/cell/src/pool_feed.rs	decode	shell	decodes v2 binary or v1 JSON FeedPosition bytes
-rust/crates/cell/src/pool_feed.rs	decode_advances	shell	filters selected KeeperAdvances, decodes HeadAnnex and classifies via classify_head
-rust/crates/cell/src/pool_feed.rs	decode_cursor_bytes	shell	decodes length-prefixed byte vector
-rust/crates/cell/src/pool_feed.rs	decode_cursors	shell	decodes count-prefixed RangeCursor vector
-rust/crates/cell/src/pool_feed.rs	decode_one_cursor	shell	decodes one RangeCursor from wire buffer
-rust/crates/cell/src/pool_feed.rs	default	shell	constructs default bounded SubscriptionConfig
-rust/crates/cell/src/pool_feed.rs	encode	shell	encodes v2 FeedPosition tag and cursor lists
-rust/crates/cell/src/pool_feed.rs	encode_cursor_bytes	shell	encodes length-prefixed byte slice
-rust/crates/cell/src/pool_feed.rs	encode_cursors	shell	encodes length-prefixed RangeCursor vector
-rust/crates/cell/src/pool_feed.rs	encode_length	shell	encodes big-endian u32 length prefix
-rust/crates/cell/src/pool_feed.rs	enqueue_successors	shell	queues in-selection terminal successors into pending_merges without duplicates
-rust/crates/cell/src/pool_feed.rs	expand_drained	shell	replaces drained range with validated successors via validate_successors, enqueue_successors and activate_successors
-rust/crates/cell/src/pool_feed.rs	genesis_seal_end	shell	checks initial seal continuity against segment genesis BatchEnd
-rust/crates/cell/src/pool_feed.rs	head_shape	shell	projects Head variant to verified feed_step::HeadShape
-rust/crates/cell/src/pool_feed.rs	initial_position_from_lookup	shell	validates and deduplicates lookup RangeRefs intersecting selection
-rust/crates/cell/src/pool_feed.rs	intersects_selection	shell	checks whether an interval intersects any selected interval
-rust/crates/cell/src/pool_feed.rs	into_anomaly	shell	maps FeedEnd variants to canonical Anomaly codes
-rust/crates/cell/src/pool_feed.rs	into_page	shell	Carries the replay examination count or the number of live entries, preserving any replay gap.
-rust/crates/cell/src/pool_feed.rs	links_head	shell	dispatches head-link continuity checks across cold and hot transitions
-rust/crates/cell/src/pool_feed.rs	links_hot_head	shell	Binds a held seal to the previous segment and checks a direct roll or matching checkpoint through links_roll or check_hot_point.
-rust/crates/cell/src/pool_feed.rs	links_roll	shell	Checks the signed continuation, waits for HeldBehind and passes its certified last position and chain to check_hot_point.
-rust/crates/cell/src/pool_feed.rs	links_sealed_to_closed	shell	Projects the closing cut and proof into feed_step::sealed_end_matches and reports incomplete history on mismatch.
-rust/crates/cell/src/pool_feed.rs	links_sealed_to_open	shell	Projects birth or checkpoint evidence into pool_feed_w43_step::links and maps a broken link to incomplete history.
-rust/crates/cell/src/pool_feed.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
-rust/crates/cell/src/pool_feed.rs	map_wait_outcome	shell	maps ReadRangeError from await_advance into AdvanceWait or FeedPollError
-rust/crates/cell/src/pool_feed.rs	materialize_change	shell	materializes FeedChangeKind from verified feed_step::ClassifiedChange
-rust/crates/cell/src/pool_feed.rs	non_hot_seal_step	shell	classifies non-matching segment seals via verified feed_step::non_hot_seal_is_duplicate
-rust/crates/cell/src/pool_feed.rs	page_horizons	shell	collects sampled OwnerWord horizons across live and pending ranges
-rust/crates/cell/src/pool_feed.rs	ranges_overlap_in_selection	shell	checks interval intersection restricted to selection
-rust/crates/cell/src/pool_feed.rs	read_page	shell	Polls the first unsampled range within has_budget, charges examined entries through charge_page and decodes each page before moving the position.
-rust/crates/cell/src/pool_feed.rs	read_range	shell	reads the limit from page_step, replays an expired cursor up to the keeper floor and translates keeper errors
-rust/crates/cell/src/pool_feed.rs	read_time_window_page	shell	reads segment window page validating exact span via verified feed_step::time_at_page_exact
-rust/crates/cell/src/pool_feed.rs	refused	shell	maps FeedPollError into FeedNews::Refused or terminal FeedEnd
-rust/crates/cell/src/pool_feed.rs	run	shell	drives verified Following state machine via rtdb_effects::actor::drive_exclusive
-rust/crates/cell/src/pool_feed.rs	scan_page_for_batch_time	shell	verifies frame openings in reverse order to locate batch clock time
-rust/crates/cell/src/pool_feed.rs	segment_end	shell	reads latest keeper seal mapping absent/trimmed refusals to None
-rust/crates/cell/src/pool_feed.rs	sleep_pause	shell	computes bounded backoff sleep via verified feed_step::backoff_shift
-rust/crates/cell/src/pool_feed.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
-rust/crates/cell/src/pool_feed.rs	standing_tag	shell	projects FeedStanding variant to verified feed_step::StandingTag
-rust/crates/cell/src/pool_feed.rs	start_position	shell	Filters live and pending cursors to the requested intervals before activating successors, or looks up a fresh position.
-rust/crates/cell/src/pool_feed.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
-rust/crates/cell/src/pool_feed.rs	take_u32	shell	reads big-endian u32 from cursor slice
-rust/crates/cell/src/pool_feed.rs	take_u64	shell	reads big-endian u64 from cursor slice
-rust/crates/cell/src/pool_feed.rs	take_u8	shell	reads big-endian u8 from cursor slice
-rust/crates/cell/src/pool_feed.rs	time_at	shell	walks backward windows computed by verified feed_step::time_at_window
-rust/crates/cell/src/pool_feed.rs	unsampled_range	shell	Uses rows::first to find the first live range absent from the sample map.
-rust/crates/cell/src/pool_feed.rs	validate_more_range	shell	checks continuing More cursor matches its range_id
-rust/crates/cell/src/pool_feed.rs	validate_successors	shell	validates terminal Successors metadata via verified feed_step::successors_header_valid and successor_entry_valid
-rust/crates/cell/src/pool_feed.rs	verify_genesis	shell	checks kept writer binding and predecessor evidence via verified feed_step::segment_predecessor_continues
-rust/crates/cell/src/pool_feed.rs	verify_head	shell	validates head binding and hot genesis via verified feed_step::head_binding_matches and hot_genesis_matches
-rust/crates/cell/src/pool_feed.rs	verify_seal	shell	Checks the scoped genesis and feed key before asking VerifiedSeal to authenticate the batch.
-rust/crates/cell/src/pool_feed/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
-rust/crates/cell/src/pool_feed/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
+rust/crates/pool-feed/src/lib.rs	activate_successors	shell	activates pending_merges unblocked by live ranges in sorted range_id order
+rust/crates/pool-feed/src/lib.rs	advance_hot_seal	shell	classifies prior seal via verified advance::classify or initializes from genesis
+rust/crates/pool-feed/src/lib.rs	advance_page	shell	Installs a validated continuation or expands a drained cursor and records horizons only on stationary::Sample.
+rust/crates/pool-feed/src/lib.rs	apply_more	shell	advances one live RangeCursor after validate_more_range
+rust/crates/pool-feed/src/lib.rs	at_gap	shell	Uses settle_before_gap to deliver a verified prefix or the exact reset span without moving the refused cursor.
+rust/crates/pool-feed/src/lib.rs	bridge_seal_gap	shell	pages keeper seals and advances through verified advance::bridge
+rust/crates/pool-feed/src/lib.rs	carry_out	shell	executes one FeedAct chosen by verified Following actor core
+rust/crates/pool-feed/src/lib.rs	check_hot_point	shell	verifies held cursor reaches certified continuation end and chain
+rust/crates/pool-feed/src/lib.rs	check_seal_step	shell	verifies genesis and seal then dispatches via non_hot_seal_step and advance_hot_seal
+rust/crates/pool-feed/src/lib.rs	classify_head	shell	classifies committed head transition via verified feed_step::classify_head_step
+rust/crates/pool-feed/src/lib.rs	classify_head_error	shell	constructs POOL_FEED_CODEC Anomaly for head/standing mismatch
+rust/crates/pool-feed/src/lib.rs	clock_spread_us	shell	Reads the fleet clock bounds and delegates the saturated sum to position_step::spread_us.
+rust/crates/pool-feed/src/lib.rs	current_head	shell	one observation of the head
+rust/crates/pool-feed/src/lib.rs	decode	shell	decodes v2 binary or v1 JSON FeedPosition bytes
+rust/crates/pool-feed/src/lib.rs	decode_advances	shell	filters selected KeeperAdvances, decodes HeadAnnex and classifies via classify_head
+rust/crates/pool-feed/src/lib.rs	decode_cursor_bytes	shell	decodes length-prefixed byte vector
+rust/crates/pool-feed/src/lib.rs	decode_cursors	shell	decodes count-prefixed RangeCursor vector
+rust/crates/pool-feed/src/lib.rs	decode_one_cursor	shell	decodes one RangeCursor from wire buffer
+rust/crates/pool-feed/src/lib.rs	default	shell	constructs default bounded SubscriptionConfig
+rust/crates/pool-feed/src/lib.rs	encode	shell	encodes v2 FeedPosition tag and cursor lists
+rust/crates/pool-feed/src/lib.rs	encode_cursor_bytes	shell	encodes length-prefixed byte slice
+rust/crates/pool-feed/src/lib.rs	encode_cursors	shell	encodes length-prefixed RangeCursor vector
+rust/crates/pool-feed/src/lib.rs	encode_length	shell	encodes big-endian u32 length prefix
+rust/crates/pool-feed/src/lib.rs	enqueue_successors	shell	queues in-selection terminal successors into pending_merges without duplicates
+rust/crates/pool-feed/src/lib.rs	expand_drained	shell	replaces drained range with validated successors via validate_successors, enqueue_successors and activate_successors
+rust/crates/pool-feed/src/lib.rs	genesis_seal_end	shell	checks initial seal continuity against segment genesis BatchEnd
+rust/crates/pool-feed/src/lib.rs	head_shape	shell	projects Head variant to verified feed_step::HeadShape
+rust/crates/pool-feed/src/lib.rs	initial_position_from_lookup	shell	validates and deduplicates lookup RangeRefs intersecting selection
+rust/crates/pool-feed/src/lib.rs	intersects_selection	shell	checks whether an interval intersects any selected interval
+rust/crates/pool-feed/src/lib.rs	into_anomaly	shell	maps FeedEnd variants to canonical Anomaly codes
+rust/crates/pool-feed/src/lib.rs	into_page	shell	Carries the replay examination count or the number of live entries, preserving any replay gap.
+rust/crates/pool-feed/src/lib.rs	links_head	shell	dispatches head-link continuity checks across cold and hot transitions
+rust/crates/pool-feed/src/lib.rs	links_hot_head	shell	Binds a held seal to the previous segment and checks a direct roll or matching checkpoint through links_roll or check_hot_point.
+rust/crates/pool-feed/src/lib.rs	links_roll	shell	Checks the signed continuation, waits for HeldBehind and passes its certified last position and chain to check_hot_point.
+rust/crates/pool-feed/src/lib.rs	links_sealed_to_closed	shell	Projects the closing cut and proof into feed_step::sealed_end_matches and reports incomplete history on mismatch.
+rust/crates/pool-feed/src/lib.rs	links_sealed_to_open	shell	Projects birth or checkpoint evidence into pool_feed_w43_step::links and maps a broken link to incomplete history.
+rust/crates/pool-feed/src/lib.rs	lookup	shell	one lookup; initial_position_from_lookup decides over its ranges; open callees: initial_position_from_lookup (this file)
+rust/crates/pool-feed/src/lib.rs	map_wait_outcome	shell	maps ReadRangeError from await_advance into AdvanceWait or FeedPollError
+rust/crates/pool-feed/src/lib.rs	materialize_change	shell	materializes FeedChangeKind from verified feed_step::ClassifiedChange
+rust/crates/pool-feed/src/lib.rs	non_hot_seal_step	shell	classifies non-matching segment seals via verified feed_step::non_hot_seal_is_duplicate
+rust/crates/pool-feed/src/lib.rs	page_horizons	shell	collects sampled OwnerWord horizons across live and pending ranges
+rust/crates/pool-feed/src/lib.rs	ranges_overlap_in_selection	shell	checks interval intersection restricted to selection
+rust/crates/pool-feed/src/lib.rs	read_page	shell	Polls the first unsampled range within has_budget, charges examined entries through charge_page and decodes each page before moving the position.
+rust/crates/pool-feed/src/lib.rs	read_range	shell	reads the limit from page_step, replays an expired cursor up to the keeper floor and translates keeper errors
+rust/crates/pool-feed/src/lib.rs	read_time_window_page	shell	reads segment window page validating exact span via verified feed_step::time_at_page_exact
+rust/crates/pool-feed/src/lib.rs	refused	shell	maps FeedPollError into FeedNews::Refused or terminal FeedEnd
+rust/crates/pool-feed/src/lib.rs	run	shell	drives verified Following state machine via rtdb_effects::actor::drive_exclusive
+rust/crates/pool-feed/src/lib.rs	scan_page_for_batch_time	shell	verifies frame openings in reverse order to locate batch clock time
+rust/crates/pool-feed/src/lib.rs	segment_end	shell	reads latest keeper seal mapping absent/trimmed refusals to None
+rust/crates/pool-feed/src/lib.rs	sleep_pause	shell	computes bounded backoff sleep via verified feed_step::backoff_shift
+rust/crates/pool-feed/src/lib.rs	sources	shell	wires CancellationToken future into ExclusiveCore actor driver
+rust/crates/pool-feed/src/lib.rs	standing_tag	shell	projects FeedStanding variant to verified feed_step::StandingTag
+rust/crates/pool-feed/src/lib.rs	start_position	shell	Filters live and pending cursors to the requested intervals before activating successors, or looks up a fresh position.
+rust/crates/pool-feed/src/lib.rs	take_in	shell	installs page position and delegates tells/caught_up to verified feed_step::page_disposition
+rust/crates/pool-feed/src/lib.rs	take_u32	shell	reads big-endian u32 from cursor slice
+rust/crates/pool-feed/src/lib.rs	take_u64	shell	reads big-endian u64 from cursor slice
+rust/crates/pool-feed/src/lib.rs	take_u8	shell	reads big-endian u8 from cursor slice
+rust/crates/pool-feed/src/lib.rs	time_at	shell	walks backward windows computed by verified feed_step::time_at_window
+rust/crates/pool-feed/src/lib.rs	unsampled_range	shell	Uses rows::first to find the first live range absent from the sample map.
+rust/crates/pool-feed/src/lib.rs	validate_more_range	shell	checks continuing More cursor matches its range_id
+rust/crates/pool-feed/src/lib.rs	validate_successors	shell	validates terminal Successors metadata via verified feed_step::successors_header_valid and successor_entry_valid
+rust/crates/pool-feed/src/lib.rs	verify_genesis	shell	checks kept writer binding and predecessor evidence via verified feed_step::segment_predecessor_continues
+rust/crates/pool-feed/src/lib.rs	verify_head	shell	validates head binding and hot genesis via verified feed_step::head_binding_matches and hot_genesis_matches
+rust/crates/pool-feed/src/lib.rs	verify_seal	shell	Checks the scoped genesis and feed key before asking VerifiedSeal to authenticate the batch.
+rust/crates/pool-feed/src/following.rs	posture	shell	projects Following phase into ExclusiveCore Posture (checked by TLA+ Following)
+rust/crates/pool-feed/src/following.rs	rank	shell	projects Following cancellation rank for ExclusiveCore (checked by TLA+ Following)
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
 rust/crates/cell-custody/src/pool_kek/key_home.rs	is_unanswered	shell	Names the errors of the key home that leave the outcome of a request open.
 rust/crates/cell-custody/src/pool_kek/key_home.rs	refused	shell	pool_kek_step::refusal decides whether the key home may be asked again; the arms name the error.

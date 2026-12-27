@@ -56,7 +56,7 @@
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/tx/src/restore_proof.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
-    "rust/crates/cell/src/pool_feed.rs",
+    "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
     "rust/crates/adapter-services/src/protocol/fields.rs",
     "rust/crates/cell/src/head_access.rs",
@@ -138,12 +138,12 @@
     "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
     "proof::batch_wire::BatchSeal::parse": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
     "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
-    "proof::advance::classify": "rust/crates/cell/src/pool_feed/advance.rs",
-    "proof::advance::cursor_residual": "rust/crates/cell/src/pool_feed/advance.rs",
-    "proof::advance::bridge": "rust/crates/cell/src/pool_feed/advance.rs",
-    "proof::advance::unique_count": "rust/crates/cell/src/pool_feed/advance.rs",
-    "proof::advance::must_continue": "rust/crates/cell/src/pool_feed/advance.rs",
-    "proof::advance::split_page": "rust/crates/cell/src/pool_feed/advance.rs",
+    "proof::advance::classify": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::cursor_residual": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::bridge": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::unique_count": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::must_continue": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::split_page": "rust/crates/pool-feed/src/advance.rs",
     "proof::handoff::retry_equivalence": "verification/rtdb/dependencies/packet_cover/handoff.rs",
     "proof::batch_wire::BatchSeal::links_after": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs",
@@ -1473,14 +1473,14 @@
       "defect": "Admit a notification from a different segment.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "if held.end().segment.0 != next.end().segment.0",
           "replace": "if false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1490,14 +1490,14 @@
       "defect": "Deduplicate a higher commit on the same batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "if seal.commit.0 > before.commit.0",
           "replace": "if false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1507,14 +1507,14 @@
       "defect": "Treat all equal ends as the same batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "if seal.reseals(before)",
           "replace": "if seal.last.0 == before.last.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1524,14 +1524,14 @@
       "defect": "Advance on matching positions alone.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "if seal.links_onto(before)",
           "replace": "if seal.previous_last.0 == before.last.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1541,14 +1541,14 @@
       "defect": "Deduplicate a predecessor with a different chain.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "&& seal.chain == before.previous",
           "replace": "&& true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "assertion failed"
         }
@@ -1558,14 +1558,14 @@
       "defect": "Wait on a conflicting direct successor.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "seal.previous_last.0 > before.last.0",
           "replace": "seal.previous_last.0 >= before.last.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -1575,14 +1575,14 @@
       "defect": "A zero-candidate page is successful without inspection.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "|| page.is_empty()",
           "replace": "|| false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "invariant not satisfied before loop"
         }
@@ -1592,14 +1592,14 @@
       "defect": "Drop the initial segment check.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "start.segment.0 != target.end().segment.0 || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "invariant not satisfied before loop"
         }
@@ -1609,14 +1609,14 @@
       "defect": "Jump over the notification predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "candidate.last.0 > seal.previous_last.0",
           "replace": "false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }
@@ -1626,14 +1626,14 @@
       "defect": "Advance on an unauthenticated candidate.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "!authenticated(candidate)",
           "replace": "false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }
@@ -1643,14 +1643,14 @@
       "defect": "Accept a final chain that disagrees with the notification.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "&& !seal.links_onto(candidate)",
           "replace": "&& false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }
@@ -1660,14 +1660,14 @@
       "defect": "Stop after the first candidate regardless of the requested position.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "if end.last.0 == seal.previous_last.0 {",
           "replace": "if true {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }
@@ -1677,14 +1677,14 @@
       "defect": "Forget to charge the first failing candidate.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "*inspected = Ghost(i as nat + 1);",
           "replace": "*inspected = Ghost(i as nat);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "postcondition not satisfied"
         }
@@ -1694,14 +1694,14 @@
       "defect": "Discard the need to compare commit in the two-replay decision.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "same_cursor(a, b) ==\n            (verdict(a, b)",
           "replace": "(repetition(a.value(), b.value()) && a.tip().segment == b.tip().segment) ==\n            (verdict(a, b)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "cursor_residual",
           "category": "postcondition not satisfied"
         }
@@ -1711,14 +1711,14 @@
       "defect": "Treat a non-advancing initial beacon as a traversed batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "!candidate.links_after(end.last, &end.chain)",
           "replace": "candidate.previous_last.0 != end.last.0 || candidate.previous != end.chain"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }
@@ -1728,14 +1728,14 @@
       "defect": "Advance on a signature from a different predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "find": "!candidate.links_after(end.last, &end.chain)",
           "replace": "!candidate.links_after(end.last, &candidate.previous)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/advance.rs",
+          "file": "rust/crates/pool-feed/src/advance.rs",
           "function": "bridge",
           "category": "assertion failed"
         }

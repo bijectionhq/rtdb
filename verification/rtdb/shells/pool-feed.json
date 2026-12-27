@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_feed.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
         "cancellation wins over a pending keeper page before its position is installed": "(?s)drive_exclusive\\(Following::new\\(most\\),\\s+\\&mut\\s+desk,\\s+\\&mut\\s+Cancel\\(cancellation\\)\\)\\.await;.*?vec!\\[\\(Cancellation,\\s+self\\.0\\.cancelled\\(\\)\\.map\\(\\|\\(\\)\\|\\s+FeedNews::Cancelled\\)\\.boxed\\(\\)\\)\\].*?FeedAct::Read\\s+=>\\s+match\\s+feed\\.read_page\\(selection,\\s+position\\.as_ref\\(\\),\\s+config\\.page_limit\\)\\.await\\s+\\{\\s+Ok\\(page\\)\\s+=>\\s+self\\.take_in\\(page\\),.*?feed\\.await_advance\\(position,\\s+config\\.advance_wait\\)\\.await.*?self\\.subscription\\.position\\s+=\\s+Some\\(page\\.position\\.clone\\(\\)\\);\\s+if\\s+tells\\s+\\{",
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_feed.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
         "a hole in retained entries refuses replay": "(?s)Err\\(ReadRangeError::CursorExpired\\s+\\{\\s+keeper_floor\\s+\\}\\)\\s+=>\\s+\\{\\s+let span\\s+=\\s+ReplaySpan\\s+\\{\\s+to:\\s+Some\\(keeper_floor\\),\\s+limit:\\s+remaining,\\s+selection\\s+\\};\\s+self\\.source\\.replay\\(cursor,\\s+&span\\)\\.await\\s+\\}.*?Self::advance_page\\(\\s+pos,\\s+index,\\s+selection,\\s+page\\.end,\\s+\\(examined,\\s+from_replay\\),.*?if next_cursor\\s+==\\s+\\*cursor\\s+\\{\\s+match page_step::stationary\\(examined,\\s+from_replay\\)\\s+\\{\\s+page_step::Stationary::Examined\\s+=>\\s+return Err\\(FeedPollError::MalformedFrame\\s+\\{\\s+detail:\\s+\"Keeper page examined advances without advancing its cursor\"\\.into\\(\\),\\s+\\}\\),\\s+page_step::Stationary::Expired\\s+=>\\s+return Err\\(FeedPollError::MalformedFrame\\s+\\{\\s+detail:\\s+\"Replay made no progress on expired cursor\"\\.into\\(\\),\\s+\\}\\),\\s+page_step::Stationary::Sample\\s+=>\\s+\\{\\}\\s+\\}\\s+sampled\\.insert\\(cursor\\.range_id\\.clone\\(\\),\\s+OwnerWord::new\\(complete_through_us\\)\\);",

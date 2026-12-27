@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell/src/pool_feed/page_step.rs"]
+#[path = "../../../rust/crates/pool-feed/src/page_step.rs"]
 mod page_step;
 #[path = "../../../rust/crates/tx/src/transact/unnamed_label_step.rs"]
 mod unnamed_label_step;

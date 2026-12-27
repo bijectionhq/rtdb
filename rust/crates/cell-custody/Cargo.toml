@@ -13,6 +13,7 @@ verify = true
 [features]
 sim = []
 verus = [
+    "rtdb-pool-feed/verus",
     "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-blob/verus",
@@ -35,6 +36,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-pool-feed.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true

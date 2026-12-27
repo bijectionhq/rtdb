@@ -29,7 +29,7 @@
         "rust/crates/log/src/segment_log.rs",
         "rust/crates/log/src/segment_log/commitment.rs",
         "rust/crates/log/src/unread.rs",
-        "rust/crates/cell/src/pool_feed.rs",
+        "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/writer/src/pipeline/flush.rs",
         "rust/crates/writer/src/pipeline/fork/boundary.rs",
         "rust/crates/writer/src/pipeline/restore.rs",
@@ -286,13 +286,13 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_feed.rs"
+        "rust/crates/pool-feed/src/lib.rs"
       ],
       "require": {
         "`verify_genesis` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn verify_genesis\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
       },
       "forbid": {
-        "no other function of `cell/src/pool_feed.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
+        "no other function of `pool-feed/src/lib.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
       }
     },
     {

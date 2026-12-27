@@ -7,7 +7,7 @@
 //! A database that no page ever named cannot be read this way unless the follower asked for it by id: that its range
 //! exists, and that it is in it, stays the owner's word.
 
-use rtdb_cell::pool_feed::{FeedPoint, HeadReads};
+use rtdb_pool_feed::{FeedPoint, HeadReads};
 
 use super::*;
 use super::pool_watch_step::{head_progress, held_version, observe_head, predecessor, retry_head, unheld_version};

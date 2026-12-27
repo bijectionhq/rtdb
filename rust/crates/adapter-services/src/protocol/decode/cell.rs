@@ -14,7 +14,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_seal_history::HistoryStart;
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
-use rtdb_cell::pool_feed::FeedPosition;
+use rtdb_pool_feed::FeedPosition;
 use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::TableRef};
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;

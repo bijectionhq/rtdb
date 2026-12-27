@@ -155,7 +155,7 @@
         "rust/crates/log/src/database_scope.rs",
         "rust/crates/log/src/memory.rs",
         "rust/crates/log/src/memory/**/*.rs",
-        "rust/crates/cell/src/pool_feed.rs",
+        "rust/crates/pool-feed/src/lib.rs",
         "rust/crates/writer/src/runtime.rs",
         "rust/crates/writer/src/pipeline/cut_evidence.rs",
         "rust/crates/writer/src/pipeline/restore.rs"

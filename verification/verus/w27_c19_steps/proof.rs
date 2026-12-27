@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell/src/pool_feed/cursor_step.rs"]
+#[path = "../../../rust/crates/pool-feed/src/cursor_step.rs"]
 mod cursor_step;
 #[path = "../../../rust/crates/columnar/src/hash/family_step.rs"]
 mod family_step;

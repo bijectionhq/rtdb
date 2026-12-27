@@ -13,6 +13,7 @@ verify = true
 [features]
 test-support = ["rtdb-erasure/test-support", "rtdb-writer/test-support"]
 verus = [
+    "rtdb-pool-feed/verus",
     "rtdb-dr-export/verus",
     "rtdb-fork-staging/verus",
     "rtdb-cell-bridge/verus",
@@ -37,10 +38,10 @@ verus = [
     "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
     "rtdb-value/verus",
-    "rtdb-wire/verus",
 ]
 
 [dependencies]
+rtdb-pool-feed.workspace = true
 rtdb-dr-export.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-served.workspace = true
@@ -81,7 +82,6 @@ rtdb-fork-staging.workspace = true
 rtdb-unit-store.workspace = true
 logkeeper-contract.workspace = true
 rtdb-writer.workspace = true
-rtdb-wire.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx-contract.workspace = true

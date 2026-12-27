@@ -2,7 +2,7 @@
   "summary": "Pure steps for trajectory simplification, feed cursors, hash families, member admission, maintenance walks and interval decoding.",
   "caller_sources": [
     "rust/crates/geometry/src/trajectory/simplify.rs",
-    "rust/crates/cell/src/pool_feed.rs",
+    "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/columnar/src/hash/family.rs",
     "rust/crates/database/src/serving/family_member.rs",
     "rust/crates/maintenance/src/walk.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::cursor_step::position_empty": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::body_complete": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::join_u16": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::join_u32": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::join_u64": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::seal_bound": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::covers_bound": "rust/crates/cell/src/pool_feed/cursor_step.rs",
-    "proof::cursor_step::recorded_seal": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+    "proof::cursor_step::position_empty": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::body_complete": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u16": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u32": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::join_u64": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::seal_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::covers_bound": "rust/crates/pool-feed/src/cursor_step.rs",
+    "proof::cursor_step::recorded_seal": "rust/crates/pool-feed/src/cursor_step.rs",
     "proof::family_step::is_key": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::is_value": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::entry_slot": "rust/crates/columnar/src/hash/family_step.rs",
@@ -72,14 +72,14 @@
       "defect": "Discards a pending merge when no cursor is live.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    live == 0 && pending == 0\n",
           "replace": "    live == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "position_empty",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "Accepts a trailing byte.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    remaining == 0\n",
           "replace": "    remaining <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "body_complete",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "Reverses the two halves of a big-endian u16.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    (high as u16) * 256 + low as u16\n",
           "replace": "    (low as u16) * 256 + high as u16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "join_u16",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "Reverses the two halves of a big-endian u32.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    (high as u32) * 65536 + low as u32\n",
           "replace": "    (low as u32) * 65536 + high as u32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "join_u32",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "Reverses the two halves of a big-endian u64.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    (high as u64) * 4294967296 + low as u64\n",
           "replace": "    (low as u64) * 4294967296 + high as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "join_u64",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "Requires the greater of the committed and sealed positions.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    if commit < last { commit } else { last }\n",
           "replace": "    if commit < last { last } else { commit }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "seal_bound",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "Rejects the exact watermark.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    match floor { Some(low) => recorded >= low, None => true }\n",
           "replace": "    match floor { Some(low) => recorded > low, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "covers_bound",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "Treats an absent head as recording the seal.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "find": "    match recorded { None => false, Some(at) => at >= last }\n",
           "replace": "    match recorded { None => true, Some(at) => at >= last }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/cursor_step.rs",
+          "file": "rust/crates/pool-feed/src/cursor_step.rs",
           "function": "recorded_seal",
           "category": "postcondition not satisfied"
         }

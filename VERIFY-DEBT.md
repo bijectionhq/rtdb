@@ -11999,3 +11999,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - refactor(writer): isolate frozen table file preparation (unverified)
   Run `cargo test --locked -p rtdb-flush-cut`, `cargo test --locked -p rtdb-writer flush`, the writer fork projection and host fold fixture tests, and recheck the page cut, segment boundary and retry identity proofs.
+
+- refactor(cell): isolate keeper feed subscriptions and replay (unverified)
+  Run `cargo test --locked -p rtdb-pool-feed`, `cargo test --locked -p rtdb-cell-custody owner_feed`, and `cargo test --locked -p rtdb-adapter-services pool_watch`.
+  Verify the Following TLA export, cursor and page proofs, and the pool-feed shell.

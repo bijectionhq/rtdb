@@ -576,7 +576,7 @@ async fn private_restore_retry() {
 
 #[tokio::test]
 async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis() {
-    use rtdb_cell::pool_feed::SealStep;
+    use rtdb_pool_feed::SealStep;
     use super::pool_watch::{seal_step, wire_head};
 
     let fixture = Fixture::new();
@@ -1031,7 +1031,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
 #[tokio::test]
 async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_as_cursor_expired() {
     use rtdb_cell_registers::grant_roots::GrantRoots;
-    use rtdb_cell::pool_feed::{KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd, RangeRef,
+    use rtdb_pool_feed::{KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd, RangeRef,
         ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
@@ -1101,9 +1101,9 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
             })
         }
 
-        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, ReadRangeError> {
+        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_pool_feed::AdvanceWait, ReadRangeError> {
             tokio::time::sleep(bound).await;
-            Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
+            Ok(rtdb_pool_feed::AdvanceWait::Elapsed)
         }
     }
 
@@ -1137,7 +1137,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         head_version: observed.head.version.0,
         head: observed.head.value.clone(),
         annex_bytes: observed.head.annex.clone(),
-        standing: Ok(rtdb_cell::pool_feed::FeedStanding::Serving),
+        standing: Ok(rtdb_pool_feed::FeedStanding::Serving),
         source_id: 29,
         source_seq: 5,
         seal: Some((Arc::new(segment.genesis.clone()), live_seal)),
@@ -3246,7 +3246,7 @@ async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
     let event = subscription.next().await.unwrap().unwrap();
     let Some(Event::Changed(changed)) = event.event else { panic!("expected the advance") };
     assert_eq!(changed.through.unwrap().position.unwrap(), 5);
-    assert!(started.elapsed() < 2 * rtdb_cell::pool_feed::HEAD_READ_PERIOD);
+    assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
     assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
 }
 
@@ -3278,7 +3278,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
         told.extend(page.changes.into_iter().map(|change| change.database_id));
         not_covered.extend(page.not_covered);
     }
-    assert!(started.elapsed() < rtdb_cell::pool_feed::HEAD_READ_PERIOD, "an idle database waits for no period");
+    assert!(started.elapsed() < rtdb_pool_feed::HEAD_READ_PERIOD, "an idle database waits for no period");
     assert_eq!(told, [query(idle).database_id]);
     assert_eq!(not_covered, BTreeSet::from([outside, hidden, late].map(|db| query(db).database_id)), "one answer for all of them");
 
@@ -3292,7 +3292,7 @@ async fn a_pool_feed_tells_the_head_of_an_idle_database_asked_for_by_id_and_no_r
             break;
         }
     }
-    assert!(started.elapsed() <= 2 * rtdb_cell::pool_feed::HEAD_READ_PERIOD);
+    assert!(started.elapsed() <= 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
 }
 
 #[tokio::test(start_paused = true)]

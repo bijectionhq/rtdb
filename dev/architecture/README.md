@@ -20,7 +20,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-gc`, `rtdb-erasure`, `rtdb-erase-ledger`, `rtdb-file-rewrite` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-served` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-fork-staging`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
@@ -528,9 +528,11 @@ It joins the query engine to the write path, so neither of them knows the other.
 
 ## 10. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
+**Crates.** `rtdb-cell`, `rtdb-pool-feed`, `rtdb-cell-custody`, `rtdb-cell-ingress`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-registers`, `rtdb-seal-history`, `rtdb-cell-membership`, `rtdb-head-look`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
+`rtdb-pool-feed` owns the passive range reader and one active subscription per subscriber.
+The keeper adapter implements its advance port, and head access supplies the matching head observations.
 `rtdb-cell-custody` implements `PoolLogs`, `KeeperAdvanceSource` and `PoolKeks` for the host.
 The cell keeps the requests, answers and ports.
 The custody adapters own keeper release passes, key rotation, the read-only reclaim implementation and the secondary bucket probe.
@@ -553,7 +555,7 @@ The cell serves archived Home cuts and handles the idle time requests that let l
 The cell confirms database heads.
 `rtdb-cell-custody::logkeeper_logs` binds a node to the logs of its pool: its served log, the settlement of nodes that ended, the keeper feed, and when a node without its log ends itself.
 Its `head_objects`, `second_key_bucket`, `due_signing` and `pool_kek::key_home` adapt the buckets and the key home of a process to the ports of Logkeeper, Trust and Control.
-`rtdb-cell::pool_feed` owns the pool change feed's opaque positions, scheduling and continuity checks over Logkeeper's head-advance stream.
+`rtdb-pool-feed` owns the pool change feed's opaque positions, scheduling and continuity checks over Logkeeper's head-advance stream.
 `rtdb-cell::seat::Seat` owns the writer's job supervision, fencing, parking and administration.
 Every writer node registers `rtdb-cell::peer::idle_owner` on its authenticated peer listener.
 `rtdb-cell::head_access::RemoteIdleBeacon` resolves the current Home and requests the Mark-only service through that listener.
@@ -755,6 +757,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-writer-retention` | `rtdb-writer` | Floor projection reads a captured prefix and cannot reach a live writer. |
 | `rtdb-dr-export` | `rtdb-writer` | Exports read durable history through a private replay seat and cannot reach the serving writer. |
 | `rtdb-flush-cut` | `rtdb-writer` | A frozen table cut writes files without reaching a live writer. |
+| `rtdb-pool-feed` | `rtdb-cell` | A subscription follows keeper evidence without access to control or lifecycle state. |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |

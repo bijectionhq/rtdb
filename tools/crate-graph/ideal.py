@@ -27,7 +27,7 @@ BANDS = {
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
     'Database serving': 'database adapter-feeds typed-memory embedded',
     'Write resolution': 'resolve',
-    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody',
+    'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
@@ -88,11 +88,12 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'pool-feed': '',
     'flush-cut': '',
     'dr-export': 'tx',
     'writer-retention': 'tx',
     'writer-index': 'tx',
-    'cell-custody': 'cell cell-membership cell-registers',
+    'cell-custody': 'pool-feed cell cell-membership cell-registers',
     'client-api': 'typed-model',  # Typed requests and replies.
     'cell-ingress': 'cell-membership',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
@@ -140,12 +141,12 @@ USES = {
     'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-registers',
-    'cell': 'adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history typed-engine',
+    'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history typed-engine',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
-    'adapter-services': 'cell-ingress cell-membership adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'pool-feed cell-ingress cell-membership adapter-feeds adapter-server cell-records cell-registers grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'adapter-feeds grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -188,6 +189,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',
     ('rtdb-dr-export', 'rtdb-writer'): 'Exports read durable history through a private replay seat and cannot reach the serving writer.',
     ('rtdb-writer-retention', 'rtdb-writer'): 'Floor projection reads a captured prefix and cannot reach a live writer.',

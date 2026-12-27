@@ -1,7 +1,7 @@
 {
   "summary": "A pool feed subscription: a page that tells the subscriber something is delivered before anything else, refusals in a row are counted and end the subscription at their limit, and a cancellation waits for a delivery and for nothing else. `rank` and `posture` have no contract here: what a state does and hears is checked over the exported states in `verification/tla/Following`.",
   "caller_sources": [
-    "rust/crates/cell/src/pool_feed.rs",
+    "rust/crates/pool-feed/src/lib.rs",
     "rust/crates/effects/src/actor.rs"
   ],
   "flags": [
@@ -10,9 +10,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::following::Following::new": "rust/crates/cell/src/pool_feed/following.rs",
+    "proof::following::Following::new": "rust/crates/pool-feed/src/following.rs",
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
-    "proof::following::Following::turn": "rust/crates/cell/src/pool_feed/following.rs",
+    "proof::following::Following::turn": "rust/crates/pool-feed/src/following.rs",
     "proof::laws::no_run_outlasts_its_refusals": "verification/verus/feed_following/laws.rs"
   },
   "controls": {
@@ -20,14 +20,14 @@
       "defect": "the limit of the refusals is zero",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "refusals: 0, most }",
           "replace": "refusals: 0, most: { let _ = most; 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A page that tells the subscriber something is passed over.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "FeedNews::Page { tells: true, caught_up }) => {\n                Self { phase: Phase::Delivering { caught_up }, ..self }",
           "replace": "FeedNews::Page { tells: true, caught_up }) => {\n                Self { phase: Phase::Waiting, ..self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A subscription asks a keeper that always refuses for ever.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "refusals: self.refusals + 1",
           "replace": "refusals: 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "`settling` never takes the branch of `caught_up`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "if caught_up {\n            Self { phase: Phase::Waiting, ..self }",
           "replace": "if false && caught_up {\n            Self { phase: Phase::Waiting, ..self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "`end` answers `None` where it must answer `Some(end)` for `Phase::Ended(end)`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "Phase::Ended(end) => Some(end),\n            _ => None,",
           "replace": "Phase::Ended(end) => None,\n            _ => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "end",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "`Following::ending` ends every feed as cancelled.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "find": "phase: Phase::Ended(end), ..self",
           "replace": "phase: Phase::Ended(End::Cancelled), ..self"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/pool_feed/following.rs",
+          "file": "rust/crates/pool-feed/src/following.rs",
           "function": "ending",
           "category": "postcondition not satisfied"
         }
