@@ -56528,8 +56528,8 @@
         "an_empty_number_set_holds_zero": {
           "function": "rtdb_gc::root_names::number_set::NumberSet::empty",
           "file": "rust/crates/gc/src/root_names/number_set.rs",
-          "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
-          "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
+          "find": "fn empty() -> Self { Self { words: Vec::new() } }",
+          "replace": "fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
         },
         "an_unseen_name_is_taken_for_absent": {
           "function": "rtdb_gc::root_names::number_set::answer",
@@ -57065,50 +57065,50 @@
         "w19_c16_owed_erase_already_recorded": {
           "function": "rtdb_gc::owed_erase_step::already_recorded",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
-          "replace": "pub(crate) fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
+          "find": "fn already_recorded(same: Option<bool>) -> bool {\n    matches!(same, Some(true))\n}",
+          "replace": "fn already_recorded(same: Option<bool>) -> bool {\n    !matches!(same, Some(false))\n}"
         },
         "w19_c16_owed_erase_first_lost": {
           "function": "rtdb_gc::owed_erase_step::first_lost",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
-          "replace": "pub(crate) fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
+          "find": "fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => if last == u64::MAX { last } else { last + 1 },\n    }\n}",
+          "replace": "fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0,\n        Some(last) => last,\n    }\n}"
         },
         "w19_c16_owed_erase_flagged_family": {
           "function": "rtdb_gc::owed_erase_step::flagged_family",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
-          "replace": "pub(crate) fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
+          "find": "fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => false }\n}",
+          "replace": "fn flagged_family(coverage: Option<bool>) -> bool {\n    match coverage { Some(all) => all, None => true }\n}"
         },
         "w19_c16_owed_erase_holds_pending": {
           "function": "rtdb_gc::owed_erase_step::holds_pending",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
-          "replace": "pub(crate) fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
+          "find": "fn holds_pending(holds: usize) -> bool {\n    holds != 0\n}",
+          "replace": "fn holds_pending(holds: usize) -> bool {\n    holds > 1\n}"
         },
         "w19_c16_owed_erase_ledger_floor": {
           "function": "rtdb_gc::owed_erase_step::ledger_floor",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
-          "replace": "pub(crate) fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
+          "find": "fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 0 }\n}",
+          "replace": "fn ledger_floor(mark: Option<u64>) -> u64 {\n    match mark { Some(at) => at, None => 1 }\n}"
         },
         "w19_c16_owed_erase_lost_start": {
           "function": "rtdb_gc::owed_erase_step::lost_start",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
-          "replace": "pub(crate) fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
+          "find": "fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused || certificate\n}",
+          "replace": "fn lost_start(permanent: bool, refused: bool, certificate: bool) -> bool {\n    permanent || refused\n}"
         },
         "w19_c16_owed_erase_named_loss": {
           "function": "rtdb_gc::owed_erase_step::named_loss",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
-          "replace": "pub(crate) fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
+          "find": "fn named_loss(entries: usize) -> bool {\n    entries > 0\n}",
+          "replace": "fn named_loss(entries: usize) -> bool {\n    entries > 1\n}"
         },
         "w19_c16_owed_erase_unpublished": {
           "function": "rtdb_gc::owed_erase_step::unpublished",
           "file": "rust/crates/gc/src/owed_erase_step.rs",
-          "find": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
-          "replace": "pub(crate) fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
+          "find": "fn unpublished(position: u64, published: u64) -> bool {\n    position > published\n}",
+          "replace": "fn unpublished(position: u64, published: u64) -> bool {\n    position >= published\n}"
         },
         "w22_c05_unrooted_earliest": {
           "function": "rtdb_gc::unrooted_step::earliest",
@@ -64704,8 +64704,8 @@
         "w11_cfg_stmt_timeout_keeps_zero": {
           "function": "rtdb_host::config::config_step::statement_timeout_kept",
           "file": "rust/crates/host/src/config/config_step.rs",
-          "find": "pub fn statement_timeout_kept(is_zero: bool) -> bool {\n    !is_zero\n}",
-          "replace": "pub fn statement_timeout_kept(is_zero: bool) -> bool {\n    let _ = is_zero;\n    true\n}"
+          "find": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    !is_zero\n}",
+          "replace": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    let _ = is_zero;\n    true\n}"
         },
         "w14_c04_bounded_count_tags": {
           "function": "rtdb_host::config::bounded::bounded_step::count_tags",

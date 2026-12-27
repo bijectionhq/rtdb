@@ -1162,8 +1162,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/config/config_step.rs",
-          "find": "pub fn statement_timeout_kept(is_zero: bool) -> bool {\n    !is_zero\n}",
-          "replace": "pub fn statement_timeout_kept(is_zero: bool) -> bool {\n    let _ = is_zero;\n    true\n}"
+          "find": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    !is_zero\n}",
+          "replace": "fn statement_timeout_kept(is_zero: bool) -> bool {\n    let _ = is_zero;\n    true\n}"
         }
       ],
       "expect": [
