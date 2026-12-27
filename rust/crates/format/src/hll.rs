@@ -4,12 +4,12 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_columnar::{ColumnPresence, StoredCell};
-use rtdb_value::hll::{Hll, DEFAULT_REGISTER_COUNT};
+use rtdb_value::hll::{Hll, DEFAULT_REGISTER_COUNT, invalid};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hll_step;
 use rtdb_ipc::funded::sole_grant;
-use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<Vec<u8>> {
     let mut hll = Hll::default();
@@ -162,10 +162,6 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
         return rtdb_columnar::hash_cell(field, array, row, 0).map(|canonical| Some(seed.hll_hash(canonical)));
     }
     Ok(None)
-}
-
-fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_value::errors::INVALID_HLL, error.to_string())
 }
 
 #[cfg(test)]

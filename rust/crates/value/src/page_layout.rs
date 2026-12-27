@@ -7,6 +7,10 @@ use std::io::{Cursor, Read, Seek};
 
 use crate::error::{Anomaly, Result};
 
+pub fn invalid(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::PAGE_LAYOUT, message.to_string())
+}
+
 /// The page length of an object that is not a columnar file.
 pub use layout_step::FIXED_PAGE_BYTES;
 

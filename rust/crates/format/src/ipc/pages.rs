@@ -8,8 +8,7 @@
 use std::{io::SeekFrom, ops::Range};
 
 use arrow_schema::{DataType, Field};
-use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek};
-use rtdb_value::errors::PAGE_LAYOUT;
+use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, invalid};
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_ipc::{arrow_tail::{TAIL_BYTES, footer_place, tail_start}, column_shape::ColumnShape, file_block, file_block::FileBlock};
@@ -33,10 +32,6 @@ impl Paging for ArrowFile {
             Anomaly::from_code(crate::errors::UNPARSEABLE_ARROW_FILE, format!("An object declared an Arrow IPC file does not parse as one: {error}"))
         })
     }
-}
-
-fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(PAGE_LAYOUT, message.to_string())
 }
 
 /// The chunks of `length` bytes of `of`.

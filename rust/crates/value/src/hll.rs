@@ -20,6 +20,10 @@ const HASHES: f64 = 4_294_967_296.0;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hll { bytes: Vec<u8> }
 
+pub fn invalid(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_HLL, message.to_string())
+}
+
 impl Hll {
     pub fn new(register_count: usize) -> Result<Self> {
         let length = hll_step::sketch_length(register_count, register_step::index_bits(register_count))

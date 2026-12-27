@@ -14,8 +14,7 @@ use std::io::SeekFrom;
 
 use pages_step::Fault;
 use parquet::file::metadata::{ColumnChunkMetaData, ParquetMetaData, ParquetMetaDataReader, RowGroupMetaData};
-use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek};
-use rtdb_value::errors::PAGE_LAYOUT;
+use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, invalid};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{PARQUET_MAGIC, tail::footer_place};
@@ -34,10 +33,6 @@ impl Paging for ParquetFile {
             )
         })
     }
-}
-
-fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(PAGE_LAYOUT, message.to_string())
 }
 
 /// Splits `length` bytes into chunks of at most `u32::MAX` bytes of `of`.
