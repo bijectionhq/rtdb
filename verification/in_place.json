@@ -2660,8 +2660,8 @@
         "w19_c12_wire_read_unbounded": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
           "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-          "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")",
-          "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"
+          "find": "same_name(message, \".rtdb.v1.tables.ReadRequest\")",
+          "replace": "same_name(message, \".rtdb.v1.tables.ReadReply\")"
         },
         "w19_c12_wire_unbilled_overhead": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes",
@@ -16404,8 +16404,8 @@
         "w24_c02_asked_slot_of": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::slot_of",
           "file": "rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs",
-          "find": "pub(crate) fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::Jobs,\n",
-          "replace": "pub(crate) fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ExpireIndex => Slot::HoldLease,\n"
+          "find": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass | Asked::ActivateIndex => Slot::Jobs,",
+          "replace": "fn slot_of(asked: Asked) -> Slot {\n    match asked {\n        Asked::Pass => Slot::Jobs,\n        Asked::ActivateIndex => Slot::RowExpiry,"
         },
         "w24_c02_asked_stays": {
           "function": "rtdb_cell::agent::asked_passes::asked_passes_step::stays",
@@ -70102,8 +70102,8 @@
         "w20_c13_cold_tier_archive_profile": {
           "function": "rtdb_maintenance::compact::cold_tier::cold_tier_step::archive_profile",
           "file": "rust/crates/maintenance/src/compact/cold_tier_step.rs",
-          "find": "    !accelerated && !staged && requested",
-          "replace": "    !accelerated && requested"
+          "find": "    !accelerated && requested\n}",
+          "replace": "    requested\n}"
         },
         "w20_c13_cold_tier_ceiling_micros": {
           "function": "rtdb_maintenance::compact::cold_tier::cold_tier_step::ceiling_micros",
@@ -97573,8 +97573,8 @@
         "candidate_step_drop_index_removed_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::drop_index_removed",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    removed_primary || removed_side || removed_staged\n}",
-          "replace": "    removed_primary || removed_side\n}"
+          "find": "    removed_primary || removed_side\n}",
+          "replace": "    removed_primary\n}"
         },
         "candidate_step_dropped_redeclare_allowed_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::dropped_redeclare_allowed",
@@ -98641,14 +98641,14 @@
         "tx_rebind_no_maintenance": {
           "function": "rtdb_tx::transact::state::rebind_step::no_maintenance",
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    no_sweep && no_reclaim && no_seed && no_index_expiry\n",
+          "find": "    no_sweep && no_reclaim && no_seed && no_index_activation\n",
           "replace": "    no_sweep && no_reclaim && no_seed\n"
         },
         "tx_rebind_plain_definition": {
           "function": "rtdb_tx::transact::state::rebind_step::plain_definition",
           "file": "rust/crates/tx/src/transact/state/rebind_step.rs",
-          "find": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints && no_groups\n",
-          "replace": "    live && no_ttl && no_indexes && no_side && no_staged && no_constraints\n"
+          "find": "    live && no_ttl && no_indexes && no_side && no_primary_key && no_constraints && no_groups\n",
+          "replace": "    live && no_ttl && no_indexes && no_side && no_constraints && no_groups\n"
         },
         "tx_rebind_plain_delete": {
           "function": "rtdb_tx::transact::state::rebind_step::plain_delete",
@@ -99165,8 +99165,8 @@
         "w13_c08_rows_step_row_address_valid": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::row_address_valid",
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_step.rs",
-          "find": "    place_len <= u16::MAX as usize && id_len != 0\n}",
-          "replace": "    place_len <= u16::MAX as usize\n}"
+          "find": "    place_len != 0 && id_len != 0\n}",
+          "replace": "    place_len != 0\n}"
         },
         "w13_c08_rows_step_table_generation": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_step::table_generation",
@@ -101180,14 +101180,14 @@
         "w26_c13_tx_has_id": {
           "function": "rtdb_tx::transact::adapter_resolve::expiry::expiry_step::has_id",
           "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-          "find": "    bytes != 0",
-          "replace": "    bytes > 1"
+          "find": "fn has_id(bytes: usize) -> bool {\n    bytes != 0",
+          "replace": "fn has_id(bytes: usize) -> bool {\n    bytes > 1"
         },
         "w26_c13_tx_place_fits": {
           "function": "rtdb_tx::transact::adapter_resolve::expiry::expiry_step::place_fits",
           "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
-          "find": "    bytes <= u16::MAX as usize",
-          "replace": "    bytes < u16::MAX as usize"
+          "find": "fn place_fits(bytes: usize) -> bool {\n    bytes != 0",
+          "replace": "fn place_fits(bytes: usize) -> bool {\n    bytes > 1"
         },
         "w26_c13_tx_scan_bounds": {
           "function": "rtdb_tx::transact::adapter_resolve::expiry::expiry_step::scan_bounds",
@@ -110158,8 +110158,8 @@
         "a_key_of_an_empty_id_names_no_place": {
           "function": "rtdb_value::place::key::split_key",
           "file": "rust/crates/value/src/place/key.rs",
-          "find": "if key.len() - 2 < length { return None; }",
-          "replace": "if key.len() - 2 <= length { return None; }"
+          "find": "    crate::index_key::split_ordered_place(key)\n}",
+          "replace": "    match crate::index_key::split_ordered_place(key) {\n        Some((_, id)) if id.is_empty() => None,\n        other => other,\n    }\n}"
         },
         "a_last_timestamp_reports_an_invalid_instant": {
           "function": "rtdb_value::epoch_timestamp::no_following_chronon",
@@ -110341,11 +110341,11 @@
           "find": "place_step::ends_at_successor(expected, given)",
           "replace": "place_step::ends_at_successor(expected, expected)"
         },
-        "a_place_set_keeps_the_length_bytes": {
+        "a_complete_place_set_is_rejected": {
           "function": "rtdb_value::place::range::places_of_ranges",
           "file": "rust/crates/value/src/place/range.rs",
-          "find": "key.extend_from_slice(place);",
-          "replace": "key.extend_from_slice(ranges[at].0.as_slice());"
+          "find": "    Some(places)\n}",
+          "replace": "    None\n}"
         },
         "a_placed_row_is_addressed_at_home": {
           "function": "rtdb_value::id::row_address::of_row",
@@ -111301,11 +111301,11 @@
           "find": "Ok(integers(many as i128, more as i128))",
           "replace": "{ let _ = more; Ok(Order::Equal) }"
         },
-        "the_longest_place_has_no_range": {
+        "a_whole_place_has_no_range": {
           "function": "rtdb_value::place::range::place_key_range",
           "file": "rust/crates/value/src/place/range.rs",
-          "find": "if place.len() > 65535 { return None; }",
-          "replace": "if place.len() >= 65535 { return None; }"
+          "find": "    Some(range)\n}",
+          "replace": "    None\n}"
         },
         "the_members_are_not_identified": {
           "function": "rtdb_value::same_value::identify",
@@ -127440,8 +127440,8 @@
         "row_charge_wraps_past_the_greatest_sum": {
           "function": "rtdb_typed_model::model::charge::plus",
           "file": "rust/crates/typed-model/src/model/charge.rs",
-          "find": "        None => usize::MAX,\n    }\n}\n\n/// A row with",
-          "replace": "        None => 0,\n    }\n}\n\n/// A row with"
+          "find": "match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => usize::MAX,",
+          "replace": "match sum.checked_add(part) {\n        Some(sum) => sum,\n        None => 0,"
         },
         "seal_that_ends_at_the_new_one_is_not_touched": {
           "function": "rtdb_typed_model::fence::reseal::touches",
@@ -128281,8 +128281,8 @@
         "w15_c08_columnar_keys_whole": {
           "function": "rtdb_typed_model::submit::columnar::columnar_step::keys_whole",
           "file": "rust/crates/typed-model/src/submit/columnar/columnar_step.rs",
-          "find": "    ids == 0 && places == 0\n",
-          "replace": "    ids == 0\n"
+          "find": "fn keys_whole(ids: usize) -> bool {\n    ids == 0",
+          "replace": "fn keys_whole(ids: usize) -> bool {\n    ids <= 1"
         },
         "w15_c08_columnar_member_admitted": {
           "function": "rtdb_typed_model::submit::columnar::columnar_step::member_admitted",
