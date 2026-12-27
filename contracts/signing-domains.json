@@ -52,16 +52,8 @@
       "note": "SigningDomain::RetainedFloor, in a COSE Sig_structure."
     },
     {
-      "context": "rtdb.trust/capability-delegation/v3",
-      "note": "SigningDomain::CapabilityDelegation, in a COSE Sig_structure."
-    },
-    {
-      "context": "rtdb.trust/capability-leaf/v3",
-      "note": "SigningDomain::CapabilityLeaf, in a COSE Sig_structure."
-    },
-    {
-      "context": "rtdb.trust/root-rotation/v4",
-      "note": "SigningDomain::RootRotation, in a COSE Sig_structure."
+      "context": "rtdb.db/bearer/v1",
+      "note": "SigningDomain::DatabaseBearer, in a COSE Sig_structure."
     },
     {
       "context": "rtdb/local-frame/v2\\0",

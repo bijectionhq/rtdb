@@ -35,7 +35,9 @@ VOCABULARY = {
         'the refusals of the memory budget that a page is charged to'),
     'rtdb-catalog': (('rtdb-fold-persisted',),
         'the rows, manifests and placement of the catalog that the persisted fold installs'),
-    'rtdb-cell-registers': (('rtdb-cell', 'rtdb-cell-membership'),
+    'rtdb-cell': (('rtdb-cell-custody',),
+        'the pool log and key home contracts that custody implements for a cell'),
+    'rtdb-cell-registers': (('rtdb-cell', 'rtdb-cell-custody', 'rtdb-cell-membership'),
         'the refusals defined by the pool register protocols'),
     'rtdb-columnar': (('rtdb-format', 'rtdb-ipc'),
         'the shape of a batch that the storage formats encode'),
@@ -73,6 +75,10 @@ VOCABULARY = {
         'the refusals of a typed request'),
     'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal'),
         'the values, names and encodings that every crate above holds'),
+    'rtdb-writer-index': (('rtdb-writer',),
+        'the staging stock whose exhaustion suspends publication'),
+    'rtdb-writer-retention': (('rtdb-writer',),
+        'the missing root that recovery classifies when following a genesis'),
 }
 
 READ = re.compile(r'(?<![A-Za-z0-9_:])(?:::\s*)?(rtdb_[a-z0-9_]+)\s*::\s*(?:[a-z][a-z0-9_]*\s*::\s*)*(errors\b|\{)')
