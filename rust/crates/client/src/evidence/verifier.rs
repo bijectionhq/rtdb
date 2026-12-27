@@ -25,6 +25,8 @@ use super::{CellTrustAnchors, PoolKey, unproven};
 mod verifier_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verifier_w45_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verifier_w49_step;
 use verifier_w40_step::Takeover;
 
 /// Judges kept evidence of one cell under what the caller believes about the cell.
@@ -175,19 +177,26 @@ impl EvidenceVerifier {
         Ok(RestoredDatabase { database_id: order.replacement, cut, proof })
     }
 
-    fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
+    fn check_takeover(&self, certificate: &admin::FailoverCertificate) -> Result<(), Anomaly> {
         // The certificate names a key itself, which proves nothing. Only the keys of the anchors count.
         let signed = self.anchors.control_keys.iter().any(|key| {
             certificate.control_spki.as_slice() == key.spki() && verify_failover_certificate(certificate, key).is_ok()
         });
         match verifier_w40_step::takeover(signed, certificate.replacement_cell == self.anchors.cell.as_str()) {
-            Takeover::Unsigned => return Err(unproven(Invalid::Downgrade.anomaly())),
-            Takeover::Elsewhere => return Err(unproven(Invalid::Identity.anomaly())),
-            Takeover::Admitted => {}
+            Takeover::Unsigned => Err(unproven(Invalid::Downgrade.anomaly())),
+            Takeover::Elsewhere => Err(unproven(Invalid::Identity.anomaly())),
+            Takeover::Admitted => Ok(()),
         }
+    }
+
+    fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
+        self.check_takeover(certificate)?;
         let [database] = certificate.databases.as_slice() else { return Err(malformed()) };
+        let loss = verifier_w49_step::same_loss(
+            &certificate.operation_id, &order.loss, certificate.lost_cell.as_bytes(), order.lost_cell.as_str().as_bytes(),
+        );
         if !verifier_w40_step::answers_request(
-            certificate.operation_id == order.loss && certificate.lost_cell == order.lost_cell.as_str(),
+            loss,
             database.lost_database_id == order.lost.0, database.replacement_database_id == order.replacement.0,
         ) {
             return Err(unproven(Invalid::Identity.anomaly()));

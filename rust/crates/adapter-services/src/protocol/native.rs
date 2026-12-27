@@ -363,17 +363,22 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Resul
     Ok((table, put_row))
 }
 
-fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), Status> {
+fn commit_assignment(term: &proto::CommitTerm) -> Result<native_step::Assignment, Status> {
     use proto::commit_term::Term;
     use rtdb_typed_model::model::{EXPIRES, VALID_FROM, VALID_TO};
-    use native_step::Assignment;
     let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
         Term::CommitTimePlusMicros(plus) => Some(*plus),
         Term::CommitPosition(_) => None,
     };
     let column = term.column.as_str();
     let target = native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, column.starts_with('_'));
-    match native_step::assignment(target, plus) {
+    Ok(native_step::assignment(target, plus))
+}
+
+fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), Status> {
+    use native_step::Assignment;
+    let column = term.column.as_str();
+    match commit_assignment(term)? {
         Assignment::From(plus_micros) => put_row.valid_from = Some(tx::Instant::CommitTime { plus_micros }),
         Assignment::To(plus_micros) => put_row.valid_to = Some(tx::Instant::CommitTime { plus_micros }),
         Assignment::Expires(plus_micros) => put_row.expires = Some(tx::Instant::CommitTime { plus_micros }),

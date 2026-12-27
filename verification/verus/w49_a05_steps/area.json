@@ -1,0 +1,37 @@
+{
+  "summary": "Readiness requires all three answers and reports the first failure in keeper, head store and key home order.",
+  "caller_sources": [
+    "rust/crates/cell-registers/src/probe.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::probe_w49_step::first_missing": "rust/crates/cell-registers/src/probe/probe_w49_step.rs",
+    "proof::laws::ready_exactly_when_all_answered": "verification/verus/w49_a05_steps/laws.rs",
+    "proof::laws::first_failure_is_unique": "verification/verus/w49_a05_steps/laws.rs"
+  },
+  "controls": {
+    "w49-a05-probe-first-missing": {
+      "defect": "Skips the keeper failure when the head store also fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/probe/probe_w49_step.rs",
+          "find": "    if !keepers { return Some(Missing::Keepers); }",
+          "replace": "    if !keepers && heads { return Some(Missing::Keepers); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/probe/probe_w49_step.rs",
+          "function": "first_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

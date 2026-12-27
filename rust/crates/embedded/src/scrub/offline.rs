@@ -9,6 +9,17 @@ use std::{
 use rtdb_value::ordered_hex::hex_bytes;
 use sha2::{Digest as _, Sha256};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod offline_w49_step;
+use offline_w49_step::{self as step, Envelope, ImageEntry, Layout, OpaqueEntry};
+
+const OBJECT_HEADER: &[u8; 9] = b"LKLOBJT\x01\x01";
+// Public header, directory generation, salt and tag.
+const OBJECT_OVERHEAD: u64 = 9 + 8 + 48;
+const PAYLOAD: &[u8; 9] = b"LKLPAYL\x01\x01";
+// Logkeeper payload header, id, salt and tag.
+const PAYLOAD_OVERHEAD: usize = 9 + 16 + 48;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScrubSeverity {
     Error,
@@ -85,15 +96,24 @@ fn identify(names: &BTreeSet<String>) -> Option<Store<'_>> {
         site = Some(Store::Site(name, media));
     }
     if site.is_some() { return site; }
-    if (names.contains("keeper.next") || (names.contains("keys-primary") && names.contains("keys-secondary")))
-        && (names.contains("keeper") || names.contains("register")) {
-        let media = if names.contains("generation") || names.contains("lock") { Media::Journal } else { Media::Log };
-        return Some(Store::Local(media));
+    unmarked_store(names)
+}
+
+fn unmarked_store(names: &BTreeSet<String>) -> Option<Store<'_>> {
+    let store = step::local_store(
+        names.contains("keeper.next"), names.contains("keys-primary"), names.contains("keys-secondary"),
+        names.contains("keeper"), names.contains("register"),
+    );
+    let layout = step::unmarked(
+        store, names.contains("generation") || names.contains("lock"),
+        names.contains("cache.lock"), names.contains("journal") || names.contains("log") || names.contains("images"),
+    );
+    match layout {
+        Layout::Log => Some(Store::Local(Media::Log)),
+        Layout::Journal => Some(Store::Local(Media::Journal)),
+        Layout::Invalid => Some(Store::Invalid),
+        Layout::Unknown => None,
     }
-    if names.contains("cache.lock") && (names.contains("journal") || names.contains("log") || names.contains("images")) {
-        return Some(Store::Invalid);
-    }
-    None
 }
 
 fn entries(path: &Path) -> io::Result<BTreeSet<String>> {
@@ -181,14 +201,7 @@ impl Scan<'_> {
     fn site(&mut self, names: &BTreeSet<String>, marker: &str, media: Media) {
         self.empty(Path::new(marker));
         self.empty(Path::new("cache.lock"));
-        for name in names {
-            let part = match name.as_str() {
-                "log" | "images" | "session.lock" | "images.lock" => media == Media::Log,
-                "journal" => media == Media::Journal,
-                other => other == marker || other == "cache.lock",
-            };
-            if !part { self.record(Path::new(name), ScrubIssue::UnexpectedEntry); }
-        }
+        self.site_entries(names, marker, media);
         if marker.starts_with("creating.") {
             self.record(Path::new(marker), ScrubIssue::InterruptedCreation);
             return;
@@ -207,10 +220,30 @@ impl Scan<'_> {
         }
     }
 
+    fn site_entries(&mut self, names: &BTreeSet<String>, marker: &str, media: Media) {
+        for name in names {
+            let part = step::site_member(
+                media == Media::Log, name == marker || name == "cache.lock",
+                matches!(name.as_str(), "log" | "images" | "session.lock" | "images.lock"), name == "journal",
+            );
+            if !part { self.record(Path::new(name), ScrubIssue::UnexpectedEntry); }
+        }
+    }
+
     // Check required paths one component at a time. The remaining keeper and bucket files
     // are opaque, but a link or special file anywhere in the tree is a finding.
     fn media(&mut self, dir: &Path, names: &BTreeSet<String>, media: Media) {
         self.empty(&dir.join("keeper.next"));
+        self.walk_media(dir);
+        let objects = names.iter().map(String::as_str).filter(|name| !matches!(*name,
+            "keeper" | "register" | "keys-primary" | "keys-secondary" | "keeper.next"));
+        match media {
+            Media::Log => for name in objects { self.record(&dir.join(name), ScrubIssue::UnexpectedEntry); },
+            Media::Journal => self.journal(dir, objects),
+        }
+    }
+
+    fn walk_media(&mut self, dir: &Path) {
         let keeper = dir.join("keeper");
         let register = dir.join("register");
         let local = register.join("local");
@@ -228,96 +261,110 @@ impl Scan<'_> {
                 self.header(&folder.join("root.obj"), b"LKLROOT\x02\x01", |len| len >= 36 + 80 + 48);
             }
             for name in children {
-                let file = folder.join(name);
-                match self.root.join(&file).symlink_metadata() {
-                    Ok(meta) if meta.is_dir() => pending.push(file),
-                    Ok(meta) if meta.is_file() => {}
-                    Ok(_) => self.record(&file, ScrubIssue::UnexpectedEntry),
-                    Err(error) => self.record(&file, ScrubIssue::Io(error.kind())),
-                }
+                self.opaque_entry(folder.join(name), &mut pending);
             }
         }
-        let objects = names.iter().map(String::as_str).filter(|name| !matches!(*name,
-            "keeper" | "register" | "keys-primary" | "keys-secondary" | "keeper.next"));
-        match media {
-            Media::Log => for name in objects { self.record(&dir.join(name), ScrubIssue::UnexpectedEntry); },
-            Media::Journal => self.journal(dir, objects),
+    }
+
+    fn opaque_entry(&mut self, file: PathBuf, pending: &mut Vec<PathBuf>) {
+        match self.root.join(&file).symlink_metadata() {
+            Ok(meta) => match step::opaque_entry(meta.is_dir(), meta.is_file()) {
+                OpaqueEntry::Directory => pending.push(file),
+                OpaqueEntry::File => {}
+                OpaqueEntry::Unexpected => self.record(&file, ScrubIssue::UnexpectedEntry),
+            },
+            Err(error) => self.record(&file, ScrubIssue::Io(error.kind())),
         }
+    }
+
+    fn envelope(&mut self, file: &Path, kind: Envelope) {
+        self.header(file, OBJECT_HEADER, |len| step::fits(kind, len, OBJECT_OVERHEAD));
+    }
+
+    fn staged(&mut self, file: &Path) {
+        if self.file::<0>(file, |_| true).is_some() { self.record(file, ScrubIssue::StagedWrite); }
     }
 
     fn journal<'a>(&mut self, dir: &Path, objects: impl Iterator<Item = &'a str>) {
         self.empty(&dir.join("lock"));
-        // Public object header, directory generation, salt and tag, then the 32-byte writer generation.
-        let header = b"LKLOBJT\x01\x01";
-        let overhead = 9 + 8 + 48;
-        self.header(&dir.join("generation"), header, |len| len == overhead + 32);
+        self.envelope(&dir.join("generation"), Envelope::Key);
         let mut manifest = false;
         for name in objects {
             let file = dir.join(name);
             if matches!(name, "generation" | "lock") {
                 continue;
             } else if name == "staged" {
-                if self.file::<0>(&file, |_| true).is_some() { self.record(&file, ScrubIssue::StagedWrite); }
+                self.staged(&file);
             } else if let Some(id) = name.strip_prefix("manifest-") {
                 if digest_name(id) { manifest = true; } else { self.record(&file, ScrubIssue::UnexpectedEntry); }
-                self.header(&file, header, |len| len > overhead);
-            } else if name.starts_with("key-") {
-                self.header(&file, header, |len| len == overhead + 32);
-            } else if name == "rekey" {
-                self.file::<0>(&file, |len| len == 80);
-            } else if name.starts_with("data-") {
-                self.file::<0>(&file, |len| len >= 48);
-            } else if name.starts_with("receipt-") || name.starts_with("register-")
-                || matches!(name, "intent" | "reservations") {
-                self.header(&file, header, |len| len >= overhead);
+                self.envelope(&file, Envelope::Manifest);
             } else {
-                self.record(&file, ScrubIssue::UnexpectedEntry);
+                self.journal_object(&file, name);
             }
         }
         if !manifest { self.record(dir, ScrubIssue::MissingManifest); }
     }
 
+    fn journal_object(&mut self, file: &Path, name: &str) {
+        if name.starts_with("key-") {
+            self.envelope(file, Envelope::Key);
+        } else if name == "rekey" {
+            self.file::<0>(file, |len| len == 80);
+        } else if name.starts_with("data-") {
+            self.file::<0>(file, |len| len >= 48);
+        } else if name.starts_with("receipt-") || name.starts_with("register-")
+            || matches!(name, "intent" | "reservations") {
+            self.envelope(file, Envelope::Object);
+        } else {
+            self.record(file, ScrubIssue::UnexpectedEntry);
+        }
+    }
+
     fn images(&mut self, dir: &Path) {
         let Some(names) = self.directory(dir) else { return };
-        // Logkeeper payload header, id, salt and tag. A sealed RTDB root carries the fixed 68-byte manifest.
-        const PAYLOAD: &[u8; 9] = b"LKLPAYL\x01\x01";
-        const OVERHEAD: usize = 9 + 16 + 48;
-        const ROOT: usize = OVERHEAD + 68;
         let mut checkpoint = false;
         for name in &names {
             let file = dir.join(name);
-            let published = name.strip_suffix(".tmp").unwrap_or(name);
-            let Some((id, kind)) = published.rsplit_once('.').filter(|(id, _)| *id == "birth" || digest_name(id)) else {
+            let Some((id, kind)) = image_entry(name) else {
                 self.record(&file, ScrubIssue::UnexpectedEntry);
                 continue;
             };
-            if published != name && matches!(kind, "image" | "root") {
-                if self.file::<0>(&file, |_| true).is_some() { self.record(&file, ScrubIssue::StagedWrite); }
-                continue;
-            }
             match kind {
-                "root" => {
-                    let Some(bytes) = self.file::<ROOT>(&file, |len| len == ROOT as u64) else { continue };
-                    if !bytes.starts_with(PAYLOAD) {
-                        self.record(&file, ScrubIssue::InvalidHeader);
-                    } else if id != "birth" && hex_bytes(&Sha256::digest(bytes)) != id {
-                        self.record(&file, ScrubIssue::RootDigestMismatch);
-                    }
-                    if names.contains(&format!("{id}.image")) {
-                        checkpoint = true;
-                    } else {
-                        self.record(&dir.join(format!("{id}.image")), ScrubIssue::Io(io::ErrorKind::NotFound));
-                    }
-                }
-                "image" => {
-                    self.header(&file, PAYLOAD, |len| len >= OVERHEAD as u64);
-                    if !names.contains(&format!("{id}.root")) { self.record(&file, ScrubIssue::OrphanImage); }
-                }
-                _ => self.record(&file, ScrubIssue::UnexpectedEntry),
+                ImageEntry::Root => checkpoint |= self.checkpoint(dir, &file, id, &names),
+                ImageEntry::Image => self.image(&file, id, &names),
+                ImageEntry::Staged => self.staged(&file),
+                ImageEntry::Unexpected => self.record(&file, ScrubIssue::UnexpectedEntry),
             }
         }
         if !checkpoint { self.record(dir, ScrubIssue::MissingCheckpoint); }
     }
+
+    fn image(&mut self, file: &Path, id: &str, names: &BTreeSet<String>) {
+        self.header(file, PAYLOAD, |len| len >= PAYLOAD_OVERHEAD as u64);
+        if !names.contains(&format!("{id}.root")) { self.record(file, ScrubIssue::OrphanImage); }
+    }
+
+    fn checkpoint(&mut self, dir: &Path, file: &Path, id: &str, names: &BTreeSet<String>) -> bool {
+        // A sealed RTDB root carries the fixed 68-byte manifest.
+        const ROOT: usize = PAYLOAD_OVERHEAD + 68;
+        let Some(bytes) = self.file::<ROOT>(file, |len| len == ROOT as u64) else { return false };
+        if !bytes.starts_with(PAYLOAD) {
+            self.record(file, ScrubIssue::InvalidHeader);
+        } else if id != "birth" && hex_bytes(&Sha256::digest(bytes)) != id {
+            self.record(file, ScrubIssue::RootDigestMismatch);
+        }
+        let image = format!("{id}.image");
+        if names.contains(&image) { return true; }
+        self.record(&dir.join(image), ScrubIssue::Io(io::ErrorKind::NotFound));
+        false
+    }
+}
+
+fn image_entry(name: &str) -> Option<(&str, ImageEntry)> {
+    let published = name.strip_suffix(".tmp").unwrap_or(name);
+    let (id, kind) = published.rsplit_once('.')?;
+    let entry = step::classify_image(id == "birth" || digest_name(id), published != name, kind == "root", kind == "image");
+    Some((id, entry))
 }
 
 fn digest_name(name: &str) -> bool {
@@ -410,6 +457,28 @@ mod tests {
         assert!(report.findings.iter().any(|f| f.issue == ScrubIssue::RootDigestMismatch));
         assert!(report.findings.iter().any(|f| f.file == PathBuf::from(format!("images/{id}.image"))
             && f.issue == ScrubIssue::Io(io::ErrorKind::NotFound)));
+        Ok(())
+    }
+
+    #[test]
+    fn staged_roots_do_not_publish_a_checkpoint_or_hide_bad_names() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let images = home.path().join("images");
+        fs::create_dir(&images)?;
+        let mut payload = [0; super::PAYLOAD_OVERHEAD];
+        payload[..super::PAYLOAD.len()].copy_from_slice(super::PAYLOAD);
+        fs::write(images.join("birth.image"), payload)?;
+        fs::write(images.join("birth.root.tmp"), [])?;
+        fs::write(images.join("invalid.image.tmp"), [])?;
+        let mut scan = super::Scan { root: home.path(), findings: Vec::new() };
+        scan.images(Path::new("images"));
+        let issues: Vec<_> = scan.findings.iter().map(|finding| (finding.file.as_path(), finding.issue)).collect();
+        assert_eq!(issues, vec![
+            (Path::new("images/birth.image"), ScrubIssue::OrphanImage),
+            (Path::new("images/birth.root.tmp"), ScrubIssue::StagedWrite),
+            (Path::new("images/invalid.image.tmp"), ScrubIssue::UnexpectedEntry),
+            (Path::new("images"), ScrubIssue::MissingCheckpoint),
+        ]);
         Ok(())
     }
 

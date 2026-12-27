@@ -7,6 +7,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod probe_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod probe_w49_step;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -80,12 +83,12 @@ impl NodeProbe {
 
 /// The first part that a new segment would miss.
 fn unready(readiness: &WriteReadiness) -> Option<&'static str> {
-    match (&readiness.keepers, &readiness.heads, &readiness.keys) {
-        (Err(_), _, _) => Some("Too few keepers answered for a new segment"),
-        (_, Err(_), _) => Some("The store of the logs' heads did not answer"),
-        (_, _, Err(_)) => Some("A copy of the key home did not answer"),
-        (Ok(()), Ok(()), Ok(())) => None,
-    }
+    use probe_w49_step::{Missing, first_missing};
+    first_missing(readiness.keepers.is_ok(), readiness.heads.is_ok(), readiness.keys.is_ok()).map(|part| match part {
+        Missing::Keepers => "Too few keepers answered for a new segment",
+        Missing::Heads => "The store of the logs' heads did not answer",
+        Missing::Keys => "A copy of the key home did not answer",
+    })
 }
 
 fn no_word(why: &'static str) -> Anomaly {
@@ -125,5 +128,17 @@ mod tests {
         ] {
             assert!(unready(&missing).is_some());
         }
+    }
+
+    #[test]
+    fn a_probe_reports_the_first_missing_part() {
+        let mut probe = WriteReadiness {
+            keepers: Err(Refusal::Transient), heads: Err(Refusal::Transient), keys: Err(Refusal::Transient),
+        };
+        assert_eq!(unready(&probe), Some("Too few keepers answered for a new segment"));
+        probe.keepers = Ok(());
+        assert_eq!(unready(&probe), Some("The store of the logs' heads did not answer"));
+        probe.heads = Ok(());
+        assert_eq!(unready(&probe), Some("A copy of the key home did not answer"));
     }
 }

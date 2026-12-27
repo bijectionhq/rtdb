@@ -15,6 +15,8 @@ mod admission_step;
 mod admission_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_w49_step;
 
 use admission_step as step;
 use admission_w29_step::{self as told, ReceiptSays};
@@ -141,19 +143,10 @@ impl LifecycleDesk {
         let budget = &DispatchBudget::standard(&self.monotonic);
         let receipt = self.records.receipts().read(&self.records.receipt_key(pool, &key)?).await?;
         let identity = match receipt {
-            Some(record) => record.value.suspension_plan.filter(|plan| plan.database_id == db.0 && plan.retry_key == retry_key)
+            Some(record) => record.value.suspension_plan
+                .filter(|plan| admission_w49_step::reuse_plan(plan.database_id == db.0, plan.retry_key == retry_key))
                 .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "The receipt belongs to another order"))?,
-            None => {
-                let read = self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await?;
-                let writer_epoch = match read {
-                    LifecycleReadAnswer::Head(Some(head)) => head.writer_epoch,
-                    LifecycleReadAnswer::Head(None) => return Err(Anomaly::from_code(
-                        rtdb_cell_registers::errors::UNKNOWN_DATABASE, "The database has no head",
-                    ).into()),
-                    _ => return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head").into()),
-                };
-                SuspensionId { database_id: db.0, writer_epoch, retry_key, began_by }
-            }
+            None => self.fresh_suspension(pool, db, retry_key, began_by, budget).await?,
         };
         self.with_receipt(pool, &key, now_millis, fingerprint, ReceiptHome::Routed(db), ReceiptClaim::Suspend(identity),
             |_, selected| async move {
@@ -162,6 +155,20 @@ impl LifecycleDesk {
                 self.dispatch(pool, LifecycleAct::Suspend { db, identity }, budget).await
             },
         ).await
+    }
+
+    async fn fresh_suspension(
+        &self, pool: &Pool, db: Db, retry_key: Vec<u8>, began_by: SuspensionParty, budget: &DispatchBudget,
+    ) -> Result<SuspensionId> {
+        let read = self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await?;
+        let writer_epoch = match read {
+            LifecycleReadAnswer::Head(Some(head)) => head.writer_epoch,
+            LifecycleReadAnswer::Head(None) => return Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::UNKNOWN_DATABASE, "The database has no head",
+            )),
+            _ => return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head")),
+        };
+        Ok(SuspensionId { database_id: db.0, writer_epoch, retry_key, began_by })
     }
 
     /// Suspends `identity`'s database before its owner decides, and answers the writer epoch that

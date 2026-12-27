@@ -6,6 +6,8 @@ use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_standing_w49_step;
 
 fn standing_feed_input(standing: &Standing) -> step::StandingFeedInput {
     match standing {
@@ -39,6 +41,7 @@ pub fn decode_feed_standing(bytes: &[u8]) -> Result<FeedStanding> {
 use std::sync::Arc;
 use rtdb_log::{DatabaseLog, head_annex::{HeadAnnex, ControlKind}, log_error as keeper_refusal, refusal::is_retired_unborn, physical::{Head, Cause, Versioned}};
 use rtdb_pool_feed::FeedChange;
+use rtdb_log::scoped_head::HeadObservation;
 
 fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedStanding> {
     match &head.value {
@@ -50,18 +53,19 @@ fn feed_head_standing(head: &Versioned<Head>, annex: &HeadAnnex) -> Result<FeedS
     }
 }
 
+async fn observe_feed_head(log: &DatabaseLog) -> Result<Option<HeadObservation>> {
+    match log.observe_head().await {
+        Ok(observed) => Ok(log.holds_pool(&observed.head).then_some(observed)),
+        Err(error) if feed_standing_w49_step::absent(matches!(error, Cause::NotFound), is_retired_unborn(&error)) =>
+            Ok(None),
+        Err(error) => Err(keeper_refusal(error)),
+    }
+}
+
 /// What a pool feed tells of the database of `log`, born under `feed_key`: its head, read from its register, and the last
 /// batch that a quorum of its open segment's keepers holds committed. `None` when the pool of `log` no longer holds it.
 pub async fn read_feed_change(log: &DatabaseLog, feed_key: bytes::Bytes) -> Result<Option<FeedChange>> {
-    let observed = match log.observe_head().await {
-        Ok(observed) => observed,
-        Err(Cause::NotFound) => return Ok(None),
-        Err(error) if is_retired_unborn(&error) => return Ok(None),
-        Err(error) => return Err(keeper_refusal(error)),
-    };
-    if !log.holds_pool(&observed.head) {
-        return Ok(None);
-    }
+    let Some(observed) = observe_feed_head(log).await? else { return Ok(None) };
     let head = &observed.head;
     let seal = match &head.value {
         Head::Open { genesis, .. } =>

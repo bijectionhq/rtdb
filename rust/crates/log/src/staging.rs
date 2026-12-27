@@ -45,6 +45,11 @@ use {logkeeper_proto::{
 use super::register::Transition;
 use super::*;
 use crate::refusal::HeadRefusal;
+use staging_w49_step::MarkAction;
+
+#[path = "staging_w49_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod staging_w49_step;
 
 /// The name of the manifest beside the head of a database.
 pub const MANIFEST: &str = "restore-staging";
@@ -333,19 +338,27 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let Some(object) = self.head_object(key).await? else { return Ok(None) };
             if !restore::marked(object.bytes()) { return Ok(Some(Live::Settled(object))); }
-            let stage = match self.stage_of(object).await {
-                Ok(stage) => stage,
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if stage.standing != Standing::Closed { return Ok(Some(Live::Marked(Box::new(stage)))); }
-            match self.release_mark(&stage.live).await {
-                Ok(()) => {}
-                Err(error) if error.lost() => {}
-                Err(error) => return Err(error),
-            }
+            if let Some(stage) = self.live_mark(object).await? { return Ok(Some(Live::Marked(stage))); }
         }
         Err(RegisterError::Busy.into())
+    }
+
+    /// A lost manifest read or a released mark requires a fresh read of the live head.
+    async fn live_mark(&self, object: HeadObject) -> Result<Option<Box<Stage>>, Unwritten> {
+        let read = match self.stage_of(object).await {
+            Ok(stage) => Some((stage.standing == Standing::Closed, stage)),
+            Err(RegisterError::Lost) => None,
+            Err(error) => return Err(error.into()),
+        };
+        match staging_w49_step::on_mark(read) {
+            MarkAction::Retry => Ok(None),
+            MarkAction::Show(stage) => Ok(Some(Box::new(stage))),
+            MarkAction::Release(stage) => match self.release_mark(&stage.live).await {
+                Ok(()) => Ok(None),
+                Err(error) if error.lost() => Ok(None),
+                Err(error) => Err(error),
+            },
+        }
     }
 
     /// The stage of the restore that holds `turn`. Busy for every other one, and for one that is over.

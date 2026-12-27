@@ -1,0 +1,62 @@
+{
+  "summary": "A roster advances only after reading a page, writer changes permit retry, and only transient secondary failures defer to primary absence.",
+  "caller_sources": [
+    "rust/crates/cell-custody/src/logkeeper_logs/commit_reads.rs",
+    "rust/crates/client/src/answers.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::commit_reads_w49_step::advance": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+    "proof::answers_w49_step::retry_notice": "rust/crates/client/src/answers/answers_w49_step.rs",
+    "proof::answers_w49_step::retry_kind": "rust/crates/client/src/answers/answers_w49_step.rs",
+    "proof::lineage_secrets_w49_step::resolve": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs",
+    "proof::laws::only_transient_failures_leave_the_primary_decisive": "verification/verus/w49_a07_steps/laws.rs",
+    "proof::laws::complete_pass_needs_a_clean_end": "verification/verus/w49_a07_steps/laws.rs",
+    "proof::laws::continuation_keeps_the_last_database": "verification/verus/w49_a07_steps/laws.rs",
+    "proof::laws::retirement_needs_scope_without_a_notice": "verification/verus/w49_a07_steps/laws.rs",
+    "proof::laws::forwarded_parking_preserves_retry": "verification/verus/w49_a07_steps/laws.rs"
+  },
+  "controls": {
+    "w49-a07-roster-completion": {
+      "defect": "Certifies a roster after missing a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+          "find": "        Progress::End(!missed)",
+          "replace": "        Progress::End(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a07-secondary-failure": {
+      "defect": "Treats a definitive secondary error as evidence of absence.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs",
+          "find": "        Failure::Other(error) => Err(error),\n    }\n}",
+          "replace": "        Failure::Other(_) => Ok(absent),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w49_step.rs",
+          "function": "resolve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

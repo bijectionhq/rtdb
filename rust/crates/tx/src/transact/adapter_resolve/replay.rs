@@ -16,6 +16,8 @@ mod record_step;
 mod replay_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_w49_step;
 use replay_w32_step::Page;
 
 fn owner_of(table: &TableName) -> rtdb_typed_model::client_write::gate::Owner {
@@ -636,22 +638,29 @@ fn check_put_images(ops: &[adapter::Mutation], writes: &[adapter::Write], time: 
         _ => None,
     });
     for op in ops {
-        let (table, place, id) = match op {
-            adapter::Mutation::Put { table, row } =>
-                (table, &row.place, &row.id),
-            adapter::Mutation::AtomicAdd(add) => (&add.table, &add.place, &add.id),
-            _ => continue,
-        };
-        let (_, row) = puts.find(|(target, row)| {
-            change_step::put_target(*target == table, &row.place == place, &row.id == id)
-        }).ok_or_else(invalid_record)?;
         match op {
-            adapter::Mutation::Put { row: requested, .. } if requested.units != row.units => return Err(invalid_record()),
-            adapter::Mutation::AtomicAdd(add) => check_added_row(add, row, time)?,
+            adapter::Mutation::Put { table, row } => {
+                let found = next_put_image(&mut puts, table, &row.place, &row.id);
+                if !replay_w49_step::accept_put(found.map(|stored| stored.units == row.units)) {
+                    return Err(invalid_record());
+                }
+            }
+            adapter::Mutation::AtomicAdd(add) => {
+                let row = next_put_image(&mut puts, &add.table, &add.place, &add.id).ok_or_else(invalid_record)?;
+                check_added_row(add, row, time)?;
+            }
             _ => {}
         }
     }
     Ok(())
+}
+
+fn next_put_image<'a>(
+    puts: &mut impl Iterator<Item = (&'a TableName, &'a typed::Row)>, table: &TableName, place: &[u8], id: &[u8],
+) -> Option<&'a typed::Row> {
+    puts.find(|(target, row)| {
+        change_step::put_target(*target == table, row.place == place, row.id == id)
+    }).map(|(_, row)| row)
 }
 
 fn check_added_row(add: &adapter::AtomicAdd, row: &typed::Row, time: Timestamp) -> Result<()> {

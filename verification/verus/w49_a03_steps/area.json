@@ -1,0 +1,37 @@
+{
+  "summary": "Pool feed head reads distinguish missing registers and retired reservations from keeper failures.",
+  "caller_sources": [
+    "rust/crates/cell-registers/src/feed_standing.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::feed_standing_w49_step::absent": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
+    "proof::laws::absence_has_one_cause": "verification/verus/w49_a03_steps/laws.rs",
+    "proof::laws::ordinary_refusal_is_propagated": "verification/verus/w49_a03_steps/laws.rs"
+  },
+  "controls": {
+    "w49-a03-feed-absent": {
+      "defect": "Propagates a retired reservation as a keeper failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
+          "find": "    not_found || retired_unborn\n}",
+          "replace": "    not_found\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/feed_standing/feed_standing_w49_step.rs",
+          "function": "absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

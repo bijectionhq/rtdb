@@ -18,6 +18,8 @@ use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run, n
 mod lineage_secrets_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_secrets_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_secrets_w49_step;
 use lineage_secrets_step as step;
 
 /// What the opener of a key home knows of its two buckets.
@@ -173,12 +175,20 @@ impl PublicationKeyHome {
             kept = home.commit(path, Change::Keep) => kept,
             () = async { home.runtime().monotonic.sleep(SECONDARY_LIMIT).await } => return Ok(Held::Absent),
         };
-        match kept {
-            Ok(settled) => Ok(settled.held),
-            Err(Error::Busy(_) | Error::Unavailable(_) | Error::Unsettled(_)) => Ok(Held::Absent),
-            Err(error) => Err(error),
-        }
+        kept.map(|settled| settled.held).or_else(secondary_failure)
     }
+}
+
+fn secondary_failure<'a>(error: Error) -> Result<Held<'a>> {
+    use lineage_secrets_w49_step::{Failure, resolve};
+
+    let failure = match error {
+        Error::Busy(_) => Failure::Busy,
+        Error::Unavailable(_) => Failure::Unavailable,
+        Error::Unsettled(_) => Failure::Unsettled,
+        other => Failure::Other(other),
+    };
+    resolve(failure, Held::Absent)
 }
 
 fn path(lineage: LineageId) -> String {

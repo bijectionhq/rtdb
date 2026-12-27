@@ -13,6 +13,8 @@
 #[path = "commit_reads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_reads_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod commit_reads_w49_step;
 
 use std::{collections::BTreeMap, sync::{Arc, Weak}, time::Duration};
 
@@ -26,6 +28,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use commit_reads_step::{lands, next_flight, still_ends};
+use commit_reads_w49_step::{Progress, advance};
 
 /// How many feed keys are kept. A key never changes, so they are only dropped for room.
 const FEED_KEYS: usize = 64 * 1024;
@@ -243,7 +246,21 @@ impl Roster {
             Err(error) => return Err(error),
         };
         let last = part.databases.last().copied();
-        let mut read = stream::iter(part.databases)
+        self.read_heads(pass, heads, part.databases).await;
+        let mut known = self.known.lock();
+        match advance(last, part.more, pass.missed) {
+            Progress::Continue(after) => pass.after = Some(after),
+            Progress::End(complete) => {
+                pass.after = None;
+                known.end(complete);
+            }
+        }
+        pass.due = known.passed.then(|| clock.now().saturating_add(HEAD_READ_PERIOD));
+        Ok(())
+    }
+
+    async fn read_heads(&self, pass: &mut Pass, heads: &dyn PoolHeads, databases: Vec<Uuid>) {
+        let mut read = stream::iter(databases)
             .map(|db| async move { (db, heads.members(db).await) }).buffer_unordered(HEADS_AT_ONCE);
         while let Some((db, members)) = read.next().await {
             match members {
@@ -255,14 +272,6 @@ impl Roster {
                 }
             }
         }
-        drop(read);
-        let mut known = self.known.lock();
-        pass.after = last.filter(|_| part.more);
-        if pass.after.is_none() {
-            known.end(!pass.missed && !part.more);
-        }
-        pass.due = known.passed.then(|| clock.now().saturating_add(HEAD_READ_PERIOD));
-        Ok(())
     }
 }
 

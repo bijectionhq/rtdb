@@ -1,0 +1,149 @@
+{
+  "summary": "Offline store recognition, site membership, media traversal, journal envelopes, checkpoint staging and suspension retry identity.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/desk/admission.rs",
+    "rust/crates/embedded/src/scrub/offline.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::admission_w49_step::reuse_plan": "rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs",
+    "proof::offline_w49_step::local_store": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::unmarked": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::site_member": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::opaque_entry": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::fits": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::classify_image": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::laws::incomplete_keys_need_next": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::staging_never_publishes": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::header_alone_is_no_manifest": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::key_has_manifest_room": "verification/verus/w49_a08_steps/laws.rs",
+    "proof::laws::a_conflicting_retry_cannot_reuse_a_plan": "verification/verus/w49_a08_steps/laws.rs"
+  },
+  "controls": {
+    "w49-a08-admission-reuse-plan": {
+      "defect": "Reuses a suspension plan when only one part of the order matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs",
+          "find": "    database && retry\n}",
+          "replace": "    database || retry\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs",
+          "function": "reuse_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-local-store": {
+      "defect": "Accepts a single key directory without the next marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    (next || (primary && secondary)) && (keeper || register)",
+          "replace": "    (next || primary || secondary) && (keeper || register)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "local_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-unmarked": {
+      "defect": "Reverses the two local media layouts.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "        if journal { Layout::Journal } else { Layout::Log }",
+          "replace": "        if journal { Layout::Log } else { Layout::Journal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "unmarked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-site-member": {
+      "defect": "Accepts a component of the other site profile.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    common || if log { log_part } else { journal_part }",
+          "replace": "    common || log_part || journal_part"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "site_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-opaque-entry": {
+      "defect": "Accepts special entries as ordinary files.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "else { OpaqueEntry::Unexpected }",
+          "replace": "else { OpaqueEntry::File }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "opaque_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-fits": {
+      "defect": "Accepts a manifest without a payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "        Envelope::Manifest => len > overhead,\n        Envelope::Object => len >= overhead,\n    }\n}",
+          "replace": "        Envelope::Manifest => len >= overhead,\n        Envelope::Object => len >= overhead,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-classify-image": {
+      "defect": "Treats a staged root as a published checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "    if temporary && (root || image) { return ImageEntry::Staged; }",
+          "replace": "    if temporary && image { return ImageEntry::Staged; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "classify_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
