@@ -36,6 +36,7 @@ pub(crate) fn derived(domain: &[u8], key: &[u8; 32], id: &[u8; 16]) -> Key32 {
 /// A root in the image directory: its name, and the bytes whose digest a checkpoint signs.
 #[derive(Clone)]
 pub(crate) struct Root {
+    pub(crate) incarnation: [u8; 16],
     name: String,
     pub(crate) bytes: Bytes,
 }
@@ -58,28 +59,38 @@ impl Images {
 
     fn bound(&self, domain: &[u8]) -> Vec<u8> { [domain, &self.id].concat() }
 
-    /// Makes `image` durable, and then the root that opens it.
-    pub(crate) fn write(&self, tip: Tip, image: &[u8]) -> io::Result<Root> { self.write_as(None, tip, image) }
+    /// Replacing the root must carry the birth even when it erases the
+    /// last remaining copy of the initial image and all earlier segments.
+    pub(crate) fn write(&self, current: &Root, tip: Tip, image: &[u8]) -> io::Result<Root> {
+        self.write_as(None, current.incarnation, tip, image)
+    }
 
-    /// The image that the log starts from.
-    pub(crate) fn write_birth(&self, tip: Tip, image: &[u8]) -> io::Result<Root> { self.write_as(Some(BIRTH), tip, image) }
+    /// The host can reuse a database id, key and initial image. Draw the
+    /// incarnation once here, independently of all three.
+    pub(crate) fn write_birth(&self, tip: Tip, image: &[u8]) -> io::Result<Root> {
+        let mut incarnation = [0; 16];
+        self.entropy.fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        if incarnation == [0; 16] { return Err(invalid("empty log incarnation")); }
+        self.write_as(Some(BIRTH), incarnation, tip, image)
+    }
 
-    fn write_as(&self, name: Option<&str>, tip: Tip, image: &[u8]) -> io::Result<Root> {
+    fn write_as(&self, name: Option<&str>, incarnation: [u8; 16], tip: Tip, image: &[u8]) -> io::Result<Root> {
         let key = Key32::draw(self.entropy.as_ref()).map_err(|error| io::Error::other(format!("{error:?}")))?;
         let sealed = keyhome::seal(&key, &self.bound(b"rtdb/embedded/image/v1\0"), image, self.entropy.as_ref()).map_err(sealing)?;
         let mut plain = Zeroizing::new(Vec::with_capacity(Manifest::BYTES));
+        plain.extend_from_slice(&incarnation);
         plain.extend_from_slice(&tip.sequence.to_be_bytes());
         plain.extend_from_slice(&tip.version.0.to_be_bytes());
         plain.extend_from_slice(&tip.ordinal.to_be_bytes());
         plain.extend_from_slice(&Sha256::digest(&sealed));
         plain.extend_from_slice(key.as_bytes());
         let bytes = Bytes::from(
-            keyhome::seal(&self.key, &self.bound(b"rtdb/embedded/root/v1\0"), &plain, self.entropy.as_ref()).map_err(sealing)?,
+            keyhome::seal(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &plain, self.entropy.as_ref()).map_err(sealing)?,
         );
         let name = name.map_or_else(|| named(&bytes), str::to_owned);
         self.files.put(&format!("{name}{IMAGE}"), &sealed)?;
         self.files.put(&format!("{name}{ROOT}"), &bytes)?;
-        Ok(Root { name, bytes })
+        Ok(Root { incarnation, name, bytes })
     }
 
     /// The root that `checkpoint` signs, or the one that the log starts from, with its tip and its image.
@@ -92,13 +103,13 @@ impl Images {
             return Err(invalid("the checkpoint signs another root"));
         }
         let plain = Zeroizing::new(
-            keyhome::open(&self.key, &self.bound(b"rtdb/embedded/root/v1\0"), &bytes).map_err(sealing)?,
+            keyhome::open(&self.key, &self.bound(b"rtdb/embedded/root/v2\0"), &bytes).map_err(sealing)?,
         );
         let manifest = Manifest::read(&plain).ok_or_else(|| invalid("invalid image root"))?;
         let sealed = self.files.get(&format!("{name}{IMAGE}"))?;
         if <[u8; 32]>::from(Sha256::digest(&sealed)) != manifest.digest { return Err(invalid("the root names another image")); }
         let image = keyhome::open(&manifest.key, &self.bound(b"rtdb/embedded/image/v1\0"), &sealed).map_err(sealing)?;
-        Ok((Root { name, bytes }, manifest.tip, image))
+        Ok((Root { incarnation: manifest.incarnation, name, bytes }, manifest.tip, image))
     }
 
     /// Whether anything but `root` is left, from an erasure or a checkpoint that did not end.
@@ -118,16 +129,19 @@ impl Images {
 }
 
 struct Manifest {
+    incarnation: [u8; 16],
     tip: Tip,
     digest: [u8; 32],
     key: Key32,
 }
 
 impl Manifest {
-    const BYTES: usize = 8 + 8 + 4 + 32 + 32;
+    const BYTES: usize = 16 + 8 + 8 + 4 + 32 + 32;
 
     fn read(bytes: &[u8]) -> Option<Self> {
-        let (sequence, rest) = bytes.split_first_chunk::<8>()?;
+        let (incarnation, rest) = bytes.split_first_chunk::<16>()?;
+        if *incarnation == [0; 16] { return None; }
+        let (sequence, rest) = rest.split_first_chunk::<8>()?;
         let (version, rest) = rest.split_first_chunk::<8>()?;
         let (ordinal, rest) = rest.split_first_chunk::<4>()?;
         let (digest, key) = rest.split_first_chunk::<32>()?;
@@ -135,7 +149,7 @@ impl Manifest {
             sequence: u64::from_be_bytes(*sequence), version: Version(u64::from_be_bytes(*version)),
             ordinal: u32::from_be_bytes(*ordinal),
         };
-        Some(Self { tip, digest: *digest, key: Key32::from_slice(key)? })
+        Some(Self { incarnation: *incarnation, tip, digest: *digest, key: Key32::from_slice(key)? })
     }
 }
 
@@ -179,7 +193,13 @@ mod tests {
         assert!(images(2, 1).read(None).is_err());
         assert!(images(1, 2).read(None).is_err());
 
-        let next = ours.write(tip, b"the next image").unwrap();
+        assert_eq!(root.incarnation, birth.incarnation);
+        let another = Images::new(Arc::new(Shelf::default()), &[1; 32], [1; 16], NodePorts::host().entropy);
+        assert_ne!(another.write_birth(tip, b"the image").unwrap().incarnation, root.incarnation);
+        let next = ours.write(&root, tip, b"the next image").unwrap();
+        assert_eq!(next.incarnation, birth.incarnation);
+        let plain = keyhome::open(&ours.key, &ours.bound(b"rtdb/embedded/root/v2\0"), &next.bytes).unwrap();
+        assert_eq!(Manifest::read(&plain).unwrap().incarnation, birth.incarnation);
         assert!(ours.has_others(&next).unwrap());
         ours.remove_others(&next).unwrap();
         assert!(!ours.has_others(&next).unwrap());

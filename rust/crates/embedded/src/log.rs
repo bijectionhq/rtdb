@@ -407,6 +407,8 @@ impl EmbeddedLog {
 }
 
 impl DecisionLog for EmbeddedLog {
+    fn incarnation(&self) -> [u8; 16] { self.root.incarnation }
+
     fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>> {
         let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
         let db = self.db.clone();
@@ -473,7 +475,7 @@ impl DecisionLog for EmbeddedLog {
         if !self.waiting.is_empty() { return Err(invalid("a checkpoint between a decision and its barrier")); }
         let tenure = self.tenure.take().ok_or_else(Self::stopped)?;
         let through = before(tenure.next)?;
-        let root = self.images.write(self.tip, image)?;
+        let root = self.images.write(&self.root, self.tip, image)?;
         // The records do not mask one another, so no masking position is claimed.
         let checkpoint = tenure.writer.checkpoint(through, root_digest(&root.bytes), Lsn(0)).map_err(io::Error::other)?;
         let tenure = self.roll(tenure, Some(checkpoint.clone()))?;

@@ -1,14 +1,14 @@
 [
   {
     "name": "a_later_tied_row_displaces_the_cutoff",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "Order::Equal => if candidate < cutoff { Order::Less }",
     "replace": "Order::Equal => if candidate > cutoff { Order::Less }",
     "theorem": "link_stable_order"
   },
   {
     "name": "a_full_partition_replaces_its_worst_on_a_tie",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "    held < limit || (held == limit && 0 < held && better)",
     "replace": "    held <= limit || (held == limit && 0 < held && better)",
     "theorem": "link_wins_slot"
@@ -22,35 +22,35 @@
   },
   {
     "name": "lead_reads_inclusive",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "    index + offset < upper\n",
     "replace": "    index + offset <= upper\n",
     "theorem": "link_lead_reads"
   },
   {
     "name": "lag_reads_ignores_lower",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "    lower + offset <= index\n",
     "replace": "    offset <= index\n",
     "theorem": "link_lag_reads"
   },
   {
     "name": "row_number_from_zero",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "    lower + number == index + 1\n",
     "replace": "    lower + number == index\n",
     "theorem": "link_numbers"
   },
   {
     "name": "refusal_inclusive",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "    index + offset > 9223372036854775807\n",
     "replace": "    index + offset >= 9223372036854775807\n",
     "theorem": "link_lead_refused"
   },
   {
     "name": "lag_run_ignores_lower",
-    "file": "rust/crates/query-operators/src/window_target.rs",
+    "file": "rust/crates/value/src/window_target.rs",
     "find": "            lower + offset <= start\n",
     "replace": "            offset <= start\n",
     "theorem": "link_run_reads"

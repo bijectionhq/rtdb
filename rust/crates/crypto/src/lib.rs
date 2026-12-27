@@ -13,6 +13,7 @@ mod envelope_step;
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod keyed_message;
+pub mod local;
 pub mod row_iid;
 mod sign;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

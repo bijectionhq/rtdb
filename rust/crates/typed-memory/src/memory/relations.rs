@@ -29,6 +29,9 @@ use rtdb_value::{
 
 use super::{MemoryDatabase, purge};
 
+mod finish;
+pub use finish::{Expression, ResultColumn, Window, WindowFunction};
+
 fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
 }
@@ -93,6 +96,7 @@ pub struct Statement<'a> {
     places: BTreeSet<Vec<u8>>,
     epoch: usize,
     account: Account,
+    residual: Option<Expression>,
 }
 
 impl MemoryDatabase {
@@ -120,6 +124,7 @@ impl MemoryDatabase {
             places,
             epoch: self.erasures.lock().expect("memory erase ledger").erase_epoch(),
             account,
+            residual: None,
         }
     }
 }
@@ -129,6 +134,15 @@ impl Statement<'_> {
     /// traversal has consumed its input.
     pub fn account(&self) -> Account { self.account.clone() }
 
+    /// Apply a three-valued predicate to every terminal tuple, including
+    /// those consumed directly by a grouped reduction.
+    pub fn with_residual(mut self, predicate: Expression) -> Result<Self> {
+        if self.residual.is_some() || !predicate.is_truth() {
+            return Err(invalid("Expected one boolean WHERE expression"));
+        }
+        self.residual = Some(predicate);
+        Ok(self)
+    }
 
     fn current(&self) -> Result<()> {
         if self.database.erasures.lock().expect("memory erase ledger").erase_epoch() != self.epoch {
@@ -138,6 +152,7 @@ impl Statement<'_> {
     }
 
     pub async fn detail(self, table: TableName, filter: Option<Filter>, columns: BTreeSet<String>) -> Result<Detail> {
+        if self.residual.is_some() { return Err(invalid("Detail accepts only scan predicates")); }
         let mut rows = Vec::new();
         let mut hold = self.account.empty_hold();
         self.read(table.clone(), filter, Projection::Columns(columns.clone()), usize::MAX, |page, lease| {
@@ -296,9 +311,17 @@ impl Statement<'_> {
 
     /// The prefix applies to a single input in typed id order only.
     /// Joined fields use the stable ordinals of `join_chain::column`.
-    pub async fn execute(self, plan: &Plan, scans: Vec<Scan<'_>>, prefix: Option<usize>) -> Result<Rows> {
-        let mut result = Rows { rows: Vec::new(), budget: self.account.scoped_admission() };
-        let mut output = Output { right: plan.order.last().map(|i| i + 1), sink: Sink::Rows(&mut result.rows) };
+    pub async fn execute(mut self, plan: &Plan, scans: Vec<Scan<'_>>, prefix: Option<usize>) -> Result<Rows> {
+        if self.residual.is_some() && prefix.is_some() {
+            return Err(invalid("Input prefix cannot precede a residual"));
+        }
+        let mut result = Rows { account: self.account.clone(), rows: Vec::new(), budget: self.account.scoped_admission() };
+        let mut output = Output {
+            account: self.account.clone(),
+            residual: self.residual.take(),
+            right: plan.order.last().map(|i| i + 1),
+            sink: Sink::Rows(&mut result.rows),
+        };
         self.drive(plan, scans, prefix, &mut output, &mut result.budget).await?;
         Ok(result)
     }
@@ -306,7 +329,7 @@ impl Statement<'_> {
     /// Fold across pages and terminal pairs without retaining the joined product.
     /// Key and measure names follow the same qualification as row results.
     pub async fn aggregate(
-        self,
+        mut self,
         plan: &Plan,
         scans: Vec<Scan<'_>>,
         keys: &[String],
@@ -314,9 +337,15 @@ impl Statement<'_> {
     ) -> Result<Groups> {
         let mut budget = self.account.scoped_admission();
         let mut fold = AggregateFold::new(keys, measures);
-        let mut output = Output { right: plan.order.last().map(|i| i + 1), sink: Sink::Groups(&mut fold) };
+        let mut output = Output {
+            account: self.account.clone(),
+            residual: self.residual.take(),
+            right: plan.order.last().map(|i| i + 1),
+            sink: Sink::Groups(&mut fold),
+        };
         self.drive(plan, scans, None, &mut output, &mut budget).await?;
-        Ok(Groups { groups: fold.finish_fragment(), _budget: budget })
+        let account = output.account;
+        Ok(Groups { account, groups: fold.finish_fragment(), _budget: budget })
     }
 
     async fn drive(
@@ -400,6 +429,7 @@ fn row_bytes(row: &JoinedRow) -> Result<u64> {
 }
 
 pub struct Rows {
+    account: Account,
     rows: Vec<JoinedRow>,
     budget: HoldAdmission,
 }
@@ -408,22 +438,10 @@ impl Rows {
     pub fn rows(&self) -> &[JoinedRow] {
         &self.rows
     }
-
-    /// Preserve the original funding across host expression filtering.
-    pub fn retain(&mut self, keep: impl FnMut(&JoinedRow) -> bool) {
-        self.rows.retain(keep);
-    }
-
-    pub fn aggregate(mut self, keys: &[String], measures: &[Measure]) -> Result<Groups> {
-        let mut fold = AggregateFold::new(keys, measures);
-        for row in &self.rows {
-            fold.push_repeated(row, LiveRows::ONE, &mut self.budget)?;
-        }
-        Ok(Groups { groups: fold.finish_fragment(), _budget: self.budget })
-    }
 }
 
 pub struct Groups {
+    account: Account,
     groups: Vec<GroupFragment>,
     _budget: HoldAdmission,
 }
@@ -440,6 +458,8 @@ enum Sink<'a, 'b> {
 }
 
 struct Output<'a, 'b> {
+    account: Account,
+    residual: Option<Expression>,
     sink: Sink<'a, 'b>,
     right: Option<usize>,
 }
@@ -450,6 +470,9 @@ impl JoinConsumer for Output<'_, '_> {
             && right.is_none()
             && let Sink::Groups(fold) = &mut self.sink
         {
+            if let Some(predicate) = &self.residual && !predicate.accepts(left, &self.account)? {
+                return Ok(Fold::Folded(()));
+            }
             fold.push_repeated(left, LiveRows::ONE, budget)?;
             return Ok(Fold::Folded(()));
         }
@@ -467,6 +490,11 @@ impl JoinConsumer for Output<'_, '_> {
         let mut tuple = left.clone();
         if let Some((index, row)) = partner {
             tuple.extend(row.iter().map(|(name, value)| (join_chain::column(index, name), value.clone())));
+        }
+        if let Some(predicate) = &self.residual && !predicate.accepts(&tuple, &self.account)? {
+            drop(tuple);
+            budget.release(bytes);
+            return Ok(Fold::Folded(()));
         }
         match &mut self.sink {
             Sink::Rows(rows) => rows.push(tuple),

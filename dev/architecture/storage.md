@@ -1134,19 +1134,29 @@ The host interprets the labels, projects authorized fields at the same cut,
 and maps erasure subjects to native units. The typed writer owns recovery,
 publication and unit closure for this schema like any other.
 
-## Exporting a retained place
+## Exporting retained relations
 
-The [archive source](../../rust/crates/typed-memory/src/durable/archive/source.rs)
-opens one application table governed by place. It reads a complete population
-at each retained cut with a single-place grant and admits each page against the
-same snapshot. Every database step survives, even if its edit set is empty.
-Resuming requires the same database, coordinates and sorted population at
-the preceding cut. The owner borrow and guarded generation cover publication.
-The host owns the signed manifest, the place authorization and custody.
-This reference fold excludes valid-time and expiry tables, refuses gaps,
-and bounds each call to 4096 steps and 256 MiB of cumulative encoded rows
-and key charges. A fresh archive is required after predecessor collection.
-The result describes a table projection. It grants no writer or quorum rights.
+The [transition reader](../../rust/crates/typed-memory/src/durable/transitions.rs)
+takes one to 256 explicit application table and place pairs. Every table must
+be governed by place. It admits each page against the exact cut with only
+the selected place visible. Row identity covers table, place, ID and the
+start of the valid interval. Instant series and wall-clock expiry are excluded.
+
+The baseline carries rows and definitions. The suffix carries both sides of
+each change, schema replacements and every step with no visible edit.
+Ordinary edits select affected addresses from the retained native changes.
+Whole-table edits, large key sets, erasure and generation changes can require a
+bounded comparison. Each call admits at most 4096 steps and 256 MiB in row
+and key charges. A private predecessor binds the database, durable birth,
+ancestry, selection, system time, catalog and current unit closures. Loss of
+history or a changed closure set requires a new baseline. A durable custody
+owner can still reconcile closures for a collected cut under the same birth.
+In memory, the predecessor must remain retained.
+
+The writer borrow and generation guard cover publication. The host owns the
+authorized mounts, signing, scoped tokens and custody. Only a trusted owner
+may see the private predecessor or database-wide closure set. A projection
+grants no writer or quorum rights.
 
 ## Opaque committed images
 
@@ -1162,3 +1172,13 @@ Both fields share one commitment, one barrier and one recovery result.
 Each reconstructed image must fit the supplied limit and be smaller than 4 GiB minus one byte.
 The stream provides neither authentication nor rollback protection against replacement of a whole file.
 It confers no database identity, retention lease or hosted authority.
+
+
+### Attachment admission and recovery
+
+The [attachment journal](../../rust/crates/typed-memory/src/durable/decisions/attachment.rs) admits a decision only when the body and the next complete framed checkpoint each fit the keeper.
+The host supplies the exact encoded size or an upper bound including all retained application material.
+An uncertain append or replacement yields the original keeper expectation.
+Reopen and replay before settling that expectation against the installation and incarnation.
+Retired evidence leaves the physical outcome undecided.
+Settlement never releases a logical reply.

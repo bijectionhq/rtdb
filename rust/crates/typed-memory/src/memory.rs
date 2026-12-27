@@ -59,6 +59,7 @@ pub(crate) use snapshot::FullSnapshotSize;
 mod ancestry;
 pub mod family;
 pub mod feeds;
+pub mod local_receipt;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod family_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -98,6 +99,7 @@ impl AdmittedRead {
     pub fn cut(self) -> TimedCut { self.0 }
 }
 pub mod relations;
+mod transitions;
 mod points;
 mod retention;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

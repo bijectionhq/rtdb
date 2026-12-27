@@ -78,3 +78,34 @@ fn inner_pairs_fold_with_multiplicity_and_share_one_fallible_workspace() {
     assert!(run(small.clone()).is_err());
     assert_eq!(small.charged(), 0);
 }
+
+#[test]
+fn residual_is_applied_to_the_last_partner_before_grouping() {
+    use crate::memory::relations::Expression;
+    use rtdb_typed::{model::ColumnType, query::tuple_expr::{ScalarExpr, ScalarOp}};
+
+    let db = notes();
+    let account = Account::default();
+    let plan = Plan::new(vec![Equality {
+        left: TupleColumn { relation: 0, field: "body".into() }, right: "body".into(),
+    }]).unwrap();
+    let predicate = |name: &str| Expression::bind(
+        ScalarExpr::Apply {
+            op: ScalarOp::Eq,
+            args: vec![ScalarExpr::Column(name.into()), ScalarExpr::Literal(Value::Utf8("a".into()))],
+        },
+        |_| Some(ColumnType::Utf8),
+    ).unwrap();
+    let statement = || db.statement([b"one".to_vec()].into(), account.clone());
+    let inputs = || vec![scan(Source::Table(table())), scan(Source::Table(table()))];
+    let groups = complete(
+        statement().with_residual(predicate("1.body")).unwrap().aggregate(&plan, inputs(), &[], &[Measure::Count]),
+    ).unwrap();
+    assert_eq!(groups.column(0).unwrap().as_slice(), [Value::Int64(4)]);
+    drop(groups);
+    assert_eq!(account.charged(), 0);
+    let no_join = Plan::new(Vec::new()).unwrap();
+    let filtered = statement().with_residual(predicate("0.body")).unwrap();
+    assert!(complete(filtered.execute(&no_join, vec![scan(Source::Table(table()))], Some(1))).is_err());
+    assert_eq!(account.charged(), 0);
+}

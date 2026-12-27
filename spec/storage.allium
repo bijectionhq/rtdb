@@ -131,6 +131,8 @@
 -- A keeper answer guard covers every live interval outside exclusive replay and publication.
 -- Failed replay or guard reacquisition stops the handle.
 -- Checkpointing increments the generation without consuming a turn and retires all covered objects before acknowledging.
+-- An attachment decision must fit alongside the separate bound on the resulting full checkpoint and its framing.
+-- An uncertain attachment returns the keeper expectation for settlement after complete replay. Physical settlement cannot release a host reply.
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
 -- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
 -- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.
@@ -1056,3 +1058,6 @@ invariant ReadVerifiesDigestAndKey {
 -- The transaction version identifies each appended block and each newly retracted slot.
 -- A checkpoint retains the ordered sample payload, label, erasure membership, deadline and acceptance time together.
 -- Recovery refuses an unregistered series, inconsistent inline descriptor or a replacement whose predecessor is still live at its creation cut.
+-- Transition export admits each selected table and place at one retained cut.
+-- Changed keys are candidates only. Both endpoint images come from admitted reads.
+-- Recovery after a unit closes requires a fresh baseline before a new suffix.

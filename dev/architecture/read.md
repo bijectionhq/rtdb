@@ -21,7 +21,14 @@ A retained detail view carries its original places, erasure family, epoch and cu
 The caller establishes predicate implication before choosing a filtered view as its source.
 [JoinTraversal](../../rust/crates/typed/src/query/join_traversal.rs) holds the materialized partners and walks bounded base windows.
 Group requests consume terminal pairs directly without retaining the product.
-If the caller has a residual expression, it can first filter funded rows and then use the same aggregate fold.
+A bound scalar residual runs on each admitted terminal tuple before the statement retains it or pushes it into a group.
+Only true passes. An input prefix cannot precede a residual. Fallible operations preserve the checked tuple expression's evaluation order.
+The [row finish operators](../../rust/crates/typed-memory/src/memory/relations/finish.rs) admit integer, text and Boolean scalars and reject incompatible operands even for empty inputs.
+They retain projected columns with leases and charge scalar scratch to the statement.
+A SQL window stably orders each partition by a non-null integer key and scatters results to the original row ordinals.
+Equal keys are peers. Ranking counts preceding rows or peer groups. Navigation uses the same [partition targets](../../rust/crates/value/src/window_target.rs) as columnar execution.
+The through-current-key range frame advances the ordinary group accumulators once per row and narrows exact integer sums once per peer group.
+An out-of-range answer refuses the window. This ordered, occurrence-preserving frame differs from complete-row deduplication and compacted rank.
 A [shared account](../../rust/crates/typed/src/workspace.rs) funds the retained relational state until the answer drops.
 A mount resolves table definitions from this frozen head through `place_relation`, which requires visibility by place.
 The caller selects permitted fields and indexes from the returned definition.

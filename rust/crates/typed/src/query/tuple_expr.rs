@@ -105,6 +105,8 @@ pub enum ScalarOp {
     Or,
     Not,
     IsNull,
+    Lowercase,
+    CharacterLength,
     Coalesce,
     Add,
     Subtract,
@@ -518,7 +520,7 @@ fn check_members(members: &[Value]) -> Result<(), ScalarError> {
 
 fn check_arity(op: ScalarOp, count: usize) -> Result<(), ScalarError> {
     let valid_arity = match op {
-        ScalarOp::Not | ScalarOp::IsNull => tuple_step::arity(count, Some(1)),
+        ScalarOp::Not | ScalarOp::IsNull | ScalarOp::Lowercase | ScalarOp::CharacterLength => tuple_step::arity(count, Some(1)),
         ScalarOp::Eq
         | ScalarOp::Ne
         | ScalarOp::Lt
@@ -570,6 +572,18 @@ fn eval_apply<'v, C>(
                 return Err(ScalarError::Invalid("IsNull expects 1 operand".into()));
             };
             Ok(Value::Bool(arg.eval(read)?.is_null()))
+        }
+        ScalarOp::Lowercase | ScalarOp::CharacterLength => {
+            let [arg] = args else {
+                return Err(ScalarError::Invalid("A text operation expects one operand".into()));
+            };
+            match arg.eval(read)? {
+                Value::Null => Ok(Value::Null),
+                Value::Utf8(text) if op == ScalarOp::Lowercase => Ok(Value::Utf8(text.to_lowercase())),
+                Value::Utf8(text) => i64::try_from(text.chars().count()).map(Value::Int64)
+                    .map_err(|_| ScalarError::OutOfRange("Character count exceeds Int64".into())),
+                _ => Err(ScalarError::Invalid("Expected a text operand".into())),
+            }
         }
         ScalarOp::Coalesce => eval_coalesce(args, read),
         ScalarOp::Add | ScalarOp::Subtract | ScalarOp::Multiply | ScalarOp::Divide | ScalarOp::AddMicros =>

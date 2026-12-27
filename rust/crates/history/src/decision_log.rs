@@ -111,6 +111,10 @@ pub type Replay<'a> = dyn FnMut(Decision<'_>) -> io::Result<()> + 'a;
 
 /// One open log with its writer. Every call ends on the caller's thread.
 pub trait DecisionLog: Send + Sync {
+    /// Identity of this log's birth. It survives checkpoint, erasure of
+    /// earlier segments and reopening. Creating another log with the same
+    /// database id, key and initial image gives it a different identity.
+    fn incarnation(&self) -> [u8; 16];
     /// Refuses once another opening has the log. Every cached answer asks first, and no other opening gets the log while the
     /// guard lives.
     fn answer_guard(&self) -> io::Result<Arc<dyn Send + Sync>>;

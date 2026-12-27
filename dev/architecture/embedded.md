@@ -9,7 +9,12 @@ The installed family profile admits 128 MiB images. The opaque journal limits ea
 ## The decision log
 
 `DecisionLog` is the port between the typed writer and the log.
-It carries whole decisions: the kind, the tip before and the tip behind, and the bytes.
+An opening exposes the same nonzero random incarnation as the sealed birth root.
+Every checkpoint carries that incarnation even after the earlier image is erased.
+A fresh creation with the same database ID and key has an independent incarnation.
+The v2 root requires a fresh installation.
+
+The port carries whole decisions: the kind, the tip before and the tip behind, and the bytes.
 A tip is the decision sequence, the logical version and the stationary ordinal, which counts the decisions since that version was taken.
 Every barrier has one of four outcomes.
 
@@ -212,3 +217,23 @@ A cross-database change cannot claim an atomic commit from two independent barri
 Record the obligation first, carry its stable identifier into the data decision and confirm it from retained data evidence.
 A restart settles the original identity before advancing the ledger.
 A retained unknown reply never authorizes a second provider call.
+
+## Local writer evidence
+
+`MemoryDatabase::local_commit` takes the installation's private frame
+commitment. RTDB supplies the database, version membership, recorded clock
+and writer signature. An inherited birth, a gap and a future position have
+no local commit. After row collection, a matching retained applied decision
+can still supply its original clock. A restore attests the cap reading, even
+an untimed genesis, separately from the commit time of the rewind.
+A purge attestation is in a separate domain.
+
+Pin `local_writer()` when opening a trusted database. The Ed25519 key is
+derived from the private database secret and the immutable database identity.
+The public key in a receipt alone cannot establish trust. Recovery retains
+the same pin, while another installation with the same public name and a
+different secret cannot authenticate as this writer. Local evidence assumes
+a trusted installation for the private commitment and rollback protection.
+It does not certify replication, stable storage, physical erasure or a
+hosted Logkeeper chain. The operator must supply the journal wrapping key
+on every open and keep it outside the journal's files and backups.

@@ -16251,3 +16251,35 @@ fn a_fork_at_a_restore_cap_keeps_its_coordinates_through_journal_and_checkpoint(
     drop(store);
     fs::remove_dir_all(path)
 }
+
+#[test]
+fn local_commit_evidence_binds_database_secret_position_clock_and_kind() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    assert!(db.local_commit(0, [1; 32]).is_none());
+    apply(&mut db, 1, vec![definition(), put(1, "one", b"u/one")]);
+    let first = db.cut();
+    let pin = db.local_writer();
+    let envelope = db.local_commit(1, [1; 32]).unwrap();
+    assert_eq!(pin.open(1, &envelope.seal), Some((first.system_time.0, [1; 32])));
+    assert!(pin.open(2, &envelope.seal).is_none());
+    assert!(pin.open_restore(1, &envelope.seal).is_none());
+    assert!(MemoryDatabase::create([1; 16], [8; 32]).local_writer().open(1, &envelope.seal).is_none());
+    assert!(MemoryDatabase::create([2; 16], [9; 32]).local_writer().open(1, &envelope.seal).is_none());
+    for i in [0, 1, 9, 41] {
+        let mut changed = envelope.seal.clone();
+        changed[i] ^= 1;
+        assert!(pin.open(1, &changed).is_none());
+    }
+    let mut trailing = envelope.seal;
+    trailing.push(0);
+    assert!(pin.open(1, &trailing).is_none());
+    apply(&mut db, 2, vec![put(2, "two", b"u/two")]);
+    let marker = db.restore(1, Timestamp(30)).unwrap().basis.position();
+    assert!(db.local_commit(2, [1; 32]).is_none());
+    let rewind = db.local_restore(marker, [3; 32]).unwrap();
+    assert_eq!(pin.open_restore(marker, &rewind.seal), Some((Some(first.system_time.0), [3; 32])));
+    assert!(pin.open(marker, &rewind.seal).is_none());
+    let purge = db.attest_local_purge(b"removed");
+    assert!(pin.verify_purge(b"removed", &purge));
+    assert!(!pin.verify_purge(b"other", &purge));
+}

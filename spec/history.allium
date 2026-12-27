@@ -1984,6 +1984,9 @@ invariant AlignedBirth {
 -- An overflow, underflow, regression or scope change cannot install a partial correction.
 
 -- A retained-place export admits every page at one exact basis under one place grant.
--- The preceding database, table, place, position, system time and complete image must agree.
+-- An ordered selection names distinct table and place pairs. Every before and after image belongs to one pair.
+-- The preceding database, birth, ancestry, selection, schema, position, system time and unit closures must agree.
+-- A restart preserves the sealed log incarnation through every checkpoint. A new birth draws its own incarnation.
+-- A custody owner may sample later closures after collection only under the same durable birth.
 -- A lost predecessor refuses continuation. A step with no released edit still occupies its position.
 -- The local writer generation covers handoff. Signing, custody and publication remain with the host.

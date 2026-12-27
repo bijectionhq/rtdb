@@ -2804,6 +2804,13 @@ surface ReadSurface {
 -- Every unfinished page returns a new nonempty token at that cut, bound to the exact next cell.
 -- Rejecting a page leaves the prior hold untouched, and a completed page issues none.
 
+-- An embedded relational statement tests its residual on admitted terminal tuples before retaining or grouping them.
+-- A residual admits only true and excludes scan-prefix truncation. An error refuses the statement.
+-- A scalar projection, its scratch and all retained ordering permutations draw from the statement's remaining workspace.
+-- A running window over disclosed rows preserves input order among peers and returns values by original ordinal.
+-- A partition cannot supply another partition's predecessor or successor. Missing targets yield null.
+-- A range through the current key includes all peers. Integer sums narrow at the peer boundary and refuse overflow.
+
 -- Typed answers use one passive evaluator over a cut-pinned section source.
 -- The source supplies admitted row versions and repaired signed entries at that cut.
 -- A signed total admits committed versions at the recorded cut and evaluates their expiry at its frame time.

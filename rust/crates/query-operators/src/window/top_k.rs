@@ -19,7 +19,8 @@ use rtdb_value::error::Result;
 
 use super::{WindowPartitions, window_size, window_step};
 use crate::keys::KeyWork;
-use crate::{invalid, sort::SortOptions, window_target};
+use crate::{invalid, sort::SortOptions};
+use rtdb_value::window_target;
 use top_k_step::Inventory;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
 use crate::{ScalarColumn, ScalarKey};

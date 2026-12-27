@@ -363,15 +363,23 @@ mod tests {
     }
 }
 
-/// Identity of one admitted table projection in the local database.
-/// Its digest binds the complete sorted row population at this exact cut.
-/// Only the surrounding authenticated manifest gives this statement authority.
+/// A selection always names explicit place grants. Empty sets never mean all.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relation {
+    pub table: String,
+    pub place: Vec<u8>,
+}
+
+/// Private resumption coordinate for an owner. Never transmit this to a
+/// scoped replica. The digest binds the native ancestry, schema and closures.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceTip {
     pub database: [u8; 16],
-    pub table: String,
-    pub place: Vec<u8>,
+    pub incarnation: Option<[u8; 16]>,
+    pub ancestry: Digest,
+    pub relations: Vec<Relation>,
     pub position: u64,
     pub timestamp_us: u64,
     pub digest: Digest,

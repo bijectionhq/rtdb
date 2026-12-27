@@ -828,12 +828,7 @@ pub struct AggregateFold<'a> {
 
 impl<'a> AggregateFold<'a> {
     pub fn new(keys: &'a [String], measures: &'a [Measure]) -> Self {
-        let empty: Vec<_> = measures.iter().map(|measure| match measure {
-            Measure::Count => MeasureFold::Count(Some(0)),
-            Measure::Sum(_) => MeasureFold::Sum(LinearSum::default()),
-            Measure::Min(_) => MeasureFold::Min(None),
-            Measure::Max(_) => MeasureFold::Max(None),
-        }).collect();
+        let empty: Vec<_> = measures.iter().map(MeasureFold::start).collect();
         // The empty key's one group is bounded by the query's measures alone.
         let groups = if keys.is_empty() {
             BTreeMap::from([(tuple_expr::whole_key(), OpenGroup::new(&empty))])
@@ -903,13 +898,7 @@ impl<'a> AggregateFold<'a> {
     pub fn finish_fragment(self) -> Vec<GroupFragment> {
         tuple_expr::in_key_order(self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| GroupFragment {
             key,
-            measures: measures.into_iter().map(|measure| match measure {
-                MeasureFold::Sum(sum) => match sum.total() {
-                    Total::Integer(sum) => MeasureFragment::IntegerSum(sum),
-                    _ => MeasureFragment::Value(MeasureFold::Sum(sum).finish()),
-                },
-                other => MeasureFragment::Value(other.finish()),
-            }).collect(),
+            measures: measures.into_iter().map(MeasureFold::fragment).collect(),
         }).collect(), |group| &group.key)
     }
 }
@@ -1035,7 +1024,42 @@ enum MeasureFold {
     Max(Option<Value>),
 }
 
+/// One ordered prefix. Reading a peer group's result leaves the same
+/// exact state live for the next group, including sums outside Int64.
+pub struct RunningMeasure(MeasureFold);
+
+impl RunningMeasure {
+    pub fn new(measure: &Measure) -> Self { Self(MeasureFold::start(measure)) }
+
+    pub fn count_non_null() -> Self { Self(MeasureFold::CountNonNull(Some(0))) }
+
+    pub fn push(&mut self, value: &Value, budget: &mut impl Admission) -> error::Result<()> {
+        self.0.push((!value.is_null()).then_some(value), LiveRows::ONE, budget)
+    }
+
+    pub fn current(&self) -> MeasureFragment { self.0.clone().fragment() }
+}
+
 impl MeasureFold {
+    fn start(measure: &Measure) -> Self {
+        match measure {
+            Measure::Count => MeasureFold::Count(Some(0)),
+            Measure::Sum(_) => MeasureFold::Sum(LinearSum::default()),
+            Measure::Min(_) => MeasureFold::Min(None),
+            Measure::Max(_) => MeasureFold::Max(None),
+        }
+    }
+
+    fn fragment(self) -> MeasureFragment {
+        match self {
+            MeasureFold::Sum(sum) => match sum.total() {
+                Total::Integer(sum) => MeasureFragment::IntegerSum(sum),
+                _ => MeasureFragment::Value(MeasureFold::Sum(sum).finish()),
+            },
+            other => MeasureFragment::Value(other.finish()),
+        }
+    }
+
     fn decimal_sum(scale: u8) -> Self {
         Self::DecimalSum {
             acc: crate::maintained::DecimalAccumulator::new(scale),

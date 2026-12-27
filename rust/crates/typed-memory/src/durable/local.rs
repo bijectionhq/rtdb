@@ -356,6 +356,12 @@ impl LocalDatabase {
             Storage::Durable { journal } => journal.erase_checkpoint_due() || journal.log.file.log.compaction_due(),
         })
     }
+    pub(super) fn keeper_incarnation(&self) -> Option<[u8; 16]> {
+        match &self.storage {
+            Storage::Memory(_) => None,
+            Storage::Durable { journal } => Some(journal.log.file.log.incarnation()),
+        }
+    }
 
     fn database(&self) -> &MemoryDatabase {
         match &self.storage {
@@ -919,7 +925,7 @@ mod tests {
 
     #[test]
     fn archive_requires_exact_predecessor_and_keeps_empty_steps_after_restart() -> io::Result<()> {
-        use crate::durable::archive::source::{self, Edit};
+        use crate::durable::transitions::{self as source, Edit};
         use rtdb_typed::{model::PLACE, submit::PutRow};
         use rtdb_value::labels::Visibility;
         use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
@@ -937,8 +943,8 @@ mod tests {
         schema.ops.push(Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } });
         let scope = DecisionVisibility::unrestricted();
         assert!(matches!(db.submit(&schema, [4; 32], &scope, Timestamp(1))?, Ok(Evidence::Applied { .. })));
-        let tip = complete(source::baseline(&db, &name, b"one")).unwrap().publish(|tip, rows| {
-            assert!(rows.is_empty());
+        let tip = complete(source::baseline(&db, vec![source::relation(&name, b"one")])).unwrap().publish(|tip, rows| {
+            assert!(rows.records.is_empty());
             tip
         });
         for (tag, place) in [(2, b"two"), (3, b"one")] {
@@ -962,7 +968,7 @@ mod tests {
             assert_eq!(last.position, 3);
             let [silent, changed] = turns.as_slice() else { panic!("missing step") };
             assert!(silent.edits.is_empty());
-            let [Edit::Put(record)] = changed.edits.as_slice() else { panic!("missing put") };
+            let [Edit::Put { after: record, before: None }] = changed.edits.as_slice() else { panic!("missing put") };
             assert_eq!(source::decode(&record.bytes).unwrap().place, b"one");
         });
         drop(db);

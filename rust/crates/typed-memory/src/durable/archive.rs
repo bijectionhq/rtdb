@@ -5,7 +5,6 @@
 use std::{collections::BTreeMap, io};
 
 use bincode::Options;
-pub mod source;
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::archive::Selection;
@@ -34,7 +33,7 @@ pub trait Objects {
     fn put(&self, id: Digest, bytes: &[u8]) -> Result<(), Self::Error>;
 }
 
-fn codec() -> impl Options {
+pub(super) fn codec() -> impl Options {
     bincode::DefaultOptions::new()
         .with_fixint_encoding()
         .with_limit(MAX_BYTES as u64)

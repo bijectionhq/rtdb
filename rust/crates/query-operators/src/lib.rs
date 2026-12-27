@@ -127,8 +127,6 @@ mod join_sides;
 mod run_starts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod variance_places;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod window_target;
 mod join_storage;
 pub mod theta;
 pub mod join_spill;

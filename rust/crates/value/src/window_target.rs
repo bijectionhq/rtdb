@@ -127,7 +127,7 @@ pub fn row_number(lower: u64, index: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == stable_order(keys, candidate as nat, cutoff as nat),
 ))]
-pub(crate) fn compare_candidate(keys: Order, candidate: usize, cutoff: usize) -> Order {
+pub fn compare_candidate(keys: Order, candidate: usize, cutoff: usize) -> Order {
     match keys {
         Order::Equal => {
             if candidate == cutoff { Order::Equal }
@@ -142,7 +142,7 @@ pub(crate) fn compare_candidate(keys: Order, candidate: usize, cutoff: usize) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == wins_slot(held as nat, limit as nat, better),
 ))]
-pub(crate) fn takes_candidate(held: usize, limit: usize, better: bool) -> bool {
+pub fn takes_candidate(held: usize, limit: usize, better: bool) -> bool {
     if held == limit { held != 0 && better } else { held < limit }
 }
 

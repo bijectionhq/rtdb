@@ -9,7 +9,8 @@ use crate::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, poll_nested_batch};
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
-use crate::{run_starts, window_target};
+use crate::run_starts;
+use rtdb_value::window_target;
 
 mod order;
 pub use order::InputOrder;
