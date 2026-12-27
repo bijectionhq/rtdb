@@ -89,6 +89,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Instant series leave the head](series-form-proposal.md) is a proposal, and nothing in it is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 [One moment at which old databases stop opening](format-break-plan.md) is the plan for that proposal, and nothing in it is built.
+[Where code under the Functional Source License came from](license-provenance.md) says which crates still carry that license, and what the owner must decide.
 
 ## 1. Foundation
 
