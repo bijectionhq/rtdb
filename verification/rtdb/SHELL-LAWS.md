@@ -377,7 +377,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`scoped-progress`](shells/scoped-progress.json) | 6 | 0 | - | `adapter-services`, `native-api`, `session` |
 | [`scoped-text-corpus`](shells/scoped-text-corpus.json) | 10 | 0 | - | `host`, `query`, `text-epochs`, `tx`, `typed-engine`, `typed-model` |
 | [`seal-evidence`](shells/seal-evidence.json) | 192 | 2 | - | `adapter-api`, `adapter-services`, `cell-registers`, `cell`, `erasure`, `fold-persisted`, `frame-evidence`, `host`, `log`, `reclaim-ledger`, `rust/proto`, `session`, `tx-contract`, `tx`, `typed-engine`, `typed-model`, `unit-store`, `value`, `writer`, every crate |
-| [`sealed-changes`](shells/sealed-changes.json) | 79 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
+| [`sealed-changes`](shells/sealed-changes.json) | 80 | 4 | - | `adapter-feeds`, `adapter-services`, `catalog`, `cell`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
 | [`search-declaration`](shells/search-declaration.json) | 10 | 0 | - | `text` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 56 | 1 | - | `cell`, `host`, `log`, `writer` |
@@ -413,7 +413,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`span-recording`](shells/span-recording.json) | 8 | 0 | - | `observe` |
 | [`speculative-submit-settlement`](shells/speculative-submit-settlement.json) | 18 | 0 | - | `adapter-services`, `domain`, `fold-persisted`, `typed-memory`, `writer` |
 | [`split-handoff`](shells/split-handoff.json) | 2 | 0 | - | `format`, `tx` |
-| [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 32 | 1 | - | `cell`, `engine`, `fold-persisted`, `query-scan`, `query`, `sql-indexes` |
+| [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 32 | 1 | - | `cell`, `engine`, `fold-persisted`, `plan`, `query-scan`, `query`, `sql-indexes` |
 | [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 6 | 0 | - | `pgwire`, `session` |
 | [`stage-leases`](shells/stage-leases.json) | 21 | 1 | - | `fold-persisted`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`staged-publication`](shells/staged-publication.json) | 137 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `typed-engine`, `writer` |

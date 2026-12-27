@@ -28,4 +28,5 @@ pub(crate) struct HostedStorage;
 impl rtdb_typed_engine::storage::TypedStoragePort for HostedStorage {
     type View<'a> = feeds::DurableSections<'a>;
     type Census<'a> = place_census::HostedCensus<'a>;
+    type Changes<'a> = feeds::HostedFeed<'a>;
 }

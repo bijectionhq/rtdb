@@ -4,6 +4,7 @@ mod batch_order;
 mod feed;
 pub(crate) use feed::follows;
 mod adapter_read;
+pub(crate) use adapter_changes::HostedFeed;
 pub(crate) use adapter_read::DurableSections;
 mod join_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

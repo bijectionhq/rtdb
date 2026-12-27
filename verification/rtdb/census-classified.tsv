@@ -1140,7 +1140,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	end_below_floor	shell	thi
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_ends_feed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	event_at_or_before	shell	asks LinePoint::is_through about the point of the event and the given cut
-rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	finish_keyed_changes_page	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	first_receipt	shell	starts at the receipt that the request names, or after the cursor
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	floor_drops_a_version	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	follows	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -1195,7 +1194,6 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_address_markers	shel
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_page	shell	walks the signed addresses; adapter_changes_w40_step::is_passed_over and is_full decide
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_page_with_closings	shell	reads the owner page, checks the unsigned erases and adds the closing touches
-rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_owner_window	shell	reads the touches, the markers and the times of one owner page
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_sealed_registry_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_address	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
@@ -1233,6 +1231,12 @@ rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	trim_keyed_window_through
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (adapter-feeds/src/feeds/adapter_read.rs)
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	window	shell	passes the source of the feed to open_window
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	events	shell	reads the page of the source and maps an untold erase to no page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	ended	shell	passes the cause to FeedEnding
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	head_page	shell	thin change-feed wrapper over nomination, collection and markers of a single head
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keyed_page	shell	thin change-feed wrapper over the signed receipts of one key range
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_page	shell	thin change-feed wrapper over the addresses and rows of one owner
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
 rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
@@ -37080,6 +37084,8 @@ rust/crates/typed-engine/src/storage/batch.rs	evaluate	shell	asks the store for 
 rust/crates/typed-engine/src/storage/batch.rs	pages	shell	passes the batch to the shared evaluation
 rust/crates/typed-engine/src/storage/batch.rs	record_refused	shell	puts the work of each finished query in its slot
 rust/crates/typed-engine/src/storage/batch.rs	redeem	shell	rebinds the cursor, counts again and attaches the page of contributors
+rust/crates/typed-engine/src/storage/feed.rs	page	shell	asks the store for its window and then for the events, and ends a feed whose erase no event tells
+rust/crates/typed-engine/src/storage/feed.rs	resident	shell	takes the page of a store that holds its history in memory on its first poll
 rust/crates/typed-engine/src/place_census.rs	retained_context	shell	hashes the selection, floor, scope, erasure and inventory into the continuation context
 rust/crates/typed-engine/src/place_census.rs	seal	shell	applies the supplied sealers to each evidence variant and propagates errors
 rust/crates/typed-engine/src/place_census.rs	stamp_selection	shell	streams length-prefixed table names, incarnation and occupancy identity into the digest

@@ -6,9 +6,11 @@
 
 pub mod batch;
 pub mod census;
+pub mod feed;
 
 pub use batch::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView};
 pub use census::{CensusRead, TypedCensusSource};
+pub use feed::{FeedSpan, TypedChangeStream};
 
 use rtdb_typed_model::{query::Query, read::OwnerSectionSource};
 use rtdb_value::error::Result;
@@ -21,6 +23,7 @@ use crate::{place_census::ObservedPage, read::{ReadReport, ReadResult}};
 pub trait TypedStoragePort {
     type View<'a>: TypedReadView;
     type Census<'a>: TypedCensusSource;
+    type Changes<'a>: TypedChangeStream;
 
     /// Answers `queries` at the cut of `view`.
     fn read<'a>(
@@ -42,5 +45,10 @@ pub trait TypedStoragePort {
         source: &Self::Census<'a>, read: CensusRead<'_>, report: &ReadReport,
     ) -> impl Future<Output = Result<ObservedPage>> {
         census::page(source, read, report)
+    }
+
+    /// Reads one page of a change feed.
+    fn changes<'a>(stream: Self::Changes<'a>) -> impl Future<Output = Result<feed::Span<Self::Changes<'a>>>> {
+        feed::page(stream)
     }
 }

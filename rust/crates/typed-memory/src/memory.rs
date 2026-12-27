@@ -20,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{
-    changes::{change_before_images, erase_notice, feed_end, feed_window, may_hold_erased, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
+    changes::{change_before_images, erase_notice, feed_end, feed_window, may_hold_erased, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, RangeCompleteness, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
@@ -128,6 +128,7 @@ struct MemoryStorage;
 impl rtdb_typed_engine::storage::TypedStoragePort for MemoryStorage {
     type View<'a> = source::MemorySections<'a>;
     type Census<'a> = place_census::MemoryCensus<'a>;
+    type Changes<'a> = MemoryFeed<'a>;
 }
 
 /// Infrequently edited registers shared with a frozen checkpoint.
@@ -201,21 +202,44 @@ pub struct RegisteredWitness(WitnessInterest);
 
 /// One decision for a feed cursor. A restore always carries its surviving
 /// cap and an expired cursor carries only the evidence allowed to its reader.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FeedSpan<T> {
-    Covered(T),
-    Restored(LastRestore),
-    Expired(ExpiredFeed),
+pub type FeedSpan<T> = rtdb_typed_engine::storage::FeedSpan<T, LastRestore, ExpiredFeed>;
+
+/// One change feed over the retained history of an embedded database.
+struct MemoryFeed<'a> {
+    db: &'a MemoryDatabase,
+    opening: FeedOpening,
+    cursor: ChangeCursor,
+    through: Option<u64>,
+    limits: ChangeLimits,
+    selection: Option<FeedSelection<'a>>,
+    valid: ValidSelect,
+    scope: &'a ScopeFilter,
 }
 
-impl<T> FeedSpan<T> {
-    fn map<U>(self, project: impl FnOnce(T) -> U) -> FeedSpan<U> {
-        match self {
-            Self::Covered(value) => FeedSpan::Covered(project(value)),
-            Self::Restored(marker) => FeedSpan::Restored(marker),
-            Self::Expired(ended) => FeedSpan::Expired(ended),
-        }
+/// The selected images of a window, as [`Changes::Page`] says them.
+struct NativePage {
+    through: TimedCut,
+    cursor: ChangeCursor,
+    groups: Vec<ChangeGroup<ReceiptedChange>>,
+    range_completeness: Vec<RangeCompleteness>,
+}
+
+impl rtdb_typed_engine::storage::TypedChangeStream for MemoryFeed<'_> {
+    /// The version that the page may read through.
+    type Window = u64;
+    type Page = NativePage;
+    type Restored = LastRestore;
+    type Ended = ExpiredFeed;
+
+    async fn window(&mut self) -> Result<FeedSpan<u64>> {
+        self.db.admit_feed_span(
+            self.opening, self.cursor, self.through, CHANGE_WINDOW, self.selection.map(FeedSelection::rows), self.scope,
+        )
     }
+
+    async fn events(&mut self, through: u64) -> Result<Option<NativePage>> { self.db.told_events(self, through) }
+
+    async fn ended(&mut self, why: WhyEnded) -> Result<ExpiredFeed> { Ok(self.db.expired_feed(self.cursor, self.scope, why)) }
 }
 
 /// Catalog at the end of one uninterrupted native feed interval.
@@ -2159,13 +2183,23 @@ impl MemoryDatabase {
         &self, opening: FeedOpening, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        let through = match self.admit_feed_span(opening, cursor, through, CHANGE_WINDOW, selection.map(FeedSelection::rows), scope)? {
-            FeedSpan::Covered(through) => through,
-            FeedSpan::Restored(LastRestore { cap, at, cap_time }) => return Ok(Changes::Restored { cap, at, cap_time }),
-            FeedSpan::Expired(ended) => return Ok(Changes::Expired(ended)),
-        };
+        use rtdb_typed_engine::storage::{TypedStoragePort, feed::resident};
+
+        let feed = MemoryFeed { db: self, opening, cursor, through, limits, selection, valid, scope };
+        Ok(match resident(MemoryStorage::changes(feed))? {
+            FeedSpan::Covered(NativePage { through, cursor, groups, range_completeness }) =>
+                Changes::Page { through, cursor, groups, range_completeness },
+            FeedSpan::Restored(LastRestore { cap, at, cap_time }) => Changes::Restored { cap, at, cap_time },
+            FeedSpan::Expired(ended) => Changes::Expired(ended),
+        })
+    }
+
+    /// The events of `feed` through the version `through`. None where the reader can hold a row that an erase took and that no
+    /// event names to him.
+    fn told_events(&self, feed: &MemoryFeed<'_>, through: u64) -> Result<Option<NativePage>> {
+        let &MemoryFeed { cursor, limits, selection, valid, scope, .. } = feed;
         let after = cursor.version().0;
-        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, scope, WhyEnded::Erased)));
+        let ended = || Ok(None);
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let start = match cursor.ordinal() {
             Some(ordinal) => {
@@ -2178,8 +2212,8 @@ impl MemoryDatabase {
             None => Excluded(after),
         };
         let Some(selection) = selection else {
-            return Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state),
-                cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() });
+            return Ok(Some(NativePage { through: self.timed_cut(through, &self.history[&through].state),
+                cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() }));
         };
         // The page after a drop reads the name again, under its next definition.
         let through = self.before_drop(&selection.rows().table, cursor, through);
@@ -2298,7 +2332,7 @@ impl MemoryDatabase {
             FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
             FeedSelection::Keyed(_) => Vec::new(),
         };
-        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
+        Ok(Some(NativePage { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness }))
     }
 
     pub fn next_expiry(&self) -> Option<Timestamp> {

@@ -295,13 +295,19 @@ The request does not read the binding, its unit or its erase state.
 
 ## Storage port
 
-`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count and a census page.
+`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count, a census page and a change feed page.
 The embedded `MemoryStorage` implements it over retained memory, and the hosted `HostedStorage` in `rtdb-adapter-feeds` implements it over persisted pages.
 A read names its cut, scope, erasures, incarnation, page bound and recording in one `TypedBatch`.
 The port offers each query without families and memberships to `TypedReadView::direct`, where a store may answer from an index or a layout that only it has.
 Every other query of the batch goes to one shared evaluation.
 The port joins both in request order and accounts for the finished queries of a refused batch.
 Persisted pages answer directly from covering indexes and from the columns of the primary order, and embedded memory leaves every query to the shared evaluation.
+
+A change feed page asks `TypedChangeStream` for its window, then for the events of the window.
+Its page is the events, the cap of a restore that undid the interval of the cursor, or the end of an expired feed.
+A store that meets an erase which no event can tell gives no page, and the port ends that feed in the same way for each store.
+A hosted feed reads one head, the signed receipts of a key range, or one owner of a placed table, and each is a source of the same `HostedFeed`.
+A feed over retained memory never waits, so the synchronous embedded calls take its page at once.
 
 ## Retained place census
 

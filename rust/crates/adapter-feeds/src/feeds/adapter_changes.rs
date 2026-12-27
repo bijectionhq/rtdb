@@ -30,7 +30,9 @@ use rtdb_typed_model::{
 use rtdb_typed_engine::{
     changes::{IntervalErase, IntervalErases, PastRestore},
     interest::{IndexedChangeWindow, RegistryHistory, RegistrySnapshot, indexed_change_window},
+    storage::{FeedSpan, TypedChangeStream, TypedStoragePort},
 };
+use crate::HostedStorage;
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -509,6 +511,205 @@ pub enum AdapterChanges {
     },
 }
 
+/// The cap of a restore that undid the interval that a cursor stands in.
+pub(crate) struct RestoredFeed { past: PastRestore, cap_time: Option<Timestamp> }
+
+/// Why no page follows a cursor, as [`AdapterChanges::Expired`] says it.
+pub(crate) struct EndedFeed { end: FeedEnd, time: Option<Timestamp>, restores: MissedRestores }
+
+/// The touches of a window with the evidence of what they leave out, as [`AdapterChanges::Touches`] says it.
+pub(crate) struct TouchPage {
+    seen: u64,
+    through: u64,
+    touches: Vec<AdapterTouch>,
+    times: BTreeMap<u64, Timestamp>,
+    budget: ReadBudget,
+    owner_evidence: crate::read_capture::OwnerReadEvidence,
+    through_event: Option<[u8; 32]>,
+    markers: Vec<Marker>,
+    named_by: Option<NamedLine>,
+}
+
+type Opened<T> = FeedSpan<T, RestoredFeed, EndedFeed>;
+
+impl From<RestoredFeed> for AdapterChanges {
+    fn from(RestoredFeed { past, cap_time }: RestoredFeed) -> Self { Self::Restored { past, cap_time } }
+}
+
+impl From<EndedFeed> for AdapterChanges {
+    fn from(EndedFeed { end, time, restores }: EndedFeed) -> Self { Self::Expired { end, time, restores } }
+}
+
+impl From<TouchPage> for AdapterChanges {
+    fn from(page: TouchPage) -> Self {
+        let TouchPage { seen, through, touches, times, budget, owner_evidence, through_event, markers, named_by } = page;
+        Self::Touches { seen, through, touches, times, memory: Arc::new(budget), owner_evidence, through_event, markers, named_by }
+    }
+}
+
+/// The typed change feed of one table that a hosted database serves from its persisted history.
+pub(crate) struct HostedFeed<'a> {
+    /// The head whose line the reader follows.
+    home: &'a CapturedHead,
+    storage: &'a DatabaseFiles,
+    request: &'a AdapterChangesRequest,
+    /// The least version that a cursor may stand at.
+    min_floor: u64,
+    source: FeedSource<'a>,
+}
+
+/// Which log tells the feed. A single head tells its own, at its applied cut.
+enum FeedSource<'a> {
+    Head(rtdb_value::coord::TimedCut),
+    /// The receipts that the head signed for one place and range of keys.
+    Keyed(rtdb_value::coord::TimedCut, &'a KeyedSelection),
+    Owner(OwnerFeed<'a>),
+}
+
+/// One owner of a placed table, whose archive is complete through a version of home's line.
+struct OwnerFeed<'a> {
+    owner: &'a CapturedHead,
+    cells: Option<rtdb_domain::cell::CellRange>,
+    complete: u64,
+    line: &'a dyn LineClock,
+}
+
+/// The time of the cursor and the version that the page may read through.
+pub(crate) struct ReadWindow { after_time: Timestamp, through: u64 }
+
+impl TypedChangeStream for HostedFeed<'_> {
+    type Window = ReadWindow;
+    type Page = TouchPage;
+    type Restored = RestoredFeed;
+    type Ended = EndedFeed;
+
+    async fn window(&mut self) -> Result<Opened<ReadWindow>> {
+        let Self { home, storage, request, min_floor, .. } = *self;
+        let (owner, cells, seen) = match &self.source {
+            FeedSource::Head(current) | FeedSource::Keyed(current, _) => (home, None, current.basis.position()),
+            FeedSource::Owner(feed) => (feed.owner, feed.cells, feed.complete),
+        };
+        let feed = &*self;
+        let time = |position| feed.time(position);
+        open_window(home, owner, cells, storage, request.start(), request.through, seen, min_floor, Follows::Rows(request), &time).await
+    }
+
+    async fn events(&mut self, window: ReadWindow) -> Result<Option<TouchPage>> {
+        let page = match &self.source {
+            FeedSource::Head(current) => self.head_page(current.basis.position(), window).await,
+            FeedSource::Keyed(current, keyed) => self.keyed_page(*current, keyed, window).await,
+            FeedSource::Owner(feed) => self.owner_page(feed, window).await,
+        };
+        match page {
+            Err(error) if error.code == crate::errors::CURSOR_EXPIRED => Ok(None),
+            page => page.map(Some),
+        }
+    }
+
+    async fn ended(&mut self, why: WhyEnded) -> Result<EndedFeed> {
+        let feed = &*self;
+        let time = |position| feed.time(position);
+        FeedEnding::of(feed.home, Follows::Rows(feed.request), feed.request.start()).end(why, &time).await
+    }
+}
+
+impl HostedFeed<'_> {
+    async fn read(self) -> Result<AdapterChanges> {
+        Ok(match HostedStorage::changes(self).await? {
+            FeedSpan::Covered(page) => page.into(),
+            FeedSpan::Restored(past) => past.into(),
+            FeedSpan::Expired(ended) => ended.into(),
+        })
+    }
+
+    async fn time(&self, position: u64) -> Result<Timestamp> {
+        match &self.source {
+            FeedSource::Head(current) | FeedSource::Keyed(current, _) => batch_time_at(self.home, self.storage, *current, position).await,
+            FeedSource::Owner(feed) => owner_time(feed.owner, self.storage, feed.line, position).await,
+        }
+    }
+
+    async fn head_page(&self, seen: u64, ReadWindow { after_time, through }: ReadWindow) -> Result<TouchPage> {
+        let Self { home: head, storage, request, .. } = *self;
+        let time = |position| self.time(position);
+        let mut budget = storage.read_budget()?;
+        let index = head.fold().meta.index().as_ref();
+        let nomination = Nomination::of(head, head, request, through, &budget)?;
+        let frontier = nomination.frontier;
+        let through = frontier.map_or(through, |position| position.at.0);
+        let through_time = time(through).await?;
+        let mut touches = collect_touches(
+            head, storage, request, &mut budget, request.after, after_time, through, through_time, &nomination, &time, head.fold(), None,
+        ).await?;
+        add_schema_touches(head, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut touches).await?;
+        let markers = read_address_markers(index, request, through, frontier, &touches, &mut budget, None)?;
+        let times = page_times(&touches, &markers, through, through_time, &time).await?;
+        Ok(TouchPage {
+            seen, through, touches, markers, times, budget,
+            owner_evidence: head.owner_read_evidence(), named_by: None,
+            through_event: frontier.map(|position| position.key),
+        })
+    }
+
+    async fn keyed_page(
+        &self, current: rtdb_value::coord::TimedCut, keyed: &KeyedSelection, ReadWindow { after_time, through }: ReadWindow,
+    ) -> Result<TouchPage> {
+        let Self { home: head, storage, request, .. } = *self;
+        let time = |position| self.time(position);
+        let through_time = time(through).await?;
+        let order = &head.fold().meta;
+        let line = order.named_line();
+        let stands = keyed_stands_cursor(request, &line, through);
+        let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, keyed.place());
+        let window = KeyedOwnerWindow {
+            after_time,
+            through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
+            frontier: None,
+        };
+        let mut budget = storage.read_budget()?;
+        let mut page = read_keyed_page_with_closings(
+            head, storage, request, current, window, keyed.place(), digest, keyed.range(), stands, &mut budget, &time, order,
+        ).await?;
+        let owed = |event| event > stands;
+        add_schema_touches(head, storage, request, page.through, owed, &mut budget, &mut page.touches).await?;
+        let at = page.through.version().0;
+        let through_time = if at == through { through_time } else { time(at).await? };
+        let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
+        Ok(TouchPage {
+            seen: current.basis.position(), through: at, touches: page.touches, markers: page.markers, times, budget,
+            owner_evidence: head.owner_read_evidence(), through_event: page.through.receipt(), named_by: Some(line),
+        })
+    }
+
+    async fn owner_page(&self, feed: &OwnerFeed<'_>, ReadWindow { after_time, through }: ReadWindow) -> Result<TouchPage> {
+        let Self { home, storage, request, .. } = *self;
+        let OwnerFeed { owner, cells, complete, .. } = *feed;
+        let time = |position| self.time(position);
+        let mut budget = storage.read_budget()?;
+        let scan = request.scan_events.map(|requested| {
+            scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
+        });
+        let mut nomination = Nomination::of_owner(owner, home, request, through, cells, &budget)?;
+        let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
+        let frontier = nomination.frontier.into_iter().chain(routed).min();
+        nomination.frontier = frontier;
+        let through = frontier.map_or(through, |position| position.at.0);
+        let through_time = time(through).await?;
+        let touches = collect_touches(
+            owner, storage, request, &mut budget, request.after, after_time, through, through_time, &nomination, &time, home.fold(), cells,
+        ).await?;
+        let mut unique = unique_touches(touches);
+        add_schema_touches(owner, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut unique).await?;
+        let markers = owner_page_markers(home, owner, request, scan, (through, frontier), &unique, &mut budget, cells)?;
+        let times = page_times(&unique, &markers, through, through_time, &time).await?;
+        Ok(TouchPage {
+            seen: complete, through, touches: unique, markers, times, budget,
+            owner_evidence: owner.owner_read_evidence(), named_by: None,
+            through_event: frontier.map(|position| position.key),
+        })
+    }
+}
+
 /// The touches the request selects, read at the head.
 pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
     read_adapter_changes_from_floor(head, storage, request, 0).await
@@ -520,34 +721,8 @@ pub async fn read_adapter_changes_from_floor(
 ) -> Result<AdapterChanges> {
     let (head, _rows) = head.telling(storage, |table| *table == request.table, request.start().first()).await?;
     let head = &*head;
-    let (after, through) = (request.after, request.through);
-    let (after_time, mut through, mut through_time) = match change_window(head, storage, request.start(), through, min_floor, Follows::Rows(request)).await? {
-        ChangeWindow::Stopped(stopped) => return Ok(stopped),
-        ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
-    };
-    let current = applied_cut(head, storage).await?;
-    let seen = current.basis.position();
-    let time = |position: u64| batch_time_at(head, storage, current, position);
-    let mut budget = storage.read_budget()?;
-    let index = head.fold().meta.index().as_ref();
-    let nomination = Nomination::of(head, head, request, through, &budget)?;
-    let frontier = nomination.frontier;
-    if let Some(position) = frontier {
-        through = position.at.0;
-        through_time = time(through).await?;
-    }
-    let mut touches = match collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
-        touches => touches?,
-    };
-    add_schema_touches(head, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut touches).await?;
-    let markers = read_address_markers(index, request, through, frontier, &touches, &mut budget, None)?;
-    let times = page_times(&touches, &markers, through, through_time, &time).await?;
-    Ok(AdapterChanges::Touches {
-        seen, through, touches, markers, times, memory: Arc::new(budget),
-        owner_evidence: head.owner_read_evidence(), named_by: None,
-        through_event: frontier.map(|position| position.key),
-    })
+    let source = FeedSource::Head(applied_cut(head, storage).await?);
+    HostedFeed { home: head, storage, request, min_floor, source }.read().await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -584,54 +759,13 @@ pub async fn read_adapter_keyed_changes(
     }
     let (head, _rows) = head.telling(storage, |table| *table == request.table, request.start().first()).await?;
     let head = &*head;
-    let (after_time, through, through_time) = match change_window(head, storage, request.start(), request.through, min_floor, Follows::Rows(request)).await? {
-        ChangeWindow::Stopped(stopped) => return Ok(stopped),
-        ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
-    };
-    let current = applied_cut(head, storage).await?;
-    let time = |position| batch_time_at(head, storage, current, position);
-    let order = &head.fold().meta;
-    let line = order.named_line();
-    let stands = keyed_stands_cursor(request, &line, through);
-    let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, keyed.place());
-    let window = KeyedOwnerWindow {
-        after_time,
-        through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
-        frontier: None,
-    };
-    let mut budget = storage.read_budget()?;
-    let page = read_keyed_page_with_closings(head, storage, request, current, window, keyed.place(), digest, keyed.range(), stands, &mut budget, &time, order).await;
-    finish_keyed_changes_page(head, storage, request, current, through, through_time, stands, line, page, budget, &time).await
+    let source = FeedSource::Keyed(applied_cut(head, storage).await?, keyed);
+    HostedFeed { home: head, storage, request, min_floor, source }.read().await
 }
 
 fn keyed_stands_cursor(request: &AdapterChangesRequest, line: &NamedLine, through: u64) -> WriterChangeCursor {
     let stands = request.stands_at();
     line.lost(stands, Version(through)).map_or(stands, |lost| WriterChangeCursor::commit(lost.through))
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn finish_keyed_changes_page<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
-    current: rtdb_value::coord::TimedCut, through: u64, through_time: Timestamp,
-    stands: WriterChangeCursor, line: NamedLine,
-    page: Result<KeyedOwnerPage>, mut budget: ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
-) -> Result<AdapterChanges> {
-    let mut page = match page {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => {
-            return FeedEnding::of(head, Follows::Rows(request), request.start()).end(WhyEnded::Erased, time).await;
-        }
-        page => page?,
-    };
-    let owed = |event| event > stands;
-    add_schema_touches(head, storage, request, page.through, owed, &mut budget, &mut page.touches).await?;
-    let at = page.through.version().0;
-    let through_time = if at == through { through_time } else { time(at).await? };
-    let times = page_times(&page.touches, &page.markers, at, through_time, time).await?;
-    Ok(AdapterChanges::Touches {
-        seen: current.basis.position(), through: at, touches: page.touches, markers: page.markers, times,
-        owner_evidence: head.owner_read_evidence(),
-        memory: Arc::new(budget), through_event: page.through.receipt(), named_by: Some(line),
-    })
 }
 
 async fn page_times<F: Future<Output = Result<Timestamp>>>(
@@ -661,8 +795,9 @@ pub async fn read_sealed_registry_window(
     let (head, _rows) = head.telling(storage, |_| true, after.saturating_add(1)).await?;
     let head = &*head;
     let through = match change_window(head, storage, PageStart { after, inside: false }, Some(through), min_floor, Follows::Every(&[scope])).await? {
-        ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
-        ChangeWindow::Open { through, .. } => through,
+        FeedSpan::Covered(open) => open.window.through,
+        FeedSpan::Restored(past) => return Ok(Err(past.into())),
+        FeedSpan::Expired(ended) => return Ok(Err(ended.into())),
     };
     let mut history = SealedRegistryHistory { head, storage, scope, selections, budget: storage.read_budget()? };
     let window = indexed_change_window(after, through, expected, &mut history).await?;
@@ -747,49 +882,8 @@ pub async fn read_adapter_owner_changes(
     let (home, _home_rows) = home.telling(storage, asked, request.start().first()).await?;
     let (owner, _owner_rows) = owner.telling(storage, asked, request.start().first()).await?;
     let (home, owner) = (&*home, &*owner);
-    let budget = storage.read_budget()?;
-    let time = |position| owner_time(owner, storage, line, position);
-    let (after_time, through) = match open_window(
-        home, owner, cells, storage, request.start(), request.through, complete, min_floor, Follows::Rows(request), &time,
-    ).await? {
-        Ok(window) => window,
-        Err(stopped) => return Ok(stopped),
-    };
-    read_owner_window(home, owner, cells, storage, request, complete, (after_time, through), budget, line).await
-}
-
-/// The page of an opened owner window, which starts at its cursor's time and may read through its version.
-#[allow(clippy::too_many_arguments)]
-async fn read_owner_window(
-    home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_domain::cell::CellRange>, storage: &DatabaseFiles,
-    request: &AdapterChangesRequest, complete: u64, (after_time, through): (Timestamp, u64), mut budget: ReadBudget, line: &dyn LineClock,
-) -> Result<AdapterChanges> {
-    let after = request.after;
-    let time = |position| owner_time(owner, storage, line, position);
-    let scan = request.scan_events.map(|requested| {
-        scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
-    });
-    let mut nomination = Nomination::of_owner(owner, home, request, through, cells, &budget)?;
-    let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
-    let frontier = nomination.frontier.into_iter().chain(routed).min();
-    nomination.frontier = frontier;
-    let through = frontier.map_or(through, |position| position.at.0);
-    let through_time = time(through).await?;
-    let touches = match collect_touches(owner, storage, request, &mut budget, after, after_time, through, through_time,
-        &nomination, &time, home.fold(), cells).await
-    {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return FeedEnding::of(home, Follows::Rows(request), request.start()).end(WhyEnded::Erased, &time).await,
-        touches => touches?,
-    };
-    let mut unique = unique_touches(touches);
-    add_schema_touches(owner, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut unique).await?;
-    let markers = owner_page_markers(home, owner, request, scan, (through, frontier), &unique, &mut budget, cells)?;
-    let times = page_times(&unique, &markers, through, through_time, &time).await?;
-    Ok(AdapterChanges::Touches {
-        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget),
-        owner_evidence: owner.owner_read_evidence(), named_by: None,
-        through_event: frontier.map(|position| position.key),
-    })
+    let source = FeedSource::Owner(OwnerFeed { owner, cells, complete, line });
+    HostedFeed { home, storage, request, min_floor, source }.read().await
 }
 
 /// `touches` in the order of their receipts, each one once.
@@ -1868,10 +1962,8 @@ fn redaction_disclosed(access: RowAccess<'_>) -> bool {
     rtdb_fold_persisted::erasure::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
 
-enum ChangeWindow {
-    Stopped(AdapterChanges),
-    Open { after_time: Timestamp, through: u64, through_time: Timestamp },
-}
+/// A window that no rows are read in, with the time of its end.
+struct ChangeWindow { window: ReadWindow, through_time: Timestamp }
 
 pub fn applied_position(head: &CapturedHead) -> u64 { change_policy::applied(head.fold().ordering_position(), head.cut().basis.position()) }
 
@@ -2072,12 +2164,16 @@ fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Opti
 
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, start: PageStart, through: Option<u64>, min_floor: u64, follows: Follows<'_>,
-) -> Result<ChangeWindow> {
+) -> Result<Opened<ChangeWindow>> {
     let current = applied_cut(head, storage).await?;
     let time = |position: u64| batch_time_at(head, storage, current, position);
     match open_window(head, head, None, storage, start, through, current.basis.position(), min_floor, follows, &time).await? {
-        Ok((after_time, through)) => Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? }),
-        Err(stopped) => Ok(ChangeWindow::Stopped(stopped)),
+        FeedSpan::Covered(window) => {
+            let through_time = time(window.through).await?;
+            Ok(FeedSpan::Covered(ChangeWindow { window, through_time }))
+        }
+        FeedSpan::Restored(past) => Ok(FeedSpan::Restored(past)),
+        FeedSpan::Expired(ended) => Ok(FeedSpan::Expired(ended)),
     }
 }
 
@@ -2088,7 +2184,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_domain::cell::CellRange>, storage: &DatabaseFiles,
     start: PageStart, through: Option<u64>, seen: u64, min_floor: u64, follows: Follows<'_>,
     time: &(impl Fn(u64) -> Fut + Sync),
-) -> Result<std::result::Result<(Timestamp, u64), AdapterChanges>> {
+) -> Result<Opened<ReadWindow>> {
     let after = start.after;
     // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
     let settled = home.fold().meta.held_copies_settled();
@@ -2111,18 +2207,18 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     };
     let ends_here = match cursor.opening() {
         Opening::Open { ends_here } => ends_here,
-        Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err),
-        Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(Err),
+        Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired),
+        Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(FeedSpan::Expired),
         Opening::Restored(mark) => {
-            return restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await.map(Err);
+            return restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await;
         }
         Opening::Ahead => return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head")),
     };
     let Some(after_time) = retained_clock(home, storage, start, seen, min_floor, floor_time, time).await? else {
-        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(Err);
+        return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired);
     };
     let through = page_through_bound(&history, after, upper, ends_here)?;
-    Ok(Ok((after_time, through)))
+    Ok(FeedSpan::Covered(ReadWindow { after_time, through }))
 }
 
 fn page_through_bound(history: &FeedHistory<'_>, after: u64, upper: u64, ends_here: bool) -> Result<u64> {
@@ -2163,12 +2259,12 @@ async fn restored_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     owner: &CapturedHead, home: &CapturedHead, storage: &DatabaseFiles, start: PageStart,
     mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
     ending: &FeedEnding<'_>, time: &(impl Fn(u64) -> Fut + Sync),
-) -> Result<AdapterChanges> {
+) -> Result<Opened<ReadWindow>> {
     let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
-        return ending.end(WhyEnded::Erased, time).await;
+        return ending.end(WhyEnded::Erased, time).await.map(FeedSpan::Expired);
     };
     let cap_time = restore_cap_time(time, mark.position).await?;
-    Ok(AdapterChanges::Restored { past, cap_time })
+    Ok(FeedSpan::Restored(RestoredFeed { past, cap_time }))
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data. `scopes` are those the feed's reader reads under.
@@ -2181,8 +2277,9 @@ pub async fn read_adapter_progress(
     let (head, _rows) = head.telling(storage, |_| true, start.first()).await?;
     let head = &*head;
     match change_window(head, storage, start, through, min_floor, Follows::Every(scopes)).await? {
-        ChangeWindow::Stopped(stopped) => Ok(stopped),
-        ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
+        FeedSpan::Restored(past) => Ok(past.into()),
+        FeedSpan::Expired(ended) => Ok(ended.into()),
+        FeedSpan::Covered(ChangeWindow { window: ReadWindow { through, .. }, through_time }) => Ok(AdapterChanges::Touches {
             seen: applied_position(head),
             owner_evidence: head.owner_read_evidence(),
             through,
@@ -2417,11 +2514,11 @@ impl<'a> FeedEnding<'a> {
 
     async fn end<Fut: Future<Output = Result<Timestamp>> + Send>(
         &self, why: WhyEnded, time: &(impl Fn(u64) -> Fut + Sync),
-    ) -> Result<AdapterChanges> {
+    ) -> Result<EndedFeed> {
         let end = feed_end(self.whole, self.start.after, self.start.inside, applied_position(self.home), why);
         // A reader of labels gets the same for every cause, because all of it is made of the cursor and the head alone.
         if matches!(end, FeedEnd::Anew { .. }) {
-            return Ok(AdapterChanges::Expired { end, time: None, restores: MissedRestores::of(self.home, end.at()) });
+            return Ok(EndedFeed { end, time: None, restores: MissedRestores::of(self.home, end.at()) });
         }
         let restores = match FeedHistory::from_head(self.home).coverage(end.at()) {
             None => MissedRestores::Never,
@@ -2432,7 +2529,7 @@ impl<'a> FeedEnding<'a> {
             }),
         };
         let time = optional_batch_time(time, end.at()).await?;
-        Ok(AdapterChanges::Expired { end, time, restores })
+        Ok(EndedFeed { end, time, restores })
     }
 }
 
@@ -3680,10 +3777,10 @@ mod tests {
 
         for (after, min_floor, expected) in [(1, 0, 2), (2, 3, 3)] {
             assert!(matches!(change_window(&head, &storage, PageStart { after, inside: false }, None, min_floor, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
-                ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, time: Some(Timestamp(20)), .. }) if floor == expected));
+                FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor }, time: Some(Timestamp(20)), .. }) if floor == expected));
         }
         assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
-            ChangeWindow::Open { after_time: Timestamp(20), .. }));
+            FeedSpan::Covered(ChangeWindow { window: ReadWindow { after_time: Timestamp(20), .. }, .. })));
     }
 
     #[tokio::test]
@@ -3714,8 +3811,8 @@ mod tests {
             let window = change_window(&head, &storage, PageStart { after, inside }, None, 0,
                 Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
             match window {
-                ChangeWindow::Open { .. } => assert!(open, "{after} {inside}"),
-                ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 3 }, .. }) => assert!(!open, "{after} {inside}"),
+                FeedSpan::Covered(_) => assert!(open, "{after} {inside}"),
+                FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 3 }, .. }) => assert!(!open, "{after} {inside}"),
                 _ => panic!("{after} {inside}"),
             }
         }
@@ -3748,28 +3845,28 @@ mod tests {
             // A fork and an import record no position floor of their own.
             let window = change_window(&head, &storage, PageStart { after: 0, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
             match expired {
-                None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp(i64::MIN), through: 4, .. }), "{floor_time}"),
+                None => assert!(matches!(window, FeedSpan::Covered(ChangeWindow { window: ReadWindow { after_time: Timestamp(i64::MIN), through: 4 }, .. })), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
-                    ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, .. }) if floor == first), "{floor_time}"),
+                    FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor }, .. }) if floor == first), "{floor_time}"),
             }
             // The same feed goes on from the version that its end names.
-            if let ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor }, .. }) = window {
+            if let FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor }, .. }) = window {
                 assert!(matches!(
                     change_window(&head, &storage, PageStart { after: floor, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
-                    ChangeWindow::Open { .. }
+                    FeedSpan::Covered(_)
                 ), "{floor_time}");
             }
             if floor_time == 40 {
                 // The floor passed every version that this head serves, and a follower that has them all lost none.
                 let quiet = change_window(&head, &storage, PageStart { after: 4, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
-                assert!(matches!(quiet, ChangeWindow::Open { through: 4, .. }));
+                assert!(matches!(quiet, FeedSpan::Covered(ChangeWindow { window: ReadWindow { through: 4, .. }, .. })));
                 let inside = change_window(&head, &storage, PageStart { after: 4, inside: true }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
-                assert!(matches!(inside, ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 4 }, .. })));
+                assert!(matches!(inside, FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 4 }, .. })));
             }
             // Versions 2 and 3 have the times 10 and 20. A merge takes what ended at the floor too.
             for (after, open_through) in [(2, 11), (3, 29)] {
                 let window = change_window(&head, &storage, PageStart { after, inside: false }, None, 0, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap();
-                assert_eq!(matches!(window, ChangeWindow::Open { .. }), floor_time <= open_through, "{after} {floor_time}");
+                assert_eq!(matches!(window, FeedSpan::Covered(_)), floor_time <= open_through, "{after} {floor_time}");
             }
         }
     }
@@ -3802,7 +3899,7 @@ mod tests {
         )));
 
         assert!(matches!(change_window(&head, &storage, PageStart { after: 1, inside: false }, None, 2, Follows::Every(&[&ScopeFilter::Unrestricted])).await.unwrap(),
-            ChangeWindow::Stopped(AdapterChanges::Expired { end: FeedEnd::Retired { floor: 4 }, .. })));
+            FeedSpan::Expired(EndedFeed { end: FeedEnd::Retired { floor: 4 }, .. })));
 
         // The restore stands beside each end and replaces none. A reader of labels is told the same whatever ended its feed.
         let start = PageStart { after: 1, inside: false };
@@ -3812,7 +3909,7 @@ mod tests {
         for (why, told) in causes.into_iter().zip([FeedEnd::Retired { floor: 4 }, FeedEnd::Cut { head: 5 }, FeedEnd::Reread { from: 5 }]) {
             for (scope, told) in [(ScopeFilter::Unrestricted, told), (ScopeFilter::PublicOnly, FeedEnd::Anew { at: 5 })] {
                 let ended = FeedEnding::of(&head, Follows::Every(&[&scope]), start).end(why, &time).await.unwrap();
-                let AdapterChanges::Expired { end, time, restores: MissedRestores::Last(restore) } = ended else { panic!("{ended:?}") };
+                let EndedFeed { end, time, restores: MissedRestores::Last(restore) } = ended else { panic!("{:?} misses the restore", ended.end) };
                 assert_eq!((end, restore.cap, restore.at), (told, 2, 4));
                 assert!(scope == ScopeFilter::Unrestricted || time.is_none(), "a time would tell which commit was judged");
             }

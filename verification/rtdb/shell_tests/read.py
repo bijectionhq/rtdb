@@ -1495,6 +1495,8 @@ class ReadShellTests(ShellCase):
              ("database.install_committed(state, observed).await?;\n"
               "        database.erasure_work().refresh_ledgers_now().await?;"), ("database.install_committed(state, observed).await?;\n"
                       "        database.erasure_work().refresh_ledgers().await?;")),
+            ("one feed page judges the window before it reads a row, and an erase that no event can tell ends the feed of every store",
+             "FeedSpan::Expired(ended) => return Ok(FeedSpan::Expired(ended)),", ""),
             ("cursors strictly below the pinned floor expire before reading history",
              "start, seen, floor: min_floor,",
              "start, seen, floor: 0,"),
@@ -1657,8 +1659,8 @@ class ReadShellTests(ShellCase):
         for original, replacement in (
             ("if cursor_is_expired(home, storage, start, seen, min_floor, after_time, floor_time).await? {",
              "if after != 0 && after_time < floor_time {"),
-            ("home, owner, cells, storage, request.start(), request.through, complete, min_floor, Follows::Rows(request), &time,",
-             "home, owner, cells, storage, request.start(), request.through, complete, 0, Follows::Rows(request), &time,"),
+            ("home, owner, cells, storage, request.start(), request.through, seen, min_floor, Follows::Rows(request), &time",
+             "home, owner, cells, storage, request.start(), request.through, seen, 0, Follows::Rows(request), &time"),
             ("open_window(head, head, None, storage, start, through, current.basis.position(), min_floor, follows, &time)",
              "open_window(head, head, None, storage, start, through, current.basis.position(), 0, follows, &time)"),
             ("rtdb_typed_model::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped)",
