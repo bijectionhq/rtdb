@@ -27,7 +27,7 @@ use answers::{AfterAppend, Refused, Settled};
 use failure::{AttemptFailureKind, LocalResetContext, RecoveryDispositionKind, RefusalKind};
 use lasting::{Attempt, Failing};
 use rtdb_value::outcome::OutcomeEffect;
-use machine::{RollOutcome, SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome};
+use machine::{RollOutcome, SeatRecoveryStep, StandFlags, StepOutcome};
 use recovery_step::{self as step, Advice, Hears};
 use recovery_w36_step::{AfterSettlement, LogRefusal};
 
@@ -575,17 +575,17 @@ impl Writes<'_> {
         let acknowledged = writer.acknowledged;
         self.database.require_authority(writer_epoch)?;
         let (mut run, stand_flags) = SeatRun::begin(writer_epoch, self.database.db_log.seat().cloned());
-        let (mut machine, mut step) = SeatRecoveryMachine::start(cause, stand_flags);
+        let mut step = SeatRecoveryStep::first(cause, stand_flags);
         let head = loop {
             let outcome = match step {
-                SeatRecoveryStep::RecoverAppend => self.settle_append(&mut run).await?,
+                SeatRecoveryStep::RecoverAppend { .. } => self.settle_append(&mut run).await?,
                 SeatRecoveryStep::CheckUnfenced => self.check_unfenced(run.seat.as_ref()).await?,
                 SeatRecoveryStep::RollSegment => self.roll_segment(&mut run).await?,
                 SeatRecoveryStep::ReadFreshHead => self.read_fresh_head(&mut run).await?,
                 SeatRecoveryStep::Proceed(head) => break Lsn(head),
                 stopped => return Err(self.recovery_stopped(stopped, cause, run.roll_error)),
             };
-            step = machine.advance(outcome);
+            step = step.after(cause, outcome);
         };
         let kept = self.keep_head(run, acknowledged, head)?;
         self.restore_prefix(writer_epoch, &kept, head).await?;
@@ -686,7 +686,7 @@ impl Writes<'_> {
             }
             SeatRecoveryStep::FailUnreachable => rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable),
             SeatRecoveryStep::FailRollError => roll_error.map_or_else(no_writer, rtdb_log::write_error),
-            SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend | SeatRecoveryStep::CheckUnfenced
+            SeatRecoveryStep::Unasked | SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
                 | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead | SeatRecoveryStep::Proceed(_) => {
                 tracing::error!(?cause, "The writer recovery got an outcome that it did not ask for");
                 self.withdraw_writer();
@@ -1073,115 +1073,66 @@ mod tests {
     }
 
     #[test]
-    fn seat_recovery_machine_exhaustive_combinations_cover_every_branch() {
-        let causes = [RecoveryCause::Expired, RecoveryCause::Reservation, RecoveryCause::Other];
-        let mut stand_options = vec![None];
+    fn seat_recovery_steps_cover_every_cause_and_stand() {
+        use SeatRecoveryStep::{CheckUnfenced, FailRollError, FailUnreachable, Proceed, ReadFreshHead, RecoverAppend, RollSegment, Withdraw};
+
+        let mut stands = vec![None];
         for bits in 0u8..8 {
-            stand_options.push(Some(StandFlags {
+            stands.push(Some(StandFlags {
                 unknown_seen: (bits & 1) != 0,
                 fence_seen: (bits & 2) != 0,
                 reseal_forced: (bits & 4) != 0,
             }));
         }
-
-        for cause in causes {
-            for stand in &stand_options {
-                let (mut m, first) = SeatRecoveryMachine::start(cause, *stand);
-                match stand {
-                    None => {
-                        assert_eq!(first, SeatRecoveryStep::ReadFreshHead);
-                        let mut m_some = m;
-                        assert_eq!(m_some.advance(StepOutcome::FreshHead(Some(9))), SeatRecoveryStep::Proceed(9));
-                        let mut m_none = m;
-                        assert_eq!(m_none.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
-                    }
-                    Some(s) if s.unknown_seen => {
-                        // unknown_seen takes priority over fence_seen and reseal_forced for both causes.
-                        assert_eq!(first, SeatRecoveryStep::RecoverAppend);
-                        let mut m_fenced = m;
-                        assert_eq!(
-                            m_fenced.advance(StepOutcome::AppendFencedOrHeadMoved),
-                            SeatRecoveryStep::Withdraw
-                        );
-                        let mut m_resumed = m;
-                        let resumed = m_resumed.advance(StepOutcome::AppendRecovered { rolled: false });
-                        if cause == RecoveryCause::Reservation {
-                            assert_eq!(resumed, SeatRecoveryStep::CheckUnfenced, "no head write settled the reservation");
-                        } else {
-                            assert_eq!(resumed, SeatRecoveryStep::ReadFreshHead);
-                        }
-                        assert_eq!(m.advance(StepOutcome::AppendRecovered { rolled: true }), SeatRecoveryStep::ReadFreshHead);
-                        let mut m_ok = m;
-                        assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(4))), SeatRecoveryStep::Proceed(4));
-                        let mut m_lost = m;
-                        assert_eq!(m_lost.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
-                    }
-                    Some(s) if s.fence_seen => {
-                        assert_eq!(first, SeatRecoveryStep::Withdraw);
-                    }
-                    Some(s) if cause == RecoveryCause::Reservation || cause == RecoveryCause::Other && s.reseal_forced => {
-                        assert_eq!(first, SeatRecoveryStep::CheckUnfenced);
-
-                        // Unfenced false + fence_seen true => Withdraw.
-                        let mut m_fenced = m;
-                        assert_eq!(
-                            m_fenced.advance(StepOutcome::Unfenced { unfenced: false, fence_seen: true }),
-                            SeatRecoveryStep::Withdraw
-                        );
-                        // Unfenced false + fence_seen false => FailUnreachable.
-                        let mut m_unreach = m;
-                        assert_eq!(
-                            m_unreach.advance(StepOutcome::Unfenced { unfenced: false, fence_seen: false }),
-                            SeatRecoveryStep::FailUnreachable
-                        );
-
-                        // Unfenced true => RollSegment, test all 5 RollOutcome variants.
-                        assert_eq!(
-                            m.advance(StepOutcome::Unfenced { unfenced: true, fence_seen: false }),
-                            SeatRecoveryStep::RollSegment
-                        );
-
-                        let mut m_rolled = m;
-                        assert_eq!(m_rolled.advance(StepOutcome::Roll(RollOutcome::Rolled)), SeatRecoveryStep::ReadFreshHead);
-                        assert_eq!(m_rolled.advance(StepOutcome::FreshHead(Some(12))), SeatRecoveryStep::Proceed(12));
-
-                        let mut m_unknown = m;
-                        assert_eq!(
-                            m_unknown.advance(StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)),
-                            SeatRecoveryStep::RecoverAppend
-                        );
-                        let mut m_kept = m_unknown;
-                        let kept = m_kept.advance(StepOutcome::AppendRecovered { rolled: false });
-                        if cause == RecoveryCause::Reservation {
-                            assert_eq!(kept, SeatRecoveryStep::FailUnreachable, "the next recovery rolls again");
-                        } else {
-                            assert_eq!(kept, SeatRecoveryStep::ReadFreshHead);
-                        }
-                        assert_eq!(m_unknown.advance(StepOutcome::AppendRecovered { rolled: true }), SeatRecoveryStep::ReadFreshHead);
-                        assert_eq!(m_unknown.advance(StepOutcome::FreshHead(Some(13))), SeatRecoveryStep::Proceed(13));
-
-                        let mut m_lost = m;
-                        assert_eq!(m_lost.advance(StepOutcome::Roll(RollOutcome::LostHold)), SeatRecoveryStep::Withdraw);
-
-                        let mut m_moved = m;
-                        assert_eq!(
-                            m_moved.advance(StepOutcome::Roll(RollOutcome::FencedOrHeadMoved)),
-                            SeatRecoveryStep::Withdraw
-                        );
-
-                        let mut m_err = m;
-                        assert_eq!(m_err.advance(StepOutcome::Roll(RollOutcome::OtherError)), SeatRecoveryStep::FailRollError);
-                    }
-                    Some(_) => {
-                        // Expired without unknown_seen (even with reseal_forced) or Other with neither.
-                        assert_eq!(first, SeatRecoveryStep::ReadFreshHead);
-                        let mut m_ok = m;
-                        assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(7))), SeatRecoveryStep::Proceed(7));
-                        let mut m_lost = m;
-                        assert_eq!(m_lost.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
-                    }
-                }
+        for cause in [RecoveryCause::Expired, RecoveryCause::Reservation, RecoveryCause::Other] {
+            let reserves = cause == RecoveryCause::Reservation;
+            for stand in &stands {
+                let expected = match stand {
+                    None => ReadFreshHead,
+                    // An unknown append goes before a fence and before a roll.
+                    Some(flags) if flags.unknown_seen => RecoverAppend { after_roll: false },
+                    Some(flags) if flags.fence_seen => Withdraw,
+                    Some(flags) if reserves || cause == RecoveryCause::Other && flags.reseal_forced => CheckUnfenced,
+                    // An expired segment waits for its caller to roll it, also where a reseal is forced.
+                    Some(_) => ReadFreshHead,
+                };
+                assert_eq!(SeatRecoveryStep::first(cause, *stand), expected, "{cause:?} {stand:?}");
             }
+
+            let next = |step: SeatRecoveryStep, outcome| step.after(cause, outcome);
+            for after_roll in [false, true] {
+                let append = RecoverAppend { after_roll };
+                assert_eq!(next(append, StepOutcome::AppendRecovered { rolled: true }), ReadFreshHead);
+                assert_eq!(next(append, StepOutcome::AppendFencedOrHeadMoved), Withdraw);
+                // No head write settled the reservation: one roll per recovery, and the next recovery rolls again.
+                let resumed = if !reserves { ReadFreshHead } else if after_roll { FailUnreachable } else { CheckUnfenced };
+                assert_eq!(next(append, StepOutcome::AppendRecovered { rolled: false }), resumed);
+            }
+            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: true, fence_seen: false }), RollSegment);
+            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: true }), Withdraw);
+            assert_eq!(next(CheckUnfenced, StepOutcome::Unfenced { unfenced: false, fence_seen: false }), FailUnreachable);
+            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::Rolled)), ReadFreshHead);
+            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::UnknownWithUnknownSeen)), RecoverAppend { after_roll: true });
+            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::LostHold)), Withdraw);
+            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::FencedOrHeadMoved)), Withdraw);
+            assert_eq!(next(RollSegment, StepOutcome::Roll(RollOutcome::OtherError)), FailRollError);
+            assert_eq!(next(ReadFreshHead, StepOutcome::FreshHead(Some(9))), Proceed(9));
+            assert_eq!(next(ReadFreshHead, StepOutcome::FreshHead(None)), Withdraw);
+        }
+    }
+
+    #[test]
+    fn a_recovery_step_refuses_an_outcome_it_did_not_ask_for() {
+        use SeatRecoveryStep::{CheckUnfenced, FailRollError, FailUnreachable, Proceed, ReadFreshHead, RecoverAppend, RollSegment, Unasked, Withdraw};
+
+        let append = StepOutcome::AppendRecovered { rolled: true };
+        let head = StepOutcome::FreshHead(Some(3));
+        for (step, outcome) in [
+            (RecoverAppend { after_roll: false }, head), (RecoverAppend { after_roll: true }, head), (CheckUnfenced, append),
+            (RollSegment, append), (ReadFreshHead, append), (Proceed(3), head), (Withdraw, head), (FailUnreachable, head),
+            (FailRollError, head), (Unasked, head),
+        ] {
+            assert_eq!(step.after(RecoveryCause::Other, outcome), Unasked, "{step:?}");
         }
     }
 

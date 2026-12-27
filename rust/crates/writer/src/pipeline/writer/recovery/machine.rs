@@ -3,6 +3,9 @@
 //!
 //! The writer goes on only from a head that it read after the last step that could change the log. A deadline reservation is
 //! settled by a head write alone, so a recovery for one rolls the segment first. A fence or a lost hold ends the writer.
+//!
+//! The step asked for is the whole state of a recovery. The seat's phase owns the cause, and the seat's stand owns what is
+//! known of its segment, so neither is kept here.
 
 #![allow(unexpected_cfgs)]
 
@@ -33,7 +36,7 @@ pub(super) enum RollOutcome {
     OtherError,
 }
 
-/// What a step came to, given to [`SeatRecoveryMachine::advance`].
+/// What a step came to, given to [`SeatRecoveryStep::after`].
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -52,7 +55,8 @@ pub(super) enum StepOutcome {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SeatRecoveryStep {
-    RecoverAppend,
+    /// `after_roll`: this recovery asked for a roll already, so it asks for no second one.
+    RecoverAppend { after_roll: bool },
     CheckUnfenced,
     RollSegment,
     ReadFreshHead,
@@ -62,28 +66,6 @@ pub(super) enum SeatRecoveryStep {
     FailRollError,
     /// No step asks for the outcome given. What the log holds is not known, so the writer does not go on.
     Unasked,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-enum SeatRecoveryPhase {
-    AwaitingRecoverAppend,
-    AwaitingUnfenced,
-    AwaitingRoll,
-    AwaitingFreshHead,
-    Done,
-}
-
-/// The recovery between two steps.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct SeatRecoveryMachine {
-    cause: RecoveryCause,
-    phase: SeatRecoveryPhase,
-    /// This recovery asked for a roll already, so it asks for no second one.
-    rolls: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -101,46 +83,33 @@ pub(super) open spec fn asks(step: SeatRecoveryStep) -> bool {
     step is RecoverAppend || step is CheckUnfenced || step is RollSegment || step is ReadFreshHead
 }
 
-impl SeatRecoveryMachine {
-    pub(super) closed spec fn awaits_head(self) -> bool { self.phase is AwaitingFreshHead }
-
-    /// Only a write of the head settles what this recovery is for.
-    pub(super) closed spec fn needs_roll(self) -> bool { self.cause is Reservation }
-
-    pub(super) closed spec fn sound(self) -> bool { self.phase is AwaitingRoll ==> self.rolls }
-
-    /// The most steps this recovery can still ask for.
-    pub(super) closed spec fn left(self) -> nat {
-        match self.phase {
-            SeatRecoveryPhase::AwaitingRecoverAppend => if self.rolls { 2 } else { 5 },
-            SeatRecoveryPhase::AwaitingUnfenced => 4,
-            SeatRecoveryPhase::AwaitingRoll => 3,
-            SeatRecoveryPhase::AwaitingFreshHead => 1,
-            SeatRecoveryPhase::Done => 0,
-        }
+/// The most steps a recovery that stands at `step` can still ask for, this one included.
+pub(super) open spec fn left(step: SeatRecoveryStep) -> nat {
+    match step {
+        SeatRecoveryStep::RecoverAppend { after_roll } => if after_roll { 2 } else { 5 },
+        SeatRecoveryStep::CheckUnfenced => 4,
+        SeatRecoveryStep::RollSegment => 3,
+        SeatRecoveryStep::ReadFreshHead => 1,
+        _ => 0,
     }
 }
 
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl SeatRecoveryMachine {
-    /// The recovery for `cause` and its first step. An append with no known outcome is settled before anything else, also
+impl SeatRecoveryStep {
+    /// The first step of a recovery for `cause`. An append with no known outcome is settled before anything else, also
     /// behind a fence.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.0.sound(), out.0.left() <= 5,
-        out.0.needs_roll() == (cause is Reservation),
-        out.0.awaits_head() == (out.1 is ReadFreshHead),
-        out.1 is RecoverAppend <==> (stand matches Some(flags) && flags.unknown_seen),
-        out.1 is Withdraw <==> (stand matches Some(flags) && !flags.unknown_seen && flags.fence_seen),
-        out.1 is ReadFreshHead ==> (stand matches Some(flags) ==>
+        out is RecoverAppend <==> (stand matches Some(flags) && flags.unknown_seen),
+        out is Withdraw <==> (stand matches Some(flags) && !flags.unknown_seen && flags.fence_seen),
+        out is ReadFreshHead ==> (stand matches Some(flags) ==>
             !flags.unknown_seen && !flags.fence_seen && !(cause is Reservation) && !(cause is Other && flags.reseal_forced)),
-        asks(out.1) || out.1 is Withdraw,
-        asks(out.1) ==> out.0.left() > 0,
+        asks(out) || out is Withdraw,
     ))]
-    pub(super) fn start(cause: RecoveryCause, stand: Option<StandFlags>) -> (Self, SeatRecoveryStep) {
-        let (phase, step) = match stand {
-            None => (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead),
+    pub(super) fn first(cause: RecoveryCause, stand: Option<StandFlags>) -> Self {
+        match stand {
+            None => Self::ReadFreshHead,
             Some(flags) => {
                 let rolls_in_place = match cause {
                     RecoveryCause::Reservation => true,
@@ -148,73 +117,61 @@ impl SeatRecoveryMachine {
                     RecoveryCause::Expired => false,
                 };
                 if flags.unknown_seen {
-                    (SeatRecoveryPhase::AwaitingRecoverAppend, SeatRecoveryStep::RecoverAppend)
+                    Self::RecoverAppend { after_roll: false }
                 } else if flags.fence_seen {
-                    (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)
+                    Self::Withdraw
                 } else if rolls_in_place {
-                    (SeatRecoveryPhase::AwaitingUnfenced, SeatRecoveryStep::CheckUnfenced)
+                    Self::CheckUnfenced
                 } else {
-                    (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead)
+                    Self::ReadFreshHead
                 }
             }
-        };
-        (Self { cause, phase, rolls: false }, step)
+        }
     }
 
-    /// The step after `outcome`.
+    /// The step after this one came to `outcome`, in a recovery for `cause`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(self).needs_roll() == old(self).needs_roll(),
-        out is Proceed <==> (old(self).awaits_head() && (outcome matches StepOutcome::FreshHead(Some(_)))),
+        out is Proceed <==> (self is ReadFreshHead && (outcome matches StepOutcome::FreshHead(Some(_)))),
         out matches SeatRecoveryStep::Proceed(head) ==> outcome == StepOutcome::FreshHead(Some(head)),
-        final(self).awaits_head() == (out is ReadFreshHead),
-        out is ReadFreshHead ==> settles(outcome, old(self).needs_roll()),
+        out is ReadFreshHead ==> settles(outcome, cause is Reservation),
         out is RollSegment ==> outcome matches StepOutcome::Unfenced { unfenced: true, .. },
         outcome is AppendFencedOrHeadMoved ==> out is Withdraw || out is Unasked,
-        old(self).sound() ==> final(self).sound() && (asks(out) ==> 0 < final(self).left() < old(self).left()),
+        asks(out) ==> left(out) < left(self),
     ))]
-    pub(super) fn advance(&mut self, outcome: StepOutcome) -> SeatRecoveryStep {
-        let (phase, step) = match (self.phase, outcome) {
-            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendRecovered { rolled }) => {
-                if rolled || !matches!(self.cause, RecoveryCause::Reservation) {
-                    (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead)
-                } else if self.rolls {
+    pub(super) fn after(self, cause: RecoveryCause, outcome: StepOutcome) -> Self {
+        match (self, outcome) {
+            (Self::RecoverAppend { after_roll }, StepOutcome::AppendRecovered { rolled }) => {
+                if rolled || !matches!(cause, RecoveryCause::Reservation) {
+                    Self::ReadFreshHead
+                } else if after_roll {
                     // The head was not written, so a reservation still stands on it or can land. The next recovery rolls again.
-                    (SeatRecoveryPhase::Done, SeatRecoveryStep::FailUnreachable)
+                    Self::FailUnreachable
                 } else {
-                    (SeatRecoveryPhase::AwaitingUnfenced, SeatRecoveryStep::CheckUnfenced)
+                    Self::CheckUnfenced
                 }
             }
-            (SeatRecoveryPhase::AwaitingRecoverAppend, StepOutcome::AppendFencedOrHeadMoved) => {
-                (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)
-            }
-            (SeatRecoveryPhase::AwaitingUnfenced, StepOutcome::Unfenced { unfenced, fence_seen }) => {
+            (Self::RecoverAppend { .. }, StepOutcome::AppendFencedOrHeadMoved) => Self::Withdraw,
+            (Self::CheckUnfenced, StepOutcome::Unfenced { unfenced, fence_seen }) => {
                 if unfenced {
-                    (SeatRecoveryPhase::AwaitingRoll, SeatRecoveryStep::RollSegment)
+                    Self::RollSegment
                 } else if fence_seen {
-                    (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)
+                    Self::Withdraw
                 } else {
-                    (SeatRecoveryPhase::Done, SeatRecoveryStep::FailUnreachable)
+                    Self::FailUnreachable
                 }
             }
-            (SeatRecoveryPhase::AwaitingRoll, StepOutcome::Roll(roll)) => match roll {
-                RollOutcome::Rolled => (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead),
-                RollOutcome::UnknownWithUnknownSeen => {
-                    (SeatRecoveryPhase::AwaitingRecoverAppend, SeatRecoveryStep::RecoverAppend)
-                }
-                RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => {
-                    (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)
-                }
-                RollOutcome::OtherError => (SeatRecoveryPhase::Done, SeatRecoveryStep::FailRollError),
+            (Self::RollSegment, StepOutcome::Roll(roll)) => match roll {
+                RollOutcome::Rolled => Self::ReadFreshHead,
+                RollOutcome::UnknownWithUnknownSeen => Self::RecoverAppend { after_roll: true },
+                RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => Self::Withdraw,
+                RollOutcome::OtherError => Self::FailRollError,
             },
-            (SeatRecoveryPhase::AwaitingFreshHead, StepOutcome::FreshHead(read)) => match read {
-                Some(head) => (SeatRecoveryPhase::Done, SeatRecoveryStep::Proceed(head)),
-                None => (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw),
+            (Self::ReadFreshHead, StepOutcome::FreshHead(read)) => match read {
+                Some(head) => Self::Proceed(head),
+                None => Self::Withdraw,
             },
-            _ => (SeatRecoveryPhase::Done, SeatRecoveryStep::Unasked),
-        };
-        self.rolls = self.rolls || matches!(step, SeatRecoveryStep::RollSegment);
-        self.phase = phase;
-        step
+            _ => Self::Unasked,
+        }
     }
 }
 

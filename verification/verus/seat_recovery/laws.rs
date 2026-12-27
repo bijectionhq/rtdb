@@ -3,7 +3,7 @@ use crate::attempt_error::AttemptError;
 use crate::RecoveryCause;
 use crate::{failure::AttemptFailureKind, outcome::{Retry, classify}};
 use crate::answers::{AfterAppend, Refused, after_append, after_roll};
-use crate::machine::{SeatRecoveryMachine, SeatRecoveryStep, StandFlags, StepOutcome, asks, settles};
+use crate::machine::{SeatRecoveryStep, StandFlags, StepOutcome, asks, left, settles};
 use vstd::prelude::*;
 
 verus! {
@@ -32,14 +32,14 @@ fn a_batch_the_log_may_hold_is_never_told_as_refused(kind: AttemptFailureKind, r
 
 /// After a refused append or roll the recovery withdraws the writer, fails, or settles the roll first. It never reads the
 /// head on the strength of a write that was refused, at whatever step it stands.
-fn a_refused_write_never_reads_the_head(at: SeatRecoveryMachine, refused: Refused, doubtful: bool, holds: bool) {
-    let mut appended = at;
+fn a_refused_write_never_reads_the_head(
+    at: SeatRecoveryStep, cause: RecoveryCause, refused: Refused, doubtful: bool, holds: bool,
+) {
     if let AfterAppend::Withdraw = after_append(refused, holds) {
-        let step = appended.advance(StepOutcome::AppendFencedOrHeadMoved);
+        let step = at.after(cause, StepOutcome::AppendFencedOrHeadMoved);
         assert(step is Withdraw || step is Unasked);
     }
-    let mut rolled = at;
-    let step = rolled.advance(StepOutcome::Roll(after_roll(refused, doubtful, holds)));
+    let step = at.after(cause, StepOutcome::Roll(after_roll(refused, doubtful, holds)));
     assert(!(step is ReadFreshHead) && !(step is Proceed));
 }
 
@@ -48,26 +48,23 @@ fn a_refused_write_never_reads_the_head(at: SeatRecoveryMachine, refused: Refuse
 fn a_recovery_ends_and_goes_on_from_a_settled_head(
     cause: RecoveryCause, stand: Option<StandFlags>, answers: &Vec<StepOutcome>,
 ) {
-    let (mut machine, mut step) = SeatRecoveryMachine::start(cause, stand);
+    let mut step = SeatRecoveryStep::first(cause, stand);
     let mut at: usize = 0;
     let ghost owes = (stand matches Some(flags) && (flags.unknown_seen || cause is Reservation));
     let ghost mut settled = false;
-    while at < answers.len() && matches!(step, SeatRecoveryStep::RecoverAppend | SeatRecoveryStep::CheckUnfenced
+    while at < answers.len() && matches!(step, SeatRecoveryStep::RecoverAppend { .. } | SeatRecoveryStep::CheckUnfenced
         | SeatRecoveryStep::RollSegment | SeatRecoveryStep::ReadFreshHead)
         invariant
             at <= answers.len(),
-            machine.sound(),
-            asks(step) ==> machine.left() > 0 && at + machine.left() <= 5,
+            asks(step) ==> at + left(step) <= 5,
             at <= 5,
-            machine.needs_roll() == (cause is Reservation),
-            machine.awaits_head() ==> !owes || settled,
+            step is ReadFreshHead ==> !owes || settled,
             step is Proceed ==> !owes || settled,
             step matches SeatRecoveryStep::Proceed(head) ==> at > 0 && answers[at - 1] == StepOutcome::FreshHead(Some(head)),
         decreases answers.len() - at,
     {
-        let ghost before = machine;
-        step = machine.advance(answers[at]);
-        proof { settled = settled || settles(answers[at as int], before.needs_roll()); }
+        step = step.after(cause, answers[at]);
+        proof { settled = settled || settles(answers[at as int], cause is Reservation); }
         at = at + 1;
     }
     assert(step is Proceed ==> !owes || settled);

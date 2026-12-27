@@ -24,7 +24,7 @@ const OUTCOMES: [(&str, StepOutcome); 13] = [
 impl Tla for SeatRecoveryStep {
     fn tla(&self) -> String {
         match self {
-            Self::RecoverAppend => "recover_append",
+            Self::RecoverAppend { .. } => "recover_append",
             Self::CheckUnfenced => "check_unfenced",
             Self::RollSegment => "roll_segment",
             Self::ReadFreshHead => "read_fresh_head",
@@ -37,17 +37,11 @@ impl Tla for SeatRecoveryStep {
     }
 }
 
-/// The cause is the same in every state of one recovery, so it is not a part of the value.
-impl Tla for SeatRecoveryMachine {
-    fn tla(&self) -> String {
-        let phase = match self.phase {
-            SeatRecoveryPhase::AwaitingRecoverAppend => "append",
-            SeatRecoveryPhase::AwaitingUnfenced => "unfenced",
-            SeatRecoveryPhase::AwaitingRoll => "roll",
-            SeatRecoveryPhase::AwaitingFreshHead => "head",
-            SeatRecoveryPhase::Done => "done",
-        };
-        format!("{phase}{}", if self.rolls { "_rolled" } else { "" }).tla()
+/// Where a recovery stands: the step it asks for, and whether a roll went before it.
+fn standing(step: SeatRecoveryStep) -> String {
+    match step {
+        SeatRecoveryStep::RecoverAppend { after_roll: true } => "recover_append_after_roll".tla(),
+        step => step.tla(),
     }
 }
 
@@ -55,23 +49,22 @@ impl Tla for SeatRecoveryMachine {
 #[test]
 fn the_recovery_of_an_unknown_append_is_written_for_tlc() {
     let unknown = StandFlags { unknown_seen: true, fence_seen: false, reseal_forced: false };
-    let (first, asked) = SeatRecoveryMachine::start(RecoveryCause::Other, Some(unknown));
-    let mut reached = BTreeSet::from([first.tla()]);
+    let first = SeatRecoveryStep::first(RecoveryCause::Other, Some(unknown));
+    let mut reached = BTreeSet::from([standing(first)]);
     let mut open = VecDeque::from([first]);
     let mut rows = Vec::new();
-    while let Some(state) = open.pop_front() {
+    while let Some(step) = open.pop_front() {
         for (name, outcome) in OUTCOMES {
-            let mut next = state;
-            let step = next.advance(outcome);
+            let next = step.after(RecoveryCause::Other, outcome);
             rows.push(format!("  [from |-> {}, outcome |-> {}, to |-> [at |-> {}, asks |-> {}]]",
-                state.tla(), name.tla(), next.tla(), step.tla()));
-            if reached.insert(next.tla()) { open.push_back(next); }
+                standing(step), name.tla(), standing(next), next.tla()));
+            if reached.insert(standing(next)) { open.push_back(next); }
         }
     }
     let module = format!(
         "---- MODULE RecoverySteps ----\n\\* Written from the running code by recovery/machine/tests.rs.\n\
          RecoveryStart == [at |-> {}, asks |-> {}]\n\nRecoveryRows == {{\n{}\n}}\n====\n",
-        first.tla(), asked.tla(), rows.join(",\n"),
+        standing(first), first.tla(), rows.join(",\n"),
     );
     if let Some(directory) = std::env::var_os("RTDB_TLA_EXPORT") {
         std::fs::write(std::path::Path::new(&directory).join("RecoverySteps.tla"), module).unwrap();

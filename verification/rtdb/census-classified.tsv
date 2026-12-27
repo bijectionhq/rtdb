@@ -42847,7 +42847,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	opened_from	shell	cursor::ope
 rust/crates/writer/src/pipeline/writer/recovery.rs	over	shell	lasting::after decides; stores its answer under the lock
 rust/crates/writer/src/pipeline/writer/recovery.rs	read_fresh_head	shell	keeps the claim of claim_head and passes its head on
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_after_failure	shell	logs a recovery that did not finish
-rust/crates/writer/src/pipeline/writer/recovery.rs	recover_prefix	shell	SeatRecoveryMachine decides each step; one call for each step asked, then keep_head, restore_prefix and serve_recovered in order
+rust/crates/writer/src/pipeline/writer/recovery.rs	recover_prefix	shell	SeatRecoveryStep decides each step; one call for each step asked, then keep_head, restore_prefix and serve_recovered in order
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_unsettled	shell	withdraws the pipeline and marks the seat as recovering
 rust/crates/writer/src/pipeline/writer/recovery.rs	recover_writer	shell	runs one recovery between two calls of the watcher, then cuts the owed boundary; open callees: recover_prefix (this file)
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovering_epoch	shell	reads the epoch of a recovering seat

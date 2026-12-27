@@ -7,8 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::machine::SeatRecoveryMachine::start": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-    "proof::machine::SeatRecoveryMachine::advance": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+    "proof::machine::SeatRecoveryStep::first": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
+    "proof::machine::SeatRecoveryStep::after": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
     "proof::failure::AttemptFailureKind::resets_locally": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::failure::AttemptFailureKind::recovery_cause": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
     "proof::laws::a_recovery_ends_and_goes_on_from_a_settled_head": "verification/verus/seat_recovery/laws.rs",
@@ -29,14 +29,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "if rolled || !matches!(self.cause, RecoveryCause::Reservation) {",
+          "find": "if rolled || !matches!(cause, RecoveryCause::Reservation) {",
           "replace": "if rolled || true {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "advance",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]
@@ -53,7 +53,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "start",
+          "function": "first",
           "category": "postcondition not satisfied"
         }
       ]
@@ -70,7 +70,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "start",
+          "function": "first",
           "category": "postcondition not satisfied"
         }
       ]
@@ -80,14 +80,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "self.rolls = self.rolls || matches!(step, SeatRecoveryStep::RollSegment);",
-          "replace": "self.rolls = false;"
+          "find": "RollOutcome::UnknownWithUnknownSeen => Self::RecoverAppend { after_roll: true },",
+          "replace": "RollOutcome::UnknownWithUnknownSeen => Self::RecoverAppend { after_roll: false },"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "advance",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]
@@ -97,14 +97,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "find": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => {\n                    (SeatRecoveryPhase::Done, SeatRecoveryStep::Withdraw)",
-          "replace": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => {\n                    (SeatRecoveryPhase::AwaitingFreshHead, SeatRecoveryStep::ReadFreshHead)"
+          "find": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => Self::Withdraw,",
+          "replace": "RollOutcome::LostHold | RollOutcome::FencedOrHeadMoved => Self::ReadFreshHead,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/machine.rs",
-          "function": "advance",
+          "function": "after",
           "category": "postcondition not satisfied"
         }
       ]

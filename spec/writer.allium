@@ -1439,7 +1439,7 @@ invariant SeatLifecycleSettled {
 }
 
 rule SeatLifecycleFailureSettles {
-    -- A failure on an occupied seat leaves it vacated, handed off, or recovering with its retry armed (writer/src/pipeline/seat.rs SeatLifecycle::roll, writer/src/pipeline/writer/recovery.rs SeatRecoveryMachine, writer/src/pipeline/writer.rs WriterRecoverySchedule).
+    -- A failure on an occupied seat leaves it vacated, handed off, or recovering with its retry armed (writer/src/pipeline/seat.rs SeatLifecycle::roll, writer/src/pipeline/writer/recovery/machine.rs SeatRecoveryStep, writer/src/pipeline/writer.rs WriterRecoverySchedule).
     -- A roll that installed its fresh segment and failed before its boundary cut withdraws the writer (9f760b4312): the boundary stays owed on a vacated seat, never on a serving one.
     -- A recovery attempt that observes the fence or a moved head withdraws (7b1fb9d5c8); a locally inferred fence withdraws as well, since withdrawal only gives the seat up.
     -- A recovery attempt that neither finishes nor observes a fence leaves the writer recovering and arms the next attempt with bounded backoff; the law proves the retry armed, and an attempt that runs after a keeper-witnessed time advance past its undecided deadline settles (RTDB.Log.Settle.progress_given_witnessed_advance, X-20).
