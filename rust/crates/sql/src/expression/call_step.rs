@@ -180,6 +180,61 @@ pub(super) fn builtin_form(id: B, metadata: bool) -> BuiltinForm {
     }
 }
 
+/// Each part already has its SQL text and null conversion.
+/// Only a singleton can bypass the catalog call.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires call_requires(concat, (parts,)),
+    ensures
+        parts@.len() == 1 ==> out == Ok::<T, E>(parts@[0]),
+        parts@.len() != 1 ==> call_ensures(concat, (parts,), out),
+))]
+pub(super) fn concat_step<T, E, F: FnOnce(Vec<T>) -> Result<T, E>>(
+    mut parts: Vec<T>, concat: F,
+) -> Result<T, E> {
+    if parts.len() == 1 { Ok(parts.remove(0)) } else { concat(parts) }
+}
+
+/// MOD coerces exactly two operands in dividend, divisor order.
+/// Other arities reach the catalog unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires args@.len() == 2 ==> call_requires(coerce, (args@[0], args@[1])),
+    ensures
+        args@.len() != 2 ==> out == Ok::<Vec<T>, E>(args),
+        args@.len() == 2 ==> match out {
+            Ok(pair) => pair@.len() == 2 && call_ensures(coerce, (args@[0], args@[1]), Ok::<(T, T), E>((pair@[0], pair@[1]))),
+            Err(error) => call_ensures(coerce, (args@[0], args@[1]), Err::<(T, T), E>(error)),
+        },
+))]
+pub(super) fn mod_step<T, E, F: FnOnce(T, T) -> Result<(T, T), E>>(
+    mut args: Vec<T>, coerce: F,
+) -> Result<Vec<T>, E> {
+    if args.len() != 2 { return Ok(args); }
+    let divisor = args.remove(1);
+    let dividend = args.remove(0);
+    let (left, right) = coerce(dividend, divisor)?;
+    args.push(left);
+    args.push(right);
+    Ok(args)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn concat_only_elides_the_call_for_one_converted_part() {
+    assert_eq!(concat_step::<_, u8, _>(vec![7], |_| panic!()), Ok(7));
+    assert_eq!(concat_step::<u8, _, _>(vec![], |_| Err(3)), Err(3));
+    assert_eq!(concat_step::<_, u8, _>(vec![4, 2], |parts| Ok(parts[0] - parts[1])), Ok(2));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn mod_preserves_operand_order_coercion_errors_and_unexpected_arities() {
+    assert_eq!(mod_step::<_, u8, _>(vec![7, 3], |a, b| Ok((a + 1, b + 2))), Ok(vec![8, 5]));
+    assert_eq!(mod_step(vec![7, 3], |_, _| Err(9)), Err(9));
+    for args in [vec![], vec![7], vec![7, 3, 5]] {
+        assert_eq!(mod_step::<_, u8, _>(args.clone(), |_, _| panic!()), Ok(args));
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out@.len() >= 3 && out@[0] == stride && out@[1] == lower && out@[2] == upper,
     origin is None ==> out@.len() == 3,

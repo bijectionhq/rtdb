@@ -31916,7 +31916,7 @@ rust/crates/sql/src/expression.rs	collection_value	shell	Uses element_demand for
 rust/crates/sql/src/expression.rs	compared	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	concat_value	shell	Casts each part to SQL text, coalesces null parts to empty text and returns a single part directly
+rust/crates/sql/src/expression.rs	concat_value	shell	Converts each part to SQL text and coalesces nulls before concat_step selects a singleton or calls the catalog
 rust/crates/sql/src/expression.rs	contains_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	date_legs	shell	Projects date membership from the logical type for extraction
 rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars with include_scalar and promote_scalar and constructs the decimal cast selected by cast_shape when admission succeeds.
@@ -31931,14 +31931,14 @@ rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell 
 rust/crates/sql/src/expression.rs	finish_call	shell	Adds default_space and dispatches scalar, series and sleep calls
 rust/crates/sql/src/expression.rs	fraction_candidate	shell	Projects the syntax of a sole percentile operand and its unary child for fraction_fits
 rust/crates/sql/src/expression.rs	has_no_offset	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	identifier_value	shell	Feeds a bare scalar, a lazy catalog result and the scope resolver to name_binding. A missing unqualified USER calls CurrentUser and every other miss goes to the planning report.
+rust/crates/sql/src/expression.rs	identifier_value	shell	Feeds name_binding the bare scalar, catalog lookup and scope resolver with column_step choosing the USER fallback or missing-column report
 rust/crates/sql/src/expression.rs	internal_field	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	is_test	shell	Builds the unary operator and applies the negation returned by truth_step
 rust/crates/sql/src/expression.rs	literal_guard	shell	Projects known Boolean and null guards for case_arm
 rust/crates/sql/src/expression.rs	literal_or_scalar	shell	Routes literals, parameters, parentheses and CASE with the inherited effect demand
 rust/crates/sql/src/expression.rs	literal_value	shell	Matches literal syntax to temporal and interval admission, cast targets, URI, keyword and duration parsers or types::literal. The scalar-trace law checks the admitted time retains its target.
 rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/expression.rs	mod_value	shell	Coerces the two operands for MOD and defers other arities to the function catalog
+rust/crates/sql/src/expression.rs	mod_value	shell	Supplies arithmetic_operands to mod_step and calls the catalog with its ordered arguments
 rust/crates/sql/src/expression.rs	named_or_scalar	shell	Resolves USER and identifier paths through user_column and identifier_value
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	new	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

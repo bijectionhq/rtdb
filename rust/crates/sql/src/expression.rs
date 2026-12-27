@@ -119,10 +119,7 @@ fn concat_value(id: B, args: Vec<Expr>) -> Result<Expr> {
             Expr::Literal(Value::Utf8(String::new())),
         ]))
     }).collect::<Result<Vec<_>>>()?;
-    match <[Expr; 1]>::try_from(parts) {
-        Ok([only]) => Ok(only),
-        Err(parts) => call(id, parts),
-    }
+    call_step::concat_step(parts, |parts| call(id, parts))
 }
 
 fn range_bins_value(id: B, args: Vec<Expr>) -> Result<Expr> {
@@ -136,13 +133,7 @@ fn range_bins_value(id: B, args: Vec<Expr>) -> Result<Expr> {
 }
 
 fn mod_value(id: B, args: Vec<Expr>) -> Result<Expr> {
-    match <[Expr; 2]>::try_from(args) {
-        Ok([left, right]) => {
-            let (left, right) = arithmetic_operands(left, right)?;
-            call(id, vec![left, right])
-        }
-        Err(args) => call(id, args),
-    }
+    call(id, call_step::mod_step(args, arithmetic_operands)?)
 }
 
 fn literal_guard(candidate: &Expr) -> Option<bool> {
@@ -314,11 +305,12 @@ impl ExpressionBinder<'_, '_> {
         step::name_binding(
             bare.map(|function| call(function, Vec::new())),
             || catalog_constant(names, None).transpose(),
-            || match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, names)? {
-                Some(column) => Ok(column),
-                None if user_fallback => call(B::CurrentUser, Vec::new()),
-                None => self.state.report.missing_column(names),
-            },
+            || step::column_step(
+                input.scope().resolve(&mut self.state.columns, &mut self.state.ids, names)?,
+                user_fallback,
+                || call(B::CurrentUser, Vec::new()),
+                || self.state.report.missing_column(names),
+            ),
         )
     }
 

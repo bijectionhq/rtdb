@@ -49,6 +49,35 @@ pub(super) fn name_binding<T, C: FnOnce() -> Option<T>, F: FnOnce() -> T>(bare: 
     }
 }
 
+/// A scoped column shadows the session USER value.
+/// Report a missing column only when neither source supplies it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        user ==> call_requires(session, ()),
+        column is None && !user ==> call_requires(missing, ()),
+    ensures
+        column matches Some(value) ==> out == Ok::<T, E>(value),
+        column is None && user ==> call_ensures(session, (), out),
+        column is None && !user ==> call_ensures(missing, (), out),
+))]
+pub(super) fn column_step<T, E, S: FnOnce() -> Result<T, E>, M: FnOnce() -> Result<T, E>>(
+    column: Option<T>, user: bool, session: S, missing: M,
+) -> Result<T, E> {
+    match column {
+        Some(value) => Ok(value),
+        None if user => session(),
+        None => missing(),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn user_fallback_only_runs_for_an_unresolved_user_name() {
+    assert_eq!(column_step::<_, u8, _, _>(Some(1), true, || panic!(), || panic!()), Ok(1));
+    assert_eq!(column_step::<_, u8, _, _>(None, true, || Ok(2), || panic!()), Ok(2));
+    assert_eq!(column_step::<u8, _, _, _>(None, false, || panic!(), || Err(3)), Err(3));
+}
+
 /// ALL is the negation of the mark for the complementary relation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 == if all { inverse } else { direct },

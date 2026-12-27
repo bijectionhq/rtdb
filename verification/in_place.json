@@ -92290,7 +92290,9 @@
         "rtdb_sql::expression::call_step::bind_argument": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::builtin_form": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::concat_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::default_space": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::mod_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::percentile_named": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::period_predicate": "rust/crates/sql/src/expression/call_step.rs",
@@ -92312,6 +92314,7 @@
         "rtdb_sql::expression::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::case_arm": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
@@ -92665,6 +92668,18 @@
           "find": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Projection,",
           "replace": "(ArgumentRule::Forward, EffectDemand::Coalesce) => EffectDemand::Coalesce,"
         },
+        "sql_column_ignores_scoped_user": {
+          "function": "rtdb_sql::expression::expression_step::column_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Some(value) => Ok(value),",
+          "replace": "Some(_) if user => session(),\n        Some(value) => Ok(value),"
+        },
+        "sql_concat_calls_singleton": {
+          "function": "rtdb_sql::expression::call_step::concat_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "if parts.len() == 1 { Ok(parts.remove(0)) } else { concat(parts) }",
+          "replace": "concat(parts)"
+        },
         "sql_count_expression_as_star": {
           "function": "rtdb_sql::expression::call_step::aggregate_operator",
           "file": "rust/crates/sql/src/expression/call_step.rs",
@@ -92983,6 +92998,12 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if leading_point || trailing_point || point_before_exponent {",
           "replace": "if leading_point || trailing_point {"
+        },
+        "sql_mod_exchanges_operands": {
+          "function": "rtdb_sql::expression::call_step::mod_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "args.push(left);\n    args.push(right);",
+          "replace": "args.push(right);\n    args.push(left);"
         },
         "sql_offset_excludes_last": {
           "function": "rtdb_sql::sql_step::offset_fits",
