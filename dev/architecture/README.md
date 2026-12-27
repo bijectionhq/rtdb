@@ -327,6 +327,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, publication records and decisions, the table registry, write pressure and derived artefacts.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
+`rtdb_fold_persisted::router_rows` reads the rows that commit the routers of vector sections, which `rtdb-tx` writes.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 `rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and declared change interests.
@@ -353,6 +354,7 @@ The base runtime refuses a catalog, frame or record that requires a retired exte
 The log preserves original operation bytes.
 The cell offers the Mark-only idle-owner protocol to same-pool followers and unseated members under the existing wire encoding.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
+`rtdb_maintenance::typed_projections` says which index sections the definitions of a database maintain, and `rtdb-engine` installs it.
 It declares the `JobWorkers` port that the cell implements for remote job dispatch.
 `rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.
 `rtdb-collection` joins that executor to one storage domain and answers the writer's `DomainReclaim` port.
@@ -363,6 +365,7 @@ The writer takes a transaction that is already resolved.
 
 **Allowed dependencies.** Foundation, Storage and log, and Index, plus these Write path edges.
 
+- `rtdb-maintenance -> rtdb-tx` to derive the sections of a typed table as the write path derives them.
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-tx -> rtdb-wire` validates the shared admission evidence bytes against the original request commitment when appending or replaying an application record.
 - `rtdb-writer -> rtdb-recovery-proof` for the held rows that an exported image states.

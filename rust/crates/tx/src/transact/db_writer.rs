@@ -492,7 +492,7 @@ impl<'a> Reads<'a> {
     /// event ordinal.
     /// Dropping a hidden version uncovers the one before it, so this answers only whether any model image remains.
     pub(crate) fn unmasked_router_models(&self, id: &EntityId, erasures: &LineageErasures) -> Result<Vec<Version>> {
-        let table = &crate::typed::routers::router_models_table();
+        let table = &rtdb_index::generation::router_models_table();
         let events = self.point(table, self.entity_iid(table, id)?)?;
         Ok(events.iter()
             .filter(|event| matches!(event.operation, StoredOperation::Erase)

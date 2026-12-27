@@ -1146,7 +1146,7 @@ impl PublicationBasis {
         let (record, planned) = request.clone().into_parts();
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.head.make_event_resident(&event).await?;
-        rtdb_tx::typed::derive::TypedProjections.check_section_publication(&resident, buffers, &record).await?;
+        rtdb_maintenance::typed_projections::TypedProjections.check_section_publication(&resident, buffers, &record).await?;
         let dependency = PublicationDependency::of(&record);
         let predecessor = PublicationPredecessor {
             through: self.through, at: self.at,

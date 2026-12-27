@@ -1092,7 +1092,7 @@ impl ErasureView<'_> {
         let entry = rtdb_erase_ledger::erase_ledger::entry(
             self.database.store.as_ref(), &self.database.options.domain, issuer, position,
         ).await?;
-        let model_table = rtdb_tx::typed::routers::router_models_table();
+        let model_table = rtdb_index::generation::router_models_table();
         if entry.tables.iter().any(|(table, _)| *table == model_table) {
             reporter.arm_after_erase(issuer, AfterErase::router_retirement(issuer, position), issuer).await?;
         }

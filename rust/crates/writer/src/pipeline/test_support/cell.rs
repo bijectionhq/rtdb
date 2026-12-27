@@ -370,7 +370,7 @@ impl Cell {
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
             Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
-            rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
+            rtdb_fold_persisted::derived_kinds::DerivedKinds::default().with_sections(Arc::new(rtdb_maintenance::typed_projections::TypedProjections)),
             Arc::clone(&storage.settings().memory),
             Arc::clone(&storage.settings().monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), storage.masking_marks().cloned(),

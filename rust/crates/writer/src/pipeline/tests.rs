@@ -3513,7 +3513,7 @@ async fn routed_tables(database: &WriterCore) -> [BTreeSet<TableRef>; 2] {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_index::generation::RouterGenerationId;
-    use rtdb_tx::typed::routers::{router_generations_table, router_models_table};
+    use rtdb_index::generation::{router_generations_table, router_models_table};
 
     let head = database.head();
     let tables = [router_models_table(), router_generations_table()];
@@ -3549,7 +3549,7 @@ async fn an_erase_of_a_row_by_its_id_takes_the_model_of_its_table_with_it() {
     let reader = cell.reader(DATABASE).await;
     assert_eq!(routed_tables(&reader).await, [kept.clone(), kept.clone()], "the model is taken in the same record");
     let entry = rtdb_erase_ledger::erase_ledger::entry(reader.store.as_ref(), &reader.options.domain, DATABASE, erased.basis.position()).await.unwrap();
-    assert!(entry.tables.iter().any(|(table, _)| *table == rtdb_tx::typed::routers::router_models_table()), "so the receipt waits for its removal");
+    assert!(entry.tables.iter().any(|(table, _)| *table == rtdb_index::generation::router_models_table()), "so the receipt waits for its removal");
 
     cell.erase_through(&pipeline, erase(4, 2)).await.unwrap();
     assert_eq!(routed_tables(&cell.reader(DATABASE).await).await, [kept.clone(), kept], "a second erase finds no model");
@@ -3693,10 +3693,9 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_index::{generation::{RouterGenerationId, RouterScope}, lifecycle::SectionCoverage, router::{RouterCalibration, RouterModel}};
     use rtdb_tx::typed::derive::RowHistories;
-    use rtdb_tx::typed::routers::{
-        RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers,
-        router_generations_table, router_models_table,
-    };
+    use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining};
+    use rtdb_fold_persisted::router_rows::committed_routers;
+    use rtdb_index::generation::{router_generations_table, router_models_table};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

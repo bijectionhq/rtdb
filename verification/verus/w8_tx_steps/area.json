@@ -5,6 +5,7 @@
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/transact/candidate.rs",
     "rust/crates/tx/src/typed/derive.rs",
+    "rust/crates/maintenance/src/typed_projections.rs",
     "rust/crates/tx/src/transact/state.rs"
   ],
   "flags": [
@@ -75,10 +76,10 @@
     "proof::derive_step::witness_event_after_valid": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::witness_entry_expired": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::retained_put_in_generation": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::section_publication_needs_check": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::section_publication_needs_detached_check": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::section_publication_detached_valid": "rust/crates/tx/src/typed/derive_step.rs",
-    "proof::derive_step::registry_read_plan": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::typed_projections_step::section_publication_needs_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+    "proof::typed_projections_step::section_publication_needs_detached_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+    "proof::typed_projections_step::section_publication_detached_valid": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+    "proof::typed_projections_step::registry_read_plan": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
     "proof::derive_step::table_definition_unchanged": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::begun_text_table_eligible": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::place_after_erase_takes_event": "rust/crates/tx/src/typed/derive_step.rs",
@@ -1158,14 +1159,14 @@
       "defect": "Section publication check skips backfill-only records.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "find": "    !retired_empty || !added_empty || has_backfill\n}",
           "replace": "    !retired_empty || !added_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "function": "section_publication_needs_check",
           "category": "postcondition not satisfied"
         }
@@ -1175,14 +1176,14 @@
       "defect": "Detached check skips retiring-only records.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "find": "    !retiring_empty || !added_empty\n}",
           "replace": "    !added_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "function": "section_publication_needs_detached_check",
           "category": "postcondition not satisfied"
         }
@@ -1192,14 +1193,14 @@
       "defect": "Detached check ignores overlap with added identities.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "find": "    retiring_subset_detached && added_disjoint_detached\n}",
           "replace": "    retiring_subset_detached\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "function": "section_publication_detached_valid",
           "category": "postcondition not satisfied"
         }
@@ -1209,14 +1210,14 @@
       "defect": "Registry read plan skips whole-table scan when table is None.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "find": "    if !has_table {\n        RegistryReadPlan::WholeTable\n    } else if has_point {",
           "replace": "    if !has_table {\n        RegistryReadPlan::Skip\n    } else if has_point {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
           "function": "registry_read_plan",
           "category": "postcondition not satisfied"
         }

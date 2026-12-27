@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/maintenance/src/typed_projections.rs"
       ],
       "require": {
         "the typed registry is read at the cut asked for, not at the head's cut (SHARD-v2 ix-cut)": "read_with_limit\\(head,\\s*storage,\\s*&keys,\\s*cut,\\s*REGISTRY_READ_BYTES\\)",

@@ -253,7 +253,8 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
 #[test]
 fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places() {
     use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage};
-    use {rtdb_typed::filter::ValidSelect, crate::typed::routers::{generation_bounds, generation_cells}};
+    use rtdb_typed::filter::ValidSelect;
+    use rtdb_fold_persisted::router_rows::{generation_bounds, generation_cells};
 
     let predicate = Predicate {
         table: table(), places: BTreeSet::from([b"here".to_vec()]), families: BTreeSet::new(),
@@ -875,7 +876,8 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
     use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage, router::RouterModel};
     use rtdb_unit_store::unit_store::UnitStore;
     use rtdb_value::{coord::SpaceId, id::Iid, key_id::KeyId};
-    use crate::typed::routers::{RouterTraining, committed_routers, generation_cells, training_cells};
+    use crate::typed::routers::{RouterTraining, training_cells};
+    use rtdb_fold_persisted::router_rows::{committed_routers, generation_cells};
 
     let points: Vec<[f32; 2]> = (0..1024).map(|i| [1.0, (i / 2) as f32 - 256.0]).collect();
     let inputs: Vec<_> = points.iter().map(|point| point.as_slice()).collect();

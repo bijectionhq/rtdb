@@ -3341,7 +3341,8 @@ async fn erasing_a_unit_hides_only_the_versions_that_carry_it() {
 async fn an_erase_of_a_unit_that_trained_a_router_commits_and_opens_again() {
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_index::generation::RouterScope;
-    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, router_generations_table, router_models_table};
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining};
+    use rtdb_index::generation::{router_generations_table, router_models_table};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

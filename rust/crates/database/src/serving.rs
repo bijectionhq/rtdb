@@ -1302,7 +1302,7 @@ impl HostedDatabase {
     async fn feed_router_places(
         &self, head: &rtdb_fold_persisted::HeadState, after: u64, through: u64,
     ) -> Result<BTreeSet<(TableRef, Vec<u8>)>> {
-        rtdb_tx::typed::routers::changed_router_places(
+        rtdb_fold_persisted::router_rows::changed_router_places(
             head, self.storage.engine_files(), Version(after), head.cut(), Version(through),
         ).await
     }

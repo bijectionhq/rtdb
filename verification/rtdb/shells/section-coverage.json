@@ -110,7 +110,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
+        "rust/crates/maintenance/src/typed_projections.rs"
       ],
       "require": {
         "typed and SQL declarations are resolved together at the same cut (SHARD-v2 ix-cut)": "let declarations = rtdb_fold_persisted::index::declarations_at\\(&head\\.meta, cut\\.basis\\.version\\(\\)\\);"

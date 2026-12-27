@@ -3824,6 +3824,8 @@ rust/crates/fold-persisted/src/read/partition_share.rs	w28_c05_steps	verus	keep	
 rust/crates/fold-persisted/src/read/partition_share/extension_step.rs	w28_c04_steps	verus	keep	r-w1-core	W28-C04: Pure decisions for the suspension register, the answer of a cold collection pass, the charge of a Flight SQL ticket and the staged writes over a read. (w28_c04_steps)	design	active
 rust/crates/fold-persisted/src/read/partition_share/share.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	design	active
 rust/crates/fold-persisted/src/read/read_step.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	design	active
+rust/crates/fold-persisted/src/router_rows.rs	w15_c09_steps	verus	keep	r-w1-core	W15-C09: Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk. (w15_c09_steps)	inferred	active
+rust/crates/fold-persisted/src/router_rows/router_rows_step.rs	w15_c09_steps	verus	keep	r-w1-core	W15-C09: Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk. (w15_c09_steps)	design	active
 rust/crates/fold-persisted/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
 rust/crates/fold-persisted/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr.Layout.LiveRowAddress	design	active
 rust/crates/fold-persisted/src/said_limits.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
@@ -4232,6 +4234,8 @@ rust/crates/format/src/lib.rs	byte_fields	verus	keep	r-w1-core	Module registrati
 rust/crates/format/src/lib.rs	file_block	verus	keep	r-w1-core	Module registration of file_block	inferred	active
 rust/crates/format/src/lib.rs	label_slots	verus	keep	r-w1-core	Module registration of label_slots	inferred	active
 rust/crates/format/src/lib.rs	list_ends	verus	keep	r-w1-core	Offsets of a stored list column (no Lean rule): they start at zero and never fall, and a length that no offset states is refused (list_ends)	design	active
+rust/crates/maintenance/src/typed_projections.rs	w8_tx_steps	verus	keep	r-w1-core	W8-TX-1..5: pure verified decision steps and state machines for tx (family/typed, log_entry, transact/candidate, typed/derive, transact/state) (w8_tx_steps)	inferred	active
+rust/crates/maintenance/src/typed_projections/typed_projections_step.rs	w8_tx_steps	verus	keep	r-w1-core	W8-TX-1..5: pure verified decision steps and state machines for tx (family/typed, log_entry, transact/candidate, typed/derive, transact/state) (w8_tx_steps)	design	active
 rust/crates/scalar/src/lib.rs	packed_bits	verus	keep	r-w1-core	Module registration of packed_bits	inferred	active
 rust/crates/format/src/lib.rs	packed_cells	verus	keep	r-w1-core	Module registration of packed_cells	inferred	active
 rust/crates/format/src/lib.rs	page_facts	verus	keep	r-w1-core	Module registration of page_facts	inferred	active

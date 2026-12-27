@@ -13,7 +13,8 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid, routers::committed_vector_routers};
+use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, placer::row_iid};
+use rtdb_fold_persisted::router_rows::committed_vector_routers;
 
 use super::Observation;
 

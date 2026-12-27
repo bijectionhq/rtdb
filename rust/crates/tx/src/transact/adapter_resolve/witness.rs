@@ -629,12 +629,12 @@ fn witness_part_at(
     let learned: BTreeSet<_> = witness.footprint().router_sections()
         .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
-    let lifecycle = crate::typed::routers::router_generations_table();
+    let lifecycle = rtdb_index::generation::router_generations_table();
     let router = if let Some(admitted_places) = &admitted_places && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         if erasures.has_unresolved() {
             Some(Version(latest.max(since)))
         } else {
-            let (lo, hi) = crate::typed::routers::generation_bounds(&table)?;
+            let (lo, hi) = rtdb_fold_persisted::router_rows::generation_bounds(&table)?;
             let transition = if view.head.may_have_written_since(&lifecycle, Version(since)) {
                 let rows = view.reads.range(&lifecycle, &lo, &hi)?;
                 first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
@@ -642,7 +642,7 @@ fn witness_part_at(
                 None
             };
             // A model row holds the whole router, so it is read only where one was written since the witness.
-            let models = crate::typed::routers::router_models_table();
+            let models = rtdb_index::generation::router_models_table();
             let calibration = if view.head.may_have_written_since(&models, Version(since)) {
                 let rows = view.reads.range(&models, &lo, &hi)?;
                 first_calibration(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at)?
@@ -1031,7 +1031,7 @@ pub async fn live_witness(
 pub(super) fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
 ) -> Result<Option<Version>> {
-    use crate::typed::routers::{decode_generation, generation_transition};
+    use rtdb_fold_persisted::router_rows::{decode_generation, generation_transition};
 
     let mut first = None;
     for event in events.filter(|event| event_after(event, at)) {
@@ -1054,7 +1054,7 @@ pub(super) fn first_calibration<'a>(
     let mut first = None;
     for event in events.filter(|event| event_after(event, at)) {
         let StoredOperation::Put(cells) = &event.operation else { continue };
-        let Some(scope) = crate::typed::routers::calibrated_scope(cells)? else { continue };
+        let Some(scope) = rtdb_fold_persisted::router_rows::calibrated_scope(cells)? else { continue };
         if !routes(&scope, learned, predicate) { continue; }
         let version = event_version(event).map_or(at.basis.version(), Version);
         first = Some(first.map_or(version, |before: Version| before.min(version)));

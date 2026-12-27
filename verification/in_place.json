@@ -41824,6 +41824,13 @@
         "rtdb_fold_persisted::read::read_step::none_left": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
         "rtdb_fold_persisted::read::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::activation_of": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::calibration_current": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::change_counts": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::offers_router": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::record_dated": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::transition_at": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+        "rtdb_fold_persisted::router_rows::router_rows_step::units_framed": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
         "rtdb_fold_persisted::row_address::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
         "rtdb_fold_persisted::sections::addresses::addresses_step::fresh_route": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
         "rtdb_fold_persisted::sections::addresses::addresses_step::local_layout": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
@@ -48990,6 +48997,48 @@
           "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
           "find": "    equal\n}",
           "replace": "    left.len() == right.len()\n}"
+        },
+        "w15_c09_routers_step_offers_router": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::offers_router",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Tainted | Phase::Retired => false",
+          "replace": "Phase::Tainted | Phase::Retired => true"
+        },
+        "w15_c09_routers_step_calibration_current": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::calibration_current",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "(Some(_), None) => false",
+          "replace": "(Some(_), None) => true"
+        },
+        "w15_c09_routers_step_record_dated": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::record_dated",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Staged => staged_at == at",
+          "replace": "Phase::Staged => staged_at <= at"
+        },
+        "w15_c09_routers_step_transition_at": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::transition_at",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Staged => None",
+          "replace": "Phase::Staged => Some(at)"
+        },
+        "w15_c09_routers_step_units_framed": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::units_framed",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "bytes % 32 == 0\n}",
+          "replace": "bytes % 16 == 0\n}"
+        },
+        "w15_c09_routers_step_change_counts": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::change_counts",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "!positioned || within",
+          "replace": "within"
+        },
+        "w15_c09_routers_step_activation_of": {
+          "function": "rtdb_fold_persisted::router_rows::router_rows_step::activation_of",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+          "find": "Phase::Staged | Phase::Tainted | Phase::Retired => None",
+          "replace": "Phase::Staged | Phase::Tainted | Phase::Retired => Some(at)"
         }
       }
     },
@@ -77719,6 +77768,10 @@
         "rtdb_maintenance::row_groups::row_groups_step::time_fields": "rust/crates/maintenance/src/row_groups_step.rs",
         "rtdb_maintenance::row_groups::row_groups_step::time_word": "rust/crates/maintenance/src/row_groups_step.rs",
         "rtdb_maintenance::row_groups::row_groups_step::valid_window": "rust/crates/maintenance/src/row_groups_step.rs",
+        "rtdb_maintenance::typed_projections::typed_projections_step::registry_read_plan": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+        "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_detached_valid": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+        "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+        "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_detached_check": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::bytes_of": "rust/crates/maintenance/src/unit_purge_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::earlier": "rust/crates/maintenance/src/unit_purge_step.rs",
         "rtdb_maintenance::unit_purge::unit_purge_step::is_ahead": "rust/crates/maintenance/src/unit_purge_step.rs",
@@ -80121,6 +80174,30 @@
           "find": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 3,",
           "replace": "-> i64 {\n    match span {\n        Span::Month => 1,\n        Span::Quarter => 4,",
           "defect": "Lets a quarter last four months."
+        },
+        "derive_step_section_publication_detached_valid_breaks_postcondition": {
+          "function": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_detached_valid",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+          "find": "    retiring_subset_detached && added_disjoint_detached\n}",
+          "replace": "    retiring_subset_detached\n}"
+        },
+        "derive_step_section_publication_needs_detached_check_breaks_postcondition": {
+          "function": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_detached_check",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+          "find": "    !retiring_empty || !added_empty\n}",
+          "replace": "    !added_empty\n}"
+        },
+        "derive_step_registry_read_plan_breaks_postcondition": {
+          "function": "rtdb_maintenance::typed_projections::typed_projections_step::registry_read_plan",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+          "find": "    if !has_table {\n        RegistryReadPlan::WholeTable\n    } else if has_point {",
+          "replace": "    if !has_table {\n        RegistryReadPlan::Skip\n    } else if has_point {"
+        },
+        "derive_step_section_publication_needs_check_breaks_postcondition": {
+          "function": "rtdb_maintenance::typed_projections::typed_projections_step::section_publication_needs_check",
+          "file": "rust/crates/maintenance/src/typed_projections/typed_projections_step.rs",
+          "find": "    !retired_empty || !added_empty || has_backfill\n}",
+          "replace": "    !retired_empty || !added_empty\n}"
         }
       }
     },
@@ -105377,13 +105454,9 @@
         "rtdb_tx::typed::derive_step::event_replaces_newest": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::expiry_tracking_enabled": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::place_after_erase_takes_event": "rust/crates/tx/src/typed/derive_step.rs",
-        "rtdb_tx::typed::derive_step::registry_read_plan": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::replay_text_edit_action": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::retained_put_in_generation": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::router_matches_table_generation": "rust/crates/tx/src/typed/derive_step.rs",
-        "rtdb_tx::typed::derive_step::section_publication_detached_valid": "rust/crates/tx/src/typed/derive_step.rs",
-        "rtdb_tx::typed::derive_step::section_publication_needs_check": "rust/crates/tx/src/typed/derive_step.rs",
-        "rtdb_tx::typed::derive_step::section_publication_needs_detached_check": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::table_definition_unchanged": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::witness_entry_expired": "rust/crates/tx/src/typed/derive_step.rs",
         "rtdb_tx::typed::derive_step::witness_event_after_valid": "rust/crates/tx/src/typed/derive_step.rs",
@@ -105406,17 +105479,10 @@
         "rtdb_tx::typed::router_maintenance::router_maintenance_step::staged_step": "rust/crates/tx/src/typed/router_maintenance_step.rs",
         "rtdb_tx::typed::router_maintenance::router_maintenance_step::table_stands": "rust/crates/tx/src/typed/router_maintenance_step.rs",
         "rtdb_tx::typed::router_maintenance::router_maintenance_step::unit_bytes": "rust/crates/tx/src/typed/router_maintenance_step.rs",
-        "rtdb_tx::typed::routers::routers_step::activation_of": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::calibration_current": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::carried_bytes": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::change_counts": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::offers_router": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::record_dated": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::typed::routers::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::transition_at": "rust/crates/tx/src/typed/routers/routers_step.rs",
-        "rtdb_tx::typed::routers::routers_step::units_framed": "rust/crates/tx/src/typed/routers/routers_step.rs",
         "rtdb_tx::unexplained::unexplained_step::admission": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::at_capacity": "rust/crates/tx/src/unexplained_step.rs",
         "rtdb_tx::unexplained::unexplained_step::charge": "rust/crates/tx/src/unexplained_step.rs",
@@ -105649,12 +105715,6 @@
           "find": "    inserted_here || row_already_present\n}",
           "replace": "    inserted_here\n}"
         },
-        "derive_step_registry_read_plan_breaks_postcondition": {
-          "function": "rtdb_tx::typed::derive_step::registry_read_plan",
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
-          "find": "    if !has_table {\n        RegistryReadPlan::WholeTable\n    } else if has_point {",
-          "replace": "    if !has_table {\n        RegistryReadPlan::Skip\n    } else if has_point {"
-        },
         "derive_step_replay_text_edit_action_breaks_postcondition": {
           "function": "rtdb_tx::typed::derive_step::replay_text_edit_action",
           "file": "rust/crates/tx/src/typed/derive_step.rs",
@@ -105672,24 +105732,6 @@
           "file": "rust/crates/tx/src/typed/derive_step.rs",
           "find": "    router_gen == table_gen && same_table\n}",
           "replace": "    router_gen == table_gen\n}"
-        },
-        "derive_step_section_publication_detached_valid_breaks_postcondition": {
-          "function": "rtdb_tx::typed::derive_step::section_publication_detached_valid",
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
-          "find": "    retiring_subset_detached && added_disjoint_detached\n}",
-          "replace": "    retiring_subset_detached\n}"
-        },
-        "derive_step_section_publication_needs_check_breaks_postcondition": {
-          "function": "rtdb_tx::typed::derive_step::section_publication_needs_check",
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
-          "find": "    !retired_empty || !added_empty || has_backfill\n}",
-          "replace": "    !retired_empty || !added_empty\n}"
-        },
-        "derive_step_section_publication_needs_detached_check_breaks_postcondition": {
-          "function": "rtdb_tx::typed::derive_step::section_publication_needs_detached_check",
-          "file": "rust/crates/tx/src/typed/derive_step.rs",
-          "find": "    !retiring_empty || !added_empty\n}",
-          "replace": "    !added_empty\n}"
         },
         "derive_step_table_definition_unchanged_breaks_postcondition": {
           "function": "rtdb_tx::typed::derive_step::table_definition_unchanged",
@@ -107215,41 +107257,11 @@
           "find": "    alternative || !denies\n",
           "replace": "    true\n"
         },
-        "w15_c09_routers_step_activation_of": {
-          "function": "rtdb_tx::typed::routers::routers_step::activation_of",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "Phase::Staged | Phase::Tainted | Phase::Retired => None",
-          "replace": "Phase::Staged | Phase::Tainted | Phase::Retired => Some(at)"
-        },
-        "w15_c09_routers_step_calibration_current": {
-          "function": "rtdb_tx::typed::routers::routers_step::calibration_current",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "(Some(_), None) => false",
-          "replace": "(Some(_), None) => true"
-        },
         "w15_c09_routers_step_carried_bytes": {
           "function": "rtdb_tx::typed::routers::routers_step::carried_bytes",
           "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
           "find": "{ u64::MAX } else { body + units }",
           "replace": "{ u64::MAX } else { body }"
-        },
-        "w15_c09_routers_step_change_counts": {
-          "function": "rtdb_tx::typed::routers::routers_step::change_counts",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "!positioned || within",
-          "replace": "within"
-        },
-        "w15_c09_routers_step_offers_router": {
-          "function": "rtdb_tx::typed::routers::routers_step::offers_router",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "Phase::Tainted | Phase::Retired => false",
-          "replace": "Phase::Tainted | Phase::Retired => true"
-        },
-        "w15_c09_routers_step_record_dated": {
-          "function": "rtdb_tx::typed::routers::routers_step::record_dated",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "Phase::Staged => staged_at == at",
-          "replace": "Phase::Staged => staged_at <= at"
         },
         "w15_c09_routers_step_request_tag": {
           "function": "rtdb_tx::typed::routers::routers_step::request_tag",
@@ -107262,18 +107274,6 @@
           "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
           "find": "None => 0",
           "replace": "None => 1"
-        },
-        "w15_c09_routers_step_transition_at": {
-          "function": "rtdb_tx::typed::routers::routers_step::transition_at",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "Phase::Staged => None",
-          "replace": "Phase::Staged => Some(at)"
-        },
-        "w15_c09_routers_step_units_framed": {
-          "function": "rtdb_tx::typed::routers::routers_step::units_framed",
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
-          "find": "bytes % 32 == 0\n}",
-          "replace": "bytes % 16 == 0\n}"
         },
         "w16_c01_record_answers_operation": {
           "function": "rtdb_tx::transact::adapter_resolve::replay::record_step::answers_operation",

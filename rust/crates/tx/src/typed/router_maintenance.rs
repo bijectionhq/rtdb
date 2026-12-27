@@ -15,7 +15,9 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
-use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, decode_generation, router_generations_table, router_models_table, router_row_id}};
+use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining}};
+use rtdb_fold_persisted::router_rows::{committed_routers, decode_generation, router_row_id};
+use rtdb_index::generation::{router_generations_table, router_models_table};
 use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
 use {rtdb_value::key_id::KeyId, crate::record_effect::whole_table};

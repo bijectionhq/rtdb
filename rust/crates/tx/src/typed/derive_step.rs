@@ -40,16 +40,6 @@ pub enum ReplayTextAction {
     Publish,
 }
 
-/// Registry read plan for `TypedProjections::maintained_for`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RegistryReadPlan {
-    WholeTable,
-    Point,
-    Skip,
-}
-
 /// Classifies one history event in `asserted`: hidden erases and prior-generation puts are skipped,
 /// unmasked puts show, and deletes/erases/masked puts hide.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -188,60 +178,6 @@ pub fn witness_entry_expired(has_expiry: bool, expiry: i64, live_at: i64) -> boo
 ))]
 pub fn retained_put_in_generation(is_put: bool, predates_gen: bool) -> bool {
     is_put && !predates_gen
-}
-
-/// Whether a publication record carries any section retirement, addition, or backfill to verify.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!retired_empty || !added_empty || has_backfill),
-))]
-pub fn section_publication_needs_check(
-    retired_empty: bool,
-    added_empty: bool,
-    has_backfill: bool,
-) -> bool {
-    !retired_empty || !added_empty || has_backfill
-}
-
-/// Whether detached-stage overlap checks are needed for a section publication.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!retiring_empty || !added_empty),
-))]
-pub fn section_publication_needs_detached_check(
-    retiring_empty: bool,
-    added_empty: bool,
-) -> bool {
-    !retiring_empty || !added_empty
-}
-
-/// Retiring identities must all be detached, and newly added identities must be disjoint from detached stages.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (retiring_subset_detached && added_disjoint_detached),
-))]
-pub fn section_publication_detached_valid(
-    retiring_subset_detached: bool,
-    added_disjoint_detached: bool,
-) -> bool {
-    retiring_subset_detached && added_disjoint_detached
-}
-
-/// Selects how `maintained_for` reads the definition registry for an optional target table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is WholeTable <==> !has_table,
-        out is Point <==> (has_table && has_point),
-        out is Skip <==> (has_table && !has_point),
-))]
-pub fn registry_read_plan(has_table: bool, has_point: bool) -> RegistryReadPlan {
-    if !has_table {
-        RegistryReadPlan::WholeTable
-    } else if has_point {
-        RegistryReadPlan::Point
-    } else {
-        RegistryReadPlan::Skip
-    }
 }
 
 /// Whether a table's definition and generation remained unchanged across a registry update.

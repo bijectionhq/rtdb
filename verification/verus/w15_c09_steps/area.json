@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/snapshot.rs",
     "rust/crates/tx/src/typed/routers.rs",
+    "rust/crates/fold-persisted/src/router_rows.rs",
     "rust/crates/tx/src/request.rs",
     "rust/crates/typed/src/query/vector.rs",
     "rust/crates/value/src/error.rs",
@@ -48,13 +49,13 @@
     "proof::routers_step::router_erases": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "proof::laws::suspension_follows_the_router_tag": "verification/verus/w15_c09_steps/laws.rs",
     "proof::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::transition_at": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::activation_of": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::calibration_current": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::record_dated": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::offers_router": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::units_framed": "rust/crates/tx/src/typed/routers/routers_step.rs",
-    "proof::routers_step::change_counts": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::router_rows_step::transition_at": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::activation_of": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::calibration_current": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::record_dated": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::offers_router": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::units_framed": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
+    "proof::router_rows_step::change_counts": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::vector_step::inspected_total": "rust/crates/typed/src/query/vector/vector_step.rs",
     "proof::vector_step::covered_count": "rust/crates/typed/src/query/vector/vector_step.rs",
     "proof::vector_step::source_kept": "rust/crates/typed/src/query/vector/vector_step.rs",
@@ -521,14 +522,14 @@
       "defect": "Moves readers to a staged router.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "Phase::Staged => None",
           "replace": "Phase::Staged => Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "transition_at",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +539,14 @@
       "defect": "Takes a tainting for an activation.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "Phase::Staged | Phase::Tainted | Phase::Retired => None",
           "replace": "Phase::Staged | Phase::Tainted | Phase::Retired => Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "activation_of",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +556,14 @@
       "defect": "Keeps the calibration of a router that is not active.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "(Some(_), None) => false",
           "replace": "(Some(_), None) => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "calibration_current",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +573,14 @@
       "defect": "Reads a staged row of another version than its id names.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "Phase::Staged => staged_at == at",
           "replace": "Phase::Staged => staged_at <= at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "record_dated",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +590,14 @@
       "defect": "Offers a router that was tainted.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "Phase::Tainted | Phase::Retired => false",
           "replace": "Phase::Tainted | Phase::Retired => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "offers_router",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +607,14 @@
       "defect": "Reads half a unit at the end of a list.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "bytes % 32 == 0\n}",
           "replace": "bytes % 16 == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "units_framed",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +624,14 @@
       "defect": "Misses a calibration that is not ordered yet.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "find": "!positioned || within",
           "replace": "within"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "file": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
           "function": "change_counts",
           "category": "postcondition not satisfied"
         }

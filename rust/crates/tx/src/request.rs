@@ -171,7 +171,7 @@ impl Request {
             Self::Publication(_) | Self::Resolve(_) => BTreeSet::new(),
             Self::HeldCopies(_) => crate::record_effect::held_tables(),
             Self::Router(_) | Self::RouterCalibration(_) => BTreeSet::from([
-                crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
+                rtdb_index::generation::router_generations_table(), rtdb_index::generation::router_models_table(),
             ]),
         }
     }

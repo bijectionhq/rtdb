@@ -22,6 +22,7 @@ mod partition;
 pub mod persisted;
 pub mod durable_roots;
 pub mod read;
+pub mod router_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_address;

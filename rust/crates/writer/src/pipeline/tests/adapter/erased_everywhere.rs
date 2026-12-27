@@ -339,7 +339,7 @@ impl World {
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(cell.store.clone(), DATABASE, position);
         let (keys, marking) = writer.options.units.publication(tag);
         let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
-        let models: BTreeSet<_> = subjects.reach(&rtdb_tx::typed::routers::router_models_table()).unwrap().into_keys().collect();
+        let models: BTreeSet<_> = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap().into_keys().collect();
         let retired = crate::WriterHandle::new(writer).retire_erased_routers(rtdb_value::coord::Version(position), models).await.unwrap();
         let progress = EraseProgressRecords::new(marking.as_ref(), "test");
         for retirement in retired {
@@ -725,7 +725,8 @@ async fn a_fork_from_before_a_settled_erase_of_a_model_still_loads_its_models() 
     use super::super::{erase, model_without_units, put, routed_tables, table, visible_docs};
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_core::erasure::LedgerMark;
-    use rtdb_tx::typed::routers::{committed_vector_routers, router_models_table};
+    use rtdb_fold_persisted::router_rows::committed_vector_routers;
+    use rtdb_index::generation::router_models_table;
 
     let mut world = World::open().await;
     let mut root = world.cell.writer(DATABASE, 1).await;

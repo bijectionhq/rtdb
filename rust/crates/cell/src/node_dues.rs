@@ -651,7 +651,7 @@ async fn erased_models(
     opener: &rtdb_writer::DatabaseOpener, issuer: Db, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry,
 ) -> Result<std::collections::BTreeSet<rtdb_value::id::Iid>> {
     use rtdb_erase_ledger::erase_ledger;
-    let model_table = rtdb_tx::typed::routers::router_models_table();
+    let model_table = rtdb_index::generation::router_models_table();
     if !entry.tables.iter().any(|(table, _)| *table == model_table) { return Ok(Default::default()); }
     let (_, subjects) = erase_ledger::subjects(opener.store().as_ref(), opener.domain_name(), issuer.0, position).await?;
     Ok(subjects.reach(&model_table).unwrap_or_default().into_keys().collect())

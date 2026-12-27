@@ -12,7 +12,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "paths": ["rust/crates/maintenance/src/typed_projections.rs"],
       "require": {
         "maintenance stages use the next R127 instant from the opened head": "let stage_time = maintenance_stage_time\\(&head\\.meta\\)\\?;\\s*self\\.maintained_for\\(head, storage, head\\.cut\\(\\), stage_time, Some\\(table\\)\\)\\.await",
         "the next R127 instant uses the folded lower bound and the ordered head successor": "let predecessor = head\\.head\\(\\)\\.system_time\\.max\\(head\\.last_restore_commit\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s*let lower = head\\.witnessed_lo\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);\\s*assign\\(None, Some\\(predecessor\\.0\\), TimeReq::Observed\\(lower\\.0\\)\\)"
@@ -30,7 +30,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "paths": ["rust/crates/maintenance/src/typed_projections.rs"],
       "require": {
         "historical retirement candidates have elapsed under the shared predicate": "defined\\.staged\\.iter\\(\\)\\.filter\\(\\|stage\\| !rtdb_index::lifecycle::stage_live_at\\(now\\.0, stage\\.expires_at_micros\\)\\)"
       }

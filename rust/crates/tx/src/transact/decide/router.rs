@@ -7,7 +7,15 @@ use prost::Message as _;
 use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState}};
 use rtdb_value::coord::Version;
 
-use crate::{family::proto, typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, decode_calibrated_in, decode_calibration, decode_generation, decode_model, generation_bounds, generation_cells, model_id, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}};
+use crate::{
+    family::proto,
+    typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, router_namespace, training_cells},
+};
+use rtdb_fold_persisted::router_rows::{
+    decode_calibrated_in, decode_calibration, decode_generation, decode_model, generation_bounds, generation_cells, model_id, router_row_id,
+    training_units,
+};
+use rtdb_index::generation::{router_generations_table, router_models_table};
 use rtdb_index::router::invalid_record as invalid_router_record;
 
 use super::*;

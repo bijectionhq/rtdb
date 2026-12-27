@@ -12,6 +12,9 @@ pub mod candidate_step;
 #[path = "../../../rust/crates/tx/src/typed/derive_step.rs"]
 pub mod derive_step;
 
+#[path = "../../../rust/crates/maintenance/src/typed_projections/typed_projections_step.rs"]
+pub mod typed_projections_step;
+
 #[path = "../../../rust/crates/tx/src/transact/state_step.rs"]
 pub mod state_step;
 

@@ -21,7 +21,7 @@ impl rtdb_query_scan::side_index::RouterRecords for VectorRouterRecords {
         // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
         let Some(cut) = capture.partition.cut().timed() else { return Ok(Vec::new()) };
         let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, ..cut };
-        rtdb_tx::typed::routers::committed_vector_routers(read.head(), capture.storage, cut, admission).await
+        rtdb_fold_persisted::router_rows::committed_vector_routers(read.head(), capture.storage, cut, admission).await
     }
 }
 
@@ -62,7 +62,7 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
 /// (wave 46 I1, I5).
 pub fn default_derived_kinds() -> rtdb_fold_persisted::derived_kinds::DerivedKinds {
     rtdb_fold_persisted::derived_kinds::DerivedKinds::default()
-        .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections))
+        .with_sections(Arc::new(rtdb_maintenance::typed_projections::TypedProjections))
 }
 
 /// The node services of one process, reading time, CPU and entropy through the process's injected `effects`.

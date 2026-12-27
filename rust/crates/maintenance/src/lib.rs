@@ -30,6 +30,7 @@ mod key_tables;
 mod merge;
 pub mod page_values;
 pub mod row_groups;
+pub mod typed_projections;
 pub mod unit_purge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

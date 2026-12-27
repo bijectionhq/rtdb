@@ -282,7 +282,7 @@ impl DutyRunner {
             Err(error) => return Err(error),
         };
         let evidence = EraseProgressRecords::new(store, domain).evidence(self.database(), position).await?;
-        let table = rtdb_tx::typed::routers::router_models_table();
+        let table = rtdb_index::generation::router_models_table();
         let models: BTreeSet<Iid> = if entry.tables.iter().any(|(named, _)| *named == table) {
             let (_, subjects) = erase_ledger::subjects(store, domain, self.database(), position).await?;
             subjects.reach(&table).unwrap_or_default().into_keys().collect()

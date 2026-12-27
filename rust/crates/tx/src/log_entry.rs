@@ -709,7 +709,8 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::
 /// blocks the right to erasure, a hold's copies included; a put is classified by its origin, so a client's put is never
 /// erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
-    use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};
+    use rtdb_fold_persisted::router_rows::decode_generation;
+    use rtdb_index::generation::{router_generations_table, router_models_table};
     use rtdb_index::generation::RouterGenerationState;
     let derived = match submission {
         Some(submission) => erasure_derived_tables(submission, effects),
@@ -915,7 +916,8 @@ mod tests {
 
     #[test]
     fn only_a_router_taint_paired_with_its_models_erase_is_erasure_work() {
-        use crate::typed::routers::{generation_cells, router_generations_table, router_models_table, router_row_id};
+        use rtdb_fold_persisted::router_rows::{generation_cells, router_row_id};
+        use rtdb_index::generation::{router_generations_table, router_models_table};
         use rtdb_index::generation::{RouterGeneration, RouterScope};
         use rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval};
 

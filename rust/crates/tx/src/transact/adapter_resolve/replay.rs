@@ -505,7 +505,7 @@ pub(in crate::transact) fn check_record(
             }
             if closed.is_empty() && rows.next().is_some() || definitions.next().is_some() { return Err(invalid_record()); }
             // An erase by unit also takes the learned models that a closed unit trained. The frame names none of them.
-            let models = view.snapshot().iids(&crate::typed::routers::router_models_table());
+            let models = view.snapshot().iids(&rtdb_index::generation::router_models_table());
             crate::transact::decide::router::check_erased_models(rows, receipt.basis.version(), |id| models.of(id))?;
             // An erase that leaves rows to later records names only those that the batch changes in another way too.
             if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))

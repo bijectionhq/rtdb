@@ -192,7 +192,7 @@ impl<'a> OrderedRanges<'a> {
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
     pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {
-        let mut routers = rtdb_tx::typed::routers::committed_vector_routers(
+        let mut routers = rtdb_fold_persisted::router_rows::committed_vector_routers(
             self.head.fold(), self.storage.engine_files(), self.cut, &mut budget.0,
         ).await?;
         for router in &mut routers {

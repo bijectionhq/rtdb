@@ -77,7 +77,7 @@
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
         "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-        "rust/crates/tx/src/typed/routers.rs",
+        "rust/crates/fold-persisted/src/router_rows.rs",
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "note": "Each file left out was read: it asks for what stands and takes no new version by the answer. Why the hold gate may do so stands at AncestorLedgers::closes.",

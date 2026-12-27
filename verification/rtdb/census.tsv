@@ -1905,6 +1905,8 @@ rust/crates/fold-persisted/src/persisted/page_fetch.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persisted	kernel+test	259	0	0	12	0	0	1	206	35	5	0	0	-
 rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs	rust/crates/fold-persisted	kernel	27	22	0	0	0	0	0	0	0	5	22	0	fold_tx_engine_steps
 rust/crates/fold-persisted/src/persisted/page_routes.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	page_routes
+rust/crates/fold-persisted/src/router_rows.rs	rust/crates/fold-persisted	kernel	24	0	0	0	0	0	0	24	0	0	0	0	-
+rust/crates/fold-persisted/src/router_rows/router_rows_step.rs	rust/crates/fold-persisted	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w15_c09_steps
 rust/crates/format/src/page_times.rs	rust/crates/format	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	page_instants;page_times
 rust/crates/fold-persisted/src/persisted/point_evidence.rs	rust/crates/fold-persisted	kernel+test	12	10	0	0	0	0	0	0	1	1	10	0	point_evidence;w24_c14_steps
 rust/crates/fold-persisted/src/persisted/point_routes.rs	rust/crates/fold-persisted	kernel+test	11	0	0	2	0	0	0	5	4	0	0	0	-
@@ -2194,6 +2196,8 @@ rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	18	0	
 rust/crates/format/src/ordered_index_key/declared.rs	rust/crates/format	kernel	2	2	0	0	0	0	0	0	0	0	2	0	scalar_table
 rust/crates/format/src/ordered_index_key/family.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	scalar_table;sql_key_order;w19_c14_steps;w20_c16_steps
 rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c14_steps;w20_c16_steps
+rust/crates/maintenance/src/typed_projections.rs	rust/crates/maintenance	kernel+test	18	0	0	0	0	0	0	15	3	0	0	0	-
+rust/crates/maintenance/src/typed_projections/typed_projections_step.rs	rust/crates/maintenance	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w8_tx_steps
 rust/crates/scalar/src/packed_bits.rs	rust/crates/scalar	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps
 rust/crates/format/src/packed_cells.rs	rust/crates/format	kernel+test	14	12	0	0	0	0	0	0	2	0	12	0	column_values;packed_cells
 rust/crates/format/src/page_bounds.rs	rust/crates/format	kernel+test	12	6	1	0	0	0	0	0	5	0	7	0	page_bounds
@@ -4436,15 +4440,15 @@ rust/crates/tx/src/typed/cells/columnar.rs	rust/crates/tx	kernel	17	0	0	0	0	1	0	
 rust/crates/tx/src/typed/cells/columnar_step.rs	rust/crates/tx	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	w21_c11_steps
 rust/crates/tx/src/typed/cells/common.rs	rust/crates/tx	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/tx/src/typed/cells/common_step.rs	rust/crates/tx	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w26_c18_steps
-rust/crates/tx/src/typed/derive.rs	rust/crates/tx	kernel+test	173	0	0	1	0	0	0	123	48	1	0	0	-
-rust/crates/tx/src/typed/derive_step.rs	rust/crates/tx	kernel	21	17	0	0	0	0	0	0	0	4	17	0	w8_tx_steps
+rust/crates/tx/src/typed/derive.rs	rust/crates/tx	kernel+test	158	0	0	1	0	0	0	110	46	1	0	0	-
+rust/crates/tx/src/typed/derive_step.rs	rust/crates/tx	kernel	16	13	0	0	0	0	0	0	0	3	13	0	w8_tx_steps
 rust/crates/tx/src/typed/hold_places.rs	rust/crates/tx	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/tx/src/typed/placer.rs	rust/crates/tx	kernel+test	19	0	0	3	0	0	0	8	8	0	0	0	-
 rust/crates/tx/src/typed/placer_step.rs	rust/crates/tx	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w22_c10_steps
 rust/crates/tx/src/typed/router_maintenance.rs	rust/crates/tx	kernel+test	46	0	0	4	0	0	0	35	3	4	0	0	-
 rust/crates/tx/src/typed/router_maintenance_step.rs	rust/crates/tx	kernel	20	16	0	0	0	0	0	0	0	4	16	0	w15_c06_steps
-rust/crates/tx/src/typed/routers.rs	rust/crates/tx	kernel	37	0	0	1	0	0	0	35	0	1	0	0	-
-rust/crates/tx/src/typed/routers/routers_step.rs	rust/crates/tx	kernel+test	14	9	2	0	0	0	0	0	1	2	11	0	w15_c09_steps
+rust/crates/tx/src/typed/routers.rs	rust/crates/tx	kernel	14	0	0	1	0	0	0	12	0	1	0	0	-
+rust/crates/tx/src/typed/routers/routers_step.rs	rust/crates/tx	kernel+test	6	2	2	0	0	0	0	0	1	1	4	0	w15_c09_steps
 rust/crates/tx/src/unexplained.rs	rust/crates/tx	kernel+test	10	0	0	1	0	0	0	6	3	0	0	0	-
 rust/crates/tx/src/unexplained_step.rs	rust/crates/tx	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c19_steps
 rust/crates/tx-contract/src/valid_time.rs	rust/crates/tx	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-

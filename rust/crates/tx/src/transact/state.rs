@@ -2545,10 +2545,10 @@ pub fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Times
 }
 
 fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut BTreeSet<ReadKey>) {
-    let routers = crate::typed::routers::router_generations_table();
+    let routers = rtdb_index::generation::router_generations_table();
     if snapshot.contains_table(&routers) {
         keys.insert(whole_table(&routers));
-        keys.insert(whole_table(&crate::typed::routers::router_models_table()));
+        keys.insert(whole_table(&rtdb_index::generation::router_models_table()));
     }
 }
 
@@ -2714,7 +2714,7 @@ pub(super) fn read_keys(
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let head_time = meta.head().system_time;
-    let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
+    let learned = snapshot.contains_table(&rtdb_index::generation::router_models_table());
     let mut keys = BTreeSet::new();
     let namespace = authority.map(|authority| authority.receipt_namespace);
     keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));

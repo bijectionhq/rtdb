@@ -21,13 +21,10 @@ use rtdb_typed::model::TableName;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, schema::Framed};
 
 use crate::{
-    index_derive::{self, UncountedRows},
-    record_effect::Effect,
-    typed::{
-        derive::{self as typed_derive, RowHistories, TextPublication},
-        routers::{committed_routers, router_generations_table, router_models_table},
-    },
+    index_derive::{self, UncountedRows}, record_effect::Effect, typed::derive::{self as typed_derive, RowHistories, TextPublication},
 };
+use rtdb_fold_persisted::router_rows::committed_routers;
+use rtdb_index::generation::{router_generations_table, router_models_table};
 
 #[path = "index_settlement_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

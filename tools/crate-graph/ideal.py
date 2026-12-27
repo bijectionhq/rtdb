@@ -110,6 +110,7 @@ USES = {
     'gcs': 'blob blob-http outbound',
     's3': 'blob dr-recovery keys outbound',
     'store-fs': 'blob',
+    'maintenance': 'tx',  # It derives the sections of the typed tables with the derivation of the write path.
     'writer': 'maintenance recovery-proof tx',
     'erasure': 'maintenance',
     'collection': 'erasure maintenance writer',  # It answers the writer's reclaim port with the executor of erasure.

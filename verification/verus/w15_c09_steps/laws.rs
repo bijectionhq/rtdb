@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{carriage_step, desk_step, due_step, routers_step, snapshot_step, ticket_step, vector_step};
+use crate::{carriage_step, desk_step, due_step, router_rows_step, routers_step, snapshot_step, ticket_step, vector_step};
 use vstd::prelude::*;
 
 verus! {
@@ -90,9 +90,9 @@ proof fn a_tag_names_one_kind(one: routers_step::ChangeKind, other: routers_step
 }
 
 /// An activation is always a move of the readers, at the same version.
-proof fn an_activation_moves_readers(phase: routers_step::Phase, at: u64)
+proof fn an_activation_moves_readers(phase: router_rows_step::Phase, at: u64)
     ensures
-        routers_step::activated(phase, at) is Some ==> routers_step::moved(phase, at) == routers_step::activated(phase, at),
+        router_rows_step::activated(phase, at) is Some ==> router_rows_step::moved(phase, at) == router_rows_step::activated(phase, at),
 {
 }
 
