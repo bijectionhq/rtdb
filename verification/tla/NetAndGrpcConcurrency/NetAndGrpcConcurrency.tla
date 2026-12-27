@@ -12,7 +12,8 @@
 \* One bounded outbound wait is one admitted call.
 \* A ready result wins the same poll as an elapsed deadline in client admin.rs
 \* and database.rs (in_time), client feed/shared.rs (hear with an armed timer),
-\* fold-persisted durable_roots/fetch.rs (StoredRoots::image), identity-aws
+\* fold-persisted durable_roots/fetch.rs (bounded), identity-issuer main.rs
+\* (next_invocation through the headers and post through the body), identity-aws
 \* registers.rs (read body), and telemetry metric_export/cloudwatch.rs (send_batch).
 \* The outcome of the operation itself may be an error.
 EXTENDS Naturals, FiniteSets
