@@ -10784,9 +10784,7 @@ rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to t
 rust/crates/domain/src/cell.rs	new	shell	adds the original start to the typed refusal returned by checked
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
 rust/crates/domain/src/cell.rs	of_row	shell	of gives the iid of a placed row; a home table has one cell
-rust/crates/domain/src/cell.rs	of_unit_prefix	shell	maps the reserved prefix to Home and any other to its cell
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
-rust/crates/domain/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
 rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks that the JSON is written whole before its length is taken
@@ -10799,43 +10797,38 @@ rust/crates/domain/src/claim/footprint.rs	oversized_or_invalid	shell	claim-reads
 rust/crates/domain/src/claim/footprint.rs	table	shell	borrows the table that each kind of region names
 rust/crates/domain/src/claim/footprint.rs	write	shell	adds the length of the bytes to a count that saturates
 rust/crates/domain/src/claim/reads.rs	default	shell	Initializes the mutex with the empty bounded footprint built by ClaimFootprint::from_regions.
-rust/crates/domain/src/claim/reads.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
+rust/crates/domain/src/claim/reads.rs	footprint	shell	Clones the current claim footprint under the recorder mutex.
 rust/crates/domain/src/claim/reads.rs	record	shell	Holds the footprint lock and applies the keep, database, take or union result of reads_step::merge.
-rust/crates/domain/src/claim/reads.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
 rust/crates/domain/src/claim/reads.rs	record_database	shell	Replaces the locked footprint with the database-wide ClaimFootprint default.
-rust/crates/domain/src/claim/reads.rs	record_database	shell	installs the database-wide footprint under the transaction lock
 rust/crates/domain/src/claim/reads.rs	record_iids	shell	Passes the row count and table limit to reads_step::iid_read and records the selected table or standing rows.
-rust/crates/domain/src/claim/reads.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim/reads.rs	record_table	shell	Wraps the table in a single ClaimRegion and forwards its footprint to record.
-rust/crates/domain/src/claim/reads.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
 rust/crates/domain/src/end_order.rs	on_statement	shell	digests the statement and two values that may be absent, each as end_order_step states it
 rust/crates/domain/src/end_order.rs	recorded	shell	digests a tag and the bytes of the record
 rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
-rust/crates/domain/src/lapse.rs	attachment	shell	lapse_w33_step::before_preparation and attach_window decide over the two lapses
+rust/crates/domain/src/lapse.rs	before	shell	Passes the witnessed upper timestamp and deadline to deadline::before.
+rust/crates/domain/src/lapse.rs	before_reserve	shell	Passes the recorded interval, reserve and witnessed upper timestamp to deadline::before_reserve.
 rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	the verified law of logkeeper-law decides
-rust/crates/domain/src/lapse.rs	expired	shell	lapse_w33_step::issued_micros and reserved_micros give the deadline, and lapsed judges it
 rust/crates/domain/src/lapse.rs	expired_deadline	shell	the verified law of logkeeper-law decides
 rust/crates/domain/src/lapse.rs	from_durable_fact	shell	wraps a bound that is widened already
 rust/crates/domain/src/lapse.rs	from_safe_lower	shell	wraps a bound that is widened already
 rust/crates/domain/src/lapse.rs	held_for	shell	clock_step::held_nanoseconds and the verified law of logkeeper-law decide; reads the counts
 rust/crates/domain/src/lapse.rs	holder_lease_holds	shell	clock_step::holder_terms and the verified law of logkeeper-law decide
+rust/crates/domain/src/lapse.rs	lapsed	shell	Projects an optional witnessed lower bound to the same optional timestamp. deadline::lapsed decides whether the deadline has passed.
 rust/crates/domain/src/lapse.rs	micros_up	shell	clock_step::or_most and the verified checked_micros_up decide
 rust/crates/domain/src/lapse.rs	parts	shell	reads the two parts of a duration
-rust/crates/domain/src/lapse.rs	pending	shell	names the window of a fork by whether its preparation began
 rust/crates/domain/src/lapse.rs	rate_inflated	shell	the verified law of logkeeper-law decides
 rust/crates/domain/src/lapse.rs	renewal_notice_sufficient	shell	clock_step::notice_terms and the verified law of logkeeper-law decide
-rust/crates/domain/src/lapse.rs	stamp	shell	the verified deadline module decides
+rust/crates/domain/src/lapse.rs	stamp	shell	Passes the optional ceiling and floor in microseconds to logkeeper_law::stamp.
 rust/crates/domain/src/lapse.rs	widen_once	shell	the verified SignedReading of logkeeper-law widens the bound; maps its error to none
 rust/crates/domain/src/member_endpoint.rs	check_member_endpoint	shell	Accepts a recognized memory name and dispatches literal, name and refusal outcomes from endpoint_step::advertisement.
 rust/crates/domain/src/member_endpoint.rs	member_address	shell	Projects the socket family and IPv4 mapping into endpoint_step::listener.
-rust/crates/domain/src/member_endpoint.rs	member_address	shell	matches the address family and the mapped form of the standard library
 rust/crates/domain/src/member_endpoint.rs	member_address_refusal	shell	Builds the anomaly from endpoint_step::refusal_code and endpoint_step::refusal_message.
 rust/crates/domain/src/member_endpoint.rs	member_endpoint	shell	Parses the socket and passes the checked IPv6 address, IP flags, port and scope to endpoint_step::advertised.
-rust/crates/domain/src/member_endpoint.rs	member_endpoint	shell	parses the literal and combines the unicast, port and zone tests of the standard library
 rust/crates/domain/src/member_endpoint.rs	memory_name	shell	Slices the address at the scheme boundary returned by endpoint_step::memory_offset.
 rust/crates/domain/src/member_endpoint.rs	named_member_endpoint	shell	Splits the host and port, parses the port and supplies Unicode character checks to endpoint_step::forbidden_char and endpoint_step::named_port.
 rust/crates/domain/src/member_endpoint.rs	require_member_address	shell	Discards the accepted socket or converts the member_address error to an anomaly.
+rust/crates/domain/src/names.rs	accepts	shell	Passes the borrowed pool name unchanged to syntax::valid_data_pool.
 rust/crates/domain/src/names.rs	admitted	shell	operator-names checks all four grammar calls, their typed refusals and the unmodified accepted names
 rust/crates/domain/src/names.rs	fmt	shell	operator-names checks that each formatter writes the stored text or UUID
 rust/crates/domain/src/names.rs	new	shell	operator-names checks that names_node decides and NodeId preserves the UUID or returns INVALID_NODE_ID
@@ -10856,6 +10849,7 @@ rust/crates/domain/src/pool/need.rs	on	shell	serializes the refusal and applies 
 rust/crates/domain/src/pool/need.rs	without_database	shell	rebuilds the refusal from the projected public fields
 rust/crates/domain/src/pool/roster.rs	births	shell	charter_serves admits and BirthPool::order sorts; collects the names
 rust/crates/domain/src/pool/roster.rs	chartered	shell	the live rows of the charter; for a BirthPool, pool_places and the row give the rank
+rust/crates/domain/src/pool/roster.rs	commissioned	shell	Copies the name and uses the open flag and sequence from roster_step::commissioned_rank.
 rust/crates/domain/src/pool/roster.rs	commissioned_of	shell	commissioned_stands decides for each name
 rust/crates/domain/src/pool/roster.rs	order	shell	birth_order decides; compares the names on a tie
 rust/crates/domain/src/pool/roster.rs	placing	shell	pool_places decides; collects the names
@@ -10868,7 +10862,7 @@ rust/crates/domain/src/pool/roster.rs	serving	shell	charter_serves decides; coll
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
 rust/crates/domain/src/principal_revocation.rs	delta	shell	Forwards the rows from changes and turns its two refusals into unavailable anomalies.
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
-rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
+rust/crates/domain/src/principal_revocation.rs	new	shell	The public UUID adapter passes the complete identity to identified_by and converts absence to an unavailable anomaly.
 rust/crates/domain/src/principal_revocation.rs	observe	shell	RevocationRows::take decides admission and preserves the first receipt. This maps Taken to the public result.
 rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in the order of their principals
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
@@ -10877,17 +10871,11 @@ rust/crates/domain/src/publication.rs	append	shell	staged-publication checks tha
 rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
 rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest
 rust/crates/domain/src/relay.rs	available_us	shell	Applies relay_step::after_handoff before Logkeeper converts the remaining time at the host rate.
-rust/crates/domain/src/relay.rs	available_us	shell	captured-erasure checks that Logkeeper receives the post-handoff time and the X-5 rate
 rust/crates/domain/src/relay.rs	counted_within	shell	Converts the available microseconds to a duration, preserving a zero count.
-rust/crates/domain/src/relay.rs	counted_within	shell	captured-erasure checks that converted microseconds become the public duration unchanged
 rust/crates/domain/src/relay.rs	elapsed_bound_us	shell	Passes the rounded count and host rate bound to Logkeeper’s rate_max_elapsed_us.
-rust/crates/domain/src/relay.rs	elapsed_bound_us	shell	captured-erasure checks the rounded duration and host rate passed to Logkeeper
 rust/crates/domain/src/relay.rs	hop_allowance	shell	Asks the witness for time left at the elapsed bound and converts only a count accepted by relay_step::positive.
-rust/crates/domain/src/relay.rs	hop_allowance	shell	captured-erasure checks that the remaining witness window reaches the count conversion and positive count check
 rust/crates/domain/src/relay.rs	micros_up	shell	Passes both duration components to relay_step::counted_us for rounding and saturation.
-rust/crates/domain/src/relay.rs	micros_up	shell	captured-erasure checks that both duration components reach counted_us
 rust/crates/domain/src/relay.rs	release_allowance	shell	Uses the witness’s joint release margin at the elapsed bound and converts only a count accepted by relay_step::positive.
-rust/crates/domain/src/relay.rs	release_allowance	shell	captured-erasure checks that the joint credential and witness margin reaches the count conversion and positive count check
 rust/crates/domain/src/rendezvous.rs	cmp	shell	Converts the proved worker preference to the standard ordering.
 rust/crates/domain/src/rendezvous.rs	partial_cmp	shell	Forwards the total order of cached worker preferences.
 rust/crates/domain/src/rendezvous.rs	rank	shell	Caches each score and identity for the proved rendezvous order.
@@ -10929,7 +10917,6 @@ rust/crates/domain/src/scope.rs	admits_cell	shell	admits decides; reads the labe
 rust/crates/domain/src/scope.rs	admits_winner	shell	admits decides for a query and require for a decision
 rust/crates/domain/src/scope.rs	admits_write_label	shell	certified: admits_write decides; looks the label up
 rust/crates/domain/src/scope.rs	binary_label	shell	reads the bytes of a binary value
-rust/crates/domain/src/scope.rs	builtin	shell	is_legal_hold decides; keeps one visibility
 rust/crates/domain/src/scope.rs	clear	shell	certified: supported decides; asks admits about each label
 rust/crates/domain/src/scope.rs	digest_as	shell	hashes a tag and the labels
 rust/crates/domain/src/scope.rs	filters_table	shell	certified: hides decides; a decision filters nothing
@@ -10966,6 +10953,7 @@ rust/crates/domain/src/table_versions.rs	of_anomaly	shell	carried_version and ca
 rust/crates/domain/src/table_versions.rs	record	shell	moves_catalog, moves_erasure and moves_table decide; the shell adds the table
 rust/crates/domain/src/table_versions.rs	require	shell	holds decides, and check makes the refusal
 rust/crates/domain/src/table_versions.rs	require_complete_erasure	shell	answerable decides; the shell words the refusal
+rust/crates/domain/src/table_versions.rs	table	shell	Passes the optional version from the table lookup to version_in_effect.
 rust/crates/domain/src/table_versions.rs	union	shell	either joins the flags; the shell joins the tables
 rust/crates/domain/src/table_versions.rs	without	shell	is_fresh decides the flags; the shell takes the tables away
 rust/crates/domain/src/tenant.rs	actor_key	shell	member_in decides; hashes the bytes of put_identity for an account
@@ -11001,16 +10989,13 @@ rust/crates/domain/src/typed_tables.rs	declared_identifier	shell	passes the byte
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	is_engine_only decides; reads what the schema and the first part of the name say
 rust/crates/domain/src/typed_tables.rs	fmt	shell	prints both names
 rust/crates/domain/src/typed_tables.rs	from	shell	prints the name
-rust/crates/domain/src/typed_tables.rs	hold_unit	shell	hashes the id of a hold under its domain
-rust/crates/domain/src/typed_tables.rs	is_held_units	shell	strips the suffix; matches_retention_hold_table decides
 rust/crates/domain/src/typed_tables.rs	is_parent_table	shell	compares both names
-rust/crates/domain/src/typed_tables.rs	is_retention_hold	shell	passes both names to matches_retention_hold_table
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
 rust/crates/domain/src/typed_tables.rs	is_units	shell	compares the suffix of the name
 rust/crates/domain/src/typed_tables.rs	new	shell	typed_table decides; copies both names
 rust/crates/domain/src/typed_tables.rs	table_ref	shell	copies both names
 rust/crates/domain/src/typed_tables.rs	try_from	shell	splits a qualified name at its dot; TableName::new decides
-rust/crates/domain/src/typed_tables.rs	unit_columns	shell	matched_column decides
+rust/crates/domain/src/typed_tables.rs	unit_columns	shell	Returns the fixed UNITS column for every table.
 rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	joins engine_table and is_typed_schema, in a text that held-image-erasure locks
 rust/crates/dr-export/src/image_export.rs	closure	shell	Streams catalog pages, descriptors and manifest references into a key set and reads each sealed unit under recovery-certificate, propagating every failure.
 rust/crates/dr-export/src/image_export.rs	collect_publications	shell	Decodes root and catalog sections by schema and copies each referenced object and installed manifest into the export under recovery-certificate.
