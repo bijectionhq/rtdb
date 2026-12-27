@@ -1,6 +1,6 @@
 //! Which obligations of a derived copy are pending, and which observation of its destination each one accepts.
 //!
-//! `verification/verus/w34_c06_steps` mounts this file and `rust/crates/typed` verifies it in place.
+//! `verification/verus/w34_c06_steps` mounts this file and `rust/crates/derivation` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

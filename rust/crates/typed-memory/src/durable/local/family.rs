@@ -1431,19 +1431,19 @@ mod tests {
         let routes = || rtdb_embedded::Directory::new(&inventory_path);
         use crate::durable::{decisions::AttachmentJournal, derivation::{Destination, Registry}};
         let mut registry = Registry::from_journal(AttachmentJournal::create(routes(), [7; 16], [8; 32], &[])?)?;
-        let candidate = |n, revision| Destination::external(rtdb_typed::replication::custody::ExternalBirth([n; 32]), revision, [n; 32]);
+        let candidate = |n, revision| Destination::external(rtdb_derivation::custody::ExternalBirth([n; 32]), revision, [n; 32]);
         let mut ordered = [1u8, 2];
         ordered.sort_by_key(|&n| candidate(n, 0).id());
         let [first, second] = ordered;
         store.observe_source(child, |source| {
             for n in ordered {
-                registry.bind(source, candidate(n, 0), rtdb_typed::replication::custody::Locator([n; 32]), vec![n], None).unwrap();
+                registry.bind(source, candidate(n, 0), rtdb_derivation::custody::Locator([n; 32]), vec![n], None).unwrap();
                 assert!(!registry.obligations(source).unwrap()[&candidate(n, 0).id()].pending());
                 registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap();
                 assert!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).is_err());
                 assert!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [77; 32]).is_err());
             }
-            assert!(registry.bind(source, candidate(3, 0), rtdb_typed::replication::custody::Locator([first; 32]), vec![first], None).is_err());
+            assert!(registry.bind(source, candidate(3, 0), rtdb_derivation::custody::Locator([first; 32]), vec![first], None).is_err());
             let visit = registry.reconcile(source, 1, true, |id, _| {
                 assert_eq!(id, candidate(first, 0).id());
                 // A receipt for an unrelated copy cannot satisfy this obligation.
@@ -1476,7 +1476,7 @@ mod tests {
             assert_eq!(registry.obligations(source).unwrap().len(), 2);
             let b = candidate(second, 0).id();
             assert_eq!(registry.next_pending(source).unwrap().unwrap().0, b);
-            assert!(registry.publisher(source).unwrap().resolve(Destination::external(rtdb_typed::replication::custody::ExternalBirth([second; 32]), 1, [88; 32])).is_err());
+            assert!(registry.publisher(source).unwrap().resolve(Destination::external(rtdb_derivation::custody::ExternalBirth([second; 32]), 1, [88; 32])).is_err());
             assert!(registry.publisher(source).unwrap().resolve(candidate(second, 2)).is_err());
             let partial = registry.reconcile(source, 1, true, |id, _| {
                 assert_eq!(id, b);
@@ -1486,7 +1486,7 @@ mod tests {
             assert_eq!(partial.pending, 2);
             assert_eq!(registry.obligations(source).unwrap()[&b].progress, vec![9]);
             assert!(registry.release(source, b, [9; 32]).is_err());
-            assert!(registry.bind(source, candidate(second, 0), rtdb_typed::replication::custody::Locator([second; 32]), vec![second], None).is_err());
+            assert!(registry.bind(source, candidate(second, 0), rtdb_derivation::custody::Locator([second; 32]), vec![second], None).is_err());
             registry.publisher(source).unwrap().prepare(candidate(second, 1), [second; 32]).unwrap();
             registry.publisher(source).unwrap().resolve(candidate(second, 1)).unwrap(); // predecessor won
             assert!(registry.publisher(source).unwrap().resolve(candidate(second, 2)).is_err());
@@ -1500,7 +1500,7 @@ mod tests {
             assert_eq!(both.pending, 0);
             assert!(registry.release(source, b, [8; 32]).is_err());
             registry.release(source, b, [9; 32]).unwrap();
-            registry.bind(source, candidate(first, 1), rtdb_typed::replication::custody::Locator([first; 32]), vec![first], None).unwrap();
+            registry.bind(source, candidate(first, 1), rtdb_derivation::custody::Locator([first; 32]), vec![first], None).unwrap();
             assert!(!registry.obligations(source).unwrap()[&candidate(first, 0).id()].pending());
         })?;
         drop(registry);

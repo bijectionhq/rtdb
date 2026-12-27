@@ -8,8 +8,8 @@ use rtdb_derivation::{
     lifecycle::{self, Opened, State},
 };
 pub use rtdb_derivation::lifecycle::Destination;
-pub use rtdb_typed::replication::custody::{Obligation, Phase, RegistrationId, Rejection};
-use rtdb_typed::replication::custody::{Coverage, Locator, SourceIdentity};
+pub use rtdb_derivation::custody::{Obligation, Phase, RegistrationId, Rejection};
+use rtdb_derivation::custody::{Coverage, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::{CommitError, Expectation, decisions::AttachmentJournal, transitions::Source};
@@ -349,7 +349,7 @@ fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<
     let mut registry = Registry::from_journal(AttachmentJournal::create(inventory(), [3; 16], [4; 32], &[])?)?;
     let mut journal = AttachmentJournal::create(destination(), [5; 16], [6; 32], &[])?;
     let before = Destination::attachment(&journal)?;
-    registry.bind(&db, before, rtdb_typed::replication::custody::Locator([7; 32]), vec![8], None).unwrap();
+    registry.bind(&db, before, rtdb_derivation::custody::Locator([7; 32]), vec![8], None).unwrap();
     journal.lose_reply_at(Position::Checkpoint(journal.through()));
     let result = registry.track(&db, &mut journal).unwrap().checkpoint(b"selected");
     assert!(matches!(result, Err(CommitError::Unknown(..))));
@@ -377,9 +377,9 @@ fn staged_objects_stay_owed_until_exact_cleanup_or_selection() -> io::Result<()>
     let dir = || Directory::new(root.join("registry"));
     let db = LocalDatabase::create(Directory::new(root.join("owner")), [1; 16], [2; 32])?;
     let mut registry = Registry::from_journal(AttachmentJournal::create(dir(), [3; 16], [4; 32], &[])?)?;
-    let prior = Destination::external(rtdb_typed::replication::custody::ExternalBirth([5; 32]), 0, [0; 32]);
-    let selected = Destination::external(rtdb_typed::replication::custody::ExternalBirth([5; 32]), 1, [6; 32]);
-    registry.bind(&db, prior, rtdb_typed::replication::custody::Locator([7; 32]), vec![8], None).unwrap();
+    let prior = Destination::external(rtdb_derivation::custody::ExternalBirth([5; 32]), 0, [0; 32]);
+    let selected = Destination::external(rtdb_derivation::custody::ExternalBirth([5; 32]), 1, [6; 32]);
+    registry.bind(&db, prior, rtdb_derivation::custody::Locator([7; 32]), vec![8], None).unwrap();
     let op = registry.publisher(&db).unwrap().stage(prior, [6; 32], vec![[9; 32], [6; 32]]).unwrap();
     assert!(registry.publisher(&db).unwrap().resolve(selected).is_err());
     assert!(registry.cancel_unused(&db, prior).is_err());

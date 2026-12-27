@@ -10227,6 +10227,10 @@ rust/crates/derivation/src/checkpoint.rs	extension	shell	extends decides; compar
 rust/crates/derivation/src/checkpoint.rs	inspect	shell	reads the tag of a checkpoint and decodes the registration behind it, or refuses the bytes
 rust/crates/derivation/src/checkpoint.rs	reconcile	shell	reads the closures of the source and retires under the same hold
 rust/crates/derivation/src/checkpoint.rs	retire	shell	retire_step decides; writes the terminal image
+rust/crates/derivation/src/custody.rs	accepts	shell	custody_step judges the birth, the phase and the succession; compares the generations and the heads
+rust/crates/derivation/src/custody.rs	names_successor	shell	compares the head with the prepared successor
+rust/crates/derivation/src/custody.rs	pending	shell	custody_step judges the phase and the reconciliation
+rust/crates/derivation/src/custody.rs	stage	shell	names the stage of each phase
 rust/crates/derivation/src/population.rs	add	shell	summed decides what the change leaves of the weight, and is_over whether the keys fit
 rust/crates/derivation/src/population.rs	admit	shell	the default admits every schema; a projection that is stricter replaces it
 rust/crates/derivation/src/population.rs	answer	shell	takes the state and asks the projection for its result
@@ -38384,10 +38388,6 @@ rust/crates/typed/src/replication.rs	restored	shell	times_no_cut refuses a cut; 
 rust/crates/typed/src/replication.rs	resume	shell	compares the scope and the cut of a cursor; replication_step::place, seen_releases and is_current decide
 rust/crates/typed/src/replication.rs	stand	shell	compares neighbouring relations; is_request, names_relations and stand decide
 rust/crates/typed/src/replication.rs	validate_population	shell	compares the scopes, cursors and cuts; replication_step::keeps_scope and advances decide
-rust/crates/typed/src/replication/custody.rs	accepts	shell	custody_step judges the birth, the phase and the succession; compares the generations and the heads
-rust/crates/typed/src/replication/custody.rs	names_successor	shell	compares the head with the prepared successor
-rust/crates/typed/src/replication/custody.rs	pending	shell	custody_step judges the phase and the reconciliation
-rust/crates/typed/src/replication/custody.rs	stage	shell	names the stage of each phase
 rust/crates/typed/src/replication/observation.rs	admit	shell	sorts the relations; within and names_relations decide
 rust/crates/typed/src/replication/observation.rs	answers	shell	hands each plan to is_at, is_collected, is_short_of or changes
 rust/crates/typed/src/replication/observation.rs	baseline_tracking	shell	reads the catalog and each relation at the head, and refuses a unit that is closed

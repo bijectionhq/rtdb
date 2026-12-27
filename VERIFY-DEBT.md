@@ -10761,3 +10761,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Checks: `python3 verification/rtdb/run_area.py publication_parts`; `lake build RTDB.Erase.ReplicaSettlement RTDB.Core.PinCharge`; `python3 verification/rtdb/check_inventory.py`; `python3 -I -B verification/rtdb/check_verus_bindings.py`; `dev/lint-vocabulary.sh`.
   Owes a Link area that equates `settlement.rs` `answer_of` with `RTDB.Erase.ReplicaSettlement.answer`.
   Owes the ref `refs/rtdb/evidence`: nothing publishes it, so Bijection can't yet assume these contracts from a signed record. Its `publication` replay and `absence_guard/owners.rs` stay in its repository until it drops them.
+- **tidy(derivation): custody of derived copies leaves `rtdb-typed` (2026-12-27, by reading).** `replication::custody` and its proved step are `rtdb_derivation::custody` now.
+  Owes the build and tests of `rtdb-derivation`, `rtdb-typed` and `rtdb-typed-memory`, the area `w34_c06_steps`, the in-place controls of both crates and a regenerated `census.tsv`. `Cargo.lock` was edited by hand. Nothing was compiled, proved or run.

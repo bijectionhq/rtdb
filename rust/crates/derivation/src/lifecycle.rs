@@ -5,8 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, io};
 
 use bincode::Options;
 use rtdb_history::archive::Digest;
-use rtdb_typed::replication::custody::{Inventory, Obligation, Phase, RegistrationId, Rejection};
-use rtdb_typed::replication::custody::{Coverage, ExternalBirth, Locator, SourceIdentity};
+use crate::custody::{Inventory, Obligation, Phase, RegistrationId, Rejection};
+use crate::custody::{Coverage, ExternalBirth, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

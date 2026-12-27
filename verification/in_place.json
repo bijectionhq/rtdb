@@ -32263,6 +32263,12 @@
         "rtdb_derivation::checkpoint::checkpoint_step::extends": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
         "rtdb_derivation::checkpoint::checkpoint_step::retire_step": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
         "rtdb_derivation::checkpoint::checkpoint_step::takes_image": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
+        "rtdb_derivation::custody::custody_step::accepted": "rust/crates/derivation/src/custody/custody_step.rs",
+        "rtdb_derivation::custody::custody_step::follows": "rust/crates/derivation/src/custody/custody_step.rs",
+        "rtdb_derivation::custody::custody_step::is_current": "rust/crates/derivation/src/custody/custody_step.rs",
+        "rtdb_derivation::custody::custody_step::is_pending": "rust/crates/derivation/src/custody/custody_step.rs",
+        "rtdb_derivation::custody::custody_step::may_stand": "rust/crates/derivation/src/custody/custody_step.rs",
+        "rtdb_derivation::custody::custody_step::succeeds": "rust/crates/derivation/src/custody/custody_step.rs",
         "rtdb_derivation::lifecycle::derivation_w34_step::arrival": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
         "rtdb_derivation::lifecycle::derivation_w34_step::counts": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
         "rtdb_derivation::lifecycle::derivation_w34_step::entry_reserve": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
@@ -32489,6 +32495,48 @@
           "file": "rust/crates/derivation/src/population/population_step.rs",
           "find": "{ usize::MAX } else { limit + limit }",
           "replace": "{ usize::MAX } else { limit }"
+        },
+        "w34_c06_custody_accepted": {
+          "function": "rtdb_derivation::custody::custody_step::accepted",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "if current { stands } else { succeeds }\n}",
+          "replace": "stands || succeeds\n}",
+          "defect": "Lets a succession settle an obligation at its own birth."
+        },
+        "w34_c06_custody_follows": {
+          "function": "rtdb_derivation::custody::custody_step::follows",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "observed == generation + 1\n}\n\n/// Whether another",
+          "replace": "observed > generation\n}\n\n/// Whether another",
+          "defect": "Takes any later generation for the next one."
+        },
+        "w34_c06_custody_is_current": {
+          "function": "rtdb_derivation::custody::custody_step::is_current",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "    same_generation && same_head\n",
+          "replace": "    same_generation\n",
+          "defect": "Takes a birth of the same generation under another head."
+        },
+        "w34_c06_custody_is_pending": {
+          "function": "rtdb_derivation::custody::custody_step::is_pending",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "Stage::Published => !reconciled,\n    }\n}\n\n/// Whether the observed birth",
+          "replace": "Stage::Published => false,\n    }\n}\n\n/// Whether the observed birth",
+          "defect": "Forgets the reconciliation that a published copy owes."
+        },
+        "w34_c06_custody_may_stand": {
+          "function": "rtdb_derivation::custody::custody_step::may_stand",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "Stage::Prepared { was_empty } => populated != was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`",
+          "replace": "Stage::Prepared { was_empty } => populated == was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`",
+          "defect": "Takes a destination that holds what it held before the preparation."
+        },
+        "w34_c06_custody_succeeds": {
+          "function": "rtdb_derivation::custody::custody_step::succeeds",
+          "file": "rust/crates/derivation/src/custody/custody_step.rs",
+          "find": "Some(same) => populated && follows && same,",
+          "replace": "Some(_) => populated && follows,",
+          "defect": "Settles a publication on another head than the prepared one."
         }
       }
     },
@@ -112043,12 +112091,6 @@
         "rtdb_typed::recorded_answer::recorded_answer_step::spatial_replay_row_admitted": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::registry_reads::reads_what_is_named": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
         "rtdb_typed::recorded_answer::registry_reads::same": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
-        "rtdb_typed::replication::custody::custody_step::accepted": "rust/crates/typed/src/replication/custody/custody_step.rs",
-        "rtdb_typed::replication::custody::custody_step::follows": "rust/crates/typed/src/replication/custody/custody_step.rs",
-        "rtdb_typed::replication::custody::custody_step::is_current": "rust/crates/typed/src/replication/custody/custody_step.rs",
-        "rtdb_typed::replication::custody::custody_step::is_pending": "rust/crates/typed/src/replication/custody/custody_step.rs",
-        "rtdb_typed::replication::custody::custody_step::may_stand": "rust/crates/typed/src/replication/custody/custody_step.rs",
-        "rtdb_typed::replication::custody::custody_step::succeeds": "rust/crates/typed/src/replication/custody/custody_step.rs",
         "rtdb_typed::replication::observation::observation_step::follows": "rust/crates/typed/src/replication/observation/observation_step.rs",
         "rtdb_typed::replication::observation::observation_step::is_asked": "rust/crates/typed/src/replication/observation/observation_step.rs",
         "rtdb_typed::replication::observation::observation_step::is_at": "rust/crates/typed/src/replication/observation/observation_step.rs",
@@ -121280,48 +121322,6 @@
           "file": "rust/crates/typed/src/replication/observation/observation_step.rs",
           "find": "    count <= limit\n",
           "replace": "    count < limit\n"
-        },
-        "w34_c06_custody_accepted": {
-          "function": "rtdb_typed::replication::custody::custody_step::accepted",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "if current { stands } else { succeeds }\n}",
-          "replace": "stands || succeeds\n}",
-          "defect": "Lets a succession settle an obligation at its own birth."
-        },
-        "w34_c06_custody_follows": {
-          "function": "rtdb_typed::replication::custody::custody_step::follows",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "observed == generation + 1\n}\n\n/// Whether another",
-          "replace": "observed > generation\n}\n\n/// Whether another",
-          "defect": "Takes any later generation for the next one."
-        },
-        "w34_c06_custody_is_current": {
-          "function": "rtdb_typed::replication::custody::custody_step::is_current",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "    same_generation && same_head\n",
-          "replace": "    same_generation\n",
-          "defect": "Takes a birth of the same generation under another head."
-        },
-        "w34_c06_custody_is_pending": {
-          "function": "rtdb_typed::replication::custody::custody_step::is_pending",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "Stage::Published => !reconciled,\n    }\n}\n\n/// Whether the observed birth",
-          "replace": "Stage::Published => false,\n    }\n}\n\n/// Whether the observed birth",
-          "defect": "Forgets the reconciliation that a published copy owes."
-        },
-        "w34_c06_custody_may_stand": {
-          "function": "rtdb_typed::replication::custody::custody_step::may_stand",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "Stage::Prepared { was_empty } => populated != was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`",
-          "replace": "Stage::Prepared { was_empty } => populated == was_empty,\n        Stage::Published | Stage::Retired => populated,\n    }\n}\n\n/// Whether `observed`",
-          "defect": "Takes a destination that holds what it held before the preparation."
-        },
-        "w34_c06_custody_succeeds": {
-          "function": "rtdb_typed::replication::custody::custody_step::succeeds",
-          "file": "rust/crates/typed/src/replication/custody/custody_step.rs",
-          "find": "Some(same) => populated && follows && same,",
-          "replace": "Some(_) => populated && follows,",
-          "defect": "Settles a publication on another head than the prepared one."
         },
         "w34_c06_suspension_no_receipt": {
           "function": "rtdb_typed::suspension::suspension_w34_step::no_receipt",

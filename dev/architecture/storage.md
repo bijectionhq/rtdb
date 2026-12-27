@@ -1217,7 +1217,7 @@ replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
 The [portable lifecycle](../../rust/crates/derivation/src/lifecycle.rs) owns a single
-[inventory](../../rust/crates/typed/src/replication/custody.rs) that binds
+[inventory](../../rust/crates/derivation/src/custody.rs) that binds
 the database, writer, source birth and each destination birth. A keeper
 identifies an attachment. The custodian authenticates an external birth and
 its authoritative head. A locator routes work and can move only with the
