@@ -32518,6 +32518,180 @@
           "file": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
           "find": "    if posting { held } else { plain }\n",
           "replace": "    if posting { plain } else { plain }\n"
+        },
+        "a_closed_pool_ignores_departures": {
+          "function": "rtdb_domain::pool::lifecycle::heeds_departure",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub fn heeds_departure(state: PoolState) -> bool {\n    match state {\n        PoolState::Closed => true,",
+          "replace": "pub fn heeds_departure(state: PoolState) -> bool {\n    match state {\n        PoolState::Closed => false,"
+        },
+        "a_closed_pool_reports_without_departure": {
+          "function": "rtdb_domain::pool::lifecycle::changes_report",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        PoolState::Closed => departed,",
+          "replace": "        PoolState::Closed => true,"
+        },
+        "a_first_roster_entry_is_unchanged": {
+          "function": "rtdb_domain::pool::lifecycle::roster_changed",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        Some(same) => !same,\n        None => true,",
+          "replace": "        Some(same) => !same,\n        None => false,"
+        },
+        "a_marked_open_pool_advertises_capacity": {
+          "function": "rtdb_domain::pool::lifecycle::report",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        PoolState::Open if marked => Report::Reconcile,",
+          "replace": "        PoolState::Open if marked => Report::Envelope,"
+        },
+        "a_newer_envelope_replaces_another_pool": {
+          "function": "rtdb_domain::pool::envelope_step::replaces",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn replaces(same_pool: bool, version: u64, prior: u64) -> bool {\n    same_pool && version > prior",
+          "replace": "pub(super) fn replaces(same_pool: bool, version: u64, prior: u64) -> bool {\n    version > prior"
+        },
+        "a_page_changes_the_listing_cut": {
+          "function": "rtdb_domain::pool::lifecycle::page_keeps_cut",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        Some(at) => at == through,",
+          "replace": "        Some(at) => at <= through,"
+        },
+        "a_page_must_advance_the_cut": {
+          "function": "rtdb_domain::pool::lifecycle::page_follows",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    through >= cut",
+          "replace": "    through > cut"
+        },
+        "a_partial_page_announces_the_roster": {
+          "function": "rtdb_domain::pool::lifecycle::roster_told",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    complete && changed",
+          "replace": "    changed"
+        },
+        "a_routing_pool_is_drained": {
+          "function": "rtdb_domain::pool::lifecycle::close_turn",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    if routes { CloseTurn::Routes } else { CloseTurn::Drain }",
+          "replace": "    if routes { CloseTurn::Drain } else { CloseTurn::Drain }"
+        },
+        "a_summary_survives_its_refresh_deadline": {
+          "function": "rtdb_domain::pool::envelope_step::summary_usable",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn summary_usable(now_millis: i64, refresh_by_millis: i64, finite_share: bool) -> bool {\n    now_millis < refresh_by_millis && finite_share",
+          "replace": "pub(super) fn summary_usable(now_millis: i64, refresh_by_millis: i64, finite_share: bool) -> bool {\n    now_millis <= refresh_by_millis && finite_share"
+        },
+        "a_zero_node_limit_is_usable": {
+          "function": "rtdb_domain::pool::envelope_step::node_limit_usable",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn node_limit_usable(max_nodes: Option<u32>) -> bool {\n    match max_nodes {\n        Some(max) => max > 0,",
+          "replace": "pub(super) fn node_limit_usable(max_nodes: Option<u32>) -> bool {\n    match max_nodes {\n        Some(max) => true,"
+        },
+        "admission_skips_the_probe": {
+          "function": "rtdb_domain::pool::lifecycle::after_admit",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Probe) } else { AdmitTurn::Refused },",
+          "replace": "        AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Open) } else { AdmitTurn::Refused },"
+        },
+        "an_admitting_pool_serves": {
+          "function": "rtdb_domain::pool::lifecycle::stage_serves",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub fn stage_serves(stage: PoolState) -> bool {\n    match stage {\n        PoolState::Open | PoolState::Closed => true,\n        PoolState::Admitting => false,",
+          "replace": "pub fn stage_serves(stage: PoolState) -> bool {\n    match stage {\n        PoolState::Open | PoolState::Closed => true,\n        PoolState::Admitting => true,"
+        },
+        "an_envelope_ignores_nonfinite_share": {
+          "function": "rtdb_domain::pool::envelope_step::envelope_usable",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "    names_pool && finite_share && node_limit_usable(max_nodes)",
+          "replace": "    names_pool && node_limit_usable(max_nodes)"
+        },
+        "an_equal_envelope_is_unreported": {
+          "function": "rtdb_domain::pool::lifecycle::envelope_reported",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        Some(reported) => reported >= version,",
+          "replace": "        Some(reported) => reported > version,"
+        },
+        "an_equal_generation_corrects_a_hint": {
+          "function": "rtdb_domain::pool::envelope_step::corrects",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn corrects(held: u64, answered: u64, names_pool: bool) -> bool {\n    answered > held && names_pool",
+          "replace": "pub(super) fn corrects(held: u64, answered: u64, names_pool: bool) -> bool {\n    answered >= held && names_pool"
+        },
+        "an_older_offer_rolls_back_the_cut": {
+          "function": "rtdb_domain::pool::lifecycle::later_of",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    if offered > held { offered } else { held }",
+          "replace": "    if offered < held { offered } else { held }"
+        },
+        "an_open_pool_can_retire": {
+          "function": "rtdb_domain::pool::lifecycle::retire_turn",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "                PoolState::Admitting | PoolState::Open => RetireTurn::Refused,",
+          "replace": "                PoolState::Admitting | PoolState::Open => RetireTurn::Ask,"
+        },
+        "an_open_pool_places_another_class": {
+          "function": "rtdb_domain::pool::lifecycle::pool_places",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        PoolState::Open => same_class,",
+          "replace": "        PoolState::Open => true,"
+        },
+        "an_open_pool_stops_repeating_reports": {
+          "function": "rtdb_domain::pool::lifecycle::repeats",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub fn repeats(state: PoolState) -> bool {\n    match state {\n        PoolState::Open => true,",
+          "replace": "pub fn repeats(state: PoolState) -> bool {\n    match state {\n        PoolState::Open => false,"
+        },
+        "an_unreleased_pool_retires": {
+          "function": "rtdb_domain::pool::lifecycle::may_retire",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    released && (closed || drained)",
+          "replace": "    closed || drained"
+        },
+        "an_unreported_mark_stops_reconciliation": {
+          "function": "rtdb_domain::pool::lifecycle::reconciles",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        PoolState::Admitting | PoolState::Open => unreported || marked,",
+          "replace": "        PoolState::Admitting | PoolState::Open => unreported,"
+        },
+        "birth_consumes_the_first_move": {
+          "function": "rtdb_domain::pool::envelope_step::birth_generation",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "pub(super) fn birth_generation() -> u64 {\n    0",
+          "replace": "pub(super) fn birth_generation() -> u64 {\n    1"
+        },
+        "commission_revives_a_removed_pool": {
+          "function": "rtdb_domain::pool::lifecycle::roster_serves",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => false,",
+          "replace": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => commissioned,"
+        },
+        "commission_survives_a_charter_entry": {
+          "function": "rtdb_domain::pool::lifecycle::commissioned_stands",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    same_class && !chartered",
+          "replace": "    same_class"
+        },
+        "equal_sequences_break_a_birth_tie": {
+          "function": "rtdb_domain::pool::lifecycle::birth_order",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence > right_sequence {",
+          "replace": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence >= right_sequence {"
+        },
+        "growth_ignores_live_nodes": {
+          "function": "rtdb_domain::pool::envelope_step::growth",
+          "file": "rust/crates/domain/src/pool/envelope_step.rs",
+          "find": "        Some(max) => Some(if live_nodes < max { max - live_nodes } else { 0 }),",
+          "replace": "        Some(max) => Some(if live_nodes < max { max } else { 0 }),"
+        },
+        "retirement_ignores_the_request_gate": {
+          "function": "rtdb_domain::pool::lifecycle::progress",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    else if empty && may_request { Progress::Retire }",
+          "replace": "    else if empty { Progress::Retire }"
+        },
+        "the_charter_serves_another_class": {
+          "function": "rtdb_domain::pool::lifecycle::charter_serves",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "    same_class && stage_serves(stage)",
+          "replace": "    stage_serves(stage)"
         }
       }
     },
