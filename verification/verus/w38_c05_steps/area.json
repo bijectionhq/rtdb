@@ -23,7 +23,7 @@
     "proof::submission_step::may_dispatch": "rust/crates/client/src/submission_step.rs",
     "proof::mask_w38_step::run_marker": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
     "proof::mask_w38_step::same_prefix": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
-    "proof::fork_scope_step::descriptors_align": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+    "proof::fork_scope_step::descriptors_align": "verification/verus/w38_c05_steps/fork_scope_step.rs",
     "proof::authentic_step::is_empty_cut": "rust/crates/tx/src/restore_proof/authentic_step.rs",
     "proof::authentic_step::may_have_frame": "rust/crates/tx/src/restore_proof/authentic_step.rs",
     "proof::placed::placed": "rust/crates/typed-model/src/submit/columnar/placed.rs",
@@ -157,14 +157,14 @@
       "defect": "Drops the descriptors that are left over.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+          "file": "verification/verus/w38_c05_steps/fork_scope_step.rs",
           "find": ") -> bool {\n    entries == descriptors\n",
           "replace": ") -> bool {\n    entries <= descriptors\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
+          "file": "verification/verus/w38_c05_steps/fork_scope_step.rs",
           "function": "descriptors_align",
           "category": "postcondition not satisfied"
         }

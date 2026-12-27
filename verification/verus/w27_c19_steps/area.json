@@ -31,14 +31,14 @@
     "proof::family_step::direct_count": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::first_child": "rust/crates/columnar/src/hash/family_step.rs",
     "proof::family_step::direct_position": "rust/crates/columnar/src/hash/family_step.rs",
-    "proof::family_member_step::same_member": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::probe_ready": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::targets_member": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::binding_allowed": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::table_allowed": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::local_mark": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::issuer_version": "rust/crates/database/src/serving/family_member_step.rs",
-    "proof::family_member_step::applied_version": "rust/crates/database/src/serving/family_member_step.rs",
+    "proof::family_member_step::same_member": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::probe_ready": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::targets_member": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::binding_allowed": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::table_allowed": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::local_mark": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::issuer_version": "verification/verus/w27_c19_steps/family_member_step.rs",
+    "proof::family_member_step::applied_version": "verification/verus/w27_c19_steps/family_member_step.rs",
     "proof::walk_step::begin": "rust/crates/maintenance/src/walk_step.rs",
     "proof::walk_step::item_at": "rust/crates/maintenance/src/walk_step.rs",
     "proof::walk_step::tag_answer": "rust/crates/maintenance/src/walk_step.rs",
@@ -343,14 +343,14 @@
       "defect": "Accepts a foreign history.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    database == member\n",
           "replace": "    database != member\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "same_member",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Allows an empty binding probe.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    same_history && count != 0\n",
           "replace": "    same_history\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "probe_ready",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Accepts an intent without a descendant.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    match descendant { Some(id) => same_member(id, member), None => false }\n",
           "replace": "    match descendant { Some(id) => same_member(id, member), None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "targets_member",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Lets a writable label authorize a foreign descendant.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    targets_member(descendant, member) && writable\n",
           "replace": "    targets_member(descendant, member) || writable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "binding_allowed",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Admits an existing table without the place label.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    match place_label { None => true, Some(place) => place }\n",
           "replace": "    match place_label { None => true, Some(place) => !place }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "table_allowed",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Raises a local mark past its ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    if mark < ceiling { mark } else { ceiling }\n",
           "replace": "    if mark < ceiling { ceiling } else { mark }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "local_mark",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Replaces a foreign ledger mark with the member ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    if own { local_mark(mark, ceiling) } else { mark }\n",
           "replace": "    if own { local_mark(mark, ceiling) } else { ceiling }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "issuer_version",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Invents a position for an unread ledger.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "find": "    match mark {\n        None => None,\n        Some(version) => Some(issuer_version(own, version, ceiling)),\n    }\n",
           "replace": "    match mark {\n        None => Some(0),\n        Some(version) => Some(issuer_version(own, version, ceiling)),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/serving/family_member_step.rs",
+          "file": "verification/verus/w27_c19_steps/family_member_step.rs",
           "function": "applied_version",
           "category": "postcondition not satisfied"
         }

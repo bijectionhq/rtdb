@@ -25,14 +25,14 @@
     "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::nullable": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
-    "proof::member_read_step::statement_items": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::statement_header": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::signing_scope": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::wire_fields": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::digest_width": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::copy_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::read_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
-    "proof::member_read_step::complete": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+    "proof::member_read_step::statement_items": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::statement_header": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::signing_scope": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::wire_fields": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::digest_width": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::copy_digest": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::read_digest": "verification/verus/w21_c19_steps/member_read_step.rs",
+    "proof::member_read_step::complete": "verification/verus/w21_c19_steps/member_read_step.rs",
     "proof::flat_order_step::word_decides": "rust/crates/query-operators/src/sort/flat_order_step.rs",
     "proof::flat_order_step::kind_fits": "rust/crates/query-operators/src/sort/flat_order_step.rs",
     "proof::flat_order_step::present": "rust/crates/query-operators/src/sort/flat_order_step.rs",
@@ -162,14 +162,14 @@
       "defect": "Leaves the digest out of the signed array length.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    4\n",
           "replace": "    3\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "statement_items",
           "category": "postcondition not satisfied"
         }
@@ -179,14 +179,14 @@
       "defect": "Permits extra fields in the signed array.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    count == statement_items()\n",
           "replace": "    count >= statement_items()\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "statement_header",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "Signs the cell as the pool and the pool as the cell.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    (cell, pool, version)\n",
           "replace": "    (pool, cell, version)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "signing_scope",
           "category": "postcondition not satisfied"
         }
@@ -213,14 +213,14 @@
       "defect": "Exchanges the two names on the wire.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    (scope.0, scope.1, binding.0, binding.1)\n",
           "replace": "    (scope.1, scope.0, binding.0, binding.1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "wire_fields",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Admits a truncated digest.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    bytes == 32\n",
           "replace": "    bytes <= 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "digest_width",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Returns a zero digest after copying the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    digest\n",
           "replace": "    [0u8; 32]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "copy_digest",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Rejects a digest of exactly the signed width.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    Some(copy_digest(bytes))\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "read_digest",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Accepts trailing bytes after the statement.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "find": "    if finished { Some(statement) } else { None }\n",
           "replace": "    Some(statement)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
+          "file": "verification/verus/w21_c19_steps/member_read_step.rs",
           "function": "complete",
           "category": "postcondition not satisfied"
         }

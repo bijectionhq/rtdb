@@ -9,12 +9,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::route::replay_child": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-    "proof::route::ending": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-    "proof::route::successor": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-    "proof::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-    "proof::route::destination": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
-    "proof::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::route::replay_child": "verification/verus/adapter_pool_evidence/route.rs",
+    "proof::route::ending": "verification/verus/adapter_pool_evidence/route.rs",
+    "proof::route::successor": "verification/verus/adapter_pool_evidence/route.rs",
+    "proof::route::query": "verification/verus/adapter_pool_evidence/route.rs",
+    "proof::route::destination": "verification/verus/adapter_pool_evidence/route.rs",
+    "proof::route::named": "verification/verus/adapter_pool_evidence/route.rs",
     "proof::laws::reservation_destination": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::pool_step::selection_cut": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::can_seal": "rust/crates/adapter-api/src/evidence/pool_step.rs",
@@ -32,21 +32,21 @@
     "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::delegated": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs",
-    "proof::route::receipt_matches": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs"
+    "proof::route::receipt_matches": "verification/verus/adapter_pool_evidence/route.rs"
   },
   "controls": {
     "fork_replay_identity": {
       "defect": "Accept an order as an authorized ended-child replay.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "    replay && matches_child && width == 16 && !zero && !current_scope",
           "replace": "    matches_child && width == 16 && !zero && !current_scope"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "replay_child",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "Report an authorized loss as spent without forwarding its successor.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "(Cause::Lost, Some(destination)) => Ok(Some(destination)),",
           "replace": "(Cause::Lost, Some(_)) => Ok(None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "ending",
           "category": "postcondition not satisfied"
         }
@@ -73,14 +73,14 @@
       "defect": "Accept a timestamp on the empty surviving prefix.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "Some((true, Some(position), timed)) => timed == (position != 0),",
           "replace": "Some((true, Some(position), timed)) => position == 0 || timed,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "successor",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "Allow a nonzero surviving prefix without a timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "Some((true, Some(position), timed)) => timed == (position != 0),",
           "replace": "Some((true, Some(_), _)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "successor",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "Refuse a reservation carrying a parent cut.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "Some(cut) => Some((cut, child, feed)),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "query",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "Route a database mismatch as though the fork query matched.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "    if !same_database { return None; }",
           "replace": "    if same_database { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "destination",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "Accept a matched route to an empty pool name.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "if length == 0 { None } else { Some(pool) }",
           "replace": "Some(pool)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +430,14 @@
       "defect": "Accepts a discard receipt for another reservation with the same decision.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "find": "child && feed && reservation && decision",
           "replace": "child && feed && decision"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "file": "verification/verus/adapter_pool_evidence/route.rs",
           "function": "receipt_matches",
           "category": "postcondition not satisfied"
         }

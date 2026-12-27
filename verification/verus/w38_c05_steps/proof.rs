@@ -6,7 +6,6 @@ mod reach_step;
 mod submission_step;
 #[path = "../../../rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs"]
 mod mask_w38_step;
-#[path = "../../../rust/crates/history/src/fork_scope/fork_scope_step.rs"]
 mod fork_scope_step;
 #[path = "../../../rust/crates/tx/src/restore_proof/authentic_step.rs"]
 mod authentic_step;
