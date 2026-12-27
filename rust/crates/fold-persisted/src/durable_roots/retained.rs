@@ -3,7 +3,7 @@
 use rtdb_log::RootBasis;
 use rtdb_log::physical::{Checkpoint, Lsn, SealedCut};
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis};
-use rtdb_lineage::{lineage, lineage_secrets};
+use rtdb_lineage::{lineage, birth_records};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, PublishedRoot};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{Cut, Lsn as CatalogLsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -208,7 +208,7 @@ impl RegisteredForkBirth {
         let root = image.decode()?;
         let borrowed = super::borrowed_catalog(database, &root);
         let ColdRoot::Fork(fork) = root else { return Ok(None); };
-        if !lineage_secrets::has_birth(store, database).await? {
+        if !birth_records::has_birth(store, database).await? {
             return Err(unregistered());
         }
         let held = match borrowed {

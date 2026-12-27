@@ -68657,6 +68657,8 @@
         "rtdb_keys::database_secret::secret_run::begin": "rust/crates/keys/src/database_secret/secret_run.rs",
         "rtdb_keys::family_key_run::FamilyKeyRun::step": "rust/crates/keys/src/family_key_run.rs",
         "rtdb_keys::family_key_run::begin": "rust/crates/keys/src/family_key_run.rs",
+        "rtdb_keys::family_secrets::family_secrets_step::create_local_key": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
+        "rtdb_keys::family_secrets::family_secrets_step::retain_cached_founder": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
         "rtdb_keys::kek_run::KekRun::step": "rust/crates/keys/src/kek_run.rs",
         "rtdb_keys::kek_run::begin": "rust/crates/keys/src/kek_run.rs",
         "rtdb_keys::key_state::create": "rust/crates/keys/src/key_state.rs",
@@ -69609,6 +69611,18 @@
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    if won { Some(drawn) } else { None }",
           "replace": "fn own_key<K>(won: bool, drawn: K) -> Option<K> {\n    Some(drawn)"
+        },
+        "w13_c01_lineage_secrets_create_local_key": {
+          "function": "rtdb_keys::family_secrets::family_secrets_step::create_local_key",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
+          "find": "    !has_replacements",
+          "replace": "    has_replacements"
+        },
+        "w13_c01_lineage_secrets_retain_cached_founder": {
+          "function": "rtdb_keys::family_secrets::family_secrets_step::retain_cached_founder",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
+          "find": "    cached != destroyed",
+          "replace": "    cached == destroyed"
         }
       }
     },
@@ -72606,17 +72620,15 @@
         "rtdb_lineage::lineage::unread::unread_step::names_database": "rust/crates/lineage/src/lineage/unread_step.rs",
         "rtdb_lineage::lineage::unread::unread_step::uses_statement": "rust/crates/lineage/src/lineage/unread_step.rs",
         "rtdb_lineage::lineage::unread::unread_step::write_needed": "rust/crates/lineage/src/lineage/unread_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::birth_conflicts": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::commission_matches": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::create_local_key": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::foreign_candidate": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::imported_root": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::needs_region_record": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::recovery_format": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::release_lease": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::retain_cached_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::root_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
-        "rtdb_lineage::lineage_secrets::lineage_secrets_step::starts_family": "rust/crates/lineage/src/lineage_secrets_step.rs"
+        "rtdb_lineage::birth_records::birth_records_step::birth_conflicts": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::commission_matches": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::foreign_candidate": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::imported_root": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::needs_region_record": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::recovery_format": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::release_lease": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::root_founder": "rust/crates/lineage/src/birth_records_step.rs",
+        "rtdb_lineage::birth_records::birth_records_step::starts_family": "rust/crates/lineage/src/birth_records_step.rs"
       },
       "controls": {
         "birth_is_unrecorded_ignores_over": {
@@ -72746,68 +72758,56 @@
           "replace": "born_of_none && (found_present || has_root)\n}"
         },
         "w13_c01_lineage_secrets_birth_conflicts": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::birth_conflicts",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::birth_conflicts",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "Some(id) => id != founder",
           "replace": "Some(id) => id == founder"
         },
         "w13_c01_lineage_secrets_commission_matches": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::commission_matches",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::commission_matches",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    if stored.len() != mounted.len() {\n        return false;",
           "replace": "    if stored.len() != mounted.len() {\n        return true;"
         },
-        "w13_c01_lineage_secrets_create_local_key": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::create_local_key",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
-          "find": "    !has_replacements",
-          "replace": "    has_replacements"
-        },
         "w13_c01_lineage_secrets_foreign_candidate": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::foreign_candidate",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::foreign_candidate",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database != founder\n}",
           "replace": "    database == founder\n}"
         },
         "w13_c01_lineage_secrets_imported_root": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::imported_root",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::imported_root",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database != root\n}",
           "replace": "    database == root\n}"
         },
         "w13_c01_lineage_secrets_needs_region_record": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::needs_region_record",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::needs_region_record",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    imported && !recorded",
           "replace": "    imported && recorded"
         },
         "w13_c01_lineage_secrets_recovery_format": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::recovery_format",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::recovery_format",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    Some(0) => None,",
           "replace": "    Some(0) => Some(1),"
         },
         "w13_c01_lineage_secrets_release_lease": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::release_lease",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::release_lease",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    founder != database\n}",
           "replace": "    founder == database\n}"
         },
-        "w13_c01_lineage_secrets_retain_cached_founder": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::retain_cached_founder",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
-          "find": "    cached != destroyed",
-          "replace": "    cached == destroyed"
-        },
         "w13_c01_lineage_secrets_root_founder": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::root_founder",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::root_founder",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    if root { Some(founder) }",
           "replace": "    if !root { Some(founder) }"
         },
         "w13_c01_lineage_secrets_starts_family": {
-          "function": "rtdb_lineage::lineage_secrets::lineage_secrets_step::starts_family",
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "function": "rtdb_lineage::birth_records::birth_records_step::starts_family",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database == parent\n}",
           "replace": "    database != parent\n}"
         },

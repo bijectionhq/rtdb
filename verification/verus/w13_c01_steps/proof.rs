@@ -4,8 +4,10 @@
 mod execute_step;
 #[path = "../../../rust/crates/resolve/src/resolver/mutation_encoding_step.rs"]
 mod mutation_encoding_step;
-#[path = "../../../rust/crates/lineage/src/lineage_secrets_step.rs"]
-mod lineage_secrets_step;
+#[path = "../../../rust/crates/lineage/src/birth_records_step.rs"]
+mod birth_records_step;
+#[path = "../../../rust/crates/keys/src/family_secrets/family_secrets_step.rs"]
+mod family_secrets_step;
 #[path = "../../../rust/crates/plan/src/optimize_step.rs"]
 mod optimize_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive_step.rs"]

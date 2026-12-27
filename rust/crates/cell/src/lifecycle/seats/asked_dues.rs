@@ -15,7 +15,7 @@ use rtdb_cell_due::database_dues::DatabaseDue;
 use rtdb_cell_records::records::ForkDisposition;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
-use rtdb_lineage::{lineage::fork_fence::ForkFence, lineage_secrets};
+use rtdb_lineage::{lineage::fork_fence::ForkFence, birth_records};
 
 impl Seats {
     /// Arms in this pool what `from`, the certified pool of the node that asks, asks for. `Ok` says that all of it that is
@@ -99,7 +99,7 @@ impl Seats {
     }
 
     async fn has_birth(&self, database: Db) -> Result<bool> {
-        match lineage_secrets::lineage_of(self.databases.opener().store().as_ref(), database.0).await {
+        match birth_records::lineage_of(self.databases.opener().store().as_ref(), database.0).await {
             Ok(_) => Ok(true),
             Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
             Err(error) => Err(error),
@@ -108,8 +108,8 @@ impl Seats {
 
     async fn same_family(&self, asker: Db, database: Db) -> Result<bool> {
         let store = self.databases.opener().store();
-        let first = lineage_secrets::lineage_of(store.as_ref(), asker.0).await?;
-        let second = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;
+        let first = birth_records::lineage_of(store.as_ref(), asker.0).await?;
+        let second = birth_records::lineage_of(store.as_ref(), database.0).await?;
         Ok(asked_dues_step::same_founder(first.as_u128(), second.as_u128()))
     }
 
@@ -142,7 +142,7 @@ impl Seats {
             AskedWork::SettleHoldLease => now(DueKind::Awake),
             AskedWork::CloseHold => {
                 let store = self.databases.opener().store();
-                let family = lineage_secrets::lineage_of(store.as_ref(), database.0).await?;
+                let family = birth_records::lineage_of(store.as_ref(), database.0).await?;
                 closes_hold(asker, ForkFence::stands(store.as_ref(), family, database.0).await?)
                     .then(|| DatabaseDue::close_holds_of(&self.pool, database, self.node.as_str())).transpose()?
             }

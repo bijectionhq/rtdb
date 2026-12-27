@@ -1,4 +1,4 @@
-//! Birth, recovery commission and key-home decisions for a fork family.
+//! Birth and recovery commission decisions for a fork family.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -81,20 +81,6 @@ pub(crate) fn recovery_format(length: Option<usize>) -> Option<u8> {
 ))]
 pub(crate) fn release_lease(database: u128, founder: u128) -> bool {
     founder != database
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (cached != destroyed),
-))]
-pub(crate) fn retain_cached_founder(cached: u128, destroyed: u128) -> bool {
-    cached != destroyed
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!has_replacements),
-))]
-pub(crate) fn create_local_key(has_replacements: bool) -> bool {
-    !has_replacements
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -77,7 +77,7 @@ A database's own position in that layout is never read or replaced, so each proc
 | Keyring, pool lineage key, key bucket | 3, `RLP1`, `rtdb/key/v1` and `rtdb/key-destroyed/v1` | `keys` |
 | Lineage manifest, historical edges, fork root | 10, 3, 2 | `lineage` `lineage/body/stored.rs`, `custody.rs` |
 | Fence slot, fence lease, lost mark, owed erase, disposal | 5, 2, 1, 4, 3 | `lineage` |
-| Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `lineage_secrets.rs` |
+| Family birth, replaced region, destroyed region | 3, 2, 2 | `lineage` `birth_records.rs` |
 | Root register | 7 | `reclaim-ledger` `collection.rs`, before the codec runs |
 | Retirement, segment retirement, keeper release, lease | 1, 5, 2, 1 | `reclaim-ledger` `collection` |
 | Staged payload custody | 3, checked before any field, otherwise `rtdb/staged-payload-format` | `reclaim-ledger` `staged_payload.rs` |

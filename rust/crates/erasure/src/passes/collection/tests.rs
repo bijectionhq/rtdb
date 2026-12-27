@@ -1,6 +1,6 @@
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd, collection::FinalRetirement, collection::Retirement};
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::{lineage, lineage_secrets};
+use rtdb_lineage::{birth_records, lineage};
 
 use bytes::Bytes;
 use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
@@ -279,10 +279,10 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
 struct SignsAsOne;
 
 #[async_trait::async_trait]
-impl rtdb_lineage::lineage_secrets::ControlStatements for SignsAsOne {
+impl rtdb_lineage::birth_records::ControlStatements for SignsAsOne {
     fn cell(&self) -> &str { "here" }
 
-    async fn verify(&self, statement: &rtdb_lineage::lineage_secrets::SignedDestroyedRegion) -> rtdb_value::error::Result<()> {
+    async fn verify(&self, statement: &rtdb_lineage::birth_records::SignedDestroyedRegion) -> rtdb_value::error::Result<()> {
         if statement.signature == [1] { return Ok(()); }
         Err(rtdb_value::error::Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, "No registered trust root signed the statement"))
     }
@@ -297,7 +297,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
     let units = units.with_statement_roots(Arc::new(SignsAsOne));
     let store = Arc::new(units.clone());
     let unit_store: Arc<UnitStore> = Arc::new(units.clone());
-    let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&unit_store), Arc::clone(keyrings.lineages()));
     let wall = Arc::new(AtomicI64::new(10));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
@@ -372,7 +372,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
     {
         let (cell, store) = fixture();
         let records = CollectionRecords::new(&store);
-        lineage_secrets::write_birth(&store, CHILD, CHILD).await.unwrap();
+        birth_records::write_birth(&store, CHILD, CHILD).await.unwrap();
         records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
         let settled = records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().unwrap();
 
@@ -396,7 +396,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
             After::FamilyKeyGone => {
                 let child = rtdb_value::coord::DatabaseId::from_uuid(CHILD);
                 let condemned = rtdb_reclaim::CondemnedFamily::decide(child, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
-                cell.erasure.families().destroy_last_member(condemned).await.unwrap();
+                birth_records::destroy_last_member(&cell.store, cell.erasure.families(), condemned).await.unwrap();
             }
             After::DamagedUpload => { cell.raw.overwrite(&damaged, Bytes::from_static(b"no header")).await; }
             After::UploadNotLanded => cell.raw.remove(&upload).await,
@@ -1477,9 +1477,9 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     let (cell, store) = fixture();
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
-    lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+    birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
     lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
-    lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+    birth_records::write_birth(store, CHILD, DATABASE).await.unwrap();
     collection.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Unborn).await.unwrap();
 
     // Tombstone remains while lineage or birth records still reference the child.
@@ -1488,7 +1488,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
 
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
-    lineage_secrets::forget_birth(store, CHILD).await.unwrap();
+    birth_records::forget_birth(store, CHILD).await.unwrap();
     collection.forget_left_child(DATABASE, CHILD).await.unwrap();
     assert!(collection.is_disposed(CHILD).await.unwrap());
     cell.reclamation(DATABASE).forget_ended(CHILD, None).await.unwrap();
@@ -2261,7 +2261,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     let store_ref = store.as_ref();
     let collection = CollectionRecords::new(store_ref);
     collection.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
-    lineage_secrets::write_birth(store_ref, CHILD, DROPPED).await.unwrap();
+    birth_records::write_birth(store_ref, CHILD, DROPPED).await.unwrap();
     lineage::record_child(store_ref, DROPPED, CHILD, lineage::Birth::Fork { at: 0, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
     assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
@@ -2302,14 +2302,14 @@ async fn a_dropped_database_without_its_birth_record_is_kept_unless_its_disposal
     };
     let alerts = || cell.incidents.count(crate::incidents::DISPOSAL_WAITS_TOTAL);
 
-    lineage_secrets::forget_birth(store.as_ref(), CHILD).await.unwrap();
+    birth_records::forget_birth(store.as_ref(), CHILD).await.unwrap();
     assert!(names_birth().await);
     assert_eq!(alerts(), 1);
     assert!(!records.disposal_admitted(CHILD).await.unwrap());
-    lineage_secrets::write_birth(store.as_ref(), CHILD, CHILD).await.unwrap();
+    birth_records::write_birth(store.as_ref(), CHILD, CHILD).await.unwrap();
     assert!(!names_birth().await);
 
-    lineage_secrets::forget_birth(store.as_ref(), CHILD).await.unwrap();
+    birth_records::forget_birth(store.as_ref(), CHILD).await.unwrap();
     records.write_tombstone(CHILD, None, DisposalEnd::Dropped { end: 7 }).await.unwrap();
     assert!(!names_birth().await);
 }
@@ -2364,7 +2364,7 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
     let store = store.as_ref();
     let records = CollectionRecords::new(store);
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
-    lineage_secrets::write_birth(store, CHILD, PARENT).await.unwrap();
+    birth_records::write_birth(store, CHILD, PARENT).await.unwrap();
     lineage::record_child(store, PARENT, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
     let [at_end, above, replaced, flushed_at_end, flushed_above] = ["at-end", "above", "replaced", "flushed-at-end", "flushed-above"]
         .map(|name| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap());
@@ -2757,7 +2757,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let wall = Arc::new(AtomicI64::new(10));
     let store = Arc::new(units.clone());
     assert!(store_slot.set(Arc::clone(&store)).is_ok());
-    let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
+    let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,
         memory: rtdb_budget::memory::MemoryBudget::new(64 << 20),
@@ -3036,7 +3036,7 @@ mod erase_retirement {
         use rtdb_typed::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         ledger.write(&writer, OwedEntry {
             retained_copies: 0, requested_at: None, after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
             erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
@@ -3089,8 +3089,8 @@ mod erase_retirement {
 
         let (cell, ledger, writer) = retirement_fixture();
         let store = &cell.store;
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
-        lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, CHILD, DATABASE).await.unwrap();
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let _ = observed_receipt(&cell, 8).await;
@@ -3139,7 +3139,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_late_fork_that_nothing_proves_and_that_lives_keeps_the_selector() {
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
         let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
@@ -3158,7 +3158,7 @@ mod erase_retirement {
         use rtdb_erase_ledger::settled::{Settled, frontier};
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let plain = cell.erasure.clone().with_retirement_windows(None);
@@ -3187,7 +3187,7 @@ mod erase_retirement {
     async fn the_entries_that_name_a_members_rows_include_the_resolution_of_the_fork_between() {
         let (cell, ledger, writer) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let leaf = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_child(store, CHILD, leaf, lineage::Birth::fork(2, None, None), None, lineage::BornOn::default()).await.unwrap();
@@ -3218,7 +3218,7 @@ mod erase_retirement {
     async fn the_entries_that_name_the_rows_of_an_erase_in_parts_are_known_only_with_the_last() {
         let (cell, _, writer) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         let erase = (DATABASE.into_bytes(), 8);
         let write = async |member: Uuid, position, units: &[[u8; 32]], resolves: &[([u8; 16], u64)], rows_owed, part_of| {
@@ -3256,7 +3256,7 @@ mod erase_retirement {
         for early in [true, false] {
             let (cell, ledger, _) = retirement_fixture();
             let store = cell.store.as_ref();
-            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
             for position in [4, 8] {
                 let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position);
                 let (keys, writer) = store.clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
@@ -3399,7 +3399,7 @@ mod erase_retirement {
     async fn a_silent_ledger_is_told_until_the_sweep_of_a_disposal_may_have_begun() {
         let (cell, _, _) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         silent_at(4).record(store).await.unwrap();
         CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
@@ -3432,7 +3432,7 @@ mod erase_retirement {
         for admitted_first in [true, false] {
             let (cell, ledger, _) = retirement_fixture();
             let store = cell.store.as_ref();
-            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
             for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
             lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
             let short = async || cell.erasure.active_erases(DATABASE).await.unwrap().short.is_some();
@@ -3466,7 +3466,7 @@ mod erase_retirement {
         for linked in [true, false] {
             let (cell, ledger, _) = retirement_fixture();
             let store = cell.store.as_ref();
-            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
             erase_at(&cell, &ledger, DATABASE, 4).await;
             if linked { lineage::record_child(store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap(); }
             let records = CollectionRecords::new(store);
@@ -3502,11 +3502,11 @@ mod erase_retirement {
             let (cell, ledger, writer) = retirement_fixture();
             let store = cell.store.as_ref();
             if imported {
-                let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
-                let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
-                lineage_secrets::inherit_birth(store, DATABASE, Uuid::from_u128(0xf0), &region).await.unwrap();
+                let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(17), Timestamp(17)).unwrap();
+                let region = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
+                birth_records::inherit_birth(store, DATABASE, Uuid::from_u128(0xf0), &region).await.unwrap();
             } else {
-                lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+                birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
             }
             ledger.write(&writer, OwedEntry {
                 retained_copies: 0, requested_at: None, after: None, erase_ordinals: [0].into(), position: 4, t_e: ERASED, erase_by: ERASE_BY,
@@ -3546,7 +3546,7 @@ mod erase_retirement {
 
         let (cell, ledger, writer) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         ledger.write(&writer, OwedEntry {
             retained_copies: 0, requested_at: None, after: None, erase_ordinals: [0].into(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
             erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
@@ -3577,7 +3577,7 @@ mod erase_retirement {
 
         let (cell, ledger, _) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         erase_at(&cell, &ledger, DATABASE, 4).await;
         let records = ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
         let may_remain = async || match records.kept(4).await.unwrap().unwrap() {
@@ -3616,7 +3616,7 @@ mod erase_retirement {
         for owed_since in [false, true] {
             let (cell, ledger, writer) = retirement_fixture();
             let store = cell.store.as_ref();
-            lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+            birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
             ledger.write(&writer, OwedEntry {
                 retained_copies: 0, requested_at: None, after: None, erase_ordinals: [0].into(), position: 4, t_e: ERASED, erase_by: ERASE_BY,
                 erased: &[], versions: &[], places: &BTreeSet::new(), units: &[], resolves: &[], rows_owed: false, part_of: None, scope: vec![DATABASE],
@@ -3652,7 +3652,7 @@ mod erase_retirement {
     async fn a_disposal_that_stopped_inside_the_ledger_finishes_without_an_incident() {
         let (cell, ledger, _) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         for position in [4, 8] { erase_at(&cell, &ledger, DATABASE, position).await; }
         CollectionRecords::new(store).write_tombstone(DATABASE, None, DisposalEnd::Dropped { end: 9 }).await.unwrap();
         for position in [4, 8] { give_up_proof(&cell, DATABASE, position).await; }
@@ -3681,7 +3681,7 @@ mod erase_retirement {
     async fn a_lost_entry_beside_a_loss_keeps_the_dropped_successor() {
         let (cell, _, _) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let fork = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
@@ -3701,7 +3701,7 @@ mod erase_retirement {
     async fn a_lost_mark_beside_a_loss_keeps_the_dropped_successor_until_the_fork_ends() {
         let (cell, _, _) = retirement_fixture();
         let store = cell.store.as_ref();
-        lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
         let fork = Uuid::from_u128(110);
         lineage::record_child(store, DATABASE, fork, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::record_loss(store, DATABASE, CHILD, 2, None, lineage::BornOn::default()).await.unwrap();
@@ -3734,7 +3734,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn custody_without_a_manifest_cannot_supply_a_shared_cut() {
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -3761,7 +3761,7 @@ mod erase_retirement {
         use rtdb_erase_ledger::settled::{Settled, frontier};
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let plain = cell.erasure.clone().with_retirement_windows(None);
@@ -3792,7 +3792,7 @@ mod erase_retirement {
         use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -3856,7 +3856,7 @@ mod erase_retirement {
         use rtdb_value::coord::WriterEpoch;
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = cell.erasure.purge_archive().unwrap();
@@ -3932,7 +3932,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_listed_erase_without_an_issuer_root_waits_for_exact_disposal_and_lease() {
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 4, &[[1; 32]], Default::default()).await;
         let records = CollectionRecords::new(&cell.store);
         let run = || crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
@@ -3965,7 +3965,7 @@ mod erase_retirement {
         assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
         assert!(evidence(8).await.disposed.is_empty(), "no family is left to seal a record for");
 
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         let early = run().run_erasures(DATABASE).await.unwrap_err();
         assert_eq!(early.code, rtdb_log::errors::LOG_UNAVAILABLE, "a write of the cut-off writer can still land: {early:?}");
         assert!(evidence(8).await.owes_a_root());
@@ -3981,21 +3981,21 @@ mod erase_retirement {
     /// `ReplacedRegionIsOutstanding`. Control: the same evidence purges the erase of a family founded here.
     #[tokio::test]
     async fn an_erase_of_an_imported_family_names_each_lost_region_until_it_is_stated_destroyed() {
-        use rtdb_lineage::lineage_secrets::{CertifiedControl, DestroyedRegion, SignedDestroyedRegion};
+        use rtdb_lineage::birth_records::{CertifiedControl, DestroyedRegion, SignedDestroyedRegion};
         use crate::settlement::ErasureRecords;
         use rtdb_typed::purge::ErasureState;
 
         for imported in [false, true] {
             let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings_that_state_local_files().await));
             if imported {
-                let mut regions = lineage_secrets::ReplacedRegions::default();
+                let mut regions = birth_records::ReplacedRegions::default();
                 for (loss, region, since) in [(0xe1, "east", 17), (0xe2, "west", 19)] {
-                    let lost = lineage_secrets::ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since), Timestamp(since)).unwrap();
+                    let lost = birth_records::ReplacedRegion::new(&format!("{region}-cell"), Uuid::from_u128(loss), region, Timestamp(since), Timestamp(since)).unwrap();
                     regions = regions.followed_by(lost).unwrap();
                 }
-                lineage_secrets::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &regions).await.unwrap();
+                birth_records::inherit_birth(&cell.store, DATABASE, Uuid::from_u128(0xf0), &regions).await.unwrap();
             } else {
-                lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+                birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
             }
             ledger.write(&writer, OwedEntry {
                 retained_copies: 0, requested_at: None, after: None, erase_ordinals: Default::default(), position: 8, t_e: ERASED, erase_by: ERASE_BY,
@@ -4065,7 +4065,7 @@ mod erase_retirement {
                     signature: vec![1],
                     control: CertifiedControl { trust_revision: std::num::NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() },
                 };
-                lineage_secrets::record_region_destruction(&cell.store, DATABASE, statement, Timestamp(at)).await.unwrap();
+                birth_records::record_region_destruction(&cell.store, DATABASE, statement, Timestamp(at)).await.unwrap();
                 records.state(erased, &committed, |_| 0).await.unwrap()
             };
             let ErasureState::Pending { replica_unavailable_regions, .. } = destroyed("east", 0xe1, 900).await else { panic!("west remains") };
@@ -4090,7 +4090,7 @@ mod erase_retirement {
         use rtdb_typed::purge::ErasureState;
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         lineage::hold_disposing_child(&cell.store, DATABASE, CHILD).await.unwrap();
         lineage::forget_child(&cell.store, DATABASE, CHILD).await.unwrap();
@@ -4182,7 +4182,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_published_receipt_cannot_borrow_coverage_from_a_different_job() {
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         for position in [8, 12] {
             publish_erase(&ledger, &writer, position, &[[1; 32]], Default::default()).await;
         }
@@ -4222,7 +4222,7 @@ mod erase_retirement {
 
         let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
         let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings.clone()));
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 4, &[[1; 32]], Default::default()).await;
         publish_erase(&ledger, &writer, 8, &[[2; 32]], Default::default()).await;
         let historical = observed_receipt(&cell, 8).await;
@@ -4321,7 +4321,7 @@ mod erase_retirement {
         let (cell, ledger, writer) = retirement_over(fixture_with_keyrings(keyrings));
         let arms = Arc::new(Arms::default());
         let restart = || Collector::over(&cell.erasure, cell.keeper_time(DATABASE)).with_follow_ups(arms.clone());
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None, lineage::BornOn::default()).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let historical = observed_receipt(&cell, 8).await;
@@ -4408,7 +4408,7 @@ mod erase_retirement {
         let storage = cell.erasure.clone().with_retirement_windows(None);
         let frames = Arc::new(Frames::default());
         let restart = || Collector::over(&storage, cell.keeper_time(DATABASE)).with_follow_ups(frames.clone());
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
         let archive = storage.purge_archive().unwrap();
         let committed = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
@@ -4464,7 +4464,7 @@ mod erase_retirement {
         use std::num::NonZeroU64;
 
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         let position = 8;
         publish_erase(&ledger, &writer, position, &[[1; 32]], Default::default()).await;
         let historical = observed_receipt(&cell, position).await;
@@ -4517,7 +4517,7 @@ mod erase_retirement {
     #[tokio::test]
     async fn settled_erase_retires_at_keeper_time_with_a_cold_fork_and_keeps_generation_floors() {
         let (cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
         cell.create_log(CHILD).await;
         assert!(matches!(cell.observer(CHILD).head().await.unwrap().value, Head::Sealed { .. }));
@@ -4591,7 +4591,7 @@ mod erase_retirement {
         use rtdb_value::id::{Iid, TableRef};
 
         let (mut cell, ledger, writer) = retirement_fixture();
-        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         cell.erasure = cell.erasure.with_deadline_copies(Some(Arc::new(DeadlineIn(Arc::clone(said)))));
         lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }, None, lineage::BornOn::default()).await.unwrap();
         cell.create(CHILD).await;

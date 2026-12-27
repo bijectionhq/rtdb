@@ -1453,7 +1453,7 @@ class ReclamationShellTests(ShellCase):
              "if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::NotKnown)",
              "if rtdb_log::refusal::is_retired_unborn(&refusal) => return Ok(NamedDeadlines::Free)"),
             ("a filtered birth is recorded before the permanent register lists it",
-             "    super::lineage_secrets::write_birth(store, child, parent).await?;\n", ""),
+             "    super::birth_records::write_birth(store, child, parent).await?;\n", ""),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (changed,))
 
@@ -1869,7 +1869,7 @@ class ReclamationShellTests(ShellCase):
             ("only a settled birth or a nonreading reference releases its root",
              "true\n        }\n        Reference::Unread => false,", "false\n        }\n        Reference::Unread => false,"),
             ("only a settled birth or a nonreading reference releases its root",
-             " || lineage_secrets::has_birth(store, child).await?", ""),
+             " || birth_records::has_birth(store, child).await?", ""),
             ("an unreferenced birth requires its own owner and catalog coordinates",
              "root.owner == db, (root.at, root.digest)", "false, (root.at, root.digest)"),
             ("an unreferenced birth requires its own owner and catalog coordinates",
@@ -2280,7 +2280,7 @@ class ReclamationShellTests(ShellCase):
             ("a range that nothing certifies stays while a later hold is possible",
              "hold_current: !matches!(self.later_holds, LaterHolds::Possible),", "hold_current: true,"),
             ("the statement of an order is judged only by the verified step, against RTDB's own record of the origin",
-             "founder: lineage_secrets::lineage_of(store, database).await.ok().map(|founder| founder.as_u128()),",
+             "founder: birth_records::lineage_of(store, database).await.ok().map(|founder| founder.as_u128()),",
              "founder: Some(database.as_u128()),"),
             ("the statement of an order is judged only by the verified step, against RTDB's own record of the origin",
              "parent: parent.map(|parent| parent.as_u128()),", "parent: ended.map(|ended| ended.original),"),
@@ -2298,7 +2298,7 @@ class ReclamationShellTests(ShellCase):
             ("the statement of an order is judged only by the verified step, against RTDB's own record of the origin",
              "(None, Some(parent)) => dropped_original(store, parent, drops).await,", "(None, Some(_)) => dropped_original(store, database, drops).await,"),
             ("the statement of an order is judged only by the verified step, against RTDB's own record of the origin",
-             "founder: Some(lineage_secrets::lineage_of(store, parent).await.ok()?.as_u128()),", "founder: Some(parent.as_u128()),"),
+             "founder: Some(birth_records::lineage_of(store, parent).await.ok()?.as_u128()),", "founder: Some(parent.as_u128()),"),
             ("a branch is told the statement that its original was really dropped under",
              "Some(StatementDigest { high, low })", "Some(StatementDigest { high: low, low })"),
             ("a branch is told the statement that its original was really dropped under",

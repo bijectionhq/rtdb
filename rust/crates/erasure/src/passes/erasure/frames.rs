@@ -17,7 +17,7 @@ use super::{drops, extent::{self, Evidence, Kept, LogState}, frame_bound::{Bound
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
 use rtdb_erase_ledger::erase_ledger::PunctureLeft;
-use rtdb_lineage::lineage_secrets::ReplacedRegion;
+use rtdb_lineage::birth_records::ReplacedRegion;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -166,7 +166,7 @@ impl ErasureStorage {
             Some(lineage) => lineage,
             None => {
                 // A dropped issuer whose own roots have already been swept keeps its lineage secret until Gone.
-                let founder = rtdb_lineage::lineage_secrets::lineage_of(self.store().as_ref(), issuer).await
+                let founder = rtdb_lineage::birth_records::lineage_of(self.store().as_ref(), issuer).await
                     .map_err(|_| Anomaly::from_code(crate::errors::ERASE_PROGRESS,
                         "The issuer has no root or lineage to record a member's destruction under"))?;
                 rtdb_keys::names::LineageId(*founder.as_bytes())

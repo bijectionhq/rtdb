@@ -130,7 +130,7 @@ impl ByReachability {
     /// others, so any of them can stop it with [`crate::errors::ROOT_DAMAGED`], and only its own collection ends that.
     pub async fn damaged_members(&self, storage: &ErasureStorage, db: Uuid) -> Result<Vec<Uuid>> {
         let store = storage.store().as_ref();
-        let founder = rtdb_lineage::lineage_secrets::lineage_of(store, db).await?;
+        let founder = rtdb_lineage::birth_records::lineage_of(store, db).await?;
         let members: BTreeSet<Uuid> = lineage::descendants(store, founder).await?.into_iter().chain([founder, db]).collect();
         let mut damaged = Vec::new();
         for member in members {

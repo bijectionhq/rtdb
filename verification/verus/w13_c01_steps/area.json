@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/flight-sql/src/execute.rs",
     "rust/crates/resolve/src/resolver/mutation_encoding.rs",
-    "rust/crates/lineage/src/lineage_secrets.rs",
+    "rust/crates/lineage/src/birth_records.rs",
+    "rust/crates/keys/src/family_secrets.rs",
     "rust/crates/plan/src/optimize.rs",
     "rust/crates/reclaim-ledger/src/seal_archive.rs"
   ],
@@ -39,17 +40,17 @@
     "proof::mutation_encoding_step::interleave_source": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
     "proof::mutation_encoding_step::direct_intervals": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
     "proof::mutation_encoding_step::same_layout_run": "rust/crates/resolve/src/resolver/mutation_encoding_step.rs",
-    "proof::lineage_secrets_step::starts_family": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::needs_region_record": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::foreign_candidate": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::birth_conflicts": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::root_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::imported_root": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::recovery_format": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::release_lease": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::retain_cached_founder": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::create_local_key": "rust/crates/lineage/src/lineage_secrets_step.rs",
-    "proof::lineage_secrets_step::commission_matches": "rust/crates/lineage/src/lineage_secrets_step.rs",
+    "proof::birth_records_step::starts_family": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::needs_region_record": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::foreign_candidate": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::birth_conflicts": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::root_founder": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::imported_root": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::recovery_format": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::birth_records_step::release_lease": "rust/crates/lineage/src/birth_records_step.rs",
+    "proof::family_secrets_step::retain_cached_founder": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
+    "proof::family_secrets_step::create_local_key": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
+    "proof::birth_records_step::commission_matches": "rust/crates/lineage/src/birth_records_step.rs",
     "proof::optimize_step::join_evidence": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::build_reason": "rust/crates/plan/src/optimize_step.rs",
     "proof::optimize_step::input_rank": "rust/crates/plan/src/optimize_step.rs",
@@ -499,14 +500,14 @@
       "defect": "Treats a descendant as a new founder.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database == parent\n}",
           "replace": "    database != parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "starts_family",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +517,14 @@
       "defect": "Accepts an import without a source region.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    imported && !recorded",
           "replace": "    imported && recorded"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "needs_region_record",
           "category": "postcondition not satisfied"
         }
@@ -533,14 +534,14 @@
       "defect": "Permits importing a family into its own founder.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database != founder\n}",
           "replace": "    database == founder\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "foreign_candidate",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +551,14 @@
       "defect": "Rejects an idempotent family import.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "Some(id) => id != founder",
           "replace": "Some(id) => id == founder"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "birth_conflicts",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +568,14 @@
       "defect": "Exposes a member as a family root.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    if root { Some(founder) }",
           "replace": "    if !root { Some(founder) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "root_founder",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +585,14 @@
       "defect": "Labels a local root as imported.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    database != root\n}",
           "replace": "    database == root\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "imported_root",
           "category": "postcondition not satisfied"
         }
@@ -601,14 +602,14 @@
       "defect": "Accepts an unnamed recovery bucket.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    Some(0) => None,",
           "replace": "    Some(0) => Some(1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "recovery_format",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +619,14 @@
       "defect": "Releases a founder lease instead of a descendant lease.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    founder != database\n}",
           "replace": "    founder == database\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "release_lease",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +636,14 @@
       "defect": "Retains the destroyed family in the founder cache.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
           "find": "    cached != destroyed",
           "replace": "    cached == destroyed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
           "function": "retain_cached_founder",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +653,14 @@
       "defect": "Creates a key for a family that must reopen its imported key.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
           "find": "    !has_replacements",
           "replace": "    has_replacements"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/keys/src/family_secrets/family_secrets_step.rs",
           "function": "create_local_key",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +670,14 @@
       "defect": "Accepts a recovery commission of a different length.",
       "mutate": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "find": "    if stored.len() != mounted.len() {\n        return false;",
           "replace": "    if stored.len() != mounted.len() {\n        return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/lineage/src/lineage_secrets_step.rs",
+          "file": "rust/crates/lineage/src/birth_records_step.rs",
           "function": "commission_matches",
           "category": "postcondition not satisfied"
         }

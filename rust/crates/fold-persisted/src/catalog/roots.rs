@@ -346,7 +346,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
             .ok_or_else(|| install_refused("The projection has no recorded time"))?;
         (head, Cut { basis: Basis::new(fork.parent.into_bytes(), version.0), system_time }, OwnerCounterSnapshot::default())
     };
-    let lineage = rtdb_lineage::lineage_secrets::lineage_of(&catalogs.store, database).await?.into_bytes();
+    let lineage = rtdb_lineage::birth_records::lineage_of(&catalogs.store, database).await?.into_bytes();
     let parent = head.meta.ancestors().first().map(|parent| parent.database_id);
     if !roots_step::belongs(head.meta.lineage_id().0 == lineage, parent == Some(fork.parent.into_bytes())) {
         return Err(install_refused("The fork catalog belongs to another lineage or parent"));

@@ -127,7 +127,7 @@
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "require": {
-        "a fork birth names the current exact recorded catalog and any foreign owner reference": "pub async fn current\\([\\s\\S]*?RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?birth_object\\(store, database\\)\\.await\\?[\\s\\S]*?lineage_secrets::has_birth\\(store, database\\)\\.await\\?[\\s\\S]*?Some\\(\\(owner, \\.\\.\\)\\) => lineage::birth_root_reference\\(store, owner, database\\)\\.await\\?,[\\s\\S]*?if !is_kept\\(borrowed\\.map\\(\\|\\(_, at, digest\\)\\| \\(at, digest\\)\\), held\\) \\{ return Err\\(unregistered\\(\\)\\); \\}[\\s\\S]*?filter\\(\\|birth\\| &birth\\.fork == expected\\)"
+        "a fork birth names the current exact recorded catalog and any foreign owner reference": "pub async fn current\\([\\s\\S]*?RegisteredRetainedRoot::newest_published\\(store, database\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?birth_object\\(store, database\\)\\.await\\?[\\s\\S]*?birth_records::has_birth\\(store, database\\)\\.await\\?[\\s\\S]*?Some\\(\\(owner, \\.\\.\\)\\) => lineage::birth_root_reference\\(store, owner, database\\)\\.await\\?,[\\s\\S]*?if !is_kept\\(borrowed\\.map\\(\\|\\(_, at, digest\\)\\| \\(at, digest\\)\\), held\\) \\{ return Err\\(unregistered\\(\\)\\); \\}[\\s\\S]*?filter\\(\\|birth\\| &birth\\.fork == expected\\)"
       }
     },
     {

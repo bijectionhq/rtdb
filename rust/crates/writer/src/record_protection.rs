@@ -7,7 +7,7 @@ use rtdb_format::log_record::RecordFacts;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
-use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::birth_records;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::{OpeningPurpose, RecordProtection, SealHeader};
 use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
@@ -52,7 +52,7 @@ impl DomainRecordKeys {
     pub(crate) async fn stage_fork_filter(
         &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: &rtdb_history::fork_scope::ForkScopeFilter,
     ) -> Result<([u8; 32], Bytes)> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), fork.parent).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), fork.parent).await?;
         self.log_record_keys(database, founder).stage_fork_filter(birth_address(fork)?, filter).await
     }
 
@@ -62,7 +62,7 @@ impl DomainRecordKeys {
         &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
     ) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(birth_address(fork)?, &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         let checked = opening.verifies(image.filter_digest.into());
@@ -77,7 +77,7 @@ impl DomainRecordKeys {
         &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
     ) -> Result<()> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(()); };
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
         StagedSelection { keys: self.log_record_keys(database, founder), address: birth_address(fork)?, sealed: image.sealed_filter.clone() }
             .destroy().await
     }
@@ -87,7 +87,7 @@ impl DomainRecordKeys {
     pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_history::lineage::ForkBirthProof>> {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
         let protection = LogRecordProtection {
             keys: self.log_record_keys(database, founder),
             incidents: Arc::clone(&self.incidents),

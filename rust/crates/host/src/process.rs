@@ -27,7 +27,7 @@ use crate::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{HostedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_core::erasure::{ERASE_REWRITE_BOUND, EraseInflight};
@@ -391,7 +391,7 @@ fn open_domain(
         None => units,
     };
     let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
-    let families = KeyHomeLineageSecrets::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+    let families = rtdb_lineage::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
     let settings = DatabaseSettings {
         erase_ledger_bytes: settings.erase_ledger_bytes(memory.limit_bytes())?,

@@ -3401,7 +3401,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     let picked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let birth = writer.forks().shared_birth(CHILD, &picked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let child = parent.sibling(CHILD);
-    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(cell.store.as_ref(), CHILD, DATABASE).await.unwrap();
     let head = child.create(birth.root.clone()).await.unwrap();
     let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
     let refused = cell.storage.recorded_reader_state_at_head(child.clone(), head.clone()).await;
@@ -3442,7 +3442,7 @@ async fn a_retry_is_born_on_the_root_of_its_admitted_birth() {
         let from = ForkFrom::Position(writer.head().cut().basis.position());
         let first = writer.forks().fork_root(CHILD, from).await.unwrap();
         let (version, time) = first.exact().unwrap();
-        rtdb_lineage::lineage_secrets::write_birth(store, CHILD, DATABASE).await.unwrap();
+        rtdb_lineage::birth_records::write_birth(store, CHILD, DATABASE).await.unwrap();
         lineage::reference_birth_root(store, DATABASE, CHILD, first.point.at, first.point.root).await.unwrap();
         let root = NamedRoot { owner: DATABASE, at: first.point.at, digest: first.point.root };
         lineage::record_child(store, DATABASE, CHILD, Birth::fork(version.0, Some(time.0), None), None,
@@ -4555,7 +4555,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
     let parent = rtdb_lineage::lineage::lineage(cell.store.as_ref(), successor).await.unwrap().born_of.unwrap();
     assert_eq!(parent.t_birth_hi, Some(witnessed.upper()));
-    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
+    assert_eq!(rtdb_lineage::birth_records::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
 
 /// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.

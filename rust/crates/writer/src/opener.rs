@@ -13,7 +13,7 @@ use rtdb_row_deadlines::DeadlineStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::birth_records;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -335,7 +335,7 @@ impl DatabaseOpener {
     /// The founder of `db_id`'s fork family: the lineage its keys derive from, and the family a recovery bucket and
     /// family head of `db_id` are scoped to.
     pub async fn founder(&self, db_id: Uuid) -> Result<Uuid> {
-        Ok(lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?)
+        Ok(birth_records::lineage_of(self.store.as_ref(), db_id).await?)
     }
 
     /// The key every iid of `db_id` is derived under, from its lineage secret.
@@ -343,7 +343,7 @@ impl DatabaseOpener {
     /// [`Self::open`] confines a writer's. A node that runs an owner of `db_id` away from its home feeds the owner's archive
     /// through it.
     pub async fn archive_source(&self, db_id: Uuid) -> Result<crate::cut_evidence::ArchiveSource> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
         Ok(crate::cut_evidence::ArchiveSource {
             store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(),
             units: UnitStore::confined_to(self.units.clone(), rtdb_keys::names::LineageId(founder.into_bytes())),
@@ -365,7 +365,7 @@ impl DatabaseOpener {
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
         let options = WriterOptions {
             head_extension: self.head_codec(),
             database: db_id,
@@ -418,7 +418,7 @@ impl DatabaseOpener {
     }
 
     pub(crate) async fn writer_state(&self, db_id: Uuid) -> Result<WriterCore> {
-        lineage_secrets::require_recovery_bucket(&self.units, db_id).await?;
+        birth_records::require_recovery_bucket(&self.units, db_id).await?;
         let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
@@ -432,13 +432,13 @@ impl DatabaseOpener {
         &self, replacement: Uuid, image: &rtdb_dr_recovery::family_head::recovery::image::CertifiedImage,
         binding: &rtdb_dr_recovery::family_head::recovery::image::ImageBinding, realm: &rtdb_domain::names::CellName,
     ) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
-        lineage_secrets::require_recovery_bucket(&self.units, replacement).await?;
+        birth_records::require_recovery_bucket(&self.units, replacement).await?;
         self.open(replacement).await?.import_image(image, binding, realm).await
     }
 
     /// The record protection `db_id`'s frames are sealed under, which the databases of its shards are sealed under as well.
     pub async fn record_protection(&self, db_id: Uuid) -> Result<crate::record_protection::LogRecordProtection> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
         Ok(self.record_keys().protection(db_id, founder))
     }
 

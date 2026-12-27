@@ -23,5 +23,5 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+pub mod birth_records;
 pub mod lineage;
-pub mod lineage_secrets;

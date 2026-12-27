@@ -603,7 +603,7 @@ def BirthRoot.fields : Iso (Nat × List Byte) BirthRoot where
 
 def birthRoot : Codec BirthRoot := (((word 8).pair (fixed 32)).behind [2]).along BirthRoot.fields
 
-/-- `lineage_secrets/stored.rs`, behind its format. The tag of a member is 0 and that of a root is 1. -/
+/-- `birth_records/stored.rs`, behind its format. The tag of a member is 0 and that of a root is 1. -/
 structure FamilyBirth where
   root : Bool
   founder : List Byte

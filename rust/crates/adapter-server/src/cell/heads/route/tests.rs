@@ -3479,7 +3479,7 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
 
 #[tokio::test]
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
-    use rtdb_lineage::lineage_secrets::write_birth;
+    use rtdb_lineage::birth_records::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell_due::fired_dues::FiredDue;
     use rtdb_cell_records::grant_roots::GrantRoots;

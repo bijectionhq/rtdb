@@ -33,9 +33,10 @@ use rtdb_dr_recovery::family_head::recovery::{
 };
 use logkeeper_contract::OnlineBounds;
 use rtdb_log::database_scope::PoolLog;
-use rtdb_lineage::lineage_secrets::{
-    KeyHomeLineageSecrets, RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
+use rtdb_lineage::birth_records::{
+    RegionDestruction, family_root, lineage_of, record_region_destruction, replaced_regions,
 };
+use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_reclaim::ImportWindow;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{

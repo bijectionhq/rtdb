@@ -19,7 +19,6 @@ use rtdb_keys::{
     lineage::LineageSecrets, memory::LocalKeyService,
 };
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_log::{
     CellLimits, PoolLog, keeper::{LogTier, Scale, node_ports}, memory::{KeeperPorts, KeeperSet}, served::{ClaimKeeper, Revocations},
     terminal_register::Registers,
@@ -206,7 +205,7 @@ impl Storage {
         let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));
         let registers = Registers::new(spaces.registers);
-        let families = KeyHomeLineageSecrets::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
+        let families = rtdb_lineage::birth_records::family_secrets(Arc::new(units.clone()), Arc::clone(keyrings.lineages()));
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families);
         let inflight = EraseInflight::new(ERASE_INFLIGHT, ERASE_REWRITE_BOUND)?;
         let settings = DatabaseSettings {

@@ -36,7 +36,7 @@ impl StagedSelection {
         let image = fork.filtered.as_ref().map(|image| (image.owner.as_u128(), image.sealed_filter.len(), &image.sealed_filter));
         let Some((owner, sealed)) = selection(fork.parent.as_u128(), child.as_u128(), image) else { return Ok(None) };
         let owner = Uuid::from_u128(owner);
-        let founder = rtdb_lineage::lineage_secrets::lineage_of(store, owner).await?;
+        let founder = rtdb_lineage::birth_records::lineage_of(store, owner).await?;
         Ok(Some(Self {
             keys: RecordKeys::new(Arc::clone(keyrings), rtdb_keys::names::LineageId(founder.into_bytes()), owner),
             address: fork.birth_address()?,

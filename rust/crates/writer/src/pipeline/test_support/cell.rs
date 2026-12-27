@@ -509,7 +509,7 @@ pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::t
             lineage_secrets: Arc::clone(floor.lineage_secrets()),
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
         },
-        rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(
+        rtdb_lineage::birth_records::family_secrets(
             Arc::clone(floor.store()), Arc::clone(floor.units().keys().lineages()),
         ),
         floor.units().clone(),

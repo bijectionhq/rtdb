@@ -23,7 +23,7 @@ pub mod seal_index;
 pub mod edge_page;
 #[path = "../../../rust/crates/lineage/src/lineage/stored.rs"]
 pub mod birth_root;
-#[path = "../../../rust/crates/lineage/src/lineage_secrets/stored.rs"]
+#[path = "../../../rust/crates/lineage/src/birth_records/stored.rs"]
 pub mod family_birth;
 #[path = "../../../rust/crates/typed/src/reservation/stored.rs"]
 pub mod conflict_header;

@@ -74,7 +74,7 @@ pub(crate) struct TestCollection {
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
     registers: rtdb_log::terminal_register::Registers,
-    families: rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets,
+    families: rtdb_keys::family_secrets::KeyHomeLineageSecrets,
 }
 
 impl TestCollection {
@@ -83,7 +83,7 @@ impl TestCollection {
     pub(crate) fn new(
         reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_log::terminal_register::Registers,
     ) -> Self {
-        let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(
+        let families = rtdb_lineage::birth_records::family_secrets(
             Arc::new(units.clone()), Arc::clone(units.keys().lineages()),
         );
         Self { reach, objects, registers, families }

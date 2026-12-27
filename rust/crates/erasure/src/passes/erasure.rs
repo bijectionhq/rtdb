@@ -801,7 +801,7 @@ pub enum ErasureIncident {
     /// stated that they are destroyed. `erase` is the erase that waits for them, with its deadline, within
     /// [`DEADLINE_MARGIN`] of it. It is absent where `database` itself is dropped: its disposal reaches this storage domain
     /// only, so the drop's deadline is not kept in `regions`.
-    LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::lineage_secrets::ReplacedRegion> },
+    LostRegionHeld { database: Uuid, erase: Option<(u64, Timestamp)>, regions: Vec<rtdb_lineage::birth_records::ReplacedRegion> },
     /// The erase ledger of `issuer`, which no disposal sweeps, lacks an entry that its masking mark counts, or its mark was
     /// lost. Each file that an erase job of `issuer` claimed is kept until the ledger is whole. An entry that cannot be read
     /// when `issuer` ends is raised here as well, and the record of its owed erases then gives its position.
@@ -1789,7 +1789,7 @@ impl Collector {
     }
 
     async fn issuer_lineage_resolved(&self, issuer: Uuid) -> Result<bool> {
-        match rtdb_lineage::lineage_secrets::lineage_of(self.storage.store().as_ref(), issuer).await {
+        match rtdb_lineage::birth_records::lineage_of(self.storage.store().as_ref(), issuer).await {
             Err(error) if error.code == rtdb_lineage::errors::LINEAGE_UNRESOLVED => Ok(false),
             founder => { founder?; Ok(true) }
         }

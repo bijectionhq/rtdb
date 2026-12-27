@@ -283,7 +283,7 @@ impl Seats {
         let buffers = self.databases.opener().buffers();
         let store = buffers.object_store();
         Ok(rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await? != rtdb_lineage::lineage::Lineage::default()
-            || rtdb_lineage::lineage_secrets::has_birth(store.as_ref(), db.0).await?
+            || rtdb_lineage::birth_records::has_birth(store.as_ref(), db.0).await?
             || rtdb_fold_persisted::durable_roots::open_birth(store.as_ref(), db.0).await?.is_some())
     }
 

@@ -24,10 +24,12 @@ verus = [
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
     "rtdb-value/verus",
+    "rtdb-budget/verus",
 ]
 
 [dependencies]
 logkeeper-effects.workspace = true
+rtdb-budget.workspace = true
 rtdb-reclaim.workspace = true
 async-trait.workspace = true
 futures.workspace = true

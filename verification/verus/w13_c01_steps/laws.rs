@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{execute_step, lineage_secrets_step, mutation_encoding_step, optimize_step, seal_archive_step};
+use crate::{birth_records_step, execute_step, mutation_encoding_step, optimize_step, seal_archive_step};
 use vstd::prelude::*;
 
 verus! {
@@ -20,8 +20,8 @@ proof fn document_run_routes_are_disjoint(start: usize, end: usize)
 }
 
 proof fn local_birth_has_no_founder_lease(database: u128, parent: u128)
-    requires lineage_secrets_step::local_birth(database, parent),
-    ensures !lineage_secrets_step::leased(database, parent),
+    requires birth_records_step::local_birth(database, parent),
+    ensures !birth_records_step::leased(database, parent),
 {
 }
 

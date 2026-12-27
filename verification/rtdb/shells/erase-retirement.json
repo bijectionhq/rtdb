@@ -134,7 +134,7 @@
         "rust/crates/lineage/src/lineage.rs"
       ],
       "require": {
-        "a filtered birth is recorded before the permanent register lists it": "pub async fn acquire_filtered_copy\\([^{]*\\{\\s*if child == parent \\{ return Err\\(parent_conflict\\(\\)\\); \\}\\s*require_birth_open\\(store, child, Some\\(parent\\)\\)\\.await\\?;\\s*super::lineage_secrets::write_birth\\(store, child, parent\\)\\.await\\?;\\s*custody::admit\\(store, parent, child, version\\)\\.await"
+        "a filtered birth is recorded before the permanent register lists it": "pub async fn acquire_filtered_copy\\([^{]*\\{\\s*if child == parent \\{ return Err\\(parent_conflict\\(\\)\\); \\}\\s*require_birth_open\\(store, child, Some\\(parent\\)\\)\\.await\\?;\\s*super::birth_records::write_birth\\(store, child, parent\\)\\.await\\?;\\s*custody::admit\\(store, parent, child, version\\)\\.await"
       }
     },
     {

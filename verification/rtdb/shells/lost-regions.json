@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage_secrets.rs"
+        "rust/crates/lineage/src/birth_records.rs"
       ],
       "require": {
         "a statement ends a wait only after this node checked its signature": "Ok\\(Some\\(CheckedRegionDestruction \\{ recorded_at, statement: checked_statement\\(store, statement\\)\\.await\\? \\}\\)\\)"
@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/lineage/src/lineage_secrets.rs"
+        "rust/crates/lineage/src/birth_records.rs"
       ],
       "require": {
         "a destruction record covers the Cell and loss it names and no other": "if named\\.loss != lost\\.loss\\(\\) \\|\\| named\\.source_cell != lost\\.cell\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"

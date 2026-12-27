@@ -4759,7 +4759,7 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
     settled_disposal(&cell, CHILD).await;
     settled_disposal(&cell, DATABASE).await;
 
-    cell.passes.families().found(DATABASE).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(cell.passes.store(), DATABASE, DATABASE).await.unwrap();
     let refused = cell.passes.families().of(*DATABASE.as_bytes()).lineage_secret().await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb/lineage-destroyed", "a destroyed lineage is never created again");
 }
@@ -5204,7 +5204,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
     reclamation.release_lost(witness).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
-    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
+    assert_eq!(rtdb_lineage::birth_records::lineage_of(store, CHILD).await.unwrap(), DATABASE);
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_some());
@@ -5213,7 +5213,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     settled_disposal(&cell, CHILD).await;
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(rtdb_reclaim_ledger::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_none());
-    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_lineage::birth_records::lineage_of(store, DATABASE).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());

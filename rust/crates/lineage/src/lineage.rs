@@ -61,7 +61,7 @@ use lineage_step::{
     recorded_fork_underway_visible, recorded_forks_incomplete, register_loss_detected,
 };
 use lineage_w29_step::ChangeEnd;
-use super::lineage_secrets::Origin;
+use super::birth_records::Origin;
 use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
@@ -928,7 +928,7 @@ pub async fn release_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> 
 /// Whether the birth record of `database` says that it founded its family. The successor of an imported database that
 /// never flushed has the record of an import and reads that database's catalog, so an import is no such answer.
 async fn is_founder(store: &UnitStore, database: Uuid) -> Result<bool> {
-    Ok(super::lineage_secrets::origin(store, database).await? == Some(Origin::Founder))
+    Ok(super::birth_records::origin(store, database).await? == Some(Origin::Founder))
 }
 
 async fn delete_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<()> {
@@ -1080,7 +1080,7 @@ pub struct IncomingBirth {
 async fn incoming_birth_unrecorded_flags(store: &UnitStore, child: Uuid, told: birth_edge::Recorded<NamedRoot>) -> Result<(bool, bool)> {
     // The first root object follows the register, so a register that is read after the object and names no birth was lost.
     if !birth_is_unrecorded(told.over, told.born) { return Ok((false, false)); }
-    let member = super::lineage_secrets::origin(store, child).await? == Some(Origin::Member);
+    let member = super::birth_records::origin(store, child).await? == Some(Origin::Member);
     let rooted = member && has_root(store, child).await? && stands_without_a_birth(store, child).await?;
     Ok((member, rooted))
 }
@@ -1153,9 +1153,9 @@ pub enum LostRecord {
 /// record before its root, and the end of a member spends the register before it takes the others. So the register is read last, and a
 /// record that is missing beside a root is read again.
 pub async fn member_seen(store: &UnitStore, member: Uuid) -> Result<rtdb_reclaim::MemberSeen> {
-    let mut recorded = super::lineage_secrets::has_birth(store, member).await?;
+    let mut recorded = super::birth_records::has_birth(store, member).await?;
     let rooted = has_root(store, member).await?;
-    if !recorded && rooted { recorded = super::lineage_secrets::has_birth(store, member).await?; }
+    if !recorded && rooted { recorded = super::birth_records::has_birth(store, member).await?; }
     let register = lineage(store, member).await?;
     Ok(rtdb_reclaim::MemberSeen { spent: register.is_spent(), recorded, rooted, begun: register != Lineage::default() })
 }
@@ -1215,7 +1215,7 @@ async fn probe_secondary_lost_record(
     let missing = match probe {
         LostRecordProbe::CheckReference => written_reference(store, parent, child).await?.is_none().then_some(LostRecord::Reference),
         LostRecordProbe::CheckListEntry => (!contains(store, &child_entry(parent, CHILDREN, child)?).await?).then_some(LostRecord::ListEntry),
-        LostRecordProbe::CheckBirthRecord => (!super::lineage_secrets::has_birth(store, child).await?).then_some(LostRecord::BirthRecord),
+        LostRecordProbe::CheckBirthRecord => (!super::birth_records::has_birth(store, child).await?).then_some(LostRecord::BirthRecord),
         LostRecordProbe::None => None,
     };
     confirm_lost_record(store, child, missing).await
@@ -1325,7 +1325,7 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     }).await?;
     release_birth_root(store, owner, child).await?;
     if admitted { return Ok(false); }
-    super::lineage_secrets::forget_birth(store, child).await?;
+    super::birth_records::forget_birth(store, child).await?;
     Ok(true)
 }
 
@@ -1369,7 +1369,7 @@ pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> 
 pub async fn acquire_filtered_copy(store: &UnitStore, parent: Uuid, child: Uuid, version: u64) -> Result<()> {
     if child == parent { return Err(parent_conflict()); }
     require_birth_open(store, child, Some(parent)).await?;
-    super::lineage_secrets::write_birth(store, child, parent).await?;
+    super::birth_records::write_birth(store, child, parent).await?;
     fork_retention::admit(store, parent, child, version).await
 }
 
@@ -2009,7 +2009,7 @@ impl Descent {
 
     /// Asks the birth record of `database`, whose manifest says for certain neither that it was born nor that it was not.
     async fn require_birth_record(&self, store: &UnitStore, database: Uuid, recorded: bool) -> Result<()> {
-        let origin = super::lineage_secrets::origin(store, database).await?;
+        let origin = super::birth_records::origin(store, database).await?;
         let (ancestors, abroad) = (!self.ancestors.is_empty(), origin == Some(Origin::Abroad));
         let born = match self.word {
             Word::Fold { succeeds } => chain::is_born_here(ancestors, succeeds, abroad),
@@ -2216,7 +2216,7 @@ mod tests {
     async fn never_placed_n1_lineage_bytes_match_the_golden_manifest() {
         let store = rtdb_unit_store::memory::units();
         let [founder, child] = [1, 2].map(Uuid::from_u128);
-        super::super::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
+        super::super::birth_records::write_birth(&store, founder, founder).await.unwrap();
         assert!(!exists(&store, founder).await.unwrap());
         open_birth_edge(&store, founder, child, 9_000, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(!close_edge(&store, founder, child).await.unwrap(), "the attempt may still bear the child");
@@ -2245,10 +2245,10 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [founder, other] = [1, 2].map(Uuid::from_u128);
         for database in [founder, other] {
-            super::super::lineage_secrets::write_birth(&store, database, database).await.unwrap();
+            super::super::birth_records::write_birth(&store, database, database).await.unwrap();
         }
-        assert!(super::super::lineage_secrets::write_birth(&store, founder, other).await.is_err());
-        assert_eq!(super::super::lineage_secrets::lineage_of(&store, founder).await.unwrap(), founder);
+        assert!(super::super::birth_records::write_birth(&store, founder, other).await.is_err());
+        assert_eq!(super::super::birth_records::lineage_of(&store, founder).await.unwrap(), founder);
     }
 
     #[tokio::test]
@@ -2275,7 +2275,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [parent, born, unborn, other] = [1, 2, 3, 4].map(Uuid::from_u128);
         for child in [born, unborn] {
-            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            super::super::birth_records::write_birth(&store, child, parent).await.unwrap();
             reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
         }
         record_child(&store, parent, born, FORK, None, BornOn::default()).await.unwrap();
@@ -2289,7 +2289,7 @@ mod tests {
 
         assert!(refuse_birth(&store, parent, unborn).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent, unborn).await.unwrap(), None);
-        assert!(!super::super::lineage_secrets::has_birth(&store, unborn).await.unwrap());
+        assert!(!super::super::birth_records::has_birth(&store, unborn).await.unwrap());
         for late in [
             record_child(&store, parent, unborn, FORK, None, BornOn::default()).await,
             record_loss(&store, parent, unborn, 7, None, BornOn::default()).await,
@@ -2337,12 +2337,12 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         for _ in 0..2 {
-            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            super::super::birth_records::write_birth(&store, child, parent).await.unwrap();
             reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
             assert!(refuse_birth(&store, parent, child).await.unwrap());
             assert!(lineage(&store, child).await.unwrap().birth_refused());
             assert!(birth_root_references(&store, parent).await.unwrap().is_empty());
-            assert!(!super::super::lineage_secrets::has_birth(&store, child).await.unwrap());
+            assert!(!super::super::birth_records::has_birth(&store, child).await.unwrap());
         }
     }
 
@@ -2432,7 +2432,7 @@ mod tests {
     async fn a_disjoint_parent_loser_reference_is_reclaimed_without_touching_the_winning_child() {
         let store = rtdb_unit_store::memory::units();
         let [parent_a, parent_b, child, lost, successor] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        super::super::lineage_secrets::write_birth(&store, child, parent_b).await.unwrap();
+        super::super::birth_records::write_birth(&store, child, parent_b).await.unwrap();
         reference_birth_root(&store, parent_a, child, 7, [1; 32]).await.unwrap();
         reference_birth_root(&store, parent_b, child, 8, [2; 32]).await.unwrap();
         record_child(&store, parent_b, child, FORK, None, BornOn::default()).await.unwrap();
@@ -2445,7 +2445,7 @@ mod tests {
         assert!(!refuse_birth(&store, parent_a, child).await.unwrap());
         assert_eq!(birth_root_reference(&store, parent_a, child).await.unwrap(), None);
         assert_eq!(birth_root_reference(&store, parent_b, child).await.unwrap(), Some((8, [2; 32])));
-        assert!(super::super::lineage_secrets::has_birth(&store, child).await.unwrap());
+        assert!(super::super::birth_records::has_birth(&store, child).await.unwrap());
         assert!(has_child(&store, parent_b, child).await.unwrap());
 
         // Control: an unflushed declared-loss successor of `lost` (forked from `parent_b`) still admits `parent_b`.
@@ -2469,7 +2469,7 @@ mod tests {
         for linked in [false, true] {
             let store = rtdb_unit_store::memory::units();
             for (database, bore) in [(parent, parent), (fork, parent)] {
-                super::super::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+                super::super::birth_records::write_birth(&store, database, bore).await.unwrap();
             }
             reference_birth_root(&store, parent, fork, 7, [9; 32]).await.unwrap();
             record_child(&store, parent, fork, FORK, None, BornOn::default()).await.unwrap();
@@ -2503,7 +2503,7 @@ mod tests {
         for (database, bore) in [
             (parent, parent), (lost, parent), (successor, lost), (stranger, stranger), (empty, empty), (heir, empty),
         ] {
-            super::super::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+            super::super::birth_records::write_birth(&store, database, bore).await.unwrap();
         }
         record_child(&store, parent, lost, FORK, None, BornOn::default()).await.unwrap();
         reference_birth_root(&store, parent, successor, 7, [9; 32]).await.unwrap();
@@ -2528,7 +2528,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [parent, born, stopped] = [1, 2, 3].map(Uuid::from_u128);
         for child in [born, stopped] {
-            super::super::lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            super::super::birth_records::write_birth(&store, child, parent).await.unwrap();
             reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
         }
         record_child(&store, parent, born, FORK, None, BornOn::default()).await.unwrap();
@@ -2538,7 +2538,7 @@ mod tests {
         assert!(!refuse_birth(&store, parent, born).await.unwrap());
         assert!(!lineage(&store, born).await.unwrap().is_spent());
         assert_eq!(birth_root_reference(&store, parent, born).await.unwrap(), Some((7, [9; 32])));
-        assert!(super::super::lineage_secrets::has_birth(&store, born).await.unwrap());
+        assert!(super::super::birth_records::has_birth(&store, born).await.unwrap());
         assert!(refuse_birth(&store, parent, stopped).await.unwrap(), "no root: it was never born");
         assert_eq!(birth_root_reference(&store, parent, stopped).await.unwrap(), None);
     }
@@ -2549,7 +2549,7 @@ mod tests {
     async fn a_fork_whose_birth_root_was_collected_is_told_by_a_later_root() {
         let store = rtdb_unit_store::memory::units();
         let [parent, born] = [1, 2].map(Uuid::from_u128);
-        super::super::lineage_secrets::write_birth(&store, born, parent).await.unwrap();
+        super::super::birth_records::write_birth(&store, born, parent).await.unwrap();
         reference_birth_root(&store, parent, born, 7, [9; 32]).await.unwrap();
         record_child(&store, parent, born, FORK, None, BornOn::default()).await.unwrap();
         Passthrough::misnamed_root(born, "00000000000000000012/00000000000000000003/cut").unwrap()
@@ -2559,7 +2559,7 @@ mod tests {
         assert!(!refuse_birth(&store, parent, born).await.unwrap());
         assert!(!lineage(&store, born).await.unwrap().is_spent());
         assert_eq!(birth_root_reference(&store, parent, born).await.unwrap(), Some((7, [9; 32])));
-        assert!(super::super::lineage_secrets::has_birth(&store, born).await.unwrap());
+        assert!(super::super::birth_records::has_birth(&store, born).await.unwrap());
     }
 
     #[tokio::test]
@@ -2700,16 +2700,16 @@ mod tests {
     /// Unrun. The permanent register lists the child from here on, so its timer must see that the birth began.
     #[tokio::test]
     async fn a_filtered_copy_is_seen_to_have_begun_before_its_retention_stands() {
-        use super::super::lineage_secrets;
+        use super::super::birth_records;
 
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         acquire_filtered_copy(&store, parent, child, 7).await.unwrap_err();
         assert!(fork_retention::scope(&store, parent).await.unwrap().is_empty(), "no retention without the family of the child");
-        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
+        birth_records::write_birth(&store, parent, parent).await.unwrap();
         acquire_filtered_copy(&store, parent, child, 7).await.unwrap();
         assert_eq!(fork_retention::scope(&store, parent).await.unwrap(), [child]);
-        assert_eq!(lineage_secrets::lineage_of(&store, child).await.unwrap(), parent);
+        assert_eq!(birth_records::lineage_of(&store, child).await.unwrap(), parent);
     }
 
     /// Leaves `parent` as a crash does right after the promise to link `child`.
@@ -2964,8 +2964,8 @@ mod tests {
     async fn a_late_attempt_changes_neither_the_root_of_a_birth_nor_what_its_reference_keeps() {
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
-        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
-        lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+        birth_records::write_birth(&store, parent, parent).await.unwrap();
+        birth_records::write_birth(&store, child, parent).await.unwrap();
         let on = |at, digest| {
             let root = NamedRoot { owner: parent, at, digest };
             BornOn { source: Inherits::Root(root), borrowed: Some(root) }
@@ -2996,8 +2996,8 @@ mod tests {
         let root = NamedRoot { owner: parent, at: 7, digest: [9; 32] };
         for lost in [None, Some(LostRecord::Reference), Some(LostRecord::ListEntry), Some(LostRecord::BirthRecord), Some(LostRecord::Register)] {
             let store = rtdb_unit_store::memory::units();
-            lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
-            lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+            birth_records::write_birth(&store, parent, parent).await.unwrap();
+            birth_records::write_birth(&store, child, parent).await.unwrap();
             reference_birth_root(&store, parent, child, 7, [9; 32]).await.unwrap();
             let born_on = BornOn { source: Inherits::Root(root), borrowed: Some(root) };
             record_child(&store, parent, child, FORK, None, born_on).await.unwrap();
@@ -3008,7 +3008,7 @@ mod tests {
                 Some(LostRecord::Register) => lose_register(&store, child).await,
                 Some(LostRecord::Reference) => withdraw_birth_root(&store, parent, child).await.unwrap(),
                 Some(LostRecord::ListEntry) => delete_child_entries(&store, parent, child).await.unwrap(),
-                Some(LostRecord::BirthRecord) => lineage_secrets::forget_birth(&store, child).await.unwrap(),
+                Some(LostRecord::BirthRecord) => birth_records::forget_birth(&store, child).await.unwrap(),
             }
             let births = live_birth_catalogs(&store, parent).await.unwrap().into_value();
             assert_eq!(births, [LiveBirth { child, catalog: Some(root), lost }]);
@@ -3100,7 +3100,7 @@ mod tests {
     async fn a_fork_of_a_lost_database_reads_the_erases_of_every_later_successor() {
         let store = rtdb_unit_store::memory::units();
         let [lost, again, last, fork] = [1, 2, 3, 4].map(Uuid::from_u128);
-        crate::lineage_secrets::write_birth(&store, lost, lost).await.unwrap();
+        crate::birth_records::write_birth(&store, lost, lost).await.unwrap();
         record_loss(&store, lost, again, 7, None, BornOn::default()).await.unwrap();
         record_loss(&store, again, last, 7, None, BornOn::default()).await.unwrap();
         assert!(!read_beside_loss(&store, last).await.unwrap(), "each predecessor has only its successor");
@@ -3121,7 +3121,7 @@ mod tests {
     async fn an_ancestry_shares_each_line_only_through_the_least_cut_it_crossed() {
         let store = rtdb_unit_store::memory::units();
         let [founder, early, late, nested, sibling, successor] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
-        crate::lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
+        crate::birth_records::write_birth(&store, founder, founder).await.unwrap();
         let fork = |at| Birth::Fork { at, as_of: None };
         record_child(&store, founder, early, fork(5), None, BornOn::default()).await.unwrap();
         record_child(&store, founder, late, fork(9), None, BornOn::default()).await.unwrap();
@@ -3155,7 +3155,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [founder, middle, leaf, later] = [1, 2, 3, 4].map(Uuid::from_u128);
         for (database, bore) in [(founder, founder), (middle, founder), (leaf, middle)] {
-            crate::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+            crate::birth_records::write_birth(&store, database, bore).await.unwrap();
         }
         record_child(&store, founder, middle, FORK, None, BornOn::default()).await.unwrap();
         record_child(&store, middle, leaf, FORK, None, BornOn::default()).await.unwrap();
@@ -3185,7 +3185,7 @@ mod tests {
         let born = || async {
             let store = rtdb_unit_store::memory::units();
             for (database, bore) in [(parent, parent), (lost, parent), (successor, lost), (fork, lost)] {
-                crate::lineage_secrets::write_birth(&store, database, bore).await.unwrap();
+                crate::birth_records::write_birth(&store, database, bore).await.unwrap();
             }
             record_child(&store, parent, lost, FORK, None, BornOn::default()).await.unwrap();
             record_child(&store, lost, fork, FORK, None, BornOn::default()).await.unwrap();
@@ -3221,7 +3221,7 @@ mod tests {
             assert_eq!(chain_of(&store, database, descent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST, "{above}");
         }
         let store = born().await;
-        crate::lineage_secrets::forget_birth(&store, parent).await.unwrap();
+        crate::birth_records::forget_birth(&store, parent).await.unwrap();
         assert_eq!(chain_of(&store, fork, Descent::folded(vec![lost, parent], None)).await.unwrap_err().code,
             crate::errors::LINEAGE_MANIFEST, "nothing says that the last ancestor founded the family");
 
@@ -3234,7 +3234,7 @@ mod tests {
     /// succeeds a loss shows that the erases of the lost database are its own.
     #[tokio::test]
     async fn a_successor_without_ancestors_whose_register_was_lost_is_refused_and_a_replacement_is_not() {
-        use crate::lineage_secrets::{inherit_birth, write_birth};
+        use crate::birth_records::{inherit_birth, write_birth};
         use rtdb_recovery_proof::replaced::{ReplacedRegion, ReplacedRegions};
 
         let [lost, successor, fork, replacement, abroad] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
@@ -3274,7 +3274,7 @@ mod tests {
     async fn a_database_continues_only_the_lost_ones_before_it() {
         let store = rtdb_unit_store::memory::units();
         let [original, branch, next, last, copy] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        crate::lineage_secrets::write_birth(&store, original, original).await.unwrap();
+        crate::birth_records::write_birth(&store, original, original).await.unwrap();
         for fork in [branch, copy] {
             record_child(&store, original, fork, Birth::Fork { at: 7, as_of: None }, None, BornOn::default()).await.unwrap();
         }

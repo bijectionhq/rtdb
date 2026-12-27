@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use futures::future::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, failed_read::FailedRead, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::birth_records;
 use rtdb_lineage::lineage::{self, fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
@@ -212,7 +212,7 @@ pub(super) async fn settle_slot(storage: &crate::ErasureStorage, database: Uuid,
 /// Tells an operator of an instance that a database without its masking mark still has in the fence slot of its family.
 async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid, born: bool) -> Result<()> {
     let store = storage.store().as_ref();
-    if born && ForkFence::stands(store, lineage_secrets::lineage_of(store, database).await?, database).await? {
+    if born && ForkFence::stands(store, birth_records::lineage_of(store, database).await?, database).await? {
         ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
     }
     Ok(())
@@ -232,7 +232,7 @@ async fn tell_standing_instance(storage: &crate::ErasureStorage, database: Uuid,
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
     let (store, database) = (storage.store().as_ref(), lost.db());
     let records = CollectionRecords::new(store);
-    let born = lineage_secrets::has_birth(store, database).await?;
+    let born = birth_records::has_birth(store, database).await?;
     // Its disposal closed the mark before it forgot the family.
     if !born && records.fork_staging_closed(database).await? { return Ok(()); }
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
@@ -253,7 +253,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     // Without its birth record nobody can name the slot of its family, which the disposal tells. The mark is closed all the same.
     if !born { return Ok(()); }
     // A record that failed keeps the instances in the slot. The release of the lost pins writes it anew, and a later pass goes on.
-    match closed.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await {
+    match closed.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
         Ok(_) => Ok(()),
         Err(error) if error.fate().turn() == Turn::Stop => {
             tracing::warn!(%database, code = %error.code.name, "The record of the pins that a lost database left failed, so its cut can not name them all");

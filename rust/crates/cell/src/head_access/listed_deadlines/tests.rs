@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_history::row_deadline::{Edit, Slots};
-use rtdb_lineage::lineage_secrets::write_birth;
+use rtdb_lineage::birth_records::write_birth;
 use rtdb_log::PoolLog;
 use rtdb_row_deadlines::RowDeadlineTimer;
 use rtdb_typed::{

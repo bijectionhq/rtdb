@@ -1112,7 +1112,7 @@ impl ErasureView<'_> {
         let owed = self.owed_at(position)?;
         let database = self.database.options.database;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        rtdb_lineage::lineage_secrets::require_recovery_bucket(publication.store.as_ref(), database).await?;
+        rtdb_lineage::birth_records::require_recovery_bucket(publication.store.as_ref(), database).await?;
         let Some(scope) = ledger.scope_to_seal(position).await? else {
             let rows = rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() };
             return ledger.put_lost_pages_back(publication.store.as_ref(), position, rows).await;

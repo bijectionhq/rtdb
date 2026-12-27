@@ -23,7 +23,7 @@ use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_recovery_proof::replaced::ReplacedRegions;
 use rtdb_history::succession::Succession;
-use rtdb_lineage::lineage_secrets::inherit_birth;
+use rtdb_lineage::birth_records::inherit_birth;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_records::records::Pool;
@@ -404,12 +404,12 @@ pub(in crate::lifecycle) mod tests {
         assert!(records.prepare_disposal_completion(&tombstones[0]).await.unwrap());
         records.forget_tombstones(tombstones).await.unwrap();
         assert_eq!(roots.inherit(spent, SOURCE, &regions).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
-        assert!(!rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), spent).await.unwrap());
+        assert!(!rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), spent).await.unwrap());
         assert_eq!(armed(spent).await, 1, "the check and the write are two steps, so the timer stands beside a refusal too");
-        rtdb_lineage::lineage_secrets::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
+        rtdb_lineage::birth_records::inherit_birth(cell.store().as_ref(), spent, SOURCE, &regions).await.unwrap();
         assert_eq!(roots.bear(&birth(spent)).await.unwrap_err().code, rtdb_cell_records::errors::PLANNED_ENDED);
-        assert!(!rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), spent).await.unwrap());
-        assert!(rtdb_lineage::lineage_secrets::has_birth(cell.store().as_ref(), REPLACEMENT).await.unwrap());
+        assert!(!rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), spent).await.unwrap());
+        assert!(rtdb_lineage::birth_records::has_birth(cell.store().as_ref(), REPLACEMENT).await.unwrap());
 
         // A birth off its binding's cut is refused before the storage plane.
         let mut later = birth(REPLACEMENT);

@@ -46,7 +46,6 @@ use std::time::{Duration, SystemTime};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
 use rtdb_cell_due::due_store::DueStore;
@@ -962,7 +961,7 @@ impl Cell {
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+        let lineage_secrets = Arc::new(rtdb_lineage::birth_records::family_secrets(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
             staging_stock_bytes: 64 << 20,

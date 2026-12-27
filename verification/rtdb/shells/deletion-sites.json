@@ -64,6 +64,7 @@
         "rust/crates/dr-recovery/src/family_head/recovery/destroyed.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/unit-store/src/record_payload.rs",
+        "rust/crates/lineage/src/birth_records.rs",
         "rust/crates/log/src/segment_log.rs",
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs",
         "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
@@ -74,7 +75,7 @@
         "rust/crates/fold-persisted/src/persisted/page_reader.rs"
       ],
       "forbid": {
-        "a key is destroyed or punctured by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:destroy_generation|destroy_recovery_generation|destroy_key|destroy_series(?:_in)?|destroy_last_member|puncture_(?:object|page|frame|row|accepted|segment_records|staged_filter))\\("
+        "a key is destroyed or punctured by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*(?:destroy_generation|destroy_recovery_generation|destroy_key|destroy_series(?:_in)?|puncture_(?:object|page|frame|row|accepted|segment_records|staged_filter))\\(|\\bbirth_records::destroy_last_member\\(|\\.\\s*destroy\\(condemned\\))"
       }
     },
     {
@@ -118,7 +119,7 @@
         "rust/crates/fold-persisted/src/persisted/page_reader.rs",
         "rust/crates/lineage/src/lineage.rs",
         "rust/crates/lineage/src/lineage/fork_fence.rs",
-        "rust/crates/lineage/src/lineage_secrets.rs",
+        "rust/crates/lineage/src/birth_records.rs",
         "rust/crates/log/src/database_scope/dead_keys.rs",
         "rust/crates/log/src/scoped_head/kept_evidence.rs",
         "rust/crates/log/src/terminal_register.rs",

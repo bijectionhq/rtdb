@@ -1659,7 +1659,7 @@ impl EraseLedger {
             .ok_or(SealRefusal::InvalidGroup)?;
         let family = FamilyAddress {
             domain: StorageDomain::new(self.domain.as_str()).map_err(SealRefusal::AuthorityUnavailable)?,
-            founder: rtdb_lineage::lineage_secrets::lineage_of(&self.store, self.database)
+            founder: rtdb_lineage::birth_records::lineage_of(&self.store, self.database)
                 .await.map_err(SealRefusal::AuthorityUnavailable)?,
         };
         heads.prepare_erase_seal(active, &family, material, group, sources, Some(erase)).await

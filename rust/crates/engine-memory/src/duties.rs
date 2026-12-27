@@ -8,7 +8,7 @@ use rtdb_erase_ledger::erase_ledger;
 use rtdb_erasure::{
     ArchiveVisit, Collector, Drive, FramesHeld, HistoryWriter, ImagesHeld, Standing, progress::{EraseProgress, EraseProgressRecords},
 };
-use rtdb_lineage::lineage_secrets::ReplacedRegion;
+use rtdb_lineage::birth_records::ReplacedRegion;
 use rtdb_log::{DatabaseLog, KeeperTime, SegmentKeyState, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;

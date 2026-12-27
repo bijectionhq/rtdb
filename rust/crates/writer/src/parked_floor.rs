@@ -22,7 +22,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, lineage::LineageSecrets, names::LineageId};
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::birth_records;
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
@@ -228,7 +228,7 @@ impl ParkedFloor {
         let image = parked_image(&StoredRoots(self.store.as_ref()), log, head).await?;
         let root = image.opened()?;
         let db_id = log.database();
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        let founder = birth_records::lineage_of(self.store.as_ref(), db_id).await?;
         let confined = self.units.clone().confined_to(LineageId(founder.into_bytes()));
         let store = confined.store();
         let buffers = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(&self.buffer_budget)));

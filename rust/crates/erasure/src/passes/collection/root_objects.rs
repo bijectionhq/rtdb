@@ -246,7 +246,7 @@ async fn protects_birth_root(store: &UnitStore, db: Uuid, child: Uuid) -> Result
 /// goes, and no attempt can record a parent after that. A stored root says that the child was born and both records were
 /// lost. It is not refused then, and it still reads through the reference.
 async fn refuse_unrecorded(store: &UnitStore, db: Uuid, child: Uuid) -> Result<Option<bool>> {
-    if lineage::exists(store, child).await? || lineage_secrets::has_birth(store, child).await? { return Ok(None); }
+    if lineage::exists(store, child).await? || birth_records::has_birth(store, child).await? { return Ok(None); }
     lineage::refuse_birth(store, db, child).await.map(Some)
 }
 
@@ -283,8 +283,8 @@ mod tests {
     async fn a_root_stays_for_a_child_whose_reference_was_lost() {
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
-        lineage_secrets::write_birth(&store, parent, parent).await.unwrap();
-        lineage_secrets::write_birth(&store, child, parent).await.unwrap();
+        birth_records::write_birth(&store, parent, parent).await.unwrap();
+        birth_records::write_birth(&store, child, parent).await.unwrap();
         let root = lineage::NamedRoot { owner: parent, at: 7, digest: [9; 32] };
         let born_on = lineage::BornOn { source: lineage::Inherits::Root(root), borrowed: Some(root) };
         lineage::record_child(&store, parent, child, lineage::Birth::Fork { at: 7, as_of: None }, None, born_on).await.unwrap();

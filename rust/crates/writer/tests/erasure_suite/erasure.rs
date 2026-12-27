@@ -4199,7 +4199,7 @@ async fn dropped_with_an_owed_erase_above_a_root(quarantined: bool, forked: bool
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
-    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(put(1, 1, "erased")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
@@ -4727,7 +4727,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    rtdb_lineage::lineage_secrets::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(cell.store.as_ref(), DATABASE, DATABASE).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "kept")).await.unwrap();
     writer.retained_root(None).await.unwrap();
@@ -4793,7 +4793,7 @@ async fn a_told_hold_of_a_dropped_database_with_a_lost_tail_stays_until_the_ruli
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let store = cell.store.as_ref();
-    rtdb_lineage::lineage_secrets::write_birth(store, DATABASE, DATABASE).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(store, DATABASE, DATABASE).await.unwrap();
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "kept")).await.unwrap();
     writer.retained_root(None).await.unwrap();
@@ -5279,7 +5279,7 @@ async fn a_disposal_takes_the_answers_that_the_database_still_held() {
 #[tokio::test]
 async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     use rtdb_keys::{keyrings::{Key32, LineageKey}, names::LineageId};
-    use rtdb_lineage::lineage_secrets;
+    use rtdb_lineage::birth_records;
     const FOUNDER: Uuid = Uuid::from_u128(0xf0);
 
     let cell = Cell::new();
@@ -5290,14 +5290,14 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     let store = cell.store.as_ref();
     // The production imported birth root belongs to the replacement-root lane; until it lands, the empty-born database
     // is re-recorded into the inherited family before anything is sealed under it, as `ImportedHistory::bear` records it.
-    lineage_secrets::forget_birth(store, CHILD).await.unwrap();
+    birth_records::forget_birth(store, CHILD).await.unwrap();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
-    let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
-    lineage_secrets::inherit_birth(store, CHILD, FOUNDER, &region).await.unwrap();
-    assert_eq!(lineage_secrets::family_root(store, CHILD).await.unwrap(), Some(FOUNDER));
+    let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
+    let region = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
+    birth_records::inherit_birth(store, CHILD, FOUNDER, &region).await.unwrap();
+    assert_eq!(birth_records::family_root(store, CHILD).await.unwrap(), Some(FOUNDER));
     assert!(families.holds(FOUNDER).await.unwrap());
-    assert!(!lineage_secrets::has_birth(store, FOUNDER).await.unwrap(), "the founder was never born in this domain");
+    assert!(!birth_records::has_birth(store, FOUNDER).await.unwrap(), "the founder was never born in this domain");
 
     let ended = cell.end(CHILD).await;
     let end = ended.end().0;
@@ -5307,7 +5307,7 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
     assert_eq!(settlement.end, end);
     assert!(!families.holds(FOUNDER).await.unwrap(), "the adopted key goes with the family's last member here");
     assert!(erasure.units().keys().lineages().retired(LineageId(FOUNDER.into_bytes())).await.unwrap());
-    assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
+    assert!(!birth_records::has_birth(store, CHILD).await.unwrap(), "the root's birth record goes after the key");
 }
 
 /// Unrun. Two databases of one lost region share the lineage key that the partner Cell adopted. The first one that ends
@@ -5315,7 +5315,7 @@ async fn disposing_an_inherited_family_root_retires_the_adopted_lineage_key() {
 #[tokio::test]
 async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
     use rtdb_keys::keyrings::{Key32, LineageKey};
-    use rtdb_lineage::lineage_secrets;
+    use rtdb_lineage::birth_records;
     const FOUNDER: Uuid = Uuid::from_u128(0xf0);
 
     let cell = Cell::new();
@@ -5324,12 +5324,12 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
     let families = erasure.families();
     let store = cell.store.as_ref();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
-    let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+    let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
+    let region = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
     for import in [CHILD, SIBLING] {
         cell.create(import).await;
-        lineage_secrets::forget_birth(store, import).await.unwrap();
-        lineage_secrets::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
+        birth_records::forget_birth(store, import).await.unwrap();
+        birth_records::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
     }
     // A branch can still join a member whose disposal has begun, until its id is spent.
     let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(store);
@@ -5348,7 +5348,7 @@ async fn the_adopted_lineage_key_goes_with_the_last_import_of_the_family() {
 #[tokio::test]
 async fn the_adopted_lineage_key_stays_for_a_sibling_that_lost_its_birth_record() {
     use rtdb_keys::keyrings::{Key32, LineageKey};
-    use rtdb_lineage::{lineage, lineage_secrets};
+    use rtdb_lineage::{lineage, birth_records};
     const FOUNDER: Uuid = Uuid::from_u128(0xf0);
 
     let cell = Cell::new();
@@ -5357,14 +5357,14 @@ async fn the_adopted_lineage_key_stays_for_a_sibling_that_lost_its_birth_record(
     let families = erasure.families();
     let store = cell.store.as_ref();
     families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-    let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
-    let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+    let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(10)).unwrap();
+    let region = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
     for import in [CHILD, SIBLING] {
         cell.create(import).await;
-        lineage_secrets::forget_birth(store, import).await.unwrap();
-        lineage_secrets::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
+        birth_records::forget_birth(store, import).await.unwrap();
+        birth_records::inherit_birth(store, import, FOUNDER, &region).await.unwrap();
     }
-    lineage_secrets::forget_birth(store, SIBLING).await.unwrap();
+    birth_records::forget_birth(store, SIBLING).await.unwrap();
     let seen = lineage::member_seen(store, SIBLING).await.unwrap();
     assert!(!seen.spent && !seen.recorded && seen.rooted, "{seen:?}");
     let ended = cell.end(CHILD).await;
@@ -5378,7 +5378,7 @@ async fn the_adopted_lineage_key_stays_for_a_sibling_that_lost_its_birth_record(
 #[tokio::test]
 async fn the_adopted_lineage_key_waits_for_a_sibling_that_can_still_be_imported() {
     use rtdb_keys::keyrings::{Key32, LineageKey};
-    use rtdb_lineage::lineage_secrets;
+    use rtdb_lineage::birth_records;
     const FOUNDER: Uuid = Uuid::from_u128(0xf0);
 
     for arrives in [false, true] {
@@ -5388,12 +5388,12 @@ async fn the_adopted_lineage_key_waits_for_a_sibling_that_can_still_be_imported(
         let families = erasure.families();
         let store = cell.store.as_ref();
         families.adopt(&LineageKey::new(FOUNDER, Key32::new([6; 32]))).await.unwrap();
-        let lost = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(1_000)).unwrap();
-        let region = lineage_secrets::ReplacedRegions::default().followed_by(lost).unwrap();
+        let lost = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", Timestamp(10), Timestamp(1_000)).unwrap();
+        let region = birth_records::ReplacedRegions::default().followed_by(lost).unwrap();
         let import = async |database: Uuid| {
             cell.create(database).await;
-            lineage_secrets::forget_birth(store, database).await.unwrap();
-            lineage_secrets::inherit_birth(store, database, FOUNDER, &region).await.unwrap();
+            birth_records::forget_birth(store, database).await.unwrap();
+            birth_records::inherit_birth(store, database, FOUNDER, &region).await.unwrap();
         };
         import(CHILD).await;
         let ended = cell.end(CHILD).await;
@@ -5401,13 +5401,13 @@ async fn the_adopted_lineage_key_waits_for_a_sibling_that_can_still_be_imported(
             .dispose(&cell.key_retirement, &cell.logs.observer(CHILD), ended).await.unwrap();
         dispose().await;
         assert!(families.holds(FOUNDER).await.unwrap(), "an image of the family can still be imported");
-        assert!(lineage_secrets::has_birth(store, CHILD).await.unwrap(), "a later pass finds the key by the birth record");
+        assert!(birth_records::has_birth(store, CHILD).await.unwrap(), "a later pass finds the key by the birth record");
 
         if arrives { import(SIBLING).await; }
         cell.set_keeper_interval(1_000, 1_000);
         dispose().await;
         assert_eq!(families.holds(FOUNDER).await.unwrap(), arrives, "the key stays exactly for the sibling that came");
-        assert!(!lineage_secrets::has_birth(store, CHILD).await.unwrap());
+        assert!(!birth_records::has_birth(store, CHILD).await.unwrap());
     }
 }
 
@@ -5415,7 +5415,7 @@ async fn the_adopted_lineage_key_waits_for_a_sibling_that_can_still_be_imported(
 /// else keeps that root. Control: one whose root is still registered is left to finish, and can.
 #[tokio::test]
 async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_else_keeps() {
-    use rtdb_lineage::{lineage, lineage_secrets};
+    use rtdb_lineage::{lineage, birth_records};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5425,7 +5425,7 @@ async fn a_collection_pass_refuses_only_an_interrupted_birth_whose_root_nothing_
     let (at, root) = parent.retained_root(None).await.unwrap();
     let store = cell.store.as_ref();
     for (child, digest) in [(SIBLING, root), (OTHER, [9; 32])] {
-        lineage_secrets::write_birth(store, child, DATABASE).await.unwrap();
+        birth_records::write_birth(store, child, DATABASE).await.unwrap();
         lineage::reference_birth_root(store, DATABASE, child, at, digest).await.unwrap();
     }
 
@@ -5802,7 +5802,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
 /// while never pruning an unexpired BirthAttempt edge, or a born child's winning reference.
 #[tokio::test]
 async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_without_releasing_a_born_child() {
-    use rtdb_lineage::{lineage, lineage_secrets};
+    use rtdb_lineage::{lineage, birth_records};
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -5825,8 +5825,8 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     // child admitted under DATABASE keeps its reference.
     let won_elsewhere = Uuid::from_u128(0x703);
     let won_here = Uuid::from_u128(0x704);
-    lineage_secrets::write_birth(store, won_elsewhere, OTHER).await.unwrap();
-    lineage_secrets::write_birth(store, won_here, DATABASE).await.unwrap();
+    birth_records::write_birth(store, won_elsewhere, OTHER).await.unwrap();
+    birth_records::write_birth(store, won_here, DATABASE).await.unwrap();
     lineage::reference_birth_root(store, DATABASE, won_elsewhere, at, root).await.unwrap();
     lineage::reference_birth_root(store, OTHER, won_elsewhere, at, root).await.unwrap();
     lineage::reference_birth_root(store, DATABASE, won_here, at, root).await.unwrap();
@@ -5846,7 +5846,7 @@ async fn collection_prunes_expired_birth_edges_and_disjoint_loser_references_wit
     assert!(edges.contains_key(&lineage::edge_key(OTHER)), "another unexpired edge is kept");
     assert_eq!(lineage::birth_root_reference(store, DATABASE, won_elsewhere).await.unwrap(), None);
     assert_eq!(lineage::birth_root_reference(store, OTHER, won_elsewhere).await.unwrap(), Some((at, root)));
-    assert!(lineage_secrets::has_birth(store, won_elsewhere).await.unwrap());
+    assert!(birth_records::has_birth(store, won_elsewhere).await.unwrap());
     assert_eq!(lineage::birth_root_reference(store, DATABASE, won_here).await.unwrap(), Some((at, root)));
 }
 

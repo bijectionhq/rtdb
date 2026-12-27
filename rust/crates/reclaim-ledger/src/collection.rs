@@ -48,7 +48,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered_hex::parse_s
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_lineage::{lineage, lineage_secrets};
+use rtdb_lineage::{lineage, birth_records};
 use rtdb_unit_store::publication::claims::{ClaimName, Claimant, Claimed};
 use rtdb_unit_store::{
     collection_kind::CollectionKind, passthrough::{Passthrough, delete_missing_ok},
@@ -1463,7 +1463,7 @@ impl<'a> CollectionRecords<'a> {
                 let founder = match lineage {
                     Some(founder) => founder,
                     None => {
-                        let founder = lineage_secrets::lineage_of(self.store, database).await?;
+                        let founder = birth_records::lineage_of(self.store, database).await?;
                         lineage = Some(founder);
                         founder
                     }
@@ -2987,7 +2987,7 @@ impl<'a> CollectionRecords<'a> {
                 return Err(Anomaly::from_code(OBJECT_HELD, format!("The late root {object} was written again while its name closed")));
             }
         }
-        lineage_secrets::forget_birth(self.store, database).await?;
+        birth_records::forget_birth(self.store, database).await?;
         Ok(true)
     }
 
@@ -2995,7 +2995,7 @@ impl<'a> CollectionRecords<'a> {
     /// delete an object, so its birth root is for [`Self::withdraw_late_birth`].
     pub async fn withdraw_late_birth_record(&self, database: Uuid) -> Result<()> {
         if self.disposal_completed(database).await? {
-            lineage_secrets::forget_birth(self.store, database).await?;
+            birth_records::forget_birth(self.store, database).await?;
         }
         Ok(())
     }
@@ -3048,7 +3048,7 @@ impl<'a> CollectionRecords<'a> {
         if observed.is_empty()
             || lineage::has_child(self.store, parent, child).await?
             || lineage::exists(self.store, child).await?
-            || lineage_secrets::has_birth(self.store, child).await?
+            || birth_records::has_birth(self.store, child).await?
             || self.read_disposal_completion(CollectionKey::DisposalReady { database: child }).await?.is_none()
         {
             return Ok(());
@@ -3629,8 +3629,8 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let founder = Uuid::from_u128(2);
-        lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
-        lineage_secrets::write_birth(&store, db, founder).await.unwrap();
+        birth_records::write_birth(&store, founder, founder).await.unwrap();
+        birth_records::write_birth(&store, db, founder).await.unwrap();
         let address = PhysicalObjectName { database_id: db, sequence: 3 };
         let object = ObjectKey::new(address.to_string()).unwrap();
         let publication = PublicationKeys::new(Arc::clone(store.keys()), LineageId(founder.into_bytes()));
@@ -3662,7 +3662,7 @@ mod tests {
 
         // The cut of the lost database is not recorded, so its payload stays and the clock is not asked.
         let lost = Uuid::from_u128(4);
-        lineage_secrets::write_birth(&store, lost, founder).await.unwrap();
+        birth_records::write_birth(&store, lost, founder).await.unwrap();
         let uncut = PhysicalObjectName { database_id: lost, sequence: 3 };
         let uncut_key = ObjectKey::new(uncut.to_string()).unwrap();
         let uncut_seal = publication.assign(&uncut_key).await.unwrap().seal;
@@ -3881,11 +3881,11 @@ mod tests {
         let late = async || {
             Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap();
             Passthrough::misnamed_root(db, "00000000000000000007").unwrap().write(&store, Bytes::from_static(b"late root")).await.unwrap();
-            lineage_secrets::write_birth(&store, db, db).await.unwrap();
+            birth_records::write_birth(&store, db, db).await.unwrap();
         };
         let born = async || (
             !store.list(Some(&ObjectKey::new(format!("db/{db}/roots")).unwrap())).await.unwrap().is_empty(),
-            lineage_secrets::has_birth(&store, db).await.unwrap(),
+            birth_records::has_birth(&store, db).await.unwrap(),
         );
         records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
         records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
@@ -3901,7 +3901,7 @@ mod tests {
         // An attempt that is later still finds the name of the birth root closed, and its record goes by its timer.
         let refused = Passthrough::birth_root(db).unwrap().write(&store, Bytes::from_static(b"late")).await.unwrap_err();
         assert_eq!(Anomaly::from(refused).code, rtdb_unit_store::retirement::ADMISSION_CLOSED);
-        lineage_secrets::write_birth(&store, db, db).await.unwrap();
+        birth_records::write_birth(&store, db, db).await.unwrap();
         assert!(records.withdraw_late_birth(db, &retirement).await.unwrap());
         assert_eq!((born().await, records.finish_disposal(db, &retirement).await.unwrap()), ((false, false), receipt));
     }

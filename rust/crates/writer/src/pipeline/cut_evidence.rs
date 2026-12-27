@@ -8,7 +8,7 @@ use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, segment_frame};
-use rtdb_lineage::lineage_secrets::replaced_regions;
+use rtdb_lineage::birth_records::replaced_regions;
 use rtdb_value::{error::{Anomaly, Result}, span_walk::SpanWalk};
 use pack_walk::{First, SealWalk, Through, pack_end};
 use rtdb_effects::plan::{drive, lent};

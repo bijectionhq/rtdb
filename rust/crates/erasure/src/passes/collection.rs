@@ -55,7 +55,7 @@ use rtdb_reclaim_ledger::collection::{
     Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
-use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
+use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
 pub(crate) mod coverage;
@@ -2280,7 +2280,7 @@ impl Reclamation<'_> {
         if !self.outlives_points(family, db, &object).await? { return Ok(false); }
         let founder = match *lineage {
             Some(founder) => founder,
-            None => *lineage.insert(lineage_secrets::lineage_of(store, db).await?),
+            None => *lineage.insert(birth_records::lineage_of(store, db).await?),
         };
         if payload.seal.lineage.0 != founder.into_bytes() {
             return Err(Anomaly::from_code(
@@ -4186,7 +4186,7 @@ impl Reclamation<'_> {
         };
         let last_member = rooted.is_some();
         if !last_member {
-            lineage_secrets::forget_birth(store, db_id).await?;
+            birth_records::forget_birth(store, db_id).await?;
         }
         if let Some((owner, _)) = reference {
             lineage::release_birth_root(store, owner, db_id).await?;
@@ -4236,9 +4236,9 @@ impl Reclamation<'_> {
         lineage::remove(store, db_id).await?;
         if let Some(condemned) = family {
             // The root's birth record lets a retry find this step until the secret and slot are both gone.
-            self.storage.families().destroy_last_member(condemned).await?;
+            birth_records::destroy_last_member(store, self.storage.families(), condemned).await?;
         }
-        if last_member { lineage_secrets::forget_birth(store, db_id).await?; }
+        if last_member { birth_records::forget_birth(store, db_id).await?; }
         if let Some(parent) = parent {
             collection.forget_left_child(parent, db_id).await?;
         } else {
@@ -4261,7 +4261,7 @@ impl Reclamation<'_> {
     /// has spent its id before it asks, so of two that end together at least one finds itself the last.
     async fn last_root(&self, database: Uuid) -> Result<Option<Uuid>> {
         let store = self.storage.store().as_ref();
-        let Some(founder) = lineage_secrets::family_root(store, database).await? else { return Ok(None) };
+        let Some(founder) = birth_records::family_root(store, database).await? else { return Ok(None) };
         if collection_w32_step::is_founder(founder.as_u128(), database.as_u128()) { return Ok(Some(founder)); }
         let seen = Dated::read(self.other_members(database, founder)).await?;
         match OtherMember::judge(&seen.members, seen.whole, seen.since()) {
@@ -4299,7 +4299,7 @@ impl Reclamation<'_> {
         let evidence = if collection_w32_step::is_founder(founder.as_u128(), database.as_u128()) {
             FamilyEvidence::FoundedHere
         } else {
-            let regions = lineage_secrets::replaced_regions(self.storage.store().as_ref(), database).await?;
+            let regions = birth_records::replaced_regions(self.storage.store().as_ref(), database).await?;
             // An imported family always names a region.
             let Some(images_end) = regions.images_end() else {
                 return Err(Anomaly::from_code(rtdb_lineage::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));

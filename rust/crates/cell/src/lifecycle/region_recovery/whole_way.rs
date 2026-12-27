@@ -20,7 +20,6 @@ use rtdb_dr_recovery::{
 };
 use rtdb_recovery_proof::{Bucket, Window, cell::{BarrierDatabase, CellBarrier, DatabaseCut}};
 use rtdb_keys::{memory::register_bucket, names::LineageId};
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_log::PoolLog;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
@@ -335,7 +334,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     let roots = ImportedRoots::new(
         Cell::new(PARTNER_CELL), Databases::of(&partner), partner.logs().observer_pool(), DueStore::in_memory(), "node-1".into(),
     );
-    let families = KeyHomeLineageSecrets::new(partner.store().clone(), partner.storage().units().keys().lineages().clone());
+    let families = rtdb_lineage::birth_records::family_secrets(partner.store().clone(), partner.storage().units().keys().lineages().clone());
     let node = PartnerRecovery::new(PartnerRecoveryPorts {
         active, cell: name.clone(), region: RECOVERY.into(), clock: Arc::new(KeeperAt(clock.clone())),
         view: partner_witness.clone(), source: Arc::new(surviving),

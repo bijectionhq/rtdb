@@ -476,7 +476,7 @@ impl NodePoolDueWork {
     ) -> Result<(
         rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        rtdb_erasure::Standing<Vec<rtdb_lineage::lineage_secrets::ReplacedRegion>>,
+        rtdb_erasure::Standing<Vec<rtdb_lineage::birth_records::ReplacedRegion>>,
     )> {
         use rtdb_erasure::Standing;
         let (frames, images, regions) = futures::join!(
@@ -539,7 +539,7 @@ impl NodePoolDueWork {
         member: Db,
         frames: rtdb_erasure::Standing<rtdb_erasure::FramesHeld>,
         images: rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>,
-        regions: rtdb_erasure::Standing<Vec<rtdb_lineage::lineage_secrets::ReplacedRegion>>,
+        regions: rtdb_erasure::Standing<Vec<rtdb_lineage::birth_records::ReplacedRegion>>,
         code: Option<String>,
     ) -> (Vec<Anomaly>, bool) {
         use rtdb_erasure::Standing;
@@ -918,13 +918,13 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>> {
-        use rtdb_lineage::{lineage, lineage_secrets};
+        use rtdb_lineage::{lineage, birth_records};
 
         let store = self.databases.opener().store();
         let store = store.as_ref();
         let disposal_admitted = rtdb_reclaim_ledger::collection::CollectionRecords::new(store).disposal_admitted(db.0).await?;
         let distinct_founder = !disposal_admitted
-            && lineage_secrets::family_root(store, db.0).await?.is_some_and(|founder| founder != db.0);
+            && birth_records::family_root(store, db.0).await?.is_some_and(|founder| founder != db.0);
         // The successor of a lost replacement joins the family too, and its own birth timers settle it.
         let has_parent = if distinct_founder {
             lineage::lineage(store, db.0).await?.parent().is_some()
@@ -934,7 +934,7 @@ impl PoolDueWork for NodePoolDueWork {
         if !node_dues_step::import_window_eligible(disposal_admitted, distinct_founder, has_parent) {
             return Ok(None);
         }
-        Ok(lineage_secrets::replaced_regions(store, db.0).await?.images_end().map(rtdb_reclaim::ImportWindow::until))
+        Ok(birth_records::replaced_regions(store, db.0).await?.images_end().map(rtdb_reclaim::ImportWindow::until))
     }
 
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome> {

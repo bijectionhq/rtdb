@@ -21,7 +21,7 @@ use rtdb_log::{ended::LogEnded, terminal_register::Registers};
 use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, ParkedFloor, reclaim::DomainReclaim};
@@ -95,7 +95,7 @@ impl DomainCollection {
     pub fn new(reach: ByReachability, parts: CollectionParts) -> Self {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
+        let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&store), Arc::clone(units.keys().lineages()));
         let pending_retirements = Arc::new(rtdb_erasure::PendingRetirements::new(Arc::clone(&options.wall)));
         Self {
             #[cfg(feature = "test-support")]

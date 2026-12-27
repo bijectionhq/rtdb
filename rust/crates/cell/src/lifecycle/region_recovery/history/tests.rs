@@ -15,7 +15,8 @@ use rtdb_dr_recovery::family_head::recovery::{
 };
 use rtdb_keys::keyrings::LineageKey;
 use rtdb_recovery_proof::replaced::{DestroyedRegion, ReplacedRegion, ReplacedRegions, SignedDestroyedRegion};
-use rtdb_lineage::lineage_secrets::{KeyHomeLineageSecrets, RegionDestruction, region_destruction, replaced_regions};
+use rtdb_lineage::birth_records::{RegionDestruction, region_destruction, replaced_regions};
+use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_value::coord::{Cut, TimedCut};
 use sha2::{Digest as _, Sha256};
@@ -124,11 +125,11 @@ impl ReplacementRoot for CountingRoot {
     }
 
     async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
-        rtdb_lineage::lineage_secrets::inherit_birth(&self.units, replacement, founder, replaced).await
+        rtdb_lineage::birth_records::inherit_birth(&self.units, replacement, founder, replaced).await
     }
 
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
-        assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&self.units, birth.replacement).await?, birth.binding.lineage);
+        assert_eq!(rtdb_lineage::birth_records::lineage_of(&self.units, birth.replacement).await?, birth.binding.lineage);
         self.born.lock().insert(birth.replacement);
         Ok(Sha256::digest(birth.replacement.as_bytes()).into())
     }
@@ -215,7 +216,7 @@ async fn fixture() -> Fixture {
     let units = Arc::new(units.with_statement_roots(Arc::new(
         rtdb_cell_records::records::ControlStatementCheck::new(records.clone(), Cell::new("partner")),
     )));
-    let families = KeyHomeLineageSecrets::new(Arc::clone(&units), Arc::clone(units.keys().lineages()));
+    let families = rtdb_lineage::birth_records::family_secrets(Arc::clone(&units), Arc::clone(units.keys().lineages()));
     let root = Arc::new(CountingRoot { units: Arc::clone(&units), born: Mutex::new(BTreeSet::new()) });
     let clock = Arc::new(AtomicI64::new(0));
     let plane = ReplacementPlane::new(
@@ -414,12 +415,12 @@ async fn a_replacement_inherits_the_certified_source_lineage_under_this_cell_key
     let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     assert!(!fixture.families.holds(FOUNDER).await.unwrap());
     fixture.bear(birth(&image), &intent()).await.unwrap();
-    assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&fixture.units, REPLACEMENT).await.unwrap(), FOUNDER);
-    assert_eq!(rtdb_lineage::lineage_secrets::family_root(&fixture.units, REPLACEMENT).await.unwrap(), Some(FOUNDER),
+    assert_eq!(rtdb_lineage::birth_records::lineage_of(&fixture.units, REPLACEMENT).await.unwrap(), FOUNDER);
+    assert_eq!(rtdb_lineage::birth_records::family_root(&fixture.units, REPLACEMENT).await.unwrap(), Some(FOUNDER),
         "the replacement roots the inherited family here, so its disposal destroys the family key");
     assert!(fixture.families.holds(FOUNDER).await.unwrap());
-    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, FOUNDER).await.unwrap(), "the founder is never born here");
-    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, SOURCE).await.unwrap(), "the source is never born here");
+    assert!(!rtdb_lineage::birth_records::has_birth(&fixture.units, FOUNDER).await.unwrap(), "the founder is never born here");
+    assert!(!rtdb_lineage::birth_records::has_birth(&fixture.units, SOURCE).await.unwrap(), "the source is never born here");
 }
 
 #[tokio::test]
@@ -450,7 +451,7 @@ async fn a_lineage_key_for_another_family_is_refused_before_anything_is_written(
     assert_eq!(fixture.bear(birth, &intent()).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
     assert_eq!(fixture.root.births(), 0);
     assert!(!fixture.families.holds(Uuid::from_u128(77)).await.unwrap());
-    assert!(!rtdb_lineage::lineage_secrets::has_birth(&fixture.units, REPLACEMENT).await.unwrap());
+    assert!(!rtdb_lineage::birth_records::has_birth(&fixture.units, REPLACEMENT).await.unwrap());
 }
 
 #[tokio::test]
@@ -478,7 +479,7 @@ async fn an_import_that_recorded_its_birth_goes_on_only_before_the_images_end() 
         assert_eq!(fixture.root.births(), 0);
         assert!(!fixture.families.holds(FOUNDER).await.unwrap(), "a refused import holds no key");
     }
-    assert!(rtdb_lineage::lineage_secrets::has_birth(&fixture.units, REPLACEMENT).await.unwrap(), "its timer ends it unborn");
+    assert!(rtdb_lineage::birth_records::has_birth(&fixture.units, REPLACEMENT).await.unwrap(), "its timer ends it unborn");
 
     fixture.clock.store(end.0 - 1, Ordering::SeqCst);
     fixture.bear(birth(&image), &intent()).await.unwrap();

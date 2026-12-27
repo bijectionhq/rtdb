@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const GENERATION_DESTROYED: Code = Code::new("rtdb.crypt/generation-destroyed", Kind::Fault(FaultKind::Internal));
 pub const GENERATION_GAP: Code = Code::new("rtdb.crypt/generation-gap", Kind::Incorrect(IncorrectKind::Invalid));
@@ -22,6 +22,7 @@ pub const KEY_SERVICE_ACK_LOST: Code =
 /// the deadline passed; a fresh round decides.
 pub const ROUND_UNDETERMINED: Code =
     Code::new("rtdb.clock/round-undetermined", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const LINEAGE_DESTROYED: Code = Code::new("rtdb/lineage-destroyed", Kind::NotFound(NotFoundKind::Database));
 pub const RANDOMNESS: Code = Code::new("rtdb.crypt/randomness", Kind::Fault(FaultKind::Internal));
 pub const TOKEN_KEY: Code = Code::new("rtdb.crypt/token-key", Kind::Fault(FaultKind::Internal));
 pub const UNKNOWN_GENERATION: Code =

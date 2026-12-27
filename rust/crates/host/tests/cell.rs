@@ -3833,7 +3833,7 @@ async fn a_prepared_fork_of_a_dropped_parent_is_listed_and_discarded() {
 // Must NOT happen: the parent's secret destroyed under an admitted child; a refused child counted by the parent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
-    use rtdb_lineage::{lineage, lineage_secrets};
+    use rtdb_lineage::{lineage, birth_records};
 
     for passes in [0, 1, 2, 4] {
         let cell = Cell::new();
@@ -3851,7 +3851,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
                 for _ in 0..4 { node.dispose_due().await.unwrap(); }
                 let held = lineage::lineage(&objects, parent.0).await.unwrap();
                 assert!(held.has_live_children() && !held.birth_refused(), "{passes} passes: the late child holds the id");
-                assert!(lineage_secrets::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes: the family record stays");
+                assert!(birth_records::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes: the family record stays");
                 assert!(disposal.disposal_settled(parent.0).await.unwrap().is_none(), "{passes} passes: no receipt over a live child");
             }
             Err(refused) => {
@@ -3868,7 +3868,7 @@ async fn a_late_fork_holds_its_parents_disposal_or_is_refused_at_every_pass() {
         let refused = rtdb_fold_persisted::durable_roots::put_birth_root(&objects, parent.0, &cold, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_lineage::errors::LINEAGE_UNLINKED, "{passes} passes: an ended id is not born again");
         assert_eq!(under(&cell, &format!("db/{}/", parent.0)).await, Vec::<String>::new());
-        assert!(!lineage_secrets::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes");
+        assert!(!birth_records::has_birth(&objects, parent.0).await.unwrap(), "{passes} passes");
         node.kill().await;
     }
 }

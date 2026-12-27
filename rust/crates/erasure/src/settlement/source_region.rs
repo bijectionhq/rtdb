@@ -6,7 +6,7 @@
 //! import records that region before the family's first birth here, and an erase of the family stays pending beside it.
 //!
 //! An operator's signed statement that everything the lost Cell stored is destroyed ends that state, for the one loss it
-//! names (`rtdb_lineage::lineage_secrets::region_destruction`). A second loss leaves two regions, and one statement ends
+//! names (`rtdb_lineage::birth_records::region_destruction`). A second loss leaves two regions, and one statement ends
 //! the wait for one of them (`super::lost_regions`).
 //!
 //! Lean: `RTDB.Erase.ReplacedRegion.purges` (link area `source_region`). The Verus area `source_region` mounts this file.

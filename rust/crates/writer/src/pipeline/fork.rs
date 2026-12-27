@@ -678,7 +678,7 @@ impl Forks<'_> {
         // A failed selection owns no exclusive close right. Only the armed
         // attempt, keeper expiry or settlement may release this shared pin.
         if rtdb_reclaim_ledger::collection::CollectionRecords::new(store).is_disposed(parent).await?
-            || !rtdb_lineage::lineage_secrets::has_birth(store, parent).await?
+            || !rtdb_lineage::birth_records::has_birth(store, parent).await?
         {
             return Err(Anomaly::gone("The fork parent has been disposed"));
         }

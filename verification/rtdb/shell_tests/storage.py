@@ -312,7 +312,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
              'if !record_lost_erases(storage, lost).await? { return Ok(()); }', ('',)),
             ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
-             'closed.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await', ('ForkFence::release_ended(store, database, database).await',)),
+             'closed.settle_instances(store, birth_records::lineage_of(store, database).await?).await', ('ForkFence::release_ended(store, database, database).await',)),
             ('hold-lease-settle', "only a closed mark, a lost one, or none of an unborn database lets a disposal be admitted",
              '&& !marks.is_left_open(storage.store().as_ref(), database).await? {', ('{',)),
             ('hold-lease-settle', "only a closed mark, a lost one, or none of an unborn database lets a disposal be admitted",

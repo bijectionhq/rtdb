@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_lineage::lineage_secrets::{ReplacedRegion, region_destruction, replaced_regions};
+use rtdb_lineage::birth_records::{ReplacedRegion, region_destruction, replaced_regions};
 use rtdb_typed::purge::DestroyedLostRegion;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};

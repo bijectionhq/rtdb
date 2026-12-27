@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_domain::names::CellName;
-use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_dr_recovery::family_head::recovery::{

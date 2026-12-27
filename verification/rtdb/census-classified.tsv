@@ -6310,7 +6310,7 @@ rust/crates/cell/src/lifecycle/region_recovery/partner.rs	give_up	shell	requires
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	open_source	shell	opens the admitted bucket prefix under the grant and checks its region
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	open_writer	shell	checks the enrollment and genesis around wake and validates the writer hold
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	read_certificate	shell	opens and rechecks the fenced cut and returns the witnessed certificate
-rust/crates/cell/src/lifecycle/region_recovery/partner.rs	record_destroyed	shell	passes the call to record_region_destruction; open callees: record_region_destruction (lineage/src/lineage_secrets.rs)
+rust/crates/cell/src/lifecycle/region_recovery/partner.rs	record_destroyed	shell	passes the call to record_region_destruction; open callees: record_region_destruction (lineage/src/birth_records.rs)
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_genesis	shell	compares the observed genesis and imported opening with the expected birth
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_images	shell	reads witnessed bounds and maps the import window decision to the typed refusal
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_inherited_lineage	shell	reads the lineage and family root in order and checks key ownership
@@ -21097,6 +21097,14 @@ rust/crates/keys/src/database_secret.rs	read	shell	reads a wrapped record withou
 rust/crates/keys/src/database_secret.rs	seal	shell	one Record::seal call
 rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT for a mismatched secret reply
 rust/crates/keys/src/database_secret.rs	wrapping	shell	encodes the database and record name in binding order
+rust/crates/keys/src/family_secrets.rs	adopt	shell	passes the key to the key home and translates its error; open callees: founder (this file), key_home_error (this file)
+rust/crates/keys/src/family_secrets.rs	destroy	shell	evicts destroyed founder entries before key-home deletion
+rust/crates/keys/src/family_secrets.rs	destroyed	shell	passes the founder to the key home and translates its error; open callees: key_home_error (this file)
+rust/crates/keys/src/family_secrets.rs	founder	shell	resolves the recorded founder through the family records and populates the key-home cache
+rust/crates/keys/src/family_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/fork_fence/gate.rs), key_home_error (this file)
+rust/crates/keys/src/family_secrets.rs	key_home_error	shell	translates key-home failures into typed storage and lineage anomalies
+rust/crates/keys/src/family_secrets.rs	lineage_secret	shell	passes the database to secret
+rust/crates/keys/src/family_secrets.rs	secret	shell	copies the key-home secret for the resolved founder
 rust/crates/keys/src/due_signing.rs	new	shell	gives the due-signing purpose to the pool keys
 rust/crates/keys/src/due_signing.rs	open	shell	opens the key and builds its signer
 rust/crates/keys/src/due_signing.rs	stage	shell	stages the key and builds its signer; open callees: stage (keys/src/pool_keys.rs)
@@ -22579,43 +22587,35 @@ rust/crates/lineage/src/lineage/unread.rs	record	shell	writes all promised relat
 rust/crates/lineage/src/lineage/unread.rs	rests_on_a_statement	shell	checks destroyed store counts only for stored-nowhere evidence
 rust/crates/lineage/src/lineage/unread.rs	write	shell	stores one disposal record with its format and key
 rust/crates/lineage/src/lineage/unread.rs	write_record	shell	frames the record and issues a create or conditional replacement only for a changed value
-rust/crates/lineage/src/lineage_secrets.rs	adopt	shell	passes the key to the key home and translates its error; open callees: founder (this file), key_home_error (this file)
-rust/crates/lineage/src/lineage_secrets.rs	checked_statement	shell	checks the statement against the configured Control
-rust/crates/lineage/src/lineage_secrets.rs	database_destroyed	shell	asks the key home for the recorded founder retirement
-rust/crates/lineage/src/lineage_secrets.rs	decode	shell	decodes the stored birth and reconstructs its UUID
-rust/crates/lineage/src/lineage_secrets.rs	destroy	shell	evicts destroyed founder entries before key-home deletion
-rust/crates/lineage/src/lineage_secrets.rs	destroy_last_member	shell	releases the member lease and retires the founder slot
-rust/crates/lineage/src/lineage_secrets.rs	destruction_record	shell	constructs the destruction register path
-rust/crates/lineage/src/lineage_secrets.rs	encode	shell	serializes the family birth variant
-rust/crates/lineage/src/lineage_secrets.rs	family_root	shell	projects root_founder from the decoded birth variant
-rust/crates/lineage/src/lineage_secrets.rs	forget_birth	shell	releases a descendant lease before deleting its birth record
-rust/crates/lineage/src/lineage_secrets.rs	found	shell	passes the database to write_birth as its own founder; open callees: write_birth (this file)
-rust/crates/lineage/src/lineage_secrets.rs	founder	shell	resolves the recorded founder and populates the key-home cache
-rust/crates/lineage/src/lineage_secrets.rs	has_birth	shell	maps fresh object presence and missing errors to a boolean
-rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/fork_fence/gate.rs), key_home_error (this file)
-rust/crates/lineage/src/lineage_secrets.rs	inherit_birth	shell	records the replacement set and import edge before writing the birth
-rust/crates/lineage/src/lineage_secrets.rs	key_home_error	shell	translates key-home failures into typed storage and lineage anomalies
-rust/crates/lineage/src/lineage_secrets.rs	lineage_of	shell	resolves a recorded founder or returns the unresolved lineage error
-rust/crates/lineage/src/lineage_secrets.rs	lineage_secret	shell	passes the database to secret
-rust/crates/lineage/src/lineage_secrets.rs	origin	shell	maps root identity and membership to the family origin
-rust/crates/lineage/src/lineage_secrets.rs	read_birth	shell	decodes a fresh birth or reports absence
-rust/crates/lineage/src/lineage_secrets.rs	read_replaced	shell	reads and decodes the nonempty replacement record
-rust/crates/lineage/src/lineage_secrets.rs	record	shell	locates the database birth register
-rust/crates/lineage/src/lineage_secrets.rs	record_key	shell	returns the birth object key
-rust/crates/lineage/src/lineage_secrets.rs	record_region_destruction	shell	checks region membership and holds before recording the signed statement
-rust/crates/lineage/src/lineage_secrets.rs	recovery_binding	shell	frames the named or absent bucket using recovery_format
-rust/crates/lineage/src/lineage_secrets.rs	recovery_record	shell	constructs the family recovery register path
-rust/crates/lineage/src/lineage_secrets.rs	region_destruction	shell	checks loss identity and verifies the recorded signature
-rust/crates/lineage/src/lineage_secrets.rs	rejoin_birth	shell	requires existing region evidence before reopening a foreign root
-rust/crates/lineage/src/lineage_secrets.rs	replaced_record	shell	constructs the replaced-region register path
-rust/crates/lineage/src/lineage_secrets.rs	replaced_regions	shell	enforces region evidence on an imported root
-rust/crates/lineage/src/lineage_secrets.rs	require_family_medium	shell	checks the mounted recovery binding against the stored commission
-rust/crates/lineage/src/lineage_secrets.rs	require_foreign	shell	checks founder locality and rejects conflicting prior births
-rust/crates/lineage/src/lineage_secrets.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
-rust/crates/lineage/src/lineage_secrets.rs	secret	shell	copies the key-home secret for the resolved founder
-rust/crates/lineage/src/lineage_secrets.rs	unnamed_region	shell	constructs the missing region error
-rust/crates/lineage/src/lineage_secrets.rs	write_birth	shell	selects root or inherited founder using starts_family
-rust/crates/lineage/src/lineage_secrets.rs	write_family	shell	commissions a new root or reopens its medium before publishing birth
+rust/crates/lineage/src/birth_records.rs	checked_statement	shell	checks the statement against the configured Control
+rust/crates/lineage/src/birth_records.rs	database_destroyed	shell	asks the key home for the recorded founder retirement
+rust/crates/lineage/src/birth_records.rs	decode	shell	decodes the stored birth and reconstructs its UUID
+rust/crates/lineage/src/birth_records.rs	destroy_last_member	shell	releases the member lease and retires the founder slot
+rust/crates/lineage/src/birth_records.rs	destruction_record	shell	constructs the destruction register path
+rust/crates/lineage/src/birth_records.rs	encode	shell	serializes the family birth variant
+rust/crates/lineage/src/birth_records.rs	family_root	shell	projects root_founder from the decoded birth variant
+rust/crates/lineage/src/birth_records.rs	forget_birth	shell	releases a descendant lease before deleting its birth record
+rust/crates/lineage/src/birth_records.rs	has_birth	shell	maps fresh object presence and missing errors to a boolean
+rust/crates/lineage/src/birth_records.rs	inherit_birth	shell	records the replacement set and import edge before writing the birth
+rust/crates/lineage/src/birth_records.rs	lineage_of	shell	resolves a recorded founder or returns the unresolved lineage error
+rust/crates/lineage/src/birth_records.rs	origin	shell	maps root identity and membership to the family origin
+rust/crates/lineage/src/birth_records.rs	read_birth	shell	decodes a fresh birth or reports absence
+rust/crates/lineage/src/birth_records.rs	read_replaced	shell	reads and decodes the nonempty replacement record
+rust/crates/lineage/src/birth_records.rs	record	shell	locates the database birth register
+rust/crates/lineage/src/birth_records.rs	record_key	shell	returns the birth object key
+rust/crates/lineage/src/birth_records.rs	record_region_destruction	shell	checks region membership and holds before recording the signed statement
+rust/crates/lineage/src/birth_records.rs	recovery_binding	shell	frames the named or absent bucket using recovery_format
+rust/crates/lineage/src/birth_records.rs	recovery_record	shell	constructs the family recovery register path
+rust/crates/lineage/src/birth_records.rs	region_destruction	shell	checks loss identity and verifies the recorded signature
+rust/crates/lineage/src/birth_records.rs	rejoin_birth	shell	requires existing region evidence before reopening a foreign root
+rust/crates/lineage/src/birth_records.rs	replaced_record	shell	constructs the replaced-region register path
+rust/crates/lineage/src/birth_records.rs	replaced_regions	shell	enforces region evidence on an imported root
+rust/crates/lineage/src/birth_records.rs	require_family_medium	shell	checks the mounted recovery binding against the stored commission
+rust/crates/lineage/src/birth_records.rs	require_foreign	shell	checks founder locality and rejects conflicting prior births
+rust/crates/lineage/src/birth_records.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
+rust/crates/lineage/src/birth_records.rs	unnamed_region	shell	constructs the missing region error
+rust/crates/lineage/src/birth_records.rs	write_birth	shell	selects root or inherited founder using starts_family
+rust/crates/lineage/src/birth_records.rs	write_family	shell	commissions a new root or reopens its medium before publishing birth
 rust/crates/local-log/src/client.rs	clock	shell	reads the signed time and the withheld one
 rust/crates/local-log/src/client.rs	close	shell	yields the keeper; the next opening asks for it where that fails
 rust/crates/local-log/src/client.rs	confirm_clock	shell	hands the time to the log

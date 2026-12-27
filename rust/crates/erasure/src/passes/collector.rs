@@ -5,7 +5,7 @@ use rtdb_log::physical::Refusal;
 use rtdb_log::{DatabaseLog, KeeperTime, Witnessed, deadline::{CopyBasis, EndedCopies, UnreadHead}};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, StatementDigest, MarkCloseAdmission, OrderedHolds, Witness, retention_hold_active};
-use rtdb_lineage::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, lineage_secrets};
+use rtdb_lineage::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, birth_records};
 use rtdb_log::{ended::{EndKind, LogEnded}, unread::{DestroyedStores, NoneDestroyed}};
 use rtdb_value::{error::{Anomaly, Result}, outcome::Turn, timestamp::Timestamp};
 use uuid::Uuid;
@@ -100,7 +100,7 @@ impl Collector {
         if ended.retain_until().is_none() {
             return (false, None);
         }
-        let lineage_destroyed = matches!(self.storage.families().database_destroyed(ended.db()).await, Ok(true));
+        let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.db()).await, Ok(true));
         let witness = if tombstone_present || lineage_destroyed {
             None
         } else {
@@ -200,7 +200,7 @@ impl Collector {
                 // hold that was handed over just now.
                 let store = self.storage.store().as_ref();
                 match &inquiry.mark {
-                    Some(mark) => match mark.settle_instances(store, lineage_secrets::lineage_of(store, database).await?).await {
+                    Some(mark) => match mark.settle_instances(store, birth_records::lineage_of(store, database).await?).await {
                         Err(error) if error.fate().turn() != Turn::Stop => return Err(error),
                         Ok(_) | Err(_) => { self.release_holds(&inquiry).await?; }
                     },
@@ -322,7 +322,7 @@ impl Collector {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         let mark = self.closed_mark(marks, log, ended, order).await?;
-        if !lineage_secrets::has_birth(store, ended.db()).await? {
+        if !birth_records::has_birth(store, ended.db()).await? {
             let fork = if ended.kind() == EndKind::Dropped {
                 None
             } else {
@@ -337,7 +337,7 @@ impl Collector {
                 return Err(self.keeps_open(ended.db(), UnreadWait::Birth));
             }
         } else if let Some(mark) = &mark {
-            super::owed_erase::settle_slot(&self.storage, ended.db(), mark, lineage_secrets::lineage_of(store, ended.db()).await?).await?;
+            super::owed_erase::settle_slot(&self.storage, ended.db(), mark, birth_records::lineage_of(store, ended.db()).await?).await?;
         }
         Ok(mark)
     }
@@ -381,7 +381,7 @@ impl Collector {
     /// for that, and destroys nothing there. A pass that cannot read the regions fails and is repeated.
     pub(super) async fn name_lost_regions(&self, database: Uuid) -> Result<()> {
         let store = self.storage.store().as_ref();
-        if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
+        if !birth_records::has_birth(store, database).await? { return Ok(()); }
         let regions = crate::settlement::lost_regions::LostRegions::read(store, database).await?.outstanding;
         if collector_step::is_outstanding(regions.len()) {
             super::erasure::ErasureIncident::LostRegionHeld { database, erase: None, regions }.raise(self.storage.incidents());

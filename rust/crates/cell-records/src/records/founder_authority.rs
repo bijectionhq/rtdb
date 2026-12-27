@@ -8,7 +8,7 @@ use std::{num::NonZeroU64, sync::Arc};
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
-use rtdb_lineage::lineage_secrets::{self, CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
+use rtdb_lineage::birth_records::{self, CertifiedControl, ControlStatements, DestroyedRegion, SignedDestroyedRegion};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}};
 use rtdb_domain::{names::CellName};
@@ -602,7 +602,7 @@ impl ControlRecords {
     pub async fn member_founder_authority(
         &self, cell: &Cell, domain: &UnitStore, member: Db,
     ) -> Result<FounderAuthority> {
-        let founder = lineage_secrets::lineage_of(domain, member.0).await?;
+        let founder = birth_records::lineage_of(domain, member.0).await?;
         self.founder_authority(cell, Db(founder)).await
     }
 
@@ -929,9 +929,9 @@ mod tests {
             let domain = rtdb_unit_store::memory::units();
             let initial = StaleWorkBound::Declared(5);
             records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
-            lineage_secrets::write_birth(&domain, founder.0, founder.0).await.unwrap();
-            lineage_secrets::write_birth(&domain, child.0, founder.0).await.unwrap();
-            lineage_secrets::write_birth(&domain, successor.0, child.0).await.unwrap();
+            birth_records::write_birth(&domain, founder.0, founder.0).await.unwrap();
+            birth_records::write_birth(&domain, child.0, founder.0).await.unwrap();
+            birth_records::write_birth(&domain, successor.0, child.0).await.unwrap();
             let mut successor_birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             successor_birth.succeeds = Some(child);
             records.create_named(&cell, successor, &successor_birth).await.unwrap();
@@ -954,7 +954,7 @@ mod tests {
             assert_eq!(inherited.stale_work_bound(), initial);
             assert_eq!(inherited.entry_revision(), NonZeroU64::MIN);
 
-            lineage_secrets::forget_birth(&domain, child.0).await.unwrap();
+            birth_records::forget_birth(&domain, child.0).await.unwrap();
             assert!(read(child).await.is_err());
             let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
             records.create_founder_authority(&cell, founder, &pool, initial, &identity).await.unwrap();
@@ -1000,9 +1000,9 @@ mod tests {
             let cell = Cell::new("c1");
             let pool = Pool::new("partner");
             let domain = rtdb_unit_store::memory::units();
-            let region = lineage_secrets::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
-            let region = lineage_secrets::ReplacedRegions::default().followed_by(region).unwrap();
-            lineage_secrets::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
+            let region = birth_records::ReplacedRegion::new("east-cell", Uuid::from_u128(0xe1), "east", rtdb_value::timestamp::Timestamp(17), rtdb_value::timestamp::Timestamp(17)).unwrap();
+            let region = birth_records::ReplacedRegions::default().followed_by(region).unwrap();
+            birth_records::inherit_birth(&domain, replacement.0, founder.0, &region).await.unwrap();
             let mut birth = crate::records::NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()));
             birth.succeeds = Some(Db(Uuid::from_u128(1)));
             records.create_named(&cell, replacement, &birth).await.unwrap();

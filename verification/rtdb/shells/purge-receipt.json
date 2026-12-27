@@ -15,7 +15,7 @@
     }
   },
   {
-    "paths": ["rust/crates/lineage/src/lineage_secrets.rs"],
+    "paths": ["rust/crates/lineage/src/birth_records.rs"],
     "require": {
       "first family commission precedes the birth and descendants reopen it": "(?s)fn write_family[(].*?recovery_record[(]birth[.]founder[(][)][)][?][.]write[(]store, recovery_binding[(]store[)][?][)][.]await[?];.*?require_family_medium[(]store, birth[.]founder[(][)][)][.]await[?];.*?record[(]database[)][?][.]write"
     }

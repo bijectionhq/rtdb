@@ -230,7 +230,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     let storage = crate::cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let fixture = Fixture::with_sealed_changes(DueStore::new(store.clone()), storage.storage().clone());
     let db = fixture.create("orders", 60).await;
-    rtdb_lineage::lineage_secrets::write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
+    rtdb_lineage::birth_records::write_birth(storage.storage().store(), db.0, db.0).await.unwrap();
     let timer = RowDeadlineTimer {
         target: DueTarget::Unsharded,
         table: rtdb_value::id::TableRef::new("app", "leases"),
