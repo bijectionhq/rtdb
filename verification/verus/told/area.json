@@ -1024,11 +1024,6 @@
         },
         {
           "file": "verification/verus/told/laws.rs",
-          "function": "a_fork_never_widens_by_silence",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/told/laws.rs",
           "function": "a_guard_without_its_time_is_refused",
           "category": "assertion failed"
         },
@@ -1055,11 +1050,6 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_write_without_its_deadline_is_refused",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "an_erase_without_its_hold_is_refused",
           "category": "assertion failed"
         },
         {
