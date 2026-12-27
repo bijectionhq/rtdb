@@ -108,6 +108,16 @@ pub(super) fn read_beside(proven: Option<u64>, position: u64) -> u64 {
     match proven { Some(at) => at, None => position }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named && retiring)))]
+pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {
+    retiring && named
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (closed && retiring)))]
+pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {
+    closed && retiring
+}
+
 /// What to tell of a review that stopped at `held`, or that went through where nothing holds it and it `reviewed` all.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == told(held, reviewed)))]
 pub(super) fn telling<T>(held: Option<T>, reviewed: bool) -> Told<T> {

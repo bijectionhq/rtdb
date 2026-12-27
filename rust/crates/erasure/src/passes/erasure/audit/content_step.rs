@@ -288,6 +288,11 @@ pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (puncturable && !held)))]
+pub(super) fn needs_open(puncturable: bool, held: bool) -> bool {
+    puncturable && !held
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

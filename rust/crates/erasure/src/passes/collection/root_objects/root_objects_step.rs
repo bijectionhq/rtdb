@@ -100,3 +100,8 @@ pub(crate) fn unreferenced_root<R>(replaced: bool, named: Option<(bool, R)>) -> 
         Some((owned, root)) => if owned { Ok(Some(root)) } else { Ok(None) },
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (protects(reference))))]
+pub(super) fn keeps_birth_root(reference: Reference) -> bool {
+    match reference { Reference::Read | Reference::Orphaned => true, Reference::Unread => false }
+}

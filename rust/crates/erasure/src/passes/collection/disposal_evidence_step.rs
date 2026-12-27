@@ -127,3 +127,8 @@ pub(super) fn ending_differs(foreign: bool, retirement: bool, tombstones: bool) 
 pub(super) fn is_read(relatives: usize) -> bool {
     relatives > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(objects > 0 || progress > 0 || ledger > 0))))]
+pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {
+    objects == 0 && progress == 0 && ledger == 0
+}

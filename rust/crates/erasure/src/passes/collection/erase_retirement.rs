@@ -297,7 +297,7 @@ impl Reclamation<'_> {
             // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved. Nobody asked it for its
             // deadlines, so an entry that leaves waits for the next review, which knows the fork.
             let joins = crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?;
-            let reads = settled::second_reading(&joins.answers_for(), retiring.is_some() && !named.is_empty());
+            let reads = settled::second_reading(&joins.answers_for(), review_step::reviews_named_departure(retiring.is_some(), !named.is_empty()));
             let Some(review) = review.passed(Step::Family, reads) else {
                 result.pending += 1;
                 break;
@@ -311,7 +311,7 @@ impl Reclamation<'_> {
             };
             marks.publish().await?;
             let mut closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
-            if closed.is_ok() && retiring.is_some() {
+            if review_step::check_unit_survival(closed.is_ok(), retiring.is_some()) {
                 let leaving = Settled { through: position, entries: entry.number };
                 closed = closed_units::outlives(store, &marks, &marking, domain, issuer, leaving, &entry.units).await;
             }

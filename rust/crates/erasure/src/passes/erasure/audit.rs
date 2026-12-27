@@ -527,7 +527,7 @@ impl<'a> ErasureAudit<'a> {
                         let descriptor = &file.descriptor;
                         if let Some(view) = followed.get(&file.meta.object.name) {
                             for (object, _) in erased.hidden_artefacts(table, descriptor, view)? {
-                                if scope.may_puncture(&object) && !held.contains(&object)
+                                if content_step::needs_open(scope.may_puncture(&object), held.contains(&object))
                                     && content.opens(self.storage.store(), &object).await? == Read::Holds
                                 {
                                     held.insert(object);
@@ -537,7 +537,7 @@ impl<'a> ErasureAudit<'a> {
                         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
-                            if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
+                            if !content_step::needs_open(scope.may_puncture(&object), leftover.contains(&object)) { continue; }
                             if content.opens(self.storage.store(), &object).await? == Read::Holds { leftover.insert(object); }
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
@@ -550,7 +550,7 @@ impl<'a> ErasureAudit<'a> {
                         // The walk of the links is not charged: no pass can skip it, because a later erase adds links.
                         if !replaced.insert((key, file.meta.object.name)) { continue; }
                         for object in self.replaced_by(erased.issuer, descriptor).await?.objects {
-                            if !scope.may_puncture(&object) || leftover.contains(&object) { continue; }
+                            if !content_step::needs_open(scope.may_puncture(&object), leftover.contains(&object)) { continue; }
                             if content.opens(self.storage.store(), &object).await? == Read::Holds { leftover.insert(object); }
                         }
                     }

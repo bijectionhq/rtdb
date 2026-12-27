@@ -1625,7 +1625,7 @@ impl Collector {
                         // The purge receipt dates each settled surface from this record.
                         let at_micros = self.time.witness_scope().await?.upper().0;
                         let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
-                        let attested = audited_mask || passed;
+                        let attested = erasure_step::attests_mask(audited_mask, passed);
                         let answers = if passed { prior.answered_by(pass) } else { BTreeSet::new() };
                         crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                             .write(issuer, position, &closed.settled(at_micros, attested.then_some(family_mask_digest), answers)).await?;
@@ -1808,7 +1808,7 @@ impl Collector {
             // An issuer that no pass covered gets no receipt either way, so its search is not asked for.
             let unsearched = evidence.covered.contains_key(&issuer)
                 && evidence.owes_search(issuer, position, &erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?);
-            if evidence.database_owes_a_root(issuer) || unsearched { owing.push(position); }
+            if erasure_step::owes_discharge(evidence.database_owes_a_root(issuer), unsearched) { owing.push(position); }
         }
         if owing.is_empty() { return Ok(()); }
         let settled = self.settled_family_disposals(&BTreeSet::from([issuer])).await?;
@@ -1965,11 +1965,11 @@ impl Collector {
         }
         let current = records.evidence(issuer, position).await?;
         let current_lost = frames::lost_databases(store, issuer, current.covered.keys().copied()).await?;
-        Ok(current.keyrings_digest() == digest && current.recovery_settled()
+        Ok(erasure_step::recovery_confirmed(current.keyrings_digest() == digest, current.recovery_settled())
             && current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest)
-            && current.reader_leases_expired(lower) && current.covered == evidence.covered && current_lost == lost
-            && current.covered_from == evidence.covered_from && current.audits.passed_under(&mask)
-            && current.audits.failures() == evidence.audits.failures()
+            && current.reader_leases_expired(lower)
+            && erasure_step::stable_coverage(current.covered == evidence.covered, current_lost == lost, current.covered_from == evidence.covered_from)
+            && erasure_step::archive_audit_stands(current.audits.passed_under(&mask), current.audits.failures() == evidence.audits.failures())
             && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired_for(*member, digest)))
     }
 
@@ -2006,6 +2006,6 @@ impl Collector {
         // A new attempt on an existing ring also invalidates a reused confirmation.
         let current = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain)
             .evidence(issuer, position).await?;
-        Ok(current.keyrings_digest() == evidence.keyrings_digest() && current.recovery_settled())
+        Ok(erasure_step::recovery_confirmed(current.keyrings_digest() == evidence.keyrings_digest(), current.recovery_settled()))
     }
 }

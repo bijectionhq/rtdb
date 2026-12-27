@@ -99,3 +99,8 @@ pub(super) fn readback<K, T>(key: K, expected: [u8; 32], observed: [u8; 32], byt
     proof! { if same { assert(expected@ =~= observed@); } }
     if same { Ok((key, bytes)) } else { Err(key) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(erased || retracted))))]
+pub(super) fn retain_entry(erased: bool, retracted: bool) -> bool {
+    !erased && !retracted
+}

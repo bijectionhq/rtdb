@@ -752,7 +752,7 @@ pub(super) struct DisposalInventory {
 
 impl DisposalInventory {
     fn is_empty(&self) -> bool {
-        self.objects_and_claims.is_empty() && self.progress.is_empty() && self.ledger.is_empty()
+        step::inventory_empty(self.objects_and_claims.len(), self.progress.len(), self.ledger.len())
     }
 }
 

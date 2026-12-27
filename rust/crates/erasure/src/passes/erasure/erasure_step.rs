@@ -185,9 +185,48 @@ pub fn disposed_archive_action(lease_past: bool) -> DisposedArchiveAction {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(!root && !unsearched))))]
+pub(super) fn owes_discharge(root: bool, unsearched: bool) -> bool {
+    root || unsearched
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (audited || passed)))]
+pub(super) fn attests_mask(audited: bool, passed: bool) -> bool {
+    audited || passed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_digest && settled)))]
+pub(super) fn recovery_confirmed(same_digest: bool, settled: bool) -> bool {
+    same_digest && settled
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (covered && origins && losses)))]
+pub(super) fn stable_coverage(covered: bool, losses: bool, origins: bool) -> bool {
+    covered && losses && origins
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (passed && same_failures)))]
+pub(super) fn archive_audit_stands(passed: bool, same_failures: bool) -> bool {
+    passed && same_failures
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archive_evidence_must_still_agree_after_recovery() {
+        assert!(recovery_confirmed(true, true));
+        assert!(!recovery_confirmed(false, true));
+        assert!(!recovery_confirmed(true, false));
+        assert!(stable_coverage(true, true, true));
+        assert!(!stable_coverage(false, true, true));
+        assert!(!stable_coverage(true, false, true));
+        assert!(!stable_coverage(true, true, false));
+        assert!(archive_audit_stands(true, true));
+        assert!(!archive_audit_stands(true, false));
+        assert!(!archive_audit_stands(false, true));
+    }
 
     #[test]
     fn lost_pages_never_count_as_an_empty_sweep_and_unprotected_keys_still_count() {

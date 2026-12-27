@@ -36966,6 +36966,7 @@
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::fork": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::import": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::incident_stands": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+        "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::inventory_empty": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::is_read": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::may_be_unborn": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::of_end": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
@@ -36994,11 +36995,13 @@
         "rtdb_erasure::passes::collection::end_run::begin": "rust/crates/erasure/src/passes/collection/end_run.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::closing": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
         "rtdb_erasure::passes::collection::erase_retirement::members::shared": "rust/crates/erasure/src/passes/collection/erase_retirement/members.rs",
+        "rtdb_erasure::passes::collection::erase_retirement::review_step::check_unit_survival": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::is_late": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::is_passed": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::is_proven": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::passed_entries": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::read_beside": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+        "rtdb_erasure::passes::collection::erase_retirement::review_step::reviews_named_departure": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::erase_retirement::review_step::telling": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
         "rtdb_erasure::passes::collection::family_points::family_points_step::additional_root": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
         "rtdb_erasure::passes::collection::family_points::family_points_step::complete_copy": "rust/crates/erasure/src/passes/collection/family_points_step.rs",
@@ -37043,6 +37046,7 @@
         "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_error": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
         "rtdb_erasure::passes::collection::late_erase::late_erase_step::take_result": "rust/crates/erasure/src/passes/collection/late_erase_step.rs",
         "rtdb_erasure::passes::collection::pass_step::audited": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "rtdb_erasure::passes::collection::pass_step::claim_blocks_sweep": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::finds": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::has_begun": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::is_allocated": "rust/crates/erasure/src/passes/collection/pass_step.rs",
@@ -37050,7 +37054,10 @@
         "rtdb_erasure::passes::collection::pass_step::is_floored": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::is_settled": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::leaves_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "rtdb_erasure::passes::collection::pass_step::may_delete_before_roots": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "rtdb_erasure::passes::collection::pass_step::needs_withdrawn_roots": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::page_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "rtdb_erasure::passes::collection::pass_step::reject_image": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::runs_again": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::settles_nothing": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::advance": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
@@ -37070,12 +37077,15 @@
         "rtdb_erasure::passes::collection::ring_step::include_sealed_root": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::is_leased_swap_expiry": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::judge_swap_exclusive": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+        "rtdb_erasure::passes::collection::ring_step::lost_inventory": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::lost_since_requires_probe": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::missing_rooted_seal": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::needs_lease_write": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::probe_bytes_within_limit": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+        "rtdb_erasure::passes::collection::ring_step::probe_lost_name": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::saturating_micros": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::ring_step::swap_claim_matches_owned": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+        "rtdb_erasure::passes::collection::ring_step::withdraw_beside_claims": "rust/crates/erasure/src/passes/collection/ring_step.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::add": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::empty": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_names::number_set::NumberSet::holds": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
@@ -37084,6 +37094,7 @@
         "rtdb_erasure::passes::collection::root_names::number_set::reset_required": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::below_cut": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+        "rtdb_erasure::passes::collection::root_objects::root_objects_step::keeps_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_step::unreferenced_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
         "rtdb_erasure::passes::collection::root_objects::root_objects_w41_step::inherits": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
@@ -37104,6 +37115,8 @@
         "rtdb_erasure::passes::collection::withdrawal::step": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::superseded": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
         "rtdb_erasure::passes::collection::withdrawal::withdrawable": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+        "rtdb_erasure::passes::collector::collector_step::check_unconfirmed_holds": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+        "rtdb_erasure::passes::collector::collector_step::hold_released": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::is_admitted_incident": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::is_outstanding": "rust/crates/erasure/src/passes/collector/collector_step.rs",
         "rtdb_erasure::passes::collector::collector_step::may_lack_birth": "rust/crates/erasure/src/passes/collector/collector_step.rs",
@@ -37120,6 +37133,7 @@
         "rtdb_erasure::passes::erasure::audit::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::needs_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::own_patch": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -37147,6 +37161,8 @@
         "rtdb_erasure::passes::erasure::deadline::pages": "rust/crates/erasure/src/passes/erasure/deadline.rs",
         "rtdb_erasure::passes::erasure::deadline::until_instant": "rust/crates/erasure/src/passes/erasure/deadline.rs",
         "rtdb_erasure::passes::erasure::drops::judge": "rust/crates/erasure/src/passes/erasure/drops.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::archive_audit_stands": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::attests_mask": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -37156,9 +37172,12 @@
         "rtdb_erasure::passes::erasure::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::overlay_after": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::owes_discharge": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::record_sweep": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::recovery_confirmed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::removal_state_began": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::should_reread_fresh": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::stable_coverage": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::staging_hit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::successor_chain_exceeded": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::successor_hop_exhausted": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -37251,6 +37270,7 @@
         "rtdb_erasure::passes::erasure::patch::patch_step::place_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::readback": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::replaces_at_once": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+        "rtdb_erasure::passes::erasure::patch::patch_step::retain_entry": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::with_row": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::condemned_file_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::condemned_member_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -37309,8 +37329,12 @@
         "rtdb_erasure::passes::erasure::swap::swap_step::lease_duration_select": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::margin_spent_retries": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::natural_lease_positive": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::patch_original_page": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::publisher_ring_admitted": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::repair_target_terminal": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::requires_publisher": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::retain_dependencies": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+        "rtdb_erasure::passes::erasure::swap::swap_step::retry_moved": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::ring_settled_outcome": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::sketch_object_eligible": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
         "rtdb_erasure::passes::erasure::swap::swap_step::swap_admission_from_before": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
@@ -37895,11 +37919,88 @@
           "find": "Some(found) => found, None => true",
           "replace": "Some(found) => found, None => false"
         },
+        "erasure_archive_audit_stands": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::archive_audit_stands",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub(super) fn archive_audit_stands(passed: bool, same_failures: bool) -> bool {\n    passed && same_failures\n}",
+          "replace": "pub(super) fn archive_audit_stands(passed: bool, same_failures: bool) -> bool {\n    passed\n}",
+          "defect": "Accepts changed failures after the audit."
+        },
+        "erasure_attests_mask": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::attests_mask",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub(super) fn attests_mask(audited: bool, passed: bool) -> bool {\n    audited || passed\n}",
+          "replace": "pub(super) fn attests_mask(audited: bool, passed: bool) -> bool {\n    passed\n}",
+          "defect": "Forgets a previously audited mask."
+        },
+        "erasure_check_unconfirmed_holds": {
+          "function": "rtdb_erasure::passes::collector::collector_step::check_unconfirmed_holds",
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    destroys && marked\n}",
+          "replace": "pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {\n    marked\n}",
+          "defect": "Attempts to release holds during a waiting verdict."
+        },
+        "erasure_check_unit_survival": {
+          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::check_unit_survival",
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    closed && retiring\n}",
+          "replace": "pub(super) fn check_unit_survival(closed: bool, retiring: bool) -> bool {\n    retiring\n}",
+          "defect": "Checks survival despite a failed close."
+        },
+        "erasure_claim_blocks_sweep": {
+          "function": "rtdb_erasure::passes::collection::pass_step::claim_blocks_sweep",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed && claimed\n}",
+          "replace": "pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {\n    probed || claimed\n}",
+          "defect": "Keeps every probed object even without a new claim."
+        },
+        "erasure_hold_released": {
+          "function": "rtdb_erasure::passes::collector::collector_step::hold_released",
+          "file": "rust/crates/erasure/src/passes/collector/collector_step.rs",
+          "find": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone || destroyed\n}",
+          "replace": "pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {\n    tombstone && destroyed\n}",
+          "defect": "Requires both forms of release evidence."
+        },
+        "erasure_inventory_empty": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_step::inventory_empty",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence_step.rs",
+          "find": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0 && ledger == 0\n}",
+          "replace": "pub(super) fn inventory_empty(objects: usize, progress: usize, ledger: usize) -> bool {\n    objects == 0 && progress == 0\n}",
+          "defect": "Ignores remaining ledger objects during disposal."
+        },
+        "erasure_keeps_birth_root": {
+          "function": "rtdb_erasure::passes::collection::root_objects::root_objects_step::keeps_birth_root",
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+          "find": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read | Reference::Orphaned => true, Reference::Unread => false }\n}",
+          "replace": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read => true, Reference::Orphaned | Reference::Unread => false }\n}",
+          "defect": "Drops the root of an orphaned child."
+        },
+        "erasure_lost_inventory": {
+          "function": "rtdb_erasure::passes::collection::ring_step::lost_inventory",
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named && recorded\n}",
+          "replace": "pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {\n    !named\n}",
+          "defect": "Reports a missing key for an unrecorded ring."
+        },
+        "erasure_may_delete_before_roots": {
+          "function": "rtdb_erasure::passes::collection::pass_step::may_delete_before_roots",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    root || !root_remains\n}",
+          "replace": "pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {\n    !root_remains\n}",
+          "defect": "Blocks deletion of roots while another root remains."
+        },
         "erasure_needs_birth": {
           "function": "rtdb_erasure::passes::collection::collection_step::needs_birth",
           "file": "rust/crates/erasure/src/passes/collection/collection_step.rs",
           "find": "!disposed && published == 0",
           "replace": "!disposed || published == 0"
+        },
+        "erasure_needs_open": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::needs_open",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "pub(super) fn needs_open(puncturable: bool, held: bool) -> bool {\n    puncturable && !held\n}",
+          "replace": "pub(super) fn needs_open(puncturable: bool, held: bool) -> bool {\n    puncturable\n}",
+          "defect": "Reopens objects already known to hold erased content."
         },
         "erasure_needs_points": {
           "function": "rtdb_erasure::passes::collection::withdrawal::needs_points",
@@ -37907,11 +38008,88 @@
           "find": "    !exclusive && history\n",
           "replace": "    !exclusive || history\n"
         },
+        "erasure_needs_withdrawn_roots": {
+          "function": "rtdb_erasure::passes::collection::pass_step::needs_withdrawn_roots",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded && !root\n}",
+          "replace": "pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {\n    !loaded\n}",
+          "defect": "Loads withdrawn roots while processing a root itself."
+        },
+        "erasure_owes_discharge": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::owes_discharge",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub(super) fn owes_discharge(root: bool, unsearched: bool) -> bool {\n    root || unsearched\n}",
+          "replace": "pub(super) fn owes_discharge(root: bool, unsearched: bool) -> bool {\n    root\n}",
+          "defect": "Discharges an unsearched issuer without a root."
+        },
+        "erasure_patch_original_page": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::patch_original_page",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "pub(super) fn patch_original_page(reached: bool, overlaid: bool) -> bool {\n    reached && !overlaid\n}",
+          "replace": "pub(super) fn patch_original_page(reached: bool, overlaid: bool) -> bool {\n    reached\n}",
+          "defect": "Patches an original page already replaced by an overlay."
+        },
         "erasure_posting_relative": {
           "function": "rtdb_erasure::passes::erasure::taken_step::posting_relative",
           "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
           "find": "    below && !issuer\n",
           "replace": "    below || !issuer\n"
+        },
+        "erasure_probe_lost_name": {
+          "function": "rtdb_erasure::passes::collection::ring_step::probe_lost_name",
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent && opens\n}",
+          "replace": "pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {\n    absent\n}",
+          "defect": "Probes names the ring cannot open."
+        },
+        "erasure_recovery_confirmed": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::recovery_confirmed",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub(super) fn recovery_confirmed(same_digest: bool, settled: bool) -> bool {\n    same_digest && settled\n}",
+          "replace": "pub(super) fn recovery_confirmed(same_digest: bool, settled: bool) -> bool {\n    settled\n}",
+          "defect": "Accepts recovery for different keyrings."
+        },
+        "erasure_reject_image": {
+          "function": "rtdb_erasure::passes::collection::pass_step::reject_image",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    stored && through != registered\n}",
+          "replace": "pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {\n    through != registered\n}",
+          "defect": "Rejects an unstored image solely on its position."
+        },
+        "erasure_requires_publisher": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::requires_publisher",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "pub(super) fn requires_publisher(deferred: usize, dependencies: usize) -> bool {\n    deferred != 0 && dependencies != 0\n}",
+          "replace": "pub(super) fn requires_publisher(deferred: usize, dependencies: usize) -> bool {\n    deferred != 0 || dependencies != 0\n}",
+          "defect": "Requires a publisher for an independent swap."
+        },
+        "erasure_retain_dependencies": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::retain_dependencies",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "pub(super) fn retain_dependencies(unknown: bool, damaged: bool) -> bool {\n    unknown || damaged\n}",
+          "replace": "pub(super) fn retain_dependencies(unknown: bool, damaged: bool) -> bool {\n    unknown\n}",
+          "defect": "Discards dependencies after key home damage."
+        },
+        "erasure_retain_entry": {
+          "function": "rtdb_erasure::passes::erasure::patch::patch_step::retain_entry",
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "pub(super) fn retain_entry(erased: bool, retracted: bool) -> bool {\n    !erased && !retracted\n}",
+          "replace": "pub(super) fn retain_entry(erased: bool, retracted: bool) -> bool {\n    !erased\n}",
+          "defect": "Keeps retracted index entries."
+        },
+        "erasure_retry_moved": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::retry_moved",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "pub(super) fn retry_moved(moved: bool, unknown: bool, rebuilds: usize, limit: usize) -> bool {\n    moved && !unknown && rebuilds < limit\n}",
+          "replace": "pub(super) fn retry_moved(moved: bool, unknown: bool, rebuilds: usize, limit: usize) -> bool {\n    moved && !unknown && rebuilds <= limit\n}",
+          "defect": "Allows an extra rebuild at the retry limit."
+        },
+        "erasure_reviews_named_departure": {
+          "function": "rtdb_erasure::passes::collection::erase_retirement::review_step::reviews_named_departure",
+          "file": "rust/crates/erasure/src/passes/collection/erase_retirement/review_step.rs",
+          "find": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring && named\n}",
+          "replace": "pub(super) fn reviews_named_departure(retiring: bool, named: bool) -> bool {\n    retiring\n}",
+          "defect": "Requests a second reading even without named rows."
         },
         "erasure_root_miss": {
           "function": "rtdb_erasure::passes::collection::collection_step::root_miss",
@@ -37919,11 +38097,25 @@
           "find": "Admission::Open if listed => RootMiss::Refuse,",
           "replace": "Admission::Open => RootMiss::Refuse,"
         },
+        "erasure_stable_coverage": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::stable_coverage",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "pub(super) fn stable_coverage(covered: bool, losses: bool, origins: bool) -> bool {\n    covered && losses && origins\n}",
+          "replace": "pub(super) fn stable_coverage(covered: bool, losses: bool, origins: bool) -> bool {\n    covered && origins\n}",
+          "defect": "Accepts a changed set of lost databases."
+        },
         "erasure_visit": {
           "function": "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::visit",
           "file": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
           "find": "else if fresh { Visit::Descend }",
           "replace": "else if !fresh { Visit::Descend }"
+        },
+        "erasure_withdraw_beside_claims": {
+          "function": "rtdb_erasure::passes::collection::ring_step::withdraw_beside_claims",
+          "file": "rust/crates/erasure/src/passes/collection/ring_step.rs",
+          "find": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    named && late != 0\n}",
+          "replace": "pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {\n    late != 0\n}",
+          "defect": "Withdraws unnamed late uploads beside unresolved claims."
         },
         "expiry_review_substitutes_a_different_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::named_end",

@@ -1646,7 +1646,7 @@ fn registered_image<'a>(
     // Both callers opened this exact root through RootObject::stored,
     // which checked its bytes against the carried checkpoint's digest.
     let entry = register.published_image(identity, &image.basis.own_checkpoint()?.opaque_root_digest)?;
-    if entry.object().is_some() && root.through.0 != identity.0 { return None; }
+    if pass_step::reject_image(entry.object().is_some(), root.through.0, identity.0) { return None; }
     Some(entry)
 }
 
@@ -2941,14 +2941,14 @@ impl Reclamation<'_> {
                 retired.insert(ring);
                 continue;
             };
-            if inventory.names().is_none() && recorded {
+            if ring_step::lost_inventory(inventory.names().is_some(), recorded) {
                 return Err(StorageError::UnitKeyMissing {
                     key: format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring)),
                 }.into());
             }
             if has_other_claims {
                 // Another upload under this keyring is undecided. Only an object that the keyring names can go alone.
-                if inventory.names().is_some() && !late.is_empty() {
+                if ring_step::withdraw_beside_claims(inventory.names().is_some(), late.len()) {
                     leases.prepare(self, &scopes).await?;
                     let gone = keys.withdraw(ring, &late, Unnamed::Kept).await?;
                     unopened.extend(gone.into_iter().map(|object| (ring, object)));
@@ -2966,7 +2966,7 @@ impl Reclamation<'_> {
                 };
                 // The store can lose an object that a root still names, and a copy of it can be put back.
                 let opens = inventory.opens(name);
-                let needed = if stored == Look::Absent && opens { self.needs_lost(family, db, &object).await? } else { Look::NotKnown };
+                let needed = if ring_step::probe_lost_name(stored == Look::Absent, opens) { self.needs_lost(family, db, &object).await? } else { Look::NotKnown };
                 // An upload under a name that the keyring has does not change its revision, so the name must be closed.
                 let closed = needed == Look::Absent && self.storage.units().name_is_closed(&object).await?;
                 let evidence = NameEvidence::judge(stored, opens, needed, closed);
@@ -3118,7 +3118,7 @@ impl Reclamation<'_> {
                 break;
             }
             let names_root = durable_roots::root_key_position(db, key).is_some();
-            if withdrawn.is_none() && !names_root {
+            if pass_step::needs_withdrawn_roots(withdrawn.is_some(), names_root) {
                 withdrawn = Some(self.withdrawn_roots(family, db).await?);
             }
             if rechecked_claims.get(key).is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim))) {
@@ -4043,7 +4043,7 @@ impl Reclamation<'_> {
             for (key, probe) in probed {
                 let is_root = durable_roots::root_key_position(db_id, key).is_some();
                 // The sweep began with no claim on a name that needs a close, and a claim since then keeps its object.
-                if probe.is_some() && current_claims.contains_key(key) {
+                if pass_step::claim_blocks_sweep(probe.is_some(), current_claims.contains_key(key)) {
                     kept = true;
                     root_remains |= is_root;
                     continue;
@@ -4059,7 +4059,7 @@ impl Reclamation<'_> {
                     }
                 };
                 let mut unneeded = match decision {
-                    RemovalDecision::Delete(unneeded) if is_root || !root_remains => unneeded,
+                    RemovalDecision::Delete(unneeded) if pass_step::may_delete_before_roots(is_root, root_remains) => unneeded,
                     RemovalDecision::Keep(KeepReason::ReachableBy(_)) => {
                         kept = true;
                         reached.push(key.clone());

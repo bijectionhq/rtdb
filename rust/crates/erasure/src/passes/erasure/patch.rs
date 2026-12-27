@@ -449,8 +449,9 @@ impl<'a> Patcher<'a> {
             let bytes = store.read_object(&key, ObjectRead::Sealed(&expected)).await?;
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
-                subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
-                    && !retracted.names(entry)
+                let erased = subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from),
+                    entry.version.version, entry.version.ordinal).is_some();
+                patch_step::retain_entry(erased, retracted.names(entry))
             });
             if patch_step::loses_none(kept.entries().len(), section.entries().len()) {
                 sections.push(held.clone());

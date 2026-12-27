@@ -135,3 +135,34 @@ pub(super) fn leaves_gap(damaged: bool, went: bool) -> bool {
 pub(super) fn is_settled(pending: usize) -> bool {
     pending == 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stored && through != registered)))]
+pub(super) fn reject_image(stored: bool, through: u64, registered: u64) -> bool {
+    stored && through != registered
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(loaded || root))))]
+pub(super) fn needs_withdrawn_roots(loaded: bool, root: bool) -> bool {
+    !loaded && !root
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (probed && claimed)))]
+pub(super) fn claim_blocks_sweep(probed: bool, claimed: bool) -> bool {
+    probed && claimed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (root_remains ==> root)))]
+pub(super) fn may_delete_before_roots(root: bool, root_remains: bool) -> bool {
+    root || !root_remains
+}
+
+#[cfg(test)]
+#[test]
+fn a_new_claim_stops_a_probe_and_a_remaining_root_blocks_non_roots() {
+    assert!(claim_blocks_sweep(true, true));
+    assert!(!claim_blocks_sweep(false, true));
+    assert!(!claim_blocks_sweep(true, false));
+    assert!(may_delete_before_roots(true, true));
+    assert!(!may_delete_before_roots(false, true));
+    assert!(may_delete_before_roots(false, false));
+}

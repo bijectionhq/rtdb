@@ -317,7 +317,7 @@ impl SwapFloor {
 }
 
 fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
-    moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && !moved.prior_use_unknown() && rebuilds < MOVED_REBUILDS
+    swap_step::retry_moved(moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)), moved.prior_use_unknown(), rebuilds, MOVED_REBUILDS)
 }
 
 /// All discardable names have been closed against new uploads. Retirement
@@ -779,7 +779,7 @@ impl<'a> EraseSwap<'a> {
                         };
                         let lost: BTreeSet<u32> = self.storage.units().keys().primary_keyring(&original, seal).await?
                             .lost_pages(sealed_pages).into_iter()
-                            .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
+                            .filter(|page| swap_step::patch_original_page(reached_pages.contains(page), overlay.contains_key(page))).collect();
                         if !lost.is_empty() {
                             outcome.lost.insert(original, lost);
                             continue;
@@ -885,7 +885,7 @@ impl<'a> EraseSwap<'a> {
                     // A fallback read can still miss the new successor. Retain its
                     // claim until collection can close and follow before probing reach.
                     ambiguous.extend(swap.dependencies.iter().cloned());
-                    if !after_metadata.is_empty() && !swap.dependencies.is_empty()
+                    if swap_step::requires_publisher(after_metadata.len(), swap.dependencies.len())
                         && let Err(error) = self.require_publisher(*ring).await
                     {
                         self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &landed, &ambiguous).await;
@@ -901,7 +901,10 @@ impl<'a> EraseSwap<'a> {
                     return Ok(SwapAttempt::Closed(closed));
                 }
                 Err(error) => {
-                    if error.is_unknown_write() || matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }) {
+                    if swap_step::retain_dependencies(
+                        error.is_unknown_write(),
+                        matches!(error, rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::KeyHomeDamaged { .. }),
+                    ) {
                         // Separate successor reads and a live ring cannot witness this CAS.
                         // Keep its entire dependency set until generation closure and follow.
                         ambiguous.extend(swap.dependencies.iter().cloned());

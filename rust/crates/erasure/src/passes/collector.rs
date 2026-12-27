@@ -101,7 +101,7 @@ impl Collector {
             return (false, None);
         }
         let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.db()).await, Ok(true));
-        let witness = if tombstone_present || lineage_destroyed {
+        let witness = if collector_step::hold_released(tombstone_present, lineage_destroyed) {
             None
         } else {
             self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
@@ -175,7 +175,7 @@ impl Collector {
         let destroys = matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep);
         // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
         // Each pass asks, because the record of one can be written after the retirement, and the decision can come later still.
-        if destroys && inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {
+        if collector_step::check_unconfirmed_holds(destroys, inquiry.mark.is_some()) && !self.release_holds(&inquiry).await? {
             return reclamation.disposal_progress(database).await;
         }
         // From these verdicts on nothing reads the database again. Its deadline copies name its rows, so they go before a

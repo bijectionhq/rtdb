@@ -244,15 +244,12 @@ async fn protects_birth_root(store: &UnitStore, db: Uuid, child: Uuid) -> Result
     if lineage::release_birth_root(store, db, child).await? { return Ok(false); }
     let replaced = CollectionRecords::new(store).has_published_root(child).await?;
     let refusal = refuse_unrecorded(store, db, child).await?;
-    Ok(match root_objects_step::reference_of(refusal, replaced) {
-        Reference::Read => true,
-        Reference::Orphaned => {
-            tracing::warn!(database = %db, %child,
-                "Keeping a catalog for a born child that lost its lineage register and its birth record; no pass can release it");
-            true
-        }
-        Reference::Unread => false,
-    })
+    let reference = root_objects_step::reference_of(refusal, replaced);
+    if matches!(reference, Reference::Orphaned) {
+        tracing::warn!(database = %db, %child,
+            "Keeping a catalog for a born child that lost its lineage register and its birth record; no pass can release it");
+    }
+    Ok(root_objects_step::keeps_birth_root(reference))
 }
 
 /// Refuses the birth of a child that has neither record, and says whether that was admitted. `None`: the child has one.

@@ -212,3 +212,23 @@ pub fn swap_admission_from_before(is_before: bool) -> SwapAdmissionTag {
 pub fn sketch_object_eligible(has_puncture: bool, is_unit: bool) -> bool {
     has_puncture && is_unit
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (moved && !unknown && rebuilds < limit)))]
+pub(super) fn retry_moved(moved: bool, unknown: bool, rebuilds: usize, limit: usize) -> bool {
+    moved && !unknown && rebuilds < limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(deferred == 0 || dependencies == 0))))]
+pub(super) fn requires_publisher(deferred: usize, dependencies: usize) -> bool {
+    deferred != 0 && dependencies != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (unknown || damaged)))]
+pub(super) fn retain_dependencies(unknown: bool, damaged: bool) -> bool {
+    unknown || damaged
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (reached && !overlaid)))]
+pub(super) fn patch_original_page(reached: bool, overlaid: bool) -> bool {
+    reached && !overlaid
+}
