@@ -47,7 +47,7 @@ impl Session {
     /// `principal` and `scope` are what the host has established about the caller.
     pub fn new(database: EmbeddedDatabase, principal: Digest, scope: ScopeFilter) -> io::Result<Self> {
         let id = database.cut()?.basis.database_id();
-        let shared = Shared { id, database: Mutex::new(database), turned: watch::Sender::new(()) };
+        let shared = Shared { id: rtdb_value::coord::DatabaseId(id), database: Mutex::new(database), turned: watch::Sender::new(()) };
         Ok(Self { shared: Arc::new(shared), principal, scope })
     }
 
