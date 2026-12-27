@@ -183,9 +183,9 @@ impl Cursor {
             Ok(Read::Loss(rebuild)) => Heard::Told(Feed::Expired(rebuild)),
             Ok(Read::Nothing) => Heard::Nothing,
             Ok(Read::Page { through, commits }) => {
-                self.follow.after = through.basis.version();
+                let after = std::mem::replace(&mut self.follow.after, through.basis.version());
                 let commits = commits.into_iter().map(|ChangeGroup { at, events }| ChangeGroup { at, events: events.into_iter().map(event).collect() });
-                Heard::Told(Feed::Page(ChangePage { through, commits: commits.collect() }))
+                Heard::Told(Feed::Page(ChangePage { after, through, commits: commits.collect() }))
             }
         }
     }
@@ -295,7 +295,8 @@ mod tests {
         assert_eq!(cursor.hear(page(3, 4, whole())), Heard::Nothing);
         assert_eq!(cursor.hear(registered(3)), Heard::Registered);
         assert_eq!(through(cursor.hear(page(3, 5, whole()))), 5);
-        assert_eq!(through(cursor.hear(page(5, 9, whole()))), 9);
+        let Heard::Told(Feed::Page(last)) = cursor.hear(page(5, 9, whole())) else { panic!("a page") };
+        assert_eq!((last.after, last.through.basis.version()), (Version(5), Version(9)));
         assert_eq!(cursor.follow.after, Version(9));
     }
 

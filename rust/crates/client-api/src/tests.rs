@@ -36,6 +36,7 @@ impl Database for Scripted {
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { unimplemented!() }

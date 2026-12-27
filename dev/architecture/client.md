@@ -21,6 +21,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `read_view` | What a maintained sum, set of distinct values or top k holds for one scope at one cut. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
 | `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
+| `retained_floor` | The oldest version that can still be read and followed. A cursor below it has expired. |
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
 | `retire_scope` | Closes the erasure units that a set of rows was written under. No later read returns such a row, and no later write uses such a unit. |
 | `witnessed_time` | A time that has passed for certain, by the keepers of the log and by no clock of the caller. |
@@ -84,7 +85,8 @@ A miss reads no row and fails with an anomaly from which `EpochMismatch::of_anom
 An entry without an epoch is only observed.
 A page leaves its epochs out only for a read that checks none, where the history of the epochs no longer reaches back to the cut.
 
-`ReadRequest::verify` fails the read unless the client has verified the record at the cut, and `ReadPage::verified` then holds a `VerifiedCut`.
+`ReadRequest::verify` fails the read unless the record at the cut was verified, and `ReadPage::verified` then holds a `VerifiedCut`.
+`Verify::Record` takes the record of any writer that the handle believes, and `Verify::Certified` only that of a writer that a cell certified.
 
 ### Joins
 
@@ -139,15 +141,19 @@ They carry no segment, seal, frame or key, so a caller names no type of the proo
 
 | Handle | What was verified | What is still the word of the server |
 | --- | --- | --- |
-| `VerifiedCut` | A writer that the cell certified for this database signed the record at the cut. `is_committed` says whether a signature also shows that the cut was committed. | The rows, that none is missing, and the time of a record that signs none. |
+| `VerifiedCut` | The writer of this database made the record at the cut. `writer` says whether a cell certified it or it is the database of the process. `is_committed` says whether a signature also shows that the cut was committed. | The rows, that none is missing, and the time of a record that signs none. |
 | `CommitReceipt` | A certified writer signed that this request of this owner was decided as the answer says, at this cut. `is_committed` is false only for a repeated answer whose proof of commit is gone. | The details of a refusal beyond its class. |
 
 `Applied` and a recorded `Refused` have a receipt if the client verifies. Every other answer has no record, and so no receipt.
 
+The digest in a `VerifiedCut` names the record, so two handles at one cut of one database can be compared.
+`CutRecord::Birth` is told at the cut where a fork began, and is the record of its birth. `CutRecord::Frame` at the marker of a restore names the cut that the restore went back to.
+
 ### Where a feed ends
 
 A page never leaves something out without saying so.
-`Restored` says that a restore undid the span in which the cursor lies: drop what came after `cap`, and go on from `at`.
+It names the cursor that it follows, `after`, and the cut that it reaches, `through`, so a caller that keeps pages can show that none is missing between two of them.
+`Restored` says that a restore undid the span in which the cursor lies: drop what came after `cap`, and go on from `at`. A read at `at` that verifies gives the record of the restore.
 `Expired` says that no page can tell of everything after the cursor: read again, at `at_least` or later, and go on from the cut of that read.
 
 ### Where the two differ
@@ -155,7 +161,11 @@ A page never leaves something out without saying so.
 - The embedded database works on the caller's thread. The hosted one needs a Tokio runtime.
 - A pin of the embedded database has its own terms, and a cell applies the terms of its configuration.
 - A continuation is read only by the database that gave it.
-- The embedded database has no certified writer. It refuses `verify` as unsupported, and its decisions have no receipt. It checks expected epochs as a cell does.
+- The embedded database has no certified writer. It refuses `Verify::Certified` as unsupported, and its decisions have no receipt.
+  It answers `Verify::Record` from its own log. Such a digest is made under the key of the database: it shows that two answers of the database agree, and proves nothing to anyone else.
+- The hosted client answers `Verify::Record` as it does `Verify::Certified`, and refuses both without an authority over the writers.
+- A cell tells `retained_floor` only to an authority that reads the footprint of the database.
+- `EmbeddedDatabase` answers the interface for a standalone database. The registered and the linked ones keep the interface of their host's projection, so a fork or a restore reaches a handle only through the family of `rtdb-typed-memory`.
 
 ## What the hosted client does
 

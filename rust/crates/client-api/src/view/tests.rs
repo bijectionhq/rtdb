@@ -39,6 +39,7 @@ impl Database for Pages {
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { unimplemented!() }
@@ -67,7 +68,7 @@ fn request() -> ViewRequest {
     let selected = Predicate {
         table: table().def.table, places: [b"one".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
     };
-    ViewRequest { at: ReadAt::Head, view: view(), selected, scope: vec![], expect_epochs: None, verify: false }
+    ViewRequest { at: ReadAt::Head, view: view(), selected, scope: vec![], expect_epochs: None, verify: Verify::No }
 }
 
 fn row(id: u8) -> AdapterRow {

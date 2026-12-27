@@ -27,6 +27,8 @@ pub enum Feed {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChangePage {
+    /// The cursor that the page follows. Pages follow each other without a gap if each begins where the last one ended.
+    pub after: Version,
     /// The page covers every version after the cursor up to this one.
     pub through: TimedCut,
     pub commits: Vec<ChangeGroup<ChangeEvent>>,

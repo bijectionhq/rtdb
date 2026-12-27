@@ -13,7 +13,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, invalid};
+use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, Verify, invalid};
 
 /// One scope of one view.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +27,7 @@ pub struct ViewRequest {
     /// As [`ReadRequest::expect_epochs`].
     pub expect_epochs: Option<EpochExpectation>,
     /// As [`ReadRequest::verify`].
-    pub verify: bool,
+    pub verify: Verify,
 }
 
 impl ViewRequest {

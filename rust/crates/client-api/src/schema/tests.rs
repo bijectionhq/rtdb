@@ -143,6 +143,7 @@ impl Database for Model {
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
 }
 

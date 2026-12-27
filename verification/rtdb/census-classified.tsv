@@ -10444,7 +10444,7 @@ rust/crates/embedded/src/replica.rs	position	shell	replica_step::position_of nam
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
 rust/crates/embedded/src/replica.rs	stored	shell	replica_step::both decides; reads the row where the table has a definition
 rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
-rust/crates/embedded/src/session.rs	answer	shell	reads under the lock and packs the answers; session_step names the cut, and only a recorded read wakes followers
+rust/crates/embedded/src/session.rs	answer	shell	packs the answers of one look
 rust/crates/embedded/src/session.rs	arrow_page	shell	hands the scan to scan_page
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
 rust/crates/embedded/src/session.rs	basis_ahead	shell	names one refusal
@@ -10465,6 +10465,7 @@ rust/crates/embedded/src/session.rs	read	shell	hands the request to answer
 rust/crates/embedded/src/session.rs	read_options	shell	names the witness that the request asks for
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
 rust/crates/embedded/src/session.rs	require_reached	shell	reads the head only where a read needs a version; is_behind decides
+rust/crates/embedded/src/session.rs	retained_floor	shell	reads the floor under the lock
 rust/crates/embedded/src/session.rs	scan_page	shell	reads one page and packs it as an Arrow batch
 rust/crates/embedded/src/session.rs	storage	shell	names a failure of the storage
 rust/crates/embedded/src/session.rs	submit	shell	hands the request to decide
@@ -10472,7 +10473,9 @@ rust/crates/embedded/src/session.rs	turn	shell	runs the work under the lock and 
 rust/crates/embedded/src/session.rs	unavailable	shell	names one refusal
 rust/crates/embedded/src/session.rs	undelivered	shell	words the failure of a submission; may_be_decided says whether it is unknown
 rust/crates/embedded/src/session.rs	unpin	shell	runs one turn that releases the pin
+rust/crates/embedded/src/session.rs	unrecorded	shell	names one refusal
 rust/crates/embedded/src/session.rs	unsettled	shell	marks that the turn can have been written
+rust/crates/embedded/src/session.rs	verified	shell	takes the witness of the cut from the log of the process
 rust/crates/embedded/src/sim_fs.rs	answer_guard	shell	calls the guard of the installation
 rust/crates/embedded/src/sim_fs.rs	append_synced	shell	appends to the log at its end and syncs it
 rust/crates/embedded/src/sim_fs.rs	before_change	shell	keeps an image of the disk where a test records them

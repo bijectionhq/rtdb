@@ -16182,6 +16182,8 @@ fn historical_birth_separates_exact_cuts_from_minimums_and_skips_the_parent_root
     apply(&mut parent, 1, vec![definition()]);
     for at in 2..=19 { apply(&mut parent, at, vec![put(at, "row", b"subject")]); }
     parent.restore(10, Timestamp(20)).unwrap();
+    let rewound = parent.local_restore_digest(20).expect("the record of the restore");
+    assert_eq!(parent.retained_witness(20), Some(super::local_receipt::CutWitness::Record { digest: rewound }));
     apply(&mut parent, 21, vec![put(21, "next", b"subject")]);
     let filter = ForkScopeFilter::family(table().table_ref(), b"range").unwrap();
     for (id, cut, share) in [

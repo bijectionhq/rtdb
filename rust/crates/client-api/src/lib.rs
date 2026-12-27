@@ -31,7 +31,7 @@ use rtdb_value::{
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
-pub use evidence::{CommitReceipt, CutRecord, VerifiedCut};
+pub use evidence::{CommitReceipt, CutRecord, CutWriter, VerifiedCut, Verify};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
@@ -86,6 +86,11 @@ pub trait Database: Send + Sync {
 
     /// Ends a hold. A hold that is not there is an end that already happened.
     async fn unpin(&self, id: u64) -> Result<(), Anomaly>;
+
+    /// The oldest version at which the database can still be read and followed. A cursor below it is over, and the floor only rises.
+    ///
+    /// A cell tells it to an authority over the whole database.
+    async fn retained_floor(&self) -> Result<Version, Anomaly>;
 
     /// Gives up the history below `floor`, as far as no pin or hold keeps it. The answer names what stopped it.
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly>;

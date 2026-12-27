@@ -207,6 +207,8 @@ A read can expect structural epochs, and its page tells the ones it observed.
 With the certificate authority of the cell the hosted client verifies each recorded decision, and a read that asks for it verifies the record at its cut.
 The caller gets a `CommitReceipt` or a `VerifiedCut`, which carry the conclusion and not the proof.
 A handle can be bound to one writer epoch and one pool, and can require features of every process that answers.
+`ReadRequest::verify` is a `Verify` now. An embedded database answers `Verify::Record` from its own log and still refuses `Verify::Certified`.
+A `ChangePage` names the cursor that it follows, and `Database::retained_floor` tells the oldest version that can still be followed.
 `HostedDatabase::submit_phased` tells the place of a submission in the order before it is durable.
 
 === A refusal says what stands, and no longer which workflow met it

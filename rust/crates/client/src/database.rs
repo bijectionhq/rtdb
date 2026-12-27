@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, status, typed};
 use rtdb_client_api::{
     Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Schema,
-    SchemaError, SchemaStatus, SubmitError, require_log, schema,
+    SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
 };
 use rtdb_domain::names::PoolName;
 use rtdb_history::history_pin::RaisedFloor;
@@ -161,16 +161,17 @@ impl HostedDatabase {
         })).await
     }
 
-    /// Who verifies the page of a read, if it asks for that.
-    fn page_evidence(&self, verify: bool) -> Result<Option<&WriterEvidence>, Anomaly> {
-        if !verify { return Ok(None); }
+    /// Who verifies the page of a read, if it asks for that. Every record that a client verifies is by a certified writer.
+    fn page_evidence(&self, verify: Verify) -> Result<Option<&WriterEvidence>, Anomaly> {
+        if verify == Verify::No { return Ok(None); }
         self.config.evidence.as_ref().map(Some).ok_or_else(|| {
             Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by")
         })
     }
 
     /// What every read says beside its question.
-    fn read_message(&self, at: ReadAt, expected: Option<&EpochExpectation>, verify: bool) -> proto::ReadRequest {
+    fn read_message(&self, at: ReadAt, expected: Option<&EpochExpectation>, verify: Verify) -> proto::ReadRequest {
+        let verify = verify != Verify::No;
         proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
             database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
@@ -465,6 +466,23 @@ impl Database for HostedDatabase {
             match reply.outcome.ok_or_else(malformed)? {
                 proto::release_feed_pin_reply::Outcome::Released(_) => Ok(()),
                 proto::release_feed_pin_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+            }
+        })).await
+    }
+
+    async fn retained_floor(&self) -> Result<Version, Anomaly> {
+        let message = proto::RetainedFloorRequest { database_id: self.id_bytes() };
+        self.repeated(|| self.in_time(async {
+            let request = self.admitted(message.clone()).await?;
+            let mut client = self.connections.call(self.connections.turn());
+            let reply = client.retained_floor(request).await.map_err(answers::failed)?.into_inner();
+            answers::from_database(self.config.id, &reply.database_id)?;
+            match reply.outcome.ok_or_else(malformed)? {
+                proto::retained_floor_reply::Outcome::Retained(retained) => {
+                    let retained = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
+                    Ok(Version(retained.floor.position))
+                }
+                proto::retained_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
         })).await
     }

@@ -91,6 +91,8 @@ impl Database for SimHandle {
 
     async fn unpin(&self, id: u64) -> Result<(), Anomaly> { self.ask(Call::Unpin, |session| now(session.unpin(id))) }
 
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { self.ask(Call::RetainedFloor, |session| now(session.retained_floor())) }
+
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         self.ask(Call::RaiseFloor, |session| now(session.raise_floor(floor)))
     }

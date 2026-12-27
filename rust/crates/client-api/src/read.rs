@@ -13,7 +13,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::VerifiedCut;
+use crate::{VerifiedCut, Verify};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ReadAt {
@@ -57,9 +57,9 @@ pub struct ReadRequest {
     /// The structural epochs that must be in force at the cut. Where one differs, the read fails before it reads a row, and
     /// `EpochMismatch::of_anomaly` gives the difference back. An entry without an epoch is only observed.
     pub expect_epochs: Option<EpochExpectation>,
-    /// Fails the read unless the client has verified the record at the cut. The page then carries [`ReadPage::verified`]. A
-    /// database that has no certified writer, or a client that knows none, refuses it as unsupported.
-    pub verify: bool,
+    /// Fails the read unless the record at the cut was verified as asked. The page then carries [`ReadPage::verified`]. A handle
+    /// that believes no such writer refuses it as unsupported.
+    pub verify: Verify,
 }
 
 /// One answer per ask, in the order of the asks.
@@ -95,11 +95,11 @@ pub struct JoinRequest {
     /// As [`ReadRequest::expect_epochs`].
     pub expect_epochs: Option<EpochExpectation>,
     /// As [`ReadRequest::verify`].
-    pub verify: bool,
+    pub verify: Verify,
 }
 
 impl JoinRequest {
-    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_epochs: None, verify: false } }
+    pub fn new(at: ReadAt, join: JoinQuery) -> Self { Self { at, join, expect_epochs: None, verify: Verify::No } }
 }
 
 /// The rows of a join and the cut at which every table of it was read. Its other fields are those of a [`ReadPage`].

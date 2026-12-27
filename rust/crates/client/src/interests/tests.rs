@@ -41,6 +41,7 @@ impl Database for Listed {
     }
     async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { panic!("not asked") }
     async fn unpin(&self, _: u64) -> Result<(), Anomaly> { panic!("not asked") }
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { panic!("not asked") }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { panic!("not asked") }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { panic!("not asked") }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { panic!("not asked") }
@@ -118,7 +119,7 @@ fn commits(told: Result<Followed, Anomaly>) -> Vec<u64> {
 }
 
 fn direct(through: u64) -> Feed {
-    Feed::Page(ChangePage { through: cut(through), commits: vec![ChangeGroup { at: Version(through), events: vec![event()] }] })
+    Feed::Page(ChangePage { after: Version(through - 1), through: cut(through), commits: vec![ChangeGroup { at: Version(through), events: vec![event()] }] })
 }
 
 fn outage() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "gone") }

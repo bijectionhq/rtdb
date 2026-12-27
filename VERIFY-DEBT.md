@@ -896,6 +896,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(client-api,embedded,client,flight-sql)!: the embedded database answers every call of the client interface (2026-12-27, by reading). `EmbeddedDatabase::bind` replaces `Session`, `AnalyticalReader` moves to `rtdb-client-api`, the Arrow columns move to `rtdb-typed`, reads take a `Verify`, and `x-rtdb-read-filter` and `x-rtdb-delegation` replace two headers. Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-client-api` (new: `analytics/tests.rs`), `rtdb-client`, `rtdb-embedded --test session --test archive`, `rtdb-sim --test facade`, `rtdb-typed-memory historical_birth`, `rtdb-budget`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-session`, `rtdb-native-api` and `rtdb-adapter-server`, and `rtdb-host --test flight`.
+  Owes `cargo metadata --locked`, because `Cargo.lock` was edited by hand for `arrow-array` and `futures` in `rtdb-client-api` and `rtdb-embedded`.
+  Owes the areas `w13_c10_steps`, whose four row steps moved to `rtdb-typed`, `analytical_admission` and `protocol_parser_steps`, the in-place proofs of `rtdb-typed` and `rtdb-adapter-api`, the shell `edep-wire-cutover`, and a new `census.tsv`, in which `arrow_rows.rs`, `analytics.rs` and the edited files are not counted again.
 - feat(typed,client-api): a table keeps sums, distinct values and top k for each scope (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked -p rtdb-typed view::`, `cargo test --locked -p rtdb-client-api view::` and `cargo test --locked -p rtdb-embedded --test session`.
   Not shown by a passing test: a view of a hosted database, and that a reader with labels gets a top k from the index and not from a scan.

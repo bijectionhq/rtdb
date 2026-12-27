@@ -3,7 +3,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
-use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, read_arrow_stream};
+use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
 use rtdb_embedded::{Bound, EmbeddedDatabase};
 use rtdb_history::history_pin::PinClass;
 use rtdb_typed::{
@@ -161,7 +161,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     let text = |text: &str| Value::Utf8(text.into());
     let held = |session: &EmbeddedDatabase<Bound>, at, view: &ViewDef, scope: Vec<Value>| {
         let selected = notes(at).asks.remove(0).query.predicate;
-        let request = ViewRequest { at, view: view.clone(), selected, scope, expect_epochs: None, verify: false };
+        let request = ViewRequest { at, view: view.clone(), selected, scope, expect_epochs: None, verify: Verify::No };
         wait(session.read_view(&request)).unwrap().content
     };
     let sum = |rows, sum| ViewContent::Sums { rows, sums: vec![sum] };
@@ -282,7 +282,7 @@ fn a_join_is_held_to_what_a_read_is_held_to() {
     let head = commit(&session, 1, vec![define(), put(1, "a")]);
     let ahead = wait(session.query_join(&pairs(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
     assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
-    let verified = wait(session.query_join(&JoinRequest { verify: true, ..pairs(ReadAt::Head) })).unwrap_err();
+    let verified = wait(session.query_join(&JoinRequest { verify: Verify::Certified, ..pairs(ReadAt::Head) })).unwrap_err();
     assert!(matches!(verified.kind, Kind::Unsupported(_)));
     let expect_epochs = EpochExpectation::new(Some(u64::MAX), None, vec![]);
     let moved = wait(session.query_join(&JoinRequest { expect_epochs, ..pairs(ReadAt::Head) })).unwrap_err();
@@ -290,11 +290,35 @@ fn a_join_is_held_to_what_a_read_is_held_to() {
 }
 
 #[test]
-fn a_database_without_a_certified_writer_verifies_no_cut() {
+fn a_database_of_this_process_has_no_certified_writer() {
     let (_parent, session) = open();
     commit(&session, 1, vec![define()]);
-    let refused = wait(session.read(&ReadRequest { verify: true, ..notes(ReadAt::Head) })).unwrap_err();
+    let refused = wait(session.read(&ReadRequest { verify: Verify::Certified, ..notes(ReadAt::Head) })).unwrap_err();
     assert!(matches!(refused.kind, Kind::Unsupported(_)));
+}
+
+#[test]
+fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
+    let (parent, session) = open();
+    let first = commit(&session, 1, vec![define()]);
+    let second = commit(&session, 2, vec![put(1, "a")]);
+    let record = |session: &EmbeddedDatabase<Bound>, at| {
+        let page = wait(session.read(&ReadRequest { verify: Verify::Record, ..notes(ReadAt::Exact(at)) })).unwrap();
+        let verified = page.verified.expect("a verified cut");
+        assert_eq!((verified.cut(), verified.writer(), verified.is_committed()), (page.cut, CutWriter::Own, true));
+        let CutRecord::Frame { digest, signs_time: true } = verified.record() else { panic!("{:?}", verified.record()) };
+        digest
+    };
+    let told = [record(&session, first), record(&session, second)];
+    assert_ne!(told[0], told[1]);
+    commit(&session, 3, vec![put(2, "b")]);
+    drop(session);
+    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
+    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    assert_eq!([record(&session, first), record(&session, second)], told);
+    let joined = wait(session.query_join(&JoinRequest { verify: Verify::Record, ..pairs(ReadAt::Exact(second)) })).unwrap();
+    assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1], signs_time: true });
+    assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().verified, None);
 }
 
 #[test]
@@ -311,7 +335,7 @@ fn a_follower_waits_for_a_commit_and_goes_on_from_the_page() {
     let first = commit(&session, 2, vec![put(1, "a"), put(2, "b")]);
     let second = commit(&session, 3, vec![put(3, "c")]);
     let Poll::Ready(Ok(Feed::Page(page))) = waiting.as_mut().poll(&mut context) else { panic!("the commit wakes the follower") };
-    assert_eq!(page.through.basis.version(), second);
+    assert_eq!((page.after, page.through.basis.version()), (after, second));
     assert_eq!(page.commits.iter().map(|commit| (commit.at, commit.events.len())).collect::<Vec<_>>(), [(first, 2), (second, 1)]);
     assert!(matches!(&page.commits[1].events[0], ChangeEvent::Row { change, .. } if matches!(change.action, ChangeAction::Put(_))));
 
@@ -359,9 +383,12 @@ fn a_pin_keeps_the_history_that_a_raise_would_take() {
     let pin = Pin { id: 7, after, until: Timestamp(now.0 + HOUR), class: PinClass::Durable };
     wait(session.pin(pin)).unwrap();
     assert!(wait(session.raise_floor(head)).unwrap().clamp.is_some());
+    assert!(wait(session.retained_floor()).unwrap() <= after);
     wait(session.unpin(7)).unwrap();
     wait(session.unpin(7)).unwrap();
     assert_eq!(wait(session.raise_floor(head)).unwrap().floor.basis.version(), head);
+    assert_eq!(wait(session.retained_floor()), Ok(head));
+    assert!(matches!(wait(session.changes(&follow(after, 0))), Ok(Feed::Expired(rebuild)) if rebuild.at_least >= Some(head)));
 }
 
 #[test]

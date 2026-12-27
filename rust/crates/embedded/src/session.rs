@@ -4,8 +4,9 @@ use std::{io, iter, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
-    AnalyticalReader, Answered, ArrowPage, ArrowScan, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
-    Schema, SchemaError, SchemaStatus, SubmitError, require_log, schema::{self, Awaited, SchemaHost},
+    AnalyticalReader, Answered, ArrowPage, ArrowScan, Ask, ChangeEvent, ChangePage, Continuation, CutRecord, Database, Decision, Feed,
+    Fetched, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
+    VerifiedCut, Verify, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinTerms, RaisedFloor};
 use rtdb_typed::{
@@ -16,10 +17,10 @@ use rtdb_typed::{
     submit::Submit,
     workspace::Account,
 };
-use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions};
+use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
-    error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest,
+    error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest,
     scope::ScopeFilter, timestamp::Timestamp,
 };
 use tokio::sync::watch;
@@ -113,9 +114,9 @@ impl EmbeddedDatabase<Bound> {
         Decision::of(decided.outcome)
     }
 
-    /// What the engine answers, and the epochs that the read expects at the same cut.
-    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedEpochs>), Anomaly> {
-        if request.verify { return Err(uncertified()); }
+    /// What the engine answers, and the epochs that the read expects and the record that it has verified at the same cut.
+    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedEpochs>, Option<VerifiedCut>), Anomaly> {
+        if request.verify == Verify::Certified { return Err(uncertified()); }
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
         let options = read_options(request);
         let asked = asked(request.at);
@@ -128,20 +129,21 @@ impl EmbeddedDatabase<Bound> {
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
-            Ok::<_, Anomaly>((read, epochs))
+            let verified = verified(database, request.verify, read.cut)?;
+            Ok::<_, Anomaly>((read, epochs, verified))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
         if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }
     }
 
     fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
-        let (read, epochs) = self.looked_up(request)?;
+        let (read, epochs, verified) = self.looked_up(request)?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
             order_time: read.order_time.map(|time| time.timestamp()),
             epochs,
-            verified: None,
+            verified,
             answers: read.result.answers.into_iter().zip(observations).map(|(answered, observation)| Ok(Answered {
                 def: answered.def,
                 answer: answered.answer.carry(|cursor| cursor.encode().map(Continuation::from_bytes), |_| ())?,
@@ -156,7 +158,7 @@ impl EmbeddedDatabase<Bound> {
             at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
         let read = match self.looked_up(&request) {
-            Ok((read, _)) => read,
+            Ok((read, ..)) => read,
             Err(refused) => return Fetched::refused(refused),
         };
         let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a scan has no answer"))?;
@@ -170,7 +172,7 @@ impl EmbeddedDatabase<Bound> {
 
     /// The whole join holds the database, so every page of it stands at one cut.
     fn join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
-        if request.verify { return Err(uncertified()); }
+        if request.verify == Verify::Certified { return Err(uncertified()); }
         let asked = asked(request.at);
         let mut database = self.owner.shared.core.database.lock();
         database.resume().map_err(storage)?;
@@ -180,7 +182,8 @@ impl EmbeddedDatabase<Bound> {
         let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
             .map_err(|suspended| unavailable(&suspended.to_string()))??;
         let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
-        Ok(JoinedPage { cut, order_time, epochs, verified: None, answer })
+        let verified = verified(&database, request.verify, cut)?;
+        Ok(JoinedPage { cut, order_time, epochs, verified, answer })
     }
 
     /// What follows the cursor now, or `None` if nothing does.
@@ -248,6 +251,18 @@ fn epochs(database: &EmbeddedDatabase, expected: Option<&EpochExpectation>, aske
     snapshot.check_structural_epochs(session_step::exact(asked).map(Version), expected).map(Some).map_err(EpochRefusal::into_anomaly)
 }
 
+/// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.
+fn verified(database: &EmbeddedDatabase, asked: Verify, cut: TimedCut) -> Result<Option<VerifiedCut>, Anomaly> {
+    if asked == Verify::No { return Ok(None); }
+    let snapshot = database.snapshot().map_err(storage)?;
+    let record = match snapshot.retained_witness(cut.basis.version().0).ok_or_else(unrecorded)? {
+        CutWitness::Genesis => CutRecord::Empty,
+        CutWitness::Birth { digest, .. } => CutRecord::Birth { digest },
+        CutWitness::Record { digest } => CutRecord::Frame { digest, signs_time: true },
+    };
+    Ok(Some(VerifiedCut::of_own_log(cut, record)))
+}
+
 fn require_reached(database: &EmbeddedDatabase, least: Option<u64>) -> Result<(), Anomaly> {
     let Some(least) = least else { return Ok(()) };
     if session_step::is_behind(database.cut().map_err(storage)?.basis.version().0, least) { return Err(basis_ahead()); }
@@ -268,7 +283,7 @@ fn first_page(snapshot: &MemoryDatabase, follow: &Follow, scope: &ScopeFilter) -
         join(&mut commits, groups);
         match session_step::page_end(cut_commit(cursor), through.basis.version().0, follow.after.0) {
             PageEnd::Nothing => return Ok(None),
-            PageEnd::Whole => return Ok(Some(Feed::Page(ChangePage { through, commits }))),
+            PageEnd::Whole => return Ok(Some(Feed::Page(ChangePage { after: follow.after, through, commits }))),
             PageEnd::Rest(version) => (after, end, limits) = (cursor, Some(version), ChangeLimits::default()),
         }
     }
@@ -315,6 +330,11 @@ fn storage(error: io::Error) -> Anomaly { unavailable(&error.to_string()) }
 /// The log of this database is signed by the process itself, and no cell certified it.
 fn uncertified() -> Anomaly {
     Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "An embedded database has no certified writer")
+}
+
+/// A fork can still be read at its first cut after the record of its birth was given up.
+fn unrecorded() -> Anomaly {
+    Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The record at the cut is no longer kept")
 }
 
 fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
@@ -376,6 +396,8 @@ impl Database for EmbeddedDatabase<Bound> {
     async fn unpin(&self, id: u64) -> Result<(), Anomaly> {
         self.turn(|database| database.release_feed_pin(id, &self.owner.principal)).map_err(unsettled)?
     }
+
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot().map_err(storage)?.retained_floor())) }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?
