@@ -6,6 +6,8 @@ use std::cmp::Ordering;
 
 use crate::seen::Seen;
 #[cfg(verus_keep_ghost)]
+use rtdb_value::index_key::ordered_spec;
+#[cfg(verus_keep_ghost)]
 use rtdb_value::{byte_order_keys::{byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings}, comparison::same};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -23,6 +25,10 @@ pub(crate) const DECIMAL: usize = 17;
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(crate) open spec fn capped(sum: int) -> usize { if sum <= usize::MAX { sum as usize } else { usize::MAX } }
+
+/// The row charge adds the two terminator bytes separately.
+// lean-link: change_posting = RTDB.Core.ChangePosting.prefixBytes
+pub open spec fn prefix_spec(bytes: Seq<u8>) -> int { ordered_spec(bytes).len() as int - 2 }
 
 /// An earlier unit has the bytes of the one at `at`.
 pub(crate) open spec fn repeated(units: Seq<&[u8]>, at: int) -> bool { exists|j: int| 0 <= j < at && (#[trigger] units[j])@ == units[at]@ }
@@ -48,8 +54,37 @@ pub(crate) fn plus(sum: usize, part: usize) -> usize {
 }
 
 /// Encoded bytes before the tuple terminator.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(prefix_spec(bytes@))))]
 pub(crate) fn prefix(bytes: &[u8]) -> usize {
-    bytes.len().saturating_add(bytes.iter().filter(|&&b| b == 0).count())
+    let mut next = 0usize;
+    let mut escapes = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.subrange(0, bytes@.len() as int) =~= bytes@); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            escapes <= next <= bytes@.len(),
+            next + escapes + ordered_spec(bytes@.subrange(next as int, bytes@.len() as int)).len()
+                == ordered_spec(bytes@).len(),
+        decreases bytes@.len() - next,
+    ))]
+    while next < bytes.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let rest = bytes@.subrange(next as int, bytes@.len() as int);
+            assert(rest[0] == bytes@[next as int]);
+            assert(rest.drop_first() =~= bytes@.subrange(next + 1, bytes@.len() as int));
+            reveal_with_fuel(ordered_spec, 2);
+        }
+        if bytes[next] == 0 { escapes += 1; }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes@.subrange(next as int, bytes@.len() as int) =~= Seq::<u8>::empty());
+        reveal_with_fuel(ordered_spec, 2);
+        assert(prefix_spec(bytes@) == bytes@.len() + escapes);
+    }
+    plus(bytes.len(), escapes)
 }
 
 /// A row with a key of `place` and `id`, units and columns of these bytes, and its two times or three.
@@ -168,6 +203,16 @@ fn ordered(units: &[&[u8]]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefix_charges_each_escape_and_leaves_the_terminator_to_row() {
+        for place in [b"".as_slice(), b"plain", b"\0", b"\0a\0\0\xff\0"] {
+            let id = b"\0id";
+            let key = rtdb_value::place::row_key(place, id);
+            assert_eq!(prefix(place) + 2 + id.len(), key.len());
+            assert_eq!(row(prefix(place), id.len(), 0, false, 0), key.len() + 16);
+        }
+    }
 
     /// Unrun.
     #[test]

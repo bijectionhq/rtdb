@@ -13,6 +13,10 @@ theorem link_ordered_spec (xs : Bytes) : ordered_spec xs = ordered xs := by
     rw [ordered_spec, ordered]
     by_cases zero : x = 0 <;> simp [seqIndex, zero, ih]
 
+theorem link_prefix_spec (place : Bytes) : prefix_spec place = (prefixBytes place : Int) := by
+  rw [prefix_spec, link_ordered_spec, ordered_length]
+  omega
+
 private theorem clip_byte (n : Nat) :
     UInt8.ofNat (clipUnsigned 8 (n : Int)) = UInt8.ofNat (n % 256) := by
   have eq : clipUnsigned 8 (n : Int) = n % 256 := by
@@ -102,6 +106,7 @@ theorem a_production_batch_posts {Rec V : Type}
       RTDB.System.Compose.StoredHistory.KeysOfATable.entryOf p record :=
   RTDB.System.Compose.StoredHistory.KeysOfATable.a_batch_posts ((link_every_row_posted _ _ _).mp contract) edits erases written
 
+#print axioms link_prefix_spec
 #print axioms link_row_key_spec
 #print axioms link_is_at
 #print axioms a_place_range_selects_exactly_its_rows

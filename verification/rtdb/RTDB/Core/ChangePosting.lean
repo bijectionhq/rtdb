@@ -30,6 +30,21 @@ def key (place : Bytes) (position : Nat) (id : Bytes) : Bytes :=
 /-- The ordered place ends before the first byte of the row id. -/
 def rowKey (place id : Bytes) : Bytes := ordered place ++ id
 
+/-- The envelope charges two bytes for each escaped zero and one for any other byte. -/
+def prefixBytes : Bytes → Nat
+  | [] => 0
+  | b :: rest => (if b = 0 then 2 else 1) + prefixBytes rest
+
+theorem ordered_length (place : Bytes) : (ordered place).length = prefixBytes place + 2 := by
+  induction place with
+  | nil => rfl
+  | cons b rest ih =>
+    by_cases zero : b = 0 <;> simp [ordered, prefixBytes, zero, ih] <;> omega
+
+theorem rowKey_length (place id : Bytes) :
+    (rowKey place id).length = prefixBytes place + 2 + id.length := by
+  rw [rowKey, List.length_append, ordered_length]
+
 private theorem first_byte (x : UInt8) (xs suffix : Bytes) :
     (ordered (x :: xs) ++ suffix).head? = some x := by
   by_cases zero : x = 0 <;> simp [ordered, zero]

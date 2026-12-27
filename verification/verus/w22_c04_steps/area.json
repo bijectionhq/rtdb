@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::charge::plus": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::prefix": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::row": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::named": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::vector": "rust/crates/typed-model/src/model/charge.rs",
@@ -498,6 +499,23 @@
         {
           "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c04_charge_prefix": {
+      "defect": "The place charge skips the extra byte for each escaped zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "find": "plus(bytes.len(), escapes)",
+          "replace": "bytes.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "function": "prefix",
           "category": "postcondition not satisfied"
         }
       ]

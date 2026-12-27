@@ -7,6 +7,13 @@
     "theorem": "link_ordered_spec"
   },
   {
+    "name": "place_charge_includes_one_terminator_byte",
+    "file": "rust/crates/typed-model/src/model/charge.rs",
+    "find": "ordered_spec(bytes).len() as int - 2",
+    "replace": "ordered_spec(bytes).len() as int - 1",
+    "theorem": "link_prefix_spec"
+  },
+  {
     "name": "wrong_position",
     "file": "rust/crates/typed-model/src/seek/posting.rs",
     "find": "(position / 256) as u8",

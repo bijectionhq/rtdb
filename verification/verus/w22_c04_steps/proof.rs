@@ -15,6 +15,8 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod index_key;
 
 #[path = "../../../rust/crates/typed-model/src/seen.rs"]
 mod seen;

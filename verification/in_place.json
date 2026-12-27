@@ -127511,6 +127511,7 @@
         "rtdb_typed_model::model::charge::named": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::ordered": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::plus": "rust/crates/typed-model/src/model/charge.rs",
+        "rtdb_typed_model::model::charge::prefix": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::row": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::same_bytes": "rust/crates/typed-model/src/model/charge.rs",
         "rtdb_typed_model::model::charge::vector": "rust/crates/typed-model/src/model/charge.rs",
@@ -129856,6 +129857,12 @@
           "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
           "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
           "replace": "valid && advanced.unwrap_or(true)"
+        },
+        "row_charge_counts_the_place_terminator_twice": {
+          "function": "rtdb_typed_model::model::charge::prefix",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
+          "find": "plus(bytes.len(), escapes)",
+          "replace": "plus(plus(bytes.len(), escapes), 2)"
         },
         "row_charge_omits_the_expiry": {
           "function": "rtdb_typed_model::model::charge::row",
