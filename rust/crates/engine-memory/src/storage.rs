@@ -243,7 +243,7 @@ impl Storage {
         })?;
         let jobs = DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), lineage_secrets, collection.clone(),
-            crate::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
+            rtdb_engine::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec())
             .with_merge_config(MergeConfig::default())

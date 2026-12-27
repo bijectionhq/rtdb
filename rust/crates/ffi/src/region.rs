@@ -3,7 +3,7 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_engine::memory::MemoryDatabase;
+use rtdb_engine_memory::MemoryDatabase;
 use rtdb_session::node_runtime::Node;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{runtime::Runtime, task::JoinHandle};
@@ -40,7 +40,7 @@ impl EmbeddedRegion {
             .build()
             .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let (database, driver, reservation) = Self::run_on(&runtime, move || async move {
-            let (database, driver) = rtdb_engine::memory::open(rtdb_effects::system::effects(), memory_bytes).await?;
+            let (database, driver) = rtdb_engine_memory::open(rtdb_effects::system::effects(), memory_bytes).await?;
             let driver = tokio::spawn(driver.run());
             let served = database.serving().await
                 .and_then(|()| database.node().memory().reserve(std::mem::size_of::<Self>() + 8192));

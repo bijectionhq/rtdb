@@ -5,6 +5,11 @@
 //!
 //! [`MemoryDriver`] is the Active Object that runs it, and [`MemoryDatabase`] is what callers hold.
 
+#![forbid(unsafe_code)]
+#![recursion_limit = "256"]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
@@ -88,8 +93,8 @@ pub async fn open_simulated(effects: Effects, memory_bytes: usize) -> Result<(Me
 async fn open_on(effects: Effects, memory_bytes: usize, keepers: Keepers) -> Result<(MemoryDatabase, MemoryDriver)> {
     let memory = execution_memory(memory_bytes)?;
     let options = NodeOptions { execution_memory_bytes: memory.limit_bytes(), ..NodeOptions::default() };
-    let services = crate::node_assembly::local_services(&effects, Arc::new(Unmetered));
-    let (node, nodes) = crate::node_assembly::open_with_memory(options, services, Arc::clone(&memory)).await?;
+    let services = rtdb_engine::node_assembly::local_services(&effects, Arc::new(Unmetered));
+    let (node, nodes) = rtdb_engine::node_assembly::open_with_memory(options, services, Arc::clone(&memory)).await?;
     let dues = Arc::new(Dues::new(Arc::clone(effects.wall())));
     let storage = Arc::new(Storage::open(&effects, &memory, keepers, &dues).await?);
     let catalog: Arc<str> = storage.database.simple().to_string().into();

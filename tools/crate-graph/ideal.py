@@ -31,7 +31,7 @@ BANDS = {
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
     'Provider leaves': 'azure gcs s3 store-fs',
-    'Assembly': 'deploy engine host',
+    'Assembly': 'deploy engine engine-memory host',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -57,8 +57,8 @@ EMBEDDED_USES = {
     'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
-# the session and the owner principal of its ephemeral database.
-FFI_USES = {'adapter-api', 'embedded', 'engine', 'principal', 'session', 'typed-memory'}
+# its database in memory, the session and the owner principal of its ephemeral database.
+FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'principal', 'session', 'typed-memory'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -129,9 +129,10 @@ USES = {
     'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc tx',
     'deploy': 'host',
+    'engine-memory': 'engine',
     'host': 'engine',
     'cli': 'deploy engine host',
-    'ffi': 'engine',
+    'ffi': 'engine engine-memory',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its

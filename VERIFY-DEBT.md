@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(engine-memory,engine,host,crypto)!: the database in memory is a crate, and no harness feature reaches a bare build (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi`, `rtdb-crypto`, `rtdb-seal`, `rtdb-host` and `rtdb-sim`, `cargo build --locked` at the root, and `cargo metadata --locked`, because `Cargo.lock` was edited by hand.
+  Owes `cargo test --locked -p rtdb-sim --features dst-fast-crypto`, because `rtdb-crypto/dst-fast-crypto` now turns `test-support` on, and `cargo check --locked -p rtdb-host --features sim` without `test-support`.
 - refactor(crypto,identity,trust,keys,flight-sql,tx,typed-memory)!: `rtdb-crypto` holds every signing key and every signing domain (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
   Owes `cargo test --locked` of `rtdb-crypto`, `rtdb-identity`, `rtdb-trust`, `rtdb-keys`, `rtdb-flight-sql`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-derivation` and `rtdb-typed`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
   Owes the in-place proof of `cose_signature`, which moved from `identity/src/key_step.rs` to `crypto/src/sign_step.rs`, with its controls in `verification/in_place.json`.

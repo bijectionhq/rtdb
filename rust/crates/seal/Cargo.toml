@@ -10,8 +10,6 @@ publish.workspace = true
 verify = true
 
 [features]
-# Deterministic sweeps only. Requires the active test-support simulation guard.
-dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto"]
 verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-effects/verus", "rtdb-layout/verus", "rtdb-value/verus"]
 
 [dependencies]

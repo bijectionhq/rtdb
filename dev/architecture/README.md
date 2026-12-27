@@ -542,7 +542,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 14. Assembly
 
-**Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-host`.
+**Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`.
 
 **Owns.** The libraries that select concrete implementations and assemble a process from them.
 
@@ -553,8 +553,8 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
-  Its `memory` feature adds `memory::open`: one database over in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
-  Only `rtdb-ffi` and tests enable that feature.
+- `rtdb-engine-memory` opens one database over that node, in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
+  Only `rtdb-ffi` and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
@@ -562,13 +562,14 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
   No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance` or `rtdb-sim`.
+  A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and `rtdb-sim` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
   Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded` and `rtdb-typed-memory`.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 
-**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host` and `rtdb-host -> rtdb-engine`.
+**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host` `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
 
 ## 15. Artifacts
 
@@ -580,7 +581,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
 - `rtdb-ffi` is the C ABI of the embedded library, and opens no listener.
   Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
-  Its ephemeral database is one `rtdb_engine::memory` database, which belongs to no cell, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
+  Its ephemeral database is one `rtdb-engine-memory` database, which belongs to no cell, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
 - `rtdb-sim` is what another repository tests against: one embedded database on a virtual clock, a simulated disk and a link that loses calls, all of them decided by one seed, behind `rtdb-client-api` ([client.md](client.md#the-simulated-database)). No production build links it.
   Its library links no server. Its tests host the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`).
@@ -592,8 +593,8 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 - `rtdb-cli`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-host`, `rtdb-cli` and `rtdb-ffi` may use `rtdb-engine`.
-- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-principal` and `rtdb-session` for its ephemeral one.
+- `rtdb-host`, `rtdb-cli` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
+- `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-principal` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.

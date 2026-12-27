@@ -1,0 +1,60 @@
+[package]
+name = "rtdb-engine-memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "One SQL database in the memory of its process, over in-process keepers, with its writer and its erasure and due work"
+
+[features]
+# `open_simulated`: keepers on virtual time. No production build enables it.
+sim = ["rtdb-engine/sim", "rtdb-log/sim"]
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+keyhome.workspace = true
+logkeeper.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-effects.workspace = true
+parking_lot.workspace = true
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-collection.workspace = true
+rtdb-database.workspace = true
+rtdb-domain.workspace = true
+rtdb-effects.workspace = true
+rtdb-engine.workspace = true
+rtdb-erase-ledger.workspace = true
+rtdb-erasure.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-history.workspace = true
+rtdb-index.workspace = true
+rtdb-keys.workspace = true
+rtdb-lineage.workspace = true
+rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-maintenance.workspace = true
+rtdb-observe.workspace = true
+rtdb-reclaim-ledger.workspace = true
+rtdb-row-deadlines.workspace = true
+rtdb-session.workspace = true
+rtdb-tx.workspace = true
+rtdb-typed.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+rtdb-writer.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-engine-memory = { path = ".", features = ["sim"] }
+rtdb-principal.workspace = true
+
+[lints]
+workspace = true

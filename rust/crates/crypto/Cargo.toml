@@ -10,8 +10,8 @@ publish.workspace = true
 verify = true
 
 [features]
-# Deterministic sweeps only. Requires the active test-support simulation guard.
-dst-fast-crypto = []
+# Deterministic sweeps only: it stands behind the simulation guard of `test-support`, and so turns that on.
+dst-fast-crypto = ["test-support"]
 test-support = ["rtdb-effects/deterministic"]
 verus = ["rtdb-effects/verus", "rtdb-value/verus"]
 

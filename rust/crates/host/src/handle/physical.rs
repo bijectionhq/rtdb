@@ -1,9 +1,41 @@
 //! Simulation only. The caller schedules each interruption and reattaches
 //! through the normal host lifecycle over retained media.
 use rtdb_value::error::{Anomaly, Result};
-use super::{Attachment, HostHandle};
+use super::{Attachment, HostHandle, HostNodeParts, not_served};
 
 impl HostHandle {
+    fn simulated_seats(&self, attachment: &Attachment) -> Result<&rtdb_cell::lifecycle::seats::Seats> {
+        match &self.node {
+            Some(HostNodeParts::ReadWrite(node)) if matches!(self.lifecycle.current(), crate::driver::HostStatus::Serving(_)) =>
+                Ok(node.agent.seats().as_ref()),
+            _ => Err(not_served(attachment.name(), "the host is not a serving writer node")),
+        }
+    }
+
+    /// Samples the active segment and applied physical LSN. A later append can race the sample.
+    pub async fn simulated_writer(&self, attachment: &Attachment) -> Result<(logkeeper_contract::SegmentRef, logkeeper_contract::Lsn)> {
+        let result = self.simulated_seats(attachment)?.simulated_writer(attachment.serving_scope()).await?;
+        self.simulated_seats(attachment)?;
+        Ok(result)
+    }
+
+    /// The parts in which the state that this node serves differs from a replay of its own log. None is the only right answer.
+    pub async fn simulated_replay_differences(&self, attachment: &Attachment) -> Result<Vec<String>> {
+        let result = self.simulated_seats(attachment)?.simulated_replay_differences(attachment.serving_scope()).await?;
+        self.simulated_seats(attachment)?;
+        Ok(result)
+    }
+
+    /// Reads the original seal and inclusion proof at a logical receipt position.
+    /// A pending seal supplies no evidence of absence.
+    pub async fn simulated_frame(
+        &self, attachment: &Attachment, position: u64,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        let result = self.simulated_seats(attachment)?.simulated_frame(attachment.serving_scope(), position).await?;
+        self.simulated_seats(attachment)?;
+        Ok(result)
+    }
+
     /// Return once the writer has paused, before releasing the two clients.
     pub async fn simulated_pair(&self, db: &Attachment)
         -> Result<tokio::sync::oneshot::Receiver<rtdb_writer::writer::PairArrival>>

@@ -104,7 +104,7 @@ mod tests {
         let effects = det.effects();
         det.block_on(Box::pin(async move {
             let clock = Arc::clone(effects.monotonic());
-            let (database, driver) = rtdb_engine::memory::open_simulated(effects, 512 << 20).await.unwrap();
+            let (database, driver) = rtdb_engine_memory::open_simulated(effects, 512 << 20).await.unwrap();
             let serves = tokio::spawn(driver.run());
             database.serving().await.unwrap();
             let open = || {

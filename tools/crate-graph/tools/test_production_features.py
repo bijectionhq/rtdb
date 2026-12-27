@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,8 +23,8 @@ def meta(**packages):
 def clean(**extra):
     return dict(
         {"rtdb-cli": ([dep("rtdb-host")], {"cloudwatch": ["rtdb-host/cloudwatch"]}),
-         "rtdb-ffi": ([dep("rtdb-engine", ["memory"])], {}),
-         "rtdb-engine": ([dep("rtdb-log", optional=True)], {"memory": ["dep:rtdb-log", "rtdb-log/memory"]}),
+         "rtdb-ffi": ([dep("rtdb-engine-memory")], {}),
+         "rtdb-engine-memory": ([dep("rtdb-log", ["memory"])], {"sim": ["rtdb-log/sim"]}),
          "rtdb-embedded": ([dep("rtdb-typed-memory"), dep("logkeeper-local")],
                            {"sim": ["logkeeper-local/sim"], "test-support": []}),
          "rtdb-identity-issuer": ([dep("rtdb-identity")], {}),
@@ -49,19 +50,43 @@ class ProductionFeatures(unittest.TestCase):
 
     def test_the_binary_enabling_the_database_in_memory_is_refused(self):
         packages = clean()
-        packages["rtdb-host"][0].append(dep("rtdb-engine", ["memory"]))
+        packages["rtdb-host"][0].append(dep("rtdb-engine-memory"))
         self.assertEqual(production_features.problems(meta(**packages)), [
-            "rtdb-cli reaches memory media feature rtdb-engine/memory",
             "rtdb-cli reaches memory media feature rtdb-log/memory",
+            "rtdb-cli links the embedded engine package rtdb-engine-memory",
         ])
 
     def test_a_feature_chain_into_logkeeper_sim_is_refused_for_every_root(self):
         packages = clean()
-        packages["rtdb-engine"][1]["memory"] = ["rtdb-log/sim"]
+        packages["rtdb-engine-memory"][1]["default"] = ["sim"]
         found = production_features.problems(meta(**packages))
         self.assertIn("rtdb-ffi reaches simulation or test feature logkeeper-keeper/sim", found)
         self.assertIn("rtdb-ffi reaches simulation or test feature rtdb-log/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
+
+    def test_fast_crypto_is_a_simulation_feature(self):
+        packages = clean()
+        packages["rtdb-host"][0].append(dep("rtdb-crypto", ["dst-fast-crypto"]))
+        packages["rtdb-crypto"] = ([], {"dst-fast-crypto": ["test-support"], "test-support": []})
+        self.assertEqual(production_features.problems(meta(**packages)), [
+            "rtdb-cli reaches simulation or test feature rtdb-crypto/dst-fast-crypto",
+            "rtdb-cli reaches simulation or test feature rtdb-crypto/test-support",
+        ])
+
+    def test_a_bare_build_selects_every_crate_but_the_harnesses(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            for name in ("host", "log", "sim"):
+                (repo / "rust/crates" / name).mkdir(parents=True)
+                (repo / "rust/crates" / name / "Cargo.toml").write_text(f'[package]\nname = "rtdb-{name}"\n')
+            def found(*members):
+                listed = ", ".join(f'"rust/crates/{name}"' for name in members)
+                (repo / "Cargo.toml").write_text(f'[workspace]\nmembers = ["rust/crates/*"]\ndefault-members = [{listed}]\n')
+                return production_features.default_member_problems(repo)
+            self.assertEqual(found("host", "log"), [])
+            self.assertEqual(found("host", "sim"), [
+                "default-members lacks rust/crates/log", "default-members names rust/crates/sim",
+            ])
 
     def test_a_root_feature_counts_as_production(self):
         packages = clean()

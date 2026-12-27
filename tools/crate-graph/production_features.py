@@ -12,6 +12,9 @@ Refused in that closure:
 - a package in TEST_PACKAGES;
 - for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY and the packages in EMBEDDED_ENGINE.
 
+A bare `cargo build` at the root unifies the features of everything it selects, so `default-members` has to name each
+workspace crate except those of HARNESSES, whose dependencies turn simulation features on.
+
 Over-approximates where Cargo is finer (a weak `dep?/feature` counts as enabling `dep`), so it can refuse but never
 miss an edge it can see.
 
@@ -22,6 +25,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from meta_from_manifests import metadata
@@ -33,15 +37,17 @@ REPO = Path(__file__).resolve().parents[2]
 PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-embedded", "rtdb-identity-issuer")
 LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
-    "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "sancov",
+    "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
 })
 TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-conformance", "rtdb-sim"})
+# The crates that a bare `cargo build` leaves out: their normal or test dependencies enable simulation features.
+HARNESSES = frozenset({"rtdb-acceptance", "rtdb-conformance", "rtdb-sim"})
 # Memory media hold an ephemeral in-process database: the embedding library may carry them, the `rtdb` binary may not.
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
-EMBEDDING_ONLY = frozenset({("rtdb-engine", "memory"), ("rtdb-host", "memory"), ("rtdb-log", "memory")})
-# The durable in-process engine, which only the embedding library ships.
-EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-typed-memory"})
+EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
+# The in-process engines, durable and in memory, which only the embedding library ships.
+EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-engine-memory", "rtdb-typed-memory"})
 
 
 def workspace_packages(meta):
@@ -118,8 +124,19 @@ def problems(meta):
     return found
 
 
-def check(meta):
-    found = problems(meta)
+def default_member_problems(repo):
+    """How the root's `default-members` differ from the workspace crates without HARNESSES."""
+    crates = repo / "rust/crates"
+    names = {path.parent.relative_to(repo).as_posix(): tomllib.loads(path.read_text())["package"]["name"]
+             for path in crates.glob("*/Cargo.toml")}
+    expected = {path for path, name in names.items() if name not in HARNESSES}
+    listed = set(tomllib.loads((repo / "Cargo.toml").read_text())["workspace"].get("default-members", ()))
+    return [f"default-members lacks {path}" for path in sorted(expected - listed)] \
+        + [f"default-members names {path}" for path in sorted(listed - expected)]
+
+
+def check(meta, repo=REPO):
+    found = problems(meta) + default_member_problems(repo)
     for problem in found:
         print("production-features:", problem)
     return int(bool(found))

@@ -66,7 +66,7 @@ The host's keystore is asked once at each opening, and released before `database
 The wrapped key is durable before the database exists.
 There is no rotation of the host key yet.
 
-`database_open_ephemeral` runs one database of `rtdb_engine::memory` in this process: its log, its keepers, its keys and its files live and end with it.
+`database_open_ephemeral` runs one database of `rtdb-engine-memory` in this process: its log, its keepers, its keys and its files live and end with it.
 No cell places it, no account opens it, and the library contains no server code.
 It needs at least 128 MiB, because one page schema can need half of the memory for its work.
 It answers SQL through the session ports that pgwire uses, and is gone after its close.
