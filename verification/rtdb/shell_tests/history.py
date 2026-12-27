@@ -4485,7 +4485,7 @@ class HistoryShellTests(ShellCase):
         shell = "n1-idle-floor"
         self.check_rejected_replacements(
             shell, "The ordered reader append checkpoints the Beacon before replying",
-            "if committed_ok && published_ok {", ("if committed_ok {",),
+            "if plan_step::horizon_visible(committed_ok, published_ok) {", ("if committed_ok {",),
         )
         self.check_rejected_replacements(
             "terminal-disposal", "keeper bounds used by disposal retain the greatest witnessed lower bound",

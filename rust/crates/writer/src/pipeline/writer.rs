@@ -530,24 +530,14 @@ impl Work {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
         let authority = self.origin.transaction().authority();
         let features = if self.origin.scope().is_some() { SCOPED_FEATURES } else { features };
-        let namespace = authority.map(|scope| scope.receipt_namespace);
-        let key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
         let (mut admission, prior, retained, repair) = match (retained, partial) {
             (Some(p), _) => (p.admission, Some(p.durable), Some((p.mark, p.reads, p.resolved)), None),
             (None, Some(p)) if p.mark == snapshot.mark => (p.admission, None, None, Some((p.reads, p.missing))),
             (None, _) => (Admission::read(memory)?, None, None, None),
         };
-        let durable = match prior {
-            Some(set) if set.cut() == snapshot.acknowledged_cut() && set.contains(&key) => set,
-            _ => snapshot.receipt_reads(&self.request, authority, buffers, &mut admission).await?,
-        };
+        let durable = self.refresh_receipt(snapshot, authority, prior, buffers, &mut admission).await?;
         let append_witness = self.seat_can_witness(&durable, cohort.seat.as_ref(), wall, snapshot);
-        let stamp = async {
-            if append_witness || !self.can_prepare_time(&durable) { return None; }
-            let witness = cohort.witness().await;
-            tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
-            witness
-        };
+        let stamp = self.refresh_stamp(cohort, &durable, append_witness);
         let refresh = async {
             if let Some((mark, reads, resolved)) = retained {
                 tracing::debug!(target: "rtdb::writer::commit", retained_preparations = 1u64);
@@ -560,6 +550,27 @@ impl Work {
         let (prepared, witness) = logkeeper_effects::join2(refresh, stamp).await;
         let (mark, reads, resolved) = prepared?;
         Ok(Prefetched { mark, durable, reads, resolved, admission, witness })
+    }
+
+    async fn refresh_receipt(
+        &self, snapshot: &DecisionSnapshot, authority: Option<WriteAuthority<'_>>, prior: Option<ReadSet>,
+        buffers: &Arc<BufferPool>, admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let namespace = authority.map(|scope| scope.receipt_namespace);
+        let key = TransactState::anchored_receipt_read_key(&self.request.key, namespace, self.request.anchor);
+        match prior {
+            Some(set) if plan_step::reuse_receipt_read(set.cut() == snapshot.acknowledged_cut(), set.contains(&key)) => Ok(set),
+            _ => snapshot.receipt_reads(&self.request, authority, buffers, admission).await,
+        }
+    }
+
+    async fn refresh_stamp(
+        &self, cohort: &RefreshCohort, durable: &ReadSet, append_witness: bool,
+    ) -> Option<rtdb_log::time::PreparedWitness> {
+        if append_witness || !self.can_prepare_time(durable) { return None; }
+        let witness = cohort.witness().await;
+        tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
+        witness
     }
 
     fn observe_queue(&mut self, now: Tick) {
@@ -3623,25 +3634,19 @@ impl WriteView<'_> {
     async fn retry_receipt(
         &self, request: &GuardedWrite, scope: Option<WriteAuthority<'_>>, prepared: Option<&Prefetched>,
     ) -> Result<Option<Recorded<rtdb_tx::transact::RetryVerdict>>> {
-        self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
-        if self.database.seat.phase.prefix().is_none() {
-            return Err(no_writer().with_prior_use_unknown());
-        }
-        // A guard-only request records nothing, so its miss keeps the ordinary read of a withdrawn prefix.
-        if !request.validates_only() {
-            self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
-        }
+        self.admit_retry(request).await?;
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let applied = self.database.applied_prefix()?;
         let state = self.database.durable_transactions().map_err(Anomaly::with_prior_use_unknown)?;
         // A failed lookup says nothing of what an earlier send of the key decided. Only a guard-only request has no such send.
         let validates_only = request.validates_only();
         let lookup_error = |error: Anomaly| if validates_only { error } else { error.with_prior_use_unknown() };
-        if let Some(prepared) = prepared
-            && let Some(writer) = self.database.seat.phase.writer()
-            && writer.pipeline.generation() == prepared.mark.generation
-            && std::ptr::eq(state, writer.pipeline.durable())
-            && prepared.durable.cut() == state.cut()
+        if let (Some(prepared), Some(writer)) = (prepared, self.database.seat.phase.writer())
+            && plan_step::retry_ledger_matches(
+                writer.pipeline.generation() == prepared.mark.generation,
+                std::ptr::eq(state, writer.pipeline.durable()),
+                prepared.durable.cut() == state.cut(),
+            )
             && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace).map_err(lookup_error)?
         {
             return Ok(verdict.map(|verdict| Recorded::at(applied, verdict)));
@@ -3655,6 +3660,18 @@ impl WriteView<'_> {
                 |reads| state.retry_receipt(reads, &request, namespace)).await
                 .map(|(receipt, _)| receipt.map(|verdict| Recorded::at(applied, verdict)))
         })).await.map_err(lookup_error)
+    }
+
+    async fn admit_retry(&self, request: &GuardedWrite) -> Result<()> {
+        self.database.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
+        if self.database.seat.phase.prefix().is_none() {
+            return Err(no_writer().with_prior_use_unknown());
+        }
+        // A guard-only request records nothing, so its miss keeps the ordinary read of a withdrawn prefix.
+        if !request.validates_only() {
+            self.database.require_unsucceeded_prefix().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        Ok(())
     }
 
     async fn write_witness(&self, request: &GuardedWrite) -> Result<Option<rtdb_log::Witnessed>> {
@@ -4120,7 +4137,7 @@ impl Writes<'_> {
         let Some(at) = self.append_idle_beacon(epoch, sample, floor).await? else { return Ok(ReceiptWitness::RetrySoon) };
         self.publish_head(epoch).await?;
         let (committed_ok, published_ok) = (self.committed_reaches(horizon)?, self.published_reaches(horizon)?);
-        Ok(if committed_ok && published_ok { ReceiptWitness::Advanced(at) } else { ReceiptWitness::RetrySoon })
+        Ok(if plan_step::horizon_visible(committed_ok, published_ok) { ReceiptWitness::Advanced(at) } else { ReceiptWitness::RetrySoon })
     }
 
     pub(super) async fn append_genesis(

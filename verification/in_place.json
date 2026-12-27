@@ -124420,6 +124420,7 @@
         "rtdb_writer::pipeline::writer::plan_step::cut_effects": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::epoch_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::flush_window_exhausted": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::key_in_doubt": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::needs_writer_fold_reload": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::next_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -124427,6 +124428,8 @@
         "rtdb_writer::pipeline::writer::plan_step::post_burst_mask_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::reports_ship_stall": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::retry_ledger_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::router_overtaken_refused": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::router_purge_settled": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -129048,6 +129051,13 @@
           "replace": "if !empty { GroupFailure::First(error) }",
           "defect": "Report an unsent final group as though no prior append landed."
         },
+        "writer_horizon_visible": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::horizon_visible",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    committed && published\n",
+          "replace": "    committed\n",
+          "defect": "Answer with a committed but unpublished receipt horizon."
+        },
         "writer_image_base": {
           "function": "rtdb_writer::pipeline::fork::import::import_step::image_base",
           "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
@@ -129289,6 +129299,13 @@
           "replace": "    matching\n}",
           "defect": "Returns a matching import built on a nonempty basis."
         },
+        "writer_retry_ledger_matches": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::retry_ledger_matches",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    generation && durable && cut\n",
+          "replace": "    generation && cut\n",
+          "defect": "Accept a different durable transaction state at the same cut."
+        },
         "writer_retry_wall": {
           "function": "rtdb_writer::pipeline::writer::submission::submission_step::retry_wall",
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
@@ -129302,6 +129319,13 @@
           "find": "    match cached { None => true, Some(epoch) => epoch == current }\n}",
           "replace": "    match cached { None => true, Some(epoch) => epoch != current }\n}",
           "defect": "Accept the cached sample across a change of writer epoch."
+        },
+        "writer_reuse_receipt_read": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::reuse_receipt_read",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    same_cut && has_key\n",
+          "replace": "    same_cut\n",
+          "defect": "Reuse a read that omitted the anchored key."
         },
         "writer_same_predecessor_wrong_result": {
           "function": "rtdb_writer::pipeline::flush::publication_step::same_predecessor",

@@ -69,7 +69,10 @@
     "proof::writer_plan::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::flush_plan::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
-    "proof::flush_plan::sweep_result": "rust/crates/writer/src/pipeline/flush/plan_step.rs"
+    "proof::flush_plan::sweep_result": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
+    "proof::writer_plan::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::retry_ledger_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::horizon_visible": "rust/crates/writer/src/pipeline/writer/plan_step.rs"
   },
   "controls": {
     "append_witness_ignores_round_requirement": {
@@ -1057,6 +1060,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
           "function": "sweep_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_reuse_receipt_read": {
+      "defect": "Reuse a read that omitted the anchored key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    same_cut && has_key\n",
+          "replace": "    same_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "reuse_receipt_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_retry_ledger_matches": {
+      "defect": "Accept a different durable transaction state at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    generation && durable && cut\n",
+          "replace": "    generation && cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "retry_ledger_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_horizon_visible": {
+      "defect": "Answer with a committed but unpublished receipt horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    committed && published\n",
+          "replace": "    committed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "horizon_visible",
           "category": "postcondition not satisfied"
         }
       ]

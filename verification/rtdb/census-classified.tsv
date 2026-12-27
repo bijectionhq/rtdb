@@ -44052,11 +44052,13 @@ rust/crates/writer/src/pipeline/writer.rs	adapter_submit	shell	thin async I/O or
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit_ordered	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit_with_fences	shell	Binds the admitted request to its fences and opens adapter witnesses before ordering.
 rust/crates/writer/src/pipeline/writer.rs	admit_maintenance	shell	takes its decision from the verified `admit_maintenance_step`, and moves values around it
+rust/crates/writer/src/pipeline/writer.rs	admit_retry	shell	Checks local clearance and seat presence and awaits the unsucceeded prefix for recording requests.
 rust/crates/writer/src/pipeline/writer.rs	admit_revocation_schemas	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	admit_router	shell	reserves the bytes of a router request, or admits an erase of models
 rust/crates/writer/src/pipeline/writer.rs	admit_schemas	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	admits_masks	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	advance_idle_owner_time	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	advance_receipt_witness	shell	Routes the horizon command and samples between publication checks, executes horizon_step and reports the horizon_visible result after checkpointing.
 rust/crates/writer/src/pipeline/writer.rs	allows_writes	shell	thin shell; delegates decision to verified publication_turn
 rust/crates/writer/src/pipeline/writer.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: base_anchored_receipt (this file)
 rust/crates/writer/src/pipeline/writer.rs	answered	shell	thin shell; delegates decision to verified asked
@@ -44238,6 +44240,9 @@ rust/crates/writer/src/pipeline/writer.rs	record_outcome_if_retained	shell	thin 
 rust/crates/writer/src/pipeline/writer.rs	recorded_original	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	recover	shell	recovers the writer, or publishes the erase that it owes
 rust/crates/writer/src/pipeline/writer.rs	recovery_refused	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	refresh	shell	Carries retained or exact-mark repair reads and their admission into snapshot prefetch joined with the cohort witness.
+rust/crates/writer/src/pipeline/writer.rs	refresh_receipt	shell	Projects the anchored key and acknowledged cut into reuse_receipt_read and fetches the receipt on a miss.
+rust/crates/writer/src/pipeline/writer.rs	refresh_stamp	shell	Requests the shared cohort witness only after the seat and time preparation checks.
 rust/crates/writer/src/pipeline/writer.rs	refuse_unsettled	shell	sends the refusal to whoever waits
 rust/crates/writer/src/pipeline/writer.rs	refuse_unsettled_after_cut	shell	sends the refusal to whoever waits
 rust/crates/writer/src/pipeline/writer.rs	refused_with_reason	shell	thin delegation and state projection shell
@@ -44259,6 +44264,7 @@ rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one r
 rust/crates/writer/src/pipeline/writer.rs	retire_erased_routers	shell	finds the generation of each model, asks models_found and retirement_stands, and orders the rest
 rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	retry_conflict	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	retry_receipt	shell	Reads the admitted durable ledger through retry_ledger_matches or a budgeted read task and tags the result at the applied prefix.
 rust/crates/writer/src/pipeline/writer.rs	rewrite_inherited_file	shell	builds one rewrite and accepts it
 rust/crates/writer/src/pipeline/writer.rs	rewrite_inherited_files	shell	plans the rewrites and keeps the first failure
 rust/crates/writer/src/pipeline/writer.rs	roll_writer_for_space	shell	rolls the segment and withdraws a writer that lost it

@@ -258,3 +258,20 @@ pub(super) fn permit_target_matches(same_database: bool, same_request: bool) -> 
 pub(super) fn public_submit_allowed(sweep: bool, expiry: bool, reclaim: bool, seed: bool) -> bool {
     !(sweep || expiry || reclaim || seed)
 }
+
+/// A cached miss is evidence only for the requested key at this acknowledged cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_cut && has_key)))]
+pub(super) fn reuse_receipt_read(same_cut: bool, has_key: bool) -> bool {
+    same_cut && has_key
+}
+
+/// Equal cuts alone cannot identify a writer or its durable transaction state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (generation && durable && cut)))]
+pub(super) fn retry_ledger_matches(generation: bool, durable: bool, cut: bool) -> bool {
+    generation && durable && cut
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (committed && published)))]
+pub(super) fn horizon_visible(committed: bool, published: bool) -> bool {
+    committed && published
+}
