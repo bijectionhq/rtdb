@@ -46,6 +46,13 @@ When you add, rename, move or remove a metric or a label value, change its entry
 `dev/lint-telemetry-contract.py` refuses an entry that its sources do not state, and a series named in the sources, the rules or the dashboard that has no entry.
 It finds a new series in the sources only by a full name that ends in `_total`, `_seconds` or `_bytes`, so add any other one by hand.
 
+== The signing domains
+
+`contracts/signing-domains.json` publishes the strings that keep RTDB's signatures apart, for a repository that must not sign under one that begins like them.
+A last NUL byte is written `\0`, which JSON escapes once more.
+When you add a `SigningDomain`, change its version, or sign raw bytes under a new constant, change its entry in the same commit.
+`dev/lint-signing-domains.py` refuses a difference between the file and the sources in either direction, and code that checks a raw signature that it does not name.
+
 == Moving the Logkeeper pin
 
 `Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.

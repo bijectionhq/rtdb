@@ -131,6 +131,9 @@ python3 -I -B dev/lint-stored-growth.py --selftest || failed=1
 # contracts/telemetry.json publishes what the sources emit and the alert rules read.
 python3 -I -B dev/lint-telemetry-contract.py || failed=1
 python3 -I -B dev/lint-telemetry-contract.py --selftest || failed=1
+# contracts/signing-domains.json publishes every context that RTDB signs under.
+python3 -I -B dev/lint-signing-domains.py || failed=1
+python3 -I -B dev/lint-signing-domains.py --selftest || failed=1
 
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1

@@ -3,6 +3,7 @@
 //! A [`Signable`](crate::signed::Signable) type names one domain, and the domain is the content type in the protected header that the signature covers.
 //! The build compares the names, so two domains with one name do not compile.
 //! Every name begins with `rtdb`, the family that no signing context of Logkeeper or Bijection begins with.
+//! `contracts/signing-domains.json` publishes them with the contexts of the statements that RTDB signs as raw bytes.
 
 macro_rules! signing_domains {
     ($($(#[$cfg:meta])* $domain:ident = $name:literal,)+) => {

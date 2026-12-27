@@ -1,0 +1,99 @@
+{
+  "schema": "signing-domains/v1",
+  "owner": "rtdb",
+  "about": "Public cryptographic signing domain separation strings exported by RTDB. Held to source by dev/lint-signing-domains.py.",
+  "contexts": [
+    {
+      "context": "rtdb.adapter.v1/row-due/v1",
+      "note": "SigningDomain::RowDue, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.cell.v1/copy-publication/v1",
+      "note": "SigningDomain::CopyPublication, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.cell.v1/database-end/v1",
+      "note": "SigningDomain::DatabaseEnd, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.cell.v1/regional-head/v1",
+      "note": "SigningDomain::RegionalHead, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.control/founder-authority/v2\\0",
+      "note": "The founder entry that the Control identity signs in DER."
+    },
+    {
+      "context": "rtdb.data.v1/answer/v1",
+      "note": "SigningDomain::Answer, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/clock-bounds/v1",
+      "note": "SigningDomain::ClockBounds, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/member-read/v2",
+      "note": "SigningDomain::MemberRead, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/purge-receipt/v1",
+      "note": "SigningDomain::PurgeReceipt, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/raised-floor/v1",
+      "note": "SigningDomain::RaisedFloor, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/read-selection/v1",
+      "note": "SigningDomain::ReadSelection, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/recovery-certificate-read/v2",
+      "note": "SigningDomain::RecoveryCertificateRead, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/restorable-floors/v1",
+      "note": "SigningDomain::RestorableFloors, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.data.v1/retained-floor/v1",
+      "note": "SigningDomain::RetainedFloor, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.trust/capability-delegation/v3",
+      "note": "SigningDomain::CapabilityDelegation, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.trust/capability-leaf/v3",
+      "note": "SigningDomain::CapabilityLeaf, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb.trust/root-rotation/v4",
+      "note": "SigningDomain::RootRotation, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb/local-frame/v2\\0",
+      "note": "A frame of an embedded database, which its local writer signs as raw Ed25519."
+    },
+    {
+      "context": "rtdb/local-purge/v2\\0",
+      "note": "A completed purge of an embedded database, which its local writer signs as raw Ed25519."
+    },
+    {
+      "context": "rtdb/recovery/database-certificate/v7",
+      "note": "SigningDomain::DatabaseCertificate, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb/recovery/declared-loss-birth/v3",
+      "note": "SigningDomain::DeclaredLossBirth, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb/recovery/destroyed-region/v4",
+      "note": "SigningDomain::DestroyedRegion, in a COSE Sig_structure."
+    },
+    {
+      "context": "rtdb/recovery/region-failover/v1",
+      "note": "SigningDomain::RegionFailover, in a COSE Sig_structure."
+    }
+  ]
+}
