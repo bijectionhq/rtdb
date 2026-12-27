@@ -37088,6 +37088,8 @@ rust/crates/typed-engine/src/place_census.rs	invalid	shell	constructs the fixed 
 rust/crates/typed-engine/src/place_census.rs	judge	shell	checks admission before calling the occupancy port and maps conflict to a Version
 rust/crates/typed-engine/src/place_census.rs	judge_range	shell	checks range admission before forwarding the range probe to judge
 rust/crates/typed-engine/src/place_census.rs	named_hold	shell	projects the pin into live_hold and maps absence or rejection to CutRetired
+rust/crates/typed-engine/src/read.rs	nearest_answer	shell	reads each side at the bound cut, gathers complete right lists and projects the left resume
+rust/crates/typed-engine/src/read.rs	nearest_right_page	shell	projects the ranked answer and maps is_whole_list and AnswerCharge refusals to the page byte error
 rust/crates/typed-engine/src/read/expiry_rows.rs	advance	shell	on a nonterminal window checks can_resume and advances past the last examined key
 rust/crates/typed-engine/src/read/expiry_rows.rs	corrupt	shell	constructs the typed CORRUPT_SECTION anomaly for a malformed window
 rust/crates/typed-engine/src/read/expiry_rows.rs	page	shell	opens each place at the resolved row time and passes selected versions to row_page
@@ -37096,6 +37098,9 @@ rust/crates/typed-engine/src/read/expiry_rows.rs	range	shell	intersects the requ
 rust/crates/typed-engine/src/read/expiry_rows.rs	resolve_points	shell	reads and checks point histories and accumulates the selected versions and erasure evidence
 rust/crates/typed-engine/src/read/expiry_rows.rs	scan_place	shell	fetches batches under needs_batch and batch_rows, debits charge and advances the window
 rust/crates/typed-engine/src/read/expiry_rows.rs	selects	shell	projects expiry membership, predicate and cursor order for visible in short-circuit order
+rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial	shell	feeds admitted staged rows to the replay window and dispatches to the region or distance walk
+rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial_distance	shell	charges reached versions, submits competitive pieces to the ranked window and asks the probe to widen while pieces remain
+rust/crates/typed-engine/src/recorded_answer.rs	spatial_pieces	shell	groups slices accepted by spatial_replay_row_admitted by place, id and version
 rust/crates/typed-engine/src/storage/census.rs	page	shell	selects the window of the hold or the inventory, offers the occupancy of the store and seals the page that finish selects
 rust/crates/typed-engine/src/storage/batch.rs	admits_direct	shell	independent_query and the query check decide; names the definition that a store may answer under
 rust/crates/typed-engine/src/storage/batch.rs	evaluate	shell	asks the store for each admitted query and the shared evaluation for the rest, then joins answers, work and columns in request order

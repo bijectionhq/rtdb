@@ -69,6 +69,7 @@ pub fn recipe_digest(recipe: &[u8]) -> Digest {
 
 /// A visible slice and the spatial tie breakers supplied by its originating put.
 type ReplaySlice<'a> = (&'a Row, (Version, u64));
+type SpatialPieces<'a> = BTreeMap<(&'a [u8], &'a [u8], (Version, u64)), Vec<&'a Row>>;
 
 /// A ranked resume without its physical origin: score, spatial cell, id and place.
 type LogicalPosition<'a> = (F64, u64, &'a [u8], &'a [u8]);
@@ -621,14 +622,25 @@ impl RecordedAnswer {
             return self.agrees_spatial_region(&mut probe, rows, window, &mut state);
         }
 
+        self.agrees_spatial_distance(&mut probe, self.spatial_pieces(rows), window, &mut state)
+    }
+
+    fn spatial_pieces<'a>(&self, rows: impl Iterator<Item = ReplaySlice<'a>>) -> SpatialPieces<'a> {
         // A version can survive in disjoint pieces. Meet its cover in the first ring that reaches it.
-        let mut pending = BTreeMap::new();
+        let mut pending = SpatialPieces::new();
         for (row, position) in rows {
             if !recorded_answer_step::spatial_replay_row_admitted(
                 true, self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
             ) { continue; }
-            pending.entry((&row.place, &row.id, position)).or_insert_with(Vec::new).push(row);
+            pending.entry((row.place.as_slice(), row.id.as_slice(), position)).or_insert_with(Vec::new).push(row);
         }
+        pending
+    }
+
+    fn agrees_spatial_distance(
+        &self, probe: &mut SpatialProbe<'_>, mut pending: SpatialPieces<'_>,
+        mut window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
+    ) -> Result<bool> {
         loop {
             let reached: Vec<_> = pending.extract_if(.., |_, pieces| {
                 pieces.first().is_some_and(|row| probe.sought_cell(row).is_some())
@@ -637,7 +649,7 @@ impl RecordedAnswer {
                 probe.charge_candidate()?;
                 for row in pieces {
                     if let Some(rank) = probe.competitive_score(row, &window)? {
-                        window.add_version(row, &(), rank, position, &mut state)?;
+                        window.add_version(row, &(), rank, position, state)?;
                     }
                 }
             }

@@ -1337,6 +1337,22 @@ fn project_nearest_left(left: &Shape, page: &mut RankedPage<AdapterRow>) -> Resu
     Ok(())
 }
 
+/// No subsequent page can finish a byte-truncated nearest list.
+fn nearest_right_page(
+    side: Option<Answer<AdapterRow>>, per: usize, bytes: &mut AnswerCharge, max_page_bytes: Option<u64>,
+) -> Result<RankedPage<AdapterRow>> {
+    let Some(Answer::Ranked(page)) = side else {
+        return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page"));
+    };
+    let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
+    if !rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {
+        return Err(exceeded());
+    }
+    bytes.ranked_page(&page);
+    if !bytes.fits() { return Err(exceeded()); }
+    Ok(page)
+}
+
 /// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
 /// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
 /// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
@@ -1369,20 +1385,7 @@ async fn nearest_answer<S: SectionSource>(
         } else {
             Some(Answer::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None }))
         };
-        match side {
-            Some(Answer::Ranked(page)) => {
-                // No subsequent page can finish a byte-truncated nearest list.
-                if !rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {
-                    return Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
-                }
-                bytes.ranked_page(&page);
-                if !bytes.fits() {
-                    return Err(rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
-                }
-                pages.push(page);
-            }
-            _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
-        }
+        pages.push(nearest_right_page(side, *per as usize, &mut bytes, max_page_bytes)?);
     }
     let resume = nearest_resume(&binding, cut, page.resume.take());
     project_nearest_left(left, &mut page)?;
