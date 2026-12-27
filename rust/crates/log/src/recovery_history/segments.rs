@@ -53,7 +53,7 @@ impl SegmentShipper {
         let keys = SegmentKeys::new(segment.db(), *id);
         let manifest = keys.manifest()?;
         let encoded = manifest_bytes(segment, *end, chain, fence)?;
-        if self.history.already_shipped(&manifest, &encoded).await? {
+        if self.history.already_shipped(&manifest, &encoded, false).await? {
             return Ok(());
         }
         self.publish(source, (base, end), &keys, manifest, encoded).await
