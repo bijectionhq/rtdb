@@ -1,0 +1,88 @@
+//! Eligibility for fast reads, answer recording and ordered page continuation.
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !enabled || !unrestricted,
+))]
+pub(super) fn observe_io(enabled: bool, unrestricted: bool) -> bool {
+    enabled && unrestricted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> families > 0 || membership,
+))]
+pub(super) fn independent_query(families: usize, membership: bool) -> bool {
+    families == 0 && !membership
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !requested || redemption,
+))]
+pub(super) fn record_batch(requested: bool, redemption: bool) -> bool {
+    requested && !redemption
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !recording || !included,
+))]
+pub(super) fn record_system_from(recording: bool, included: bool) -> bool {
+    recording && included
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= wanted, out <= 1024, out == wanted || out == 1024,
+))]
+pub(super) fn initial_capacity(wanted: usize) -> usize {
+    if wanted > 1024 { 1024 } else { wanted }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if lookahead { last } else { None },
+))]
+pub(super) fn resume_key<K>(lookahead: bool, last: Option<K>) -> Option<K> {
+    if lookahead { last } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if capped { examined } else { None },
+))]
+pub(super) fn work_boundary<K>(capped: bool, examined: Option<K>) -> Option<K> {
+    if capped { examined } else { None }
+}
+
+/// A history read without a liveness clock keeps even an expired put.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match clock {
+        None => true,
+        Some(at) => rtdb_domain::liveness::live(expires, at),
+    },
+))]
+pub(super) fn live_put(expires: Option<i64>, clock: Option<i64>) -> bool {
+    match clock {
+        None => true,
+        Some(at) => rtdb_domain::liveness::expiry_live_at(expires, at),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_excludes_a_put_at_its_expiry() {
+        assert!(live_put(Some(5), None));
+        assert!(live_put(None, Some(5)));
+        assert!(live_put(Some(5), Some(4)));
+        assert!(!live_put(Some(5), Some(5)));
+    }
+
+    #[test]
+    fn only_lookahead_resumes_at_the_last_returned_key() {
+        assert_eq!(resume_key(false, Some(7)), None);
+        assert_eq!(resume_key(true, Some(7)), Some(7));
+        assert_eq!(work_boundary(true, Some(9)), Some(9));
+        assert_eq!(work_boundary(false, Some(9)), None);
+    }
+}

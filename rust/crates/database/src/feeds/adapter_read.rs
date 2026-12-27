@@ -1,5 +1,7 @@
 //! Durable sections and row histories pinned for the passive typed engine.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_policy;
 mod strict_scan;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod plan_page_step;
@@ -303,7 +305,7 @@ async fn read_typed_at_mode_inner(
 
     // A view per evaluation, including shared seeks and answer recording. Never
     // attribute a pool-wide delta to a query or attach raw storage work to a reply.
-    let observation = (work.enabled() && matches!(scope, ScopeFilter::Unrestricted)
+    let observation = (read_policy::observe_io(work.enabled(), matches!(scope, ScopeFilter::Unrestricted))
         && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG))
         .then(|| {
             let (pool, io) = storage.engine_files().observe_io();
@@ -379,8 +381,7 @@ async fn read_typed_at_mode_inner(
                 && let Some(defined) = definitions.get(&query.predicate.table)
                 && !query.is_describe()
                 && query.check(&defined.def).is_ok()
-                && query.predicate.families.is_empty()
-                && !query.predicate.has_membership()
+                && read_policy::independent_query(query.predicate.families.len(), query.predicate.has_membership())
             {
                 let table = defined.def.table.table_ref();
                 let visibility = scope_column_at_cut(head, &table, cut.basis);
@@ -549,7 +550,7 @@ async fn read_typed_at_mode_inner(
                     } else {
                         Vec::new()
                     };
-                    let row_system_from = if can_record && plan.include_system_from() {
+                    let row_system_from = if read_policy::record_system_from(can_record, plan.include_system_from()) {
                         use arrow_array::Array as _;
                         let arr = columnar
                             .batch
@@ -648,7 +649,7 @@ async fn read_typed_at_mode_inner(
         answer.check_page_bytes(max_page_bytes)?;
     }
     let records = result.record_pages(
-        &source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,
+        &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
     ).await?;
     if prefer_columnar {
         for (index, answer) in result.answers.iter().enumerate() {
@@ -1294,7 +1295,7 @@ fn require_complete_places(index: KeyIndex, length: usize, wanted: Option<usize>
 
 fn primary_counts(events: &[ProjectedEvent<TypedPut>], live_at: Option<Timestamp>) -> bool {
     events.iter().any(|event| {
-        event.put.as_ref().is_some_and(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)))
+        event.put.as_ref().is_some_and(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)))
     })
 }
 
@@ -1416,7 +1417,7 @@ async fn visit_row_versions(
     let own = cut.basis.database_id();
     let mut timeline = Timeline::new();
     for ProjectedEvent { header, put } in events {
-        let put = put.filter(|(row, _)| live_at.is_none_or(|at| row.live_at(at.0)));
+        let put = put.filter(|(row, _)| read_policy::live_put(row.expires, live_at.map(|at| at.0)));
         let mut shown = timeline.take(timeline_edit(header, put.is_some())).into_iter().peekable();
         let Some((mut row, written)) = put else { continue; };
         if shown.peek().is_none() { continue; }
@@ -4019,7 +4020,7 @@ async fn eval_index_only_rows(
     let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
     let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
-    let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
+    let resume_for_col = read_policy::resume_key(hit_lookahead.is_some(), last_keyset.as_ref()).cloned();
     let columnar = if adapter_read_w29_step::answers_columns(prefer_columnar, is_section_rows) {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
         Some(read::ColumnarRows { batch, resume: resume_for_col })
@@ -4030,7 +4031,7 @@ async fn eval_index_only_rows(
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
         let footprint = observed(Some((&suffix, &place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
-    } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
+    } else if let Some((suffix, place)) = read_policy::work_boundary(hit_work_cap, last_suffix_place) {
         let footprint = observed(None);
         let context = SectionCursor::context(query, &planned.section_key, scope.read_fingerprint(), erasures, incarnation);
         let cursor = SectionCursor {
@@ -4287,7 +4288,7 @@ async fn eval_late_materialize_rows(
             let wanted = plan_page_step::batch_size(
                 limit, page.rows().len(), min_batch, MAX_LATE_MATERIALIZE_BATCH, candidates_examined, read::SECTION_PAGE_WORK,
             );
-            let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(wanted.min(1024));
+            let mut batch: Vec<(Candidate<'_, &rtdb_index::section::SignedEntry>, Iid)> = Vec::with_capacity(read_policy::initial_capacity(wanted));
 
             while batch.len() < wanted {
                 let Some(candidate) = ordered.next_candidate()? else { break; };
@@ -4466,7 +4467,7 @@ async fn eval_late_materialize_rows(
     let (rows, last_keyset) = page.into_parts();
     let returned = rows.len() as u64;
     let is_section_rows = plan_page_step::resumes_inside(hit_lookahead.is_some(), hit_work_cap, last_suffix_place.is_some());
-    let resume_for_col = if hit_lookahead.is_some() { last_keyset.clone() } else { None };
+    let resume_for_col = read_policy::resume_key(hit_lookahead.is_some(), last_keyset.as_ref()).cloned();
     let columnar = if adapter_read_w29_step::answers_columns(prefer_columnar, is_section_rows) {
         let batch = build_wire_batch_from_rows(&defined.def, &rows, Some(project))?;
         Some(read::ColumnarRows { batch, resume: resume_for_col })
@@ -4477,7 +4478,7 @@ async fn eval_late_materialize_rows(
     let (answer, footprint) = if let Some((suffix, place)) = hit_lookahead {
         let footprint = observed(Some((&suffix, &place)));
         (Answer::Rows { rows, resume: last_keyset }, footprint)
-    } else if hit_work_cap && let Some((suffix, place)) = last_suffix_place {
+    } else if let Some((suffix, place)) = read_policy::work_boundary(hit_work_cap, last_suffix_place) {
         let footprint = observed(None);
         let context = SectionCursor::context(query, &planned.section_key, scope.read_fingerprint(), erasures, incarnation);
         let cursor = SectionCursor {

@@ -9898,6 +9898,7 @@ rust/crates/database/src/feeds/adapter_changes.rs	reads_range	shell	thin change-
 rust/crates/database/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/database/src/feeds/adapter_changes.rs	repair_slices	shell	Copies readable surviving slices under the exact repair receipt.
 rust/crates/database/src/feeds/adapter_changes.rs	reported_change	shell	Materializes the exact variant selected by RowVersion::told and reads cells only for a put.
+rust/crates/database/src/feeds/adapter_changes.rs	restore_cap_time	shell	reads a retained batch only at the position returned by restore_time_position
 rust/crates/database/src/feeds/adapter_changes.rs	restored_window	shell	Reports the past_restore result with the optional non-birth clock or the erased end.
 rust/crates/database/src/feeds/adapter_changes.rs	retained_change	shell	Charges the touch and supplies the receipt scope, erase coverage and tombstone slot to RowVersion.
 rust/crates/database/src/feeds/adapter_changes.rs	retained_changes	shell	Reads every oldest_first index and pairs its event with the retained version and change.
@@ -10598,10 +10599,12 @@ rust/crates/database/src/serving.rs	serve_keyed	shell	thin serving wrapper deleg
 rust/crates/database/src/serving.rs	serving	shell	passes the name to database, which decides; open callees: database (database/src/attached.rs)
 rust/crates/database/src/serving.rs	serving_database	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	status	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	strict_scan_request	shell	asks strict_scan_shape_admitted about the query list and reports a shape refusal
 rust/crates/database/src/serving.rs	transact	shell	passes the request and the route to transact_via; open callees: transact_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_anchored	shell	passes the key and the route to tx_status_anchored_via; open callees: anchor_route (this file)
 rust/crates/database/src/serving.rs	tx_status_at	shell	passes the key and the route to tx_status_at_via; open callees: tx_status_at_via (database/src/writes.rs), anchor_route (this file)
 rust/crates/database/src/serving.rs	typed_read	shell	thin serving wrapper delegating pure decisions to serving_step
+rust/crates/database/src/serving.rs	typed_read_with_versions	shell	admits the scan shape and acquires custody under answer_custody before executing the protected read
 rust/crates/database/src/serving.rs	update_cursor_pin	shell	passes the command to the handle
 rust/crates/database/src/serving.rs	wait_for_statement_cut	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	watch_applied	shell	thin serving wrapper delegating pure decisions to serving_step

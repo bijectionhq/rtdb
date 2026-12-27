@@ -40,6 +40,9 @@ use {
     rtdb_domain::scope::{ScopeFilter, RowAccess}, rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, ordered::StructFields, place::{place_key_range, places_of_ranges, row_key, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
+#[path = "change_policy.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod change_policy;
 #[path = "adapter_changes_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_changes_w29_step;
@@ -412,7 +415,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         return Ok((Vec::new(), Vec::new()));
     }
     let first = addressed.keys().next().map_or(through, |position| position.at.0);
-    let told = FeedWindow { since: first.saturating_sub(1), through };
+    let told = FeedWindow { since: change_policy::window_since(first), through };
     let histories = storage.feed_point_histories(
         head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
     ).await?;
@@ -998,7 +1001,7 @@ fn local_slot_frontier(
     let positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
         let at = commit.version();
         let slots = commit.local_writer_slots().unwrap_or_default();
-        let start = request.after_event.filter(|_| at.0 == request.after)
+        let start = change_policy::scan_receipt(at.0, request.after, request.after_event)
             .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
         slots.iter().skip(start).filter(move |slot| slot.table == request.table)
             .map(move |slot| EventPosition { at, key: slot.writer_receipt })
@@ -1025,10 +1028,10 @@ fn scan_owner_addresses(
         return OwnerAddressPage { events: Vec::new(), through: None, exhausted: true };
     }
     let mut events = BTreeMap::new();
-    let examined = requested.saturating_add(1).max(2);
+    let examined = change_policy::scan_count(requested);
     let mut rows = head.row_addresses(first..=through).flat_map(|commit| {
         let at = commit.version();
-        let after = request.after_event.filter(|_| at.0 == request.after);
+        let after = change_policy::scan_receipt(at.0, request.after, request.after_event);
         commit.positioned_writer_rows_from(after).into_iter().flatten()
             .filter(move |(row, _)| row_matches_owner_scan(&request.table, cells, &row.table, row.cell))
             .map(move |(row, key)| (EventPosition { at, key }, row.table.clone(), Access { governed: row.governed }))
@@ -1071,7 +1074,7 @@ fn collect_address_markers<'a>(
             }
             continue;
         }
-        let after = request.after_event.filter(|_| at.0 == request.after);
+        let after = change_policy::scan_receipt(at.0, request.after, request.after_event);
         let Some(rows) = commit.positioned_writer_rows_from(after) else { continue; };
         add_row_markers(rows, at, request, frontier, touches, budget, cells, &mut markers)?;
     }
@@ -1083,7 +1086,7 @@ fn add_slot_markers(
     slots: &[RowSlot], at: Version, request: &AdapterChangesRequest, frontier: Option<EventPosition>, touches: &[AdapterTouch],
     budget: &mut ReadBudget, markers: &mut BTreeMap<EventPosition, Marker>,
 ) -> Result<()> {
-    let start = request.after_event.filter(|_| at.0 == request.after)
+    let start = change_policy::scan_receipt(at.0, request.after, request.after_event)
         .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
     for slot in slots.iter().skip(start) {
         let position = EventPosition { at, key: slot.writer_receipt };
@@ -1160,7 +1163,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
     let manifest = head.fold().meta.instant_series();
     if manifest.is_instant_series_table(table) {
-        if cells.is_some() || request.columns.as_ref().is_some_and(|columns| !columns.is_empty()) {
+        if !change_policy::series_interest(cells.is_some(), request.columns.as_ref().map(BTreeSet::len)) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
         // No event tells of an erased sample, so the feed of a reader who may hold it ends as an expired one does.
@@ -1211,7 +1214,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     }
                 }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
-                let marked = mark.is_some_and(|mark| mark >= version);
+                let marked = change_policy::series_marked(mark.map(|at| at.0), version.0);
                 let kind = match &edit.op {
                     Op::Put(sample) => SeriesEdit::Put { erased: sample.is_erased(closed) },
                     Op::Point(_) | Op::Span { .. } => SeriesEdit::Removal { lost_key: edit.lost_key(marked) },
@@ -1249,7 +1252,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut touches = Vec::new();
     let mut scratch = budget.projection()?;
     // A cursor inside a commit still owes the rest of it.
-    let told = FeedWindow { since: request.start().first().saturating_sub(1), through };
+    let told = FeedWindow { since: change_policy::window_since(request.start().first()), through };
     let erasures = RangeErasures::new(head, &order.meta, table, request.start().first())?;
     let row_iids = head.fold().snapshot().row_iids(table)?;
     // An erase can take the postings of its row along, so each row erased after the start is read. `ended` holds the ones
@@ -1264,7 +1267,9 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if includes(at) { ended.insert(iid); }
         }
     }
-    let of_page = if nomination.rows.is_some() || rtdb_typed::model::typed_table(&table.schema, &table.table) && !table.is_retention_hold() {
+    let of_page = if change_policy::named_histories(
+        nomination.rows.is_some(), rtdb_typed::model::typed_table(&table.schema, &table.table), table.is_retention_hold(),
+    ) {
         let selects = |key: &[u8]| request.selects(key);
         let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
         let set = storage.feed_named_histories(head, table, rows, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?;
@@ -1290,7 +1295,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
     let withheld = false;
     for (key, events) in all {
-        if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell())))) {
+        if cells.is_some_and(|cells| change_policy::outside_cells(events.first().map(|event| cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell()))))) {
             continue;
         }
         let latest = project_row_touches(
@@ -1345,7 +1350,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
             if !puts_range_again(point, visible) { continue; }
             for (key, events) in set.selected(lo, range_end) {
-                if cells.is_some_and(|cells| events.first().is_none_or(|event| !cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell())))) {
+                if cells.is_some_and(|cells| change_policy::outside_cells(events.first().map(|event| cells.contains(rtdb_domain::cell::Cell::At(event.iid.cell()))))) {
                     continue;
                 }
                 // The erase clears the key over all valid time, so each slice it still holds is put again.
@@ -1356,7 +1361,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
                     let StoredOperation::Put(cells) = &event.operation else { continue };
                     charge_touch(budget, key, 0)?;
-                    let valid = Interval::from_micros(slice.from, slice.to.unwrap_or(i64::MAX))?;
+                    let valid = Interval::from_micros(slice.from, erase_step::slice_end(slice.to))?;
                     let change = AdapterChange::Put { cells: request.retained_image(cells, budget)?, valid };
                     touches.push(AdapterTouch {
                         origin: put_again(head, table, scope, t_e, at), transition_cut: None, admission: None,
@@ -1376,7 +1381,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 
 /// Include capacity growth and sorting space before allocating the touch or its address.
 pub(super) fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> Result<()> {
-    budget.charge(key.len().saturating_add(end).saturating_add(4 * size_of::<AdapterTouch>()) as u64)
+    budget.charge(change_policy::touch_bytes(key.len(), end, 4 * size_of::<AdapterTouch>()) as u64)
 }
 
 /// Adds one event for each erase by unit through `through` that hid rows at its own version and left their names to later
@@ -1557,11 +1562,11 @@ fn retained_change(
     let RowHistory { head, request, key, erasures, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
     let disclose_redaction = redaction_disclosed(scope.for_table(scope_column_at_change(head, table, event.system_from, Some(at)).is_some()));
-    let end = if matches!(event.operation, StoredOperation::Erase) { key.len().saturating_add(1) } else { 0 };
+    let end = change_policy::erase_end_bytes(matches!(event.operation, StoredOperation::Erase), key.len());
     charge_touch(budget, key, end)?;
     let version = RowVersion {
         stored: stored(&event.operation), hidden,
-        alone: hidden && !erased_from.covers(event) && erasures.slot(event) == Some(Slot::Tombstone),
+        alone: change_policy::inspect_tombstone(hidden, erased_from.covers(event)) && erasures.slot(event) == Some(Slot::Tombstone),
         // Every version after the cursor is held (`open_window`), so an erase alone can have taken the trace of an image.
         commit: RowCommit { at, newest_erase: erases.newest, discloses: disclose_redaction },
     };
@@ -1861,7 +1866,7 @@ enum ChangeWindow {
     Open { after_time: Timestamp, through: u64, through_time: Timestamp },
 }
 
-pub fn applied_position(head: &CapturedHead) -> u64 { head.fold().ordering_position().max(head.cut().basis.position()) }
+pub fn applied_position(head: &CapturedHead) -> u64 { change_policy::applied(head.fold().ordering_position(), head.cut().basis.position()) }
 
 /// The head of the version line and its time, which after a restore is that of the cut it went back to.
 async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtdb_value::coord::TimedCut> {
@@ -2155,7 +2160,7 @@ async fn restored_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let Some(past) = past_restore(owner, home.fold(), storage, start, mark, follows, cells).await? else {
         return ending.end(WhyEnded::Erased, time).await;
     };
-    let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
+    let cap_time = restore_cap_time(time, mark.position).await?;
     Ok(AdapterChanges::Restored { past, cap_time })
 }
 
@@ -2380,6 +2385,15 @@ async fn optional_batch_time<Fut: Future<Output = Result<Timestamp>> + Send>(
     }
 }
 
+async fn restore_cap_time<Fut: Future<Output = Result<Timestamp>> + Send>(
+    time: &(impl Fn(u64) -> Fut + Sync), cap: u64,
+) -> Result<Option<Timestamp>> {
+    match change_policy::restore_time_position(cap) {
+        Some(at) => optional_batch_time(time, at).await,
+        None => Ok(None),
+    }
+}
+
 /// The feed that a page from `start` belongs to, as its end needs it.
 struct FeedEnding<'a> {
     /// The head whose line the reader follows. It is applied through every erase that a page of the feed can meet.
@@ -2407,11 +2421,7 @@ impl<'a> FeedEnding<'a> {
             Some(mark) => MissedRestores::Last(ExpiredRestore {
                 cap: mark.position,
                 at: mark.at,
-                cap_time: if mark.position == 0 {
-                    None
-                } else {
-                    optional_batch_time(time, mark.position).await?
-                },
+                cap_time: restore_cap_time(time, mark.position).await?,
             }),
         };
         let time = optional_batch_time(time, end.at()).await?;

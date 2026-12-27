@@ -938,6 +938,14 @@ impl HostedDatabase {
         }
     }
 
+    fn strict_scan_request(queries: &[rtdb_typed::query::Query]) -> Result<bool> {
+        let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
+        if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
+            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
+        }
+        Ok(strict_scan)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_versions(
         &self, queries: ReadBody, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
@@ -948,10 +956,7 @@ impl HostedDatabase {
     ) -> Result<CommittedReadOutcome> {
         let (asks, queries) = (&queries, queries.queries());
         rtdb_typed::count_contributors::redemption(queries, at.exact().is_some())?;
-        let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
-        if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
-            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
-        }
+        let strict_scan = Self::strict_scan_request(queries)?;
         let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
         let work = &work;
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
