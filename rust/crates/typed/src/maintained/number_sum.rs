@@ -23,6 +23,7 @@ use super::decimal_sum::in_finest;
 use crate::model::MAX_DECIMAL_PRECISION;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub(super) enum NumberSum {
     Empty,
     Linear(LinearSum),

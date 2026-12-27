@@ -126,6 +126,7 @@ impl std::error::Error for Refusal {}
 
 type Index<K, R> = KeyedBags<K, R>;
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub struct DeltaJoin<K, R> {
     kind: Join,
     left: Index<K, R>,
@@ -580,6 +581,7 @@ fn live_cell<V>(sum: Exact) -> Result<Cell<V>, Refusal> {
     })
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 enum Accumulator<V> {
     Count(i64),
     Distinct(BTreeMap<V, i64>),
@@ -719,6 +721,7 @@ fn checked_published_bytes<V>(
     Ok(bytes)
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 struct Group<V> {
     rows: i64,
     measures: Vec<Accumulator<V>>,
@@ -726,6 +729,7 @@ struct Group<V> {
 }
 
 /// The empty global key is supplied only for plans emitting a zero row.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 pub struct Groups<K, V> {
     reductions: Vec<Reduction>,
     groups: BTreeMap<K, Group<V>>,
@@ -818,6 +822,14 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
             return Err(Refusal::Overflow);
         }
         Ok(self.groups.iter().filter_map(|(key, group)| group.published.as_deref().map(|cells| (key, cells))))
+    }
+
+    /// One key of the published answer, subject to the same whole-answer hold as a scan.
+    pub fn published_group_checked(&self, key: &K) -> Result<Option<&[Cell<V>]>, Refusal> {
+        if self.standing.withheld() {
+            return Err(Refusal::Overflow);
+        }
+        Ok(self.groups.get(key).and_then(|group| group.published.as_deref()))
     }
 
     fn touch(&mut self, key: K) -> &mut Group<V> {
@@ -1325,6 +1337,26 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
 #[cfg(test)]
 mod tests {
     use super::{Cell, DeltaJoin, F64, Groups, Join, Published, Reduction, Refusal, Side};
+
+    #[test]
+    fn discarded_staging_cannot_change_published_groups_or_join_indexes() {
+        let mut join = DeltaJoin::new(Join::Inner);
+        join.apply_batch([(Some(1), 'a', 1)], [], |_, _, _| Ok(())).unwrap();
+        let mut stage = join.clone();
+        stage.apply_batch([], [(Some(1), 'b', 1)], |_, _, _| Ok(())).unwrap();
+        assert_eq!(join.key_count(Side::Right), 0);
+        assert_eq!(stage.key_count(Side::Right), 1);
+
+        let mut groups = Groups::<u8, i64>::new(vec![Reduction::Sum]);
+        groups.change(1, &[Cell::Integer(i64::MAX)], 1).unwrap();
+        assert!(matches!(groups.finish(None, |_, _, _| ()).unwrap(), Published::Continued(_)));
+        let mut stage = groups.clone();
+        stage.change(1, &[Cell::Integer(1)], 1).unwrap();
+        assert_eq!(stage.finish(None, |_, _, _| ()).unwrap(), Published::Held);
+        assert_eq!(stage.published_group_checked(&2), Err(Refusal::Overflow));
+        assert_eq!(groups.published_group_checked(&1).unwrap(), Some([Cell::Integer(i64::MAX)].as_slice()));
+        assert_eq!(groups.published_group_checked(&2).unwrap(), None);
+    }
 
     #[test]
     fn both_sides_are_admitted_before_predicates_or_output() {

@@ -67,7 +67,7 @@ pub(super) struct Delta<'a, K, A> {
 }
 
 /// Whether an overflow holds the answer back.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default, Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Standing {
     withheld: bool,

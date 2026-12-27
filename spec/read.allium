@@ -2981,6 +2981,8 @@ entity ReadWithEpoch {
 -- A decimal sum of a group has the finest scale that a row in it has. It depends on the rows and not on the order in which they came: a row that leaves takes its scale with it.
 -- Composable MaintainedTree plans propagate leaf Z-set deltas bottom-up across bounded nested Query (including counted multiplicity expansion and constant extend fields) and UnionAll intermediates in one atomic step.
 -- Groups retract their prior answer and publish the final answer once per changed key, enforcing group, intermediate row and byte ceilings before publishing.
+-- An isolated copy of a maintained join or group has the same published and pending state. Changes and refusals on it leave the original unchanged.
+-- Reading one published group refuses while the whole answer is held, even for an absent key.
 -- Maintained group snapshots and ordered pages use the same group ordering and tie-breaking as fresh snapshot reductions.
 -- Null inputs retain the group but do not enter a numeric measure.
 -- Invalid multiplicity, group bound, memory bound or refused fanout invalidates the entire step and poisons the operator.

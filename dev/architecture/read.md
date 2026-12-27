@@ -2091,6 +2091,8 @@ The terminal relationship streams surviving `(left, right)` pairs directly into 
 
 ### Maintained relational delta execution
 
+An owner can clone passive `DeltaJoin` and `Groups` state to stage a fallible batch with other operators. This copies all retained state. Discarding the candidate also discards its pending changes and any hold. The owner swaps in the candidate only after every operator and output conversion succeeds. `Groups::published_group_checked` selects a published group by key under the same whole-answer hold as `live_groups_checked`.
+
 `rtdb_typed::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps over componentwise `JoinKey` (1 to 8 plain or computed `ScalarExpr` left keys, `Standard` or `NullSafe` equality, optional `require_present` outer-flattening guard), staged `TuplePredicate` (including 3-valued `TuplePredicate::Expr`) filters, computed `group_by` dimensions and exact `Groups` accumulators (counts, exact integer/floating `LinearSum`, exact signed 256-bit uniform-scale decimal sums with retractions, and relation-order extrema).
 `rtdb_typed::maintained::relational::MaintainedTree` composes `MaintainedRelation` nodes with nested `IntermediateSpec::Query` (including `counted` Z-set multiplicity expansion and constant `extend` fields) and `IntermediateSpec::UnionAll` inputs across bounded depth and branch limits, propagating initial empty-global groups at construction and leaf Z-set batches bottom-up per commit.
 Both sides of every join step stay indexed by join key so reverse lookups from child relations and newly arriving keys match in logarithmic time without rescanning untouched relations.
