@@ -160,7 +160,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "recording samples custody before opening the masks": "(?s)async fn answer_custody\\(.*?if serving_step::needs_custody\\(record_answers, strict_scan\\) \\{\\s*Ok\\(Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\)\\).*?let custody = self\\.answer_custody\\(record_answers, strict_scan\\)\\.await\\?;\\s*let \\(admission, captured_head\\) = self\\.admit_cut\\(at\\)\\.await\\?.*?rows\\.bind_answers\\(&self\\.tokens, custody, &head\\)\\.await\\?;"
+        "recording samples custody before opening the masks": "(?s)async fn reserve_answer_witness\\(.*?if serving_step::needs_answer_witness\\(record_answers, strict_scan\\) \\{\\s*Ok\\(Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\)\\).*?let witness = self\\.reserve_answer_witness\\(record_answers, strict_scan\\)\\.await\\?;\\s*let \\(admission, captured_head\\) = self\\.admit_cut\\(at\\)\\.await\\?.*?rows\\.bind_answers\\(&self\\.tokens, witness, &head\\)\\.await\\?;"
       }
     },
     {

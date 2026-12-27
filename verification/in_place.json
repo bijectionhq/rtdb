@@ -30080,7 +30080,7 @@
         "rtdb_database::serving::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
-        "rtdb_database::serving::serving_step::needs_custody": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::place_census_resume_at": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
@@ -30498,8 +30498,8 @@
           "replace": "    write && ledger && stored",
           "defect": "Reveals a write hidden by the ledger alone."
         },
-        "database_needs_custody": {
-          "function": "rtdb_database::serving::serving_step::needs_custody",
+        "database_needs_answer_witness": {
+          "function": "rtdb_database::serving::serving_step::needs_answer_witness",
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "find": "    record_answers && !strict_scan\n",
           "replace": "    record_answers || !strict_scan\n",

@@ -10536,7 +10536,7 @@ rust/crates/database/src/serving.rs	admit_statement_cut_within	shell	runs wait_f
 rust/crates/database/src/serving.rs	admitted_change_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	admitted_feed_head	shell	takes the head of admitted_change_head
 rust/crates/database/src/serving.rs	analytical_read_only_refusal	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	answer_custody	shell	Acquires the answer token reservation exactly when needs_custody requires one.
+rust/crates/database/src/serving.rs	reserve_answer_witness	shell	Acquires the answer token reservation exactly when needs_answer_witness requires one.
 rust/crates/database/src/serving.rs	answer_join	shell	reads the join and moves its answer into the rows
 rust/crates/database/src/serving.rs	applied_head	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	applied_router_touches	shell	thin serving wrapper delegating pure decisions to serving_step

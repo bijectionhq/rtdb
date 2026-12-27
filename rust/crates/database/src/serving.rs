@@ -928,10 +928,10 @@ impl HostedDatabase {
         Ok(())
     }
 
-    async fn answer_custody(
+    async fn reserve_answer_witness(
         &self, record_answers: bool, strict_scan: bool,
     ) -> Result<Option<rtdb_reclaim_ledger::held_answers::WitnessAdmission>> {
-        if serving_step::needs_custody(record_answers, strict_scan) {
+        if serving_step::needs_answer_witness(record_answers, strict_scan) {
             Ok(Some(self.tokens.admit_answers().await?))
         } else {
             Ok(None)
@@ -960,7 +960,7 @@ impl HostedDatabase {
         let options = crate::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
         let work = &work;
         let (inner, view) = cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
-            let custody = self.answer_custody(record_answers, strict_scan).await?;
+            let witness = self.reserve_answer_witness(record_answers, strict_scan).await?;
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
             self.handle.protected_answer(Arc::clone(&self.memory), admission, captured_head, None, Some(work), |head, read_ctx| async move {
@@ -976,7 +976,7 @@ impl HostedDatabase {
                 if let Some(join) = asks.join() {
                     self.answer_join(&head, &storage, join, cut, scope, work, &mut rows).await?;
                 }
-                if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
+                if let Some(witness) = witness { rows.bind_answers(&self.tokens, witness, &head).await?; }
                 Ok(TypedReadInner::Read { rows, versions, observed_versions })
             }).await
         })).await.ok_or_else(interrupted)??;
