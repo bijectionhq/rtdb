@@ -39,9 +39,8 @@ class StaleControls:
 
 
 class ShellCase(unittest.TestCase):
-    """A selftest of shell laws against the repository, and the pinned Logkeeper source when one is given."""
+    """A selftest of shell laws against the repository."""
 
-    logkeeper = None
     stale = StaleControls({})
 
     def stale_control(self, control_id, message):
@@ -52,15 +51,15 @@ class ShellCase(unittest.TestCase):
         print(f"Listed stale mutation {control_id}: {reason}", file=sys.stderr)
         self.skipTest(reason)
 
-    def check_rejected_replacements(self, shell, law, original, replacements, *, source=REPOSITORY, manifest=None,
-                                    control_id=None, occurrences=1):
-        manifest = manifest or RULES / f"{shell}.json"
+    def check_rejected_replacements(self, shell, law, original, replacements, *, control_id=None, occurrences=1):
+        manifest = RULES / f"{shell}.json"
         check = next((check for check in json.loads(manifest.read_text())["checks"]
                       if law in check.get("require", {})), None)
         if check is None:
             self.stale_control(control_id, f"{shell}: no bound law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source.root): source.read(path) for path in source.paths(paths, check.get("exclude", ()))}
+        sources = {path.relative_to(REPOSITORY.root): REPOSITORY.read(path)
+                   for path in REPOSITORY.paths(paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         if not matches:
             self.stale_control(control_id, f"{shell}: {law}: mutation source is absent: {original!r}")
@@ -82,13 +81,14 @@ class ShellCase(unittest.TestCase):
                     driver.write_text(sources[relative].replace(original, replacement, occurrences))
                     self.assertEqual(check_shell(SourceTree(root), manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
-    def check_forbidden_replacements(self, shell, law, original, replacements, *, source=REPOSITORY, manifest=None):
-        manifest = manifest or RULES / f"{shell}.json"
+    def check_forbidden_replacements(self, shell, law, original, replacements):
+        manifest = RULES / f"{shell}.json"
         check = next((check for check in json.loads(manifest.read_text())["checks"]
                       if law in check.get("forbid", {})), None)
         self.assertIsNotNone(check, f"{shell}: no bound forbid law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source.root): source.read(path) for path in source.paths(paths, check.get("exclude", ()))}
+        sources = {path.relative_to(REPOSITORY.root): REPOSITORY.read(path)
+                   for path in REPOSITORY.paths(paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         self.assertEqual(len(matches), 1, (law, original))
         relative, = matches

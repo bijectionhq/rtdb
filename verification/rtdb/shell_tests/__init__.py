@@ -12,9 +12,8 @@ import unittest
 from shell_tests.base import STALE_ALLOW, ShellCase, StaleControls
 
 
-def selftest(logkeeper):
-    """Run every shell selftest, against `logkeeper` too when it is a Logkeeper source tree, and report success."""
-    ShellCase.logkeeper = logkeeper
+def selftest():
+    """Run every shell selftest and report success."""
     ShellCase.stale = stale = StaleControls.load()
     loader = unittest.defaultTestLoader
     suite = unittest.TestSuite(

@@ -13283,14 +13283,6 @@ verification/rtdb/dependencies/landed_batch/laws.rs	-	verus	keep	r-w1-core	The h
 verification/rtdb/dependencies/landed_batch/laws.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/proof.rs	-	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
 verification/rtdb/dependencies/landed_batch/proof.rs	landed_batch	verus	keep	r-w1-core	The held prefix of a sent batch and what stopped the rest: a doubt is never told as a refusal (landed_batch)	design	active
-verification/rtdb/dependencies/logkeeper-checkpoint-made.json	-	shell	keep	lk-w9	a checkpoint is fetched from the store before a fence, a drop or an End uses it [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-frame-commitment.json	-	shell	keep	lk-w9	the signed leaf hashes the position and commitment, live and stored Accepted spans require ordered coverage [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-log-calls.json	-	shell	keep	lk-w9	the methods of each handle that RTDB holds on the log are the listed ones [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-restorable-floor.json	-	shell	keep	lk-w9	the annex CAS returns the written version or a matching readback [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-seat-roll.json	-	shell	keep	lk-w9	reseal returns a fresh writer only from the seal of its own head version [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-segment-continuity.json	-	shell	keep	lk-w9	fence recovery checks identities under the predecessor segment and returns the certified quorum [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-split-digests.json	-	shell	keep	lk-w9	the split end codec reads and writes only an ordered digest per child [Logkeeper]	design	active
-verification/rtdb/dependencies/logkeeper-unborn-retirement.json	-	shell	keep	lk-w9	the retirement receipt is derived from the child, feed key, reservation and decision alone [Logkeeper]	design	active
 verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/basis.rs	-	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active

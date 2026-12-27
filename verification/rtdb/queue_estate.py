@@ -97,9 +97,6 @@ for _script in ("identity", "leave"):  # Linux alone runs them.
 DEPENDENCIES = HERE / "dependencies"
 # Lake clones the pinned Logkeeper there. An unset variable would end the script, which runs under `set -u`.
 LOGKEEPER = '"${LOGKEEPER_OBJECTS:-verification/rtdb/.lake/packages/logkeeper}"'
-# `landing` runs every shell rule of this repository. These are the rules over the source of Logkeeper.
-GATES["shells/logkeeper"] = f"python3 -E -B verification/rtdb/shell_gate.py --logkeeper-root {LOGKEEPER}"
-GATES["shells/logkeeper-mutants"] = f"{GATES['shells/logkeeper']} --selftest"
 # What writes the transitions of every actor.
 TLA_WRITER = "rust/crates/effects/src/actor"
 # The tests of a crate under a feature that no other profile turns on alone.
@@ -248,8 +245,6 @@ def run_by(command: str) -> str | None:
         return "gate/lint/alerts"
     elif words[0] == "lake" and "rtdb-oracle" in words:
         return "gate/axioms"
-    elif "--logkeeper-root" in options:
-        return "gate/shells/logkeeper" + ("-mutants" if "--selftest" in options else "")
     elif "unittest" in words and any(word.startswith(("shell_tests", "shell_gate")) for word in words):
         return "gate/landing"
     elif "rust/release" in command or "unittest test_build" in command:
@@ -295,7 +290,6 @@ class LedgerTests(unittest.TestCase):
             "lake build RTDB.Query.All rtdb-oracle": "gate/axioms",
             "python3 -B verification/rtdb/shell_gate.py --selftest": "gate/landing",
             "cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_x": "gate/landing",
-            "python3 verification/rtdb/shell_gate.py --logkeeper-root <checkout>": "gate/shells/logkeeper",
             "cargo test --locked -p rtdb-log --lib packet_": "crate/rtdb-log",
             "cargo test --locked": "crate",
             "python3 verification/rtdb/run_area.py packet_cover --logkeeper-objects <objects>": "verus/packet_cover",

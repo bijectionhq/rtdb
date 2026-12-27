@@ -12,10 +12,8 @@ import argparse
 import ast
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tomllib
 
@@ -26,18 +24,7 @@ sys.path.insert(0, str(ROOT / "tools/crate-graph"))
 import cg
 from persisted import PROTO_TOKEN
 
-sys.path.insert(0, str(ROOT / "rust/release"))
-from build import locked_logkeeper_revision
-
 RULES = HERE / "shells"
-LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
-LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
-LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
-LOGKEEPER_SPLIT_DIGESTS = HERE / "dependencies" / "logkeeper-split-digests.json"
-LOGKEEPER_SEGMENT_CONTINUITY = HERE / "dependencies" / "logkeeper-segment-continuity.json"
-LOGKEEPER_UNBORN_RETIREMENT = HERE / "dependencies" / "logkeeper-unborn-retirement.json"
-LOGKEEPER_CHECKPOINT_MADE = HERE / "dependencies" / "logkeeper-checkpoint-made.json"
-LOGKEEPER_LOG_CALLS = HERE / "dependencies" / "logkeeper-log-calls.json"
 
 
 class MissingShellPaths(ValueError):
@@ -323,7 +310,7 @@ def planted_errors(path):
     """The planted errors that a selftest writes in plain text: (line, kind, shell, law, original, occurrences).
 
     A call takes its values from its own arguments and from the loops around it over a literal table. One that computes
-    them, or that reads another repository, is left to the selftest itself. The second result counts the calls left.
+    them is left to the selftest itself. The second result counts the calls left.
     """
     found, left = [], 0
 
@@ -444,34 +431,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--selftest", action="store_true")
     mode.add_argument("--missing-only", action="store_true", help="report required laws that are absent")
-    parser.add_argument("--logkeeper-root", type=Path, help="check dependency rules against the pinned Logkeeper source")
     args = parser.parse_args()
-    if args.missing_only and args.logkeeper_root is not None:
-        parser.error("--missing-only checks the RTDB working tree")
-    if args.logkeeper_root is not None:
-        try:
-            revision = locked_logkeeper_revision(ROOT / "Cargo.lock")
-            git_environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-            root, checkout = subprocess.check_output(
-                ["git", "rev-parse", "--show-toplevel", "HEAD"],
-                cwd=args.logkeeper_root, env=git_environment, text=True,
-            ).splitlines()
-            dirty = subprocess.check_output(
-                ["git", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
-                cwd=args.logkeeper_root, env=git_environment, text=True,
-            )
-            index = subprocess.check_output(
-                ["git", "ls-files", "-v", "-z"], cwd=args.logkeeper_root, env=git_environment,
-            )
-            hidden = any(entry[:1].islower() or entry[:1] == b"S" for entry in index.split(b"\0"))
-            if Path(root).resolve() != args.logkeeper_root.resolve() or checkout != revision or dirty or hidden:
-                raise ValueError(f"--logkeeper-root must be a clean checkout of Cargo.lock's Logkeeper revision {revision}")
-        except (*ERRORS, KeyError) as error:
-            parser.error(str(error))
-    logkeeper = None if args.logkeeper_root is None else SourceTree(args.logkeeper_root)
     if args.selftest:
         from shell_tests import selftest
-        return not selftest(logkeeper)
+        return not selftest()
     manifests = {path.stem: path for path in RULES.glob("*.json")}
     if args.missing_only and not manifests:
         parser.error(f"no shell rules in {RULES}")
@@ -480,23 +443,6 @@ def main():
     names = sorted(set(args.shells) or manifests)
     try:
         failures = [failure for name in names for failure in check_shell(REPOSITORY, manifests[name], missing_only=args.missing_only)]
-        if logkeeper is not None:
-            if "seat-roll" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_ROLL))
-            if "frame-commitment" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_FRAME_COMMITMENT))
-            if "restorable-floor" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_RESTORABLE_FLOOR))
-            if "fork-filter-opening" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_SPLIT_DIGESTS))
-            if "seal-evidence" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_SEGMENT_CONTINUITY))
-            if "fork-discard-fence" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_UNBORN_RETIREMENT))
-            if "checkpoint-made" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_CHECKPOINT_MADE))
-            if "log-calls" in names:
-                failures.extend(check_shell(logkeeper, LOGKEEPER_LOG_CALLS))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

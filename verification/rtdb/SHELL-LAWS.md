@@ -3054,3 +3054,17 @@ The shell still requires the actual key operation to follow a positive verdict a
 
 `automatic-expiry` now requires both bound walks to consult `may_walk` with their own armed state and current writer role, then check write admission before reading the retry clock.
 The `bound_walk` contract excludes a follower and a disarmed walk.
+
+## Rules over the source of Logkeeper
+
+RTDB has no rule that reads the private Rust source of Logkeeper.
+The eight files `dependencies/logkeeper-*.json`, their mutants in `shell_tests/logkeeper.py` and the option `--logkeeper-root` are deleted.
+They matched the words of another repository, so each new pin broke rules whose promise had not changed.
+
+| Deleted rules | Disposition |
+| --- | --- |
+| `checkpoint-made`, `frame-commitment`, `log-calls`, `restorable-floor`, `seat-roll`, `segment-continuity`, `split-digests`, `unborn-retirement` over the source of Logkeeper | RETIRED. Logkeeper owns these laws and their proofs. RTDB states what it relies on as a contract in `rust/release/logkeeper-reliance.json`, and each release records whether Logkeeper attested it. |
+| `shells/{checkpoint-made,frame-commitment,log-calls,restorable-floor,seat-roll,seal-evidence,fork-filter-opening,fork-discard-fence}.json` | LIVE. They read the source of RTDB, how it calls the contract and what it does with each answer. |
+| The Verus areas under `dependencies/<area>/area.json` | LIVE. A proof that mounts a contract fails to compile when the contract changes. It does not match text. |
+
+Earlier sections name the deleted files as they were at the commits that they describe.
