@@ -1,10 +1,30 @@
-//! The distances by which a unit set is written and read, and the room that its bytes take.
+//! Unit fingerprints, when to store their set, and the distances by which it is written and read.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{bytes::spec_u64_from_le_bytes, prelude::*};
+
+/// The first eight bytes of a unit digest, in little-endian order.
+#[allow(clippy::indexing_slicing, reason = "The digest has exactly 32 bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == spec_u64_from_le_bytes(digest@.take(8)),
+))]
+pub fn fingerprint(digest: &[u8; 32]) -> u64 {
+    let word = [digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7]];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(word@ =~= digest@.take(8));
+    }
+    u64::from_le_bytes(word)
+}
+
+/// The empty Bloom filter alone identifies the empty set.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count != 0))]
+pub(super) fn needs_sidecar(count: usize) -> bool {
+    count > 0
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {

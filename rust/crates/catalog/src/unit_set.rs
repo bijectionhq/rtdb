@@ -31,15 +31,10 @@ use super::{Admission, PublishedObject, proto::publication};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unit_set_step;
 
-use unit_set_step::{ascends, distance, expected_bytes, fingerprint_at, is_committed};
+pub use unit_set_step::fingerprint;
+use unit_set_step::{ascends, distance, expected_bytes, fingerprint_at, is_committed, needs_sidecar};
 
 const MAGIC: &[u8; 4] = b"RUS1";
-
-/// The fingerprint of the unit whose digest is `digest`.
-pub fn fingerprint(digest: &[u8; 32]) -> u64 {
-    let [a, b, c, d, e, f, g, h, ..] = *digest;
-    u64::from_le_bytes([a, b, c, d, e, f, g, h])
-}
 
 fn corrupt(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::UNIT_SET, format!("A unit set is malformed: {message}"))
@@ -114,7 +109,7 @@ impl UnitSet {
 /// empty set: the Bloom filter beside the file is then exact, and a pass needs no object to read. This is the one writer of the
 /// sidecar: a flush or a compaction calls it with the file it writes.
 pub async fn put_unit_set(store: &UnitStore, name: PhysicalObjectName, set: &UnitSet) -> Result<Option<publication::PhysicalObject>> {
-    if set.is_empty() { return Ok(None); }
+    if !needs_sidecar(set.len()) { return Ok(None); }
     let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(|error| corrupt(&error.to_string()))?;
     let stored = store.put_unit(&unit, &FIXED, Bytes::from(set.encode())).await?;
     let object = publication::PhysicalObject {
@@ -165,6 +160,12 @@ mod tests {
         assert_eq!(set.iter().collect::<Vec<_>>(), vec![0, 3, 9, 300, u64::MAX]);
         assert_eq!(UnitSet::decode(&set.encode()).unwrap(), set);
         assert_eq!(UnitSet::decode(&UnitSet::default().encode()).unwrap(), UnitSet::default());
+    }
+
+    #[test]
+    fn only_a_nonempty_set_needs_a_sidecar() {
+        assert!(!needs_sidecar(UnitSet::default().len()));
+        assert!(needs_sidecar(UnitSet::of([0, 0]).len()));
     }
 
     #[test]

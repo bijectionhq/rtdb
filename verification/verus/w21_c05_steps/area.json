@@ -67,6 +67,8 @@
     "proof::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::ascends": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::distance": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::fingerprint": "rust/crates/catalog/src/unit_set_step.rs",
+    "proof::unit_set_step::needs_sidecar": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::fingerprint_at": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::is_committed": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::side_indexes_step::ports_agree": "rust/crates/query/src/side_indexes_step.rs",
@@ -626,6 +628,40 @@
         {
           "file": "rust/crates/catalog/src/unit_set_step.rs",
           "function": "distance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_fingerprint": {
+      "defect": "Reads the digest prefix in reverse byte order.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "u64::from_le_bytes(word)",
+          "replace": "u64::from_le_bytes([word[7], word[6], word[5], word[4], word[3], word[2], word[1], word[0]])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "fingerprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c05_unit_set_needs_sidecar": {
+      "defect": "Omits the sidecar for a singleton set.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "    count > 0\n}",
+          "replace": "    count > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "function": "needs_sidecar",
           "category": "postcondition not satisfied"
         }
       ]

@@ -9594,6 +9594,8 @@
         "rtdb_catalog::unit_set::unit_set_step::ascends": "rust/crates/catalog/src/unit_set_step.rs",
         "rtdb_catalog::unit_set::unit_set_step::distance": "rust/crates/catalog/src/unit_set_step.rs",
         "rtdb_catalog::unit_set::unit_set_step::expected_bytes": "rust/crates/catalog/src/unit_set_step.rs",
+        "rtdb_catalog::unit_set::unit_set_step::fingerprint": "rust/crates/catalog/src/unit_set_step.rs",
+        "rtdb_catalog::unit_set::unit_set_step::needs_sidecar": "rust/crates/catalog/src/unit_set_step.rs",
         "rtdb_catalog::unit_set::unit_set_step::fingerprint_at": "rust/crates/catalog/src/unit_set_step.rs",
         "rtdb_catalog::unit_set::unit_set_step::is_committed": "rust/crates/catalog/src/unit_set_step.rs",
         "rtdb_catalog::unit_set::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs"
@@ -10104,6 +10106,18 @@
           "file": "rust/crates/catalog/src/unit_set_step.rs",
           "find": "{ 6 + count * 2 } else { usize::MAX }",
           "replace": "{ 6 + count } else { usize::MAX }"
+        },
+        "w21_c05_unit_set_fingerprint": {
+          "function": "rtdb_catalog::unit_set::unit_set_step::fingerprint",
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "u64::from_le_bytes(word)",
+          "replace": "u64::from_le_bytes([word[7], word[6], word[5], word[4], word[3], word[2], word[1], word[0]])"
+        },
+        "w21_c05_unit_set_needs_sidecar": {
+          "function": "rtdb_catalog::unit_set::unit_set_step::needs_sidecar",
+          "file": "rust/crates/catalog/src/unit_set_step.rs",
+          "find": "    count > 0\n}",
+          "replace": "    count > 1\n}"
         },
         "w21_c05_unit_set_fingerprint_at": {
           "function": "rtdb_catalog::unit_set::unit_set_step::fingerprint_at",

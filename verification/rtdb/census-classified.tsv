@@ -4257,7 +4257,7 @@ rust/crates/catalog/src/unit_set.rs	encode	shell	writes the count and the distan
 rust/crates/catalog/src/unit_set.rs	holds_any	shell	asks contains of each unit
 rust/crates/catalog/src/unit_set.rs	of	shell	sorts and deduplicates the fingerprints
 rust/crates/catalog/src/unit_set.rs	of_units	shell	takes the fingerprint of each unit
-rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes the encoding of a set that is not empty and names its object
+rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes and names the encoded set only when needs_sidecar requires an object
 rust/crates/catalog/src/unit_set.rs	read_unit_set	shell	charges and reads the object, and answers none for one that is missing or damaged
 rust/crates/cell-bridge/src/family_founder.rs	member_founder_authority	shell	Reads the birth lineage and looks up the named founder in the control records
 rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
