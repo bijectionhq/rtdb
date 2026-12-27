@@ -58,8 +58,8 @@ impl RowDeadlineIndex<'_> {
 
     /// All that a head with these roots names, its checkpoints too.
     pub(crate) async fn named_by(&self, live: RowDeadlineRoots, retained: Option<[u8; 32]>) -> Result<Named> {
-        let mut roots = self.reaction_cut_roots(live).await?;
-        roots.extend(self.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
+        let mut roots = self.wakeup_cut_roots(live).await?;
+        roots.extend(self.wakeup_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
         roots.extend([live.slots, live.fired, retained].into_iter().flatten());
         let pages = self.pages_of(roots.iter().copied(), &BTreeSet::new()).await?;
         Ok(Named { roots, pages })

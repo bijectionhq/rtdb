@@ -27,7 +27,7 @@ pub fn owner(schema: &str, name: &str) -> Owner {
         typed_schema: SCHEMAS.contains(&schema),
         registry: name.starts_with('_'),
         declared: typed_table(schema, name),
-        hold: rtdb_value::id::matches_legal_hold_table(schema, name),
+        hold: rtdb_value::id::matches_retention_hold_table(schema, name),
         bound: sys.as_ref().is_some_and(crate::bound::is_bound_table),
         binding: sys.as_ref().is_some_and(is_system_table),
     })
@@ -67,7 +67,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::InstantSeries(edit) => step::series(&edit.table),
         Mutation::Delta(crate::submit::FieldDelta { table, .. }) | Mutation::Add(crate::submit::BoundedAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Wakeup(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }

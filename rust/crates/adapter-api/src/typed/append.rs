@@ -166,7 +166,7 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
         }
         Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
         Some(Op::Reaction(edit)) => {
-            let _ = super::reaction_from_wire(edit)?;
+            let _ = super::wakeup_from_wire(edit)?;
         }
         Some(Op::RaiseFence(wire)) => {
             super::fences::raise(wire)?;

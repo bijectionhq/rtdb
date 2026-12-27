@@ -4,7 +4,7 @@
 mod score_step;
 #[path = "../../../rust/crates/value/src/record_reader_step.rs"]
 mod record_reader_step;
-#[path = "../../../rust/crates/fold-persisted/src/history/reaction_retirement/fields.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs"]
 mod retirement_fields;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/point_evidence.rs"]
 mod point_evidence;

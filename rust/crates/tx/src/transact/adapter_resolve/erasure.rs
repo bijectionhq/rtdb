@@ -39,7 +39,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let dropped = dropped_typed_tables(view, definitions);
     let carrying = carrying_keys(view, definitions, &dropped, &ranges)?;
     let copies = submit.erases_under_hold();
-    let whole = |name: &TableName| image_required(copies, name.is_legal_hold());
+    let whole = |name: &TableName| image_required(copies, name.is_retention_hold());
     let (imaged, named): (Vec<_>, Vec<_>) = carrying.into_iter().partition(|(name, _, _)| whole(name));
     let digests = std::sync::Arc::new(units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0).collect::<BTreeSet<_>>());
     let changed: BTreeSet<_> = submit.rows().into_iter()
@@ -87,7 +87,7 @@ pub async fn retained_hold_versions(
     for table in tables {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         if !step::primary_table(
-            name.is_legal_hold(), rtdb_typed::erase::binding::is_system_table(&name), rtdb_typed::bound::is_bound_table(&name),
+            name.is_retention_hold(), rtdb_typed::erase::binding::is_system_table(&name), rtdb_typed::bound::is_bound_table(&name),
         ) { continue; }
         let found = retained_table_history(head, buffers, &table, admission, |event| {
             if !event_attached(event, &name, units)? { return Ok(None); }
@@ -227,7 +227,7 @@ fn part_versions(
     let (definitions, dropped, ranges) = match names {
         Names::Units(units) => (definitions, dropped_typed_tables(view, definitions), units.iter().map(index::digest_entries).collect::<Vec<KeyRange>>()),
         Names::Copies(unit) => {
-            let table = typed::legal_hold_definition().table;
+            let table = typed::retention_hold_definition().table;
             held = definitions.get(&table).map(|defined| (table, defined.clone())).into_iter().collect::<BTreeMap<_, _>>();
             (&held, Vec::new(), vec![index::digest_entries(unit)])
         }

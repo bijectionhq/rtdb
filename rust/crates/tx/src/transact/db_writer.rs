@@ -26,9 +26,9 @@ use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_typed::{
-    changes::DeclaredReactionKey,
+    changes::DeclaredWakeupKey,
     model::{Defined, TableName},
-    submit::reaction::DeclaredReactionKeys,
+    submit::wakeup_lane::DeclaredWakeupKeys,
 };
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
@@ -81,7 +81,7 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
 
 /// The least valid time that a read of a row of `table` takes in for one who asks from `from` on.
 ///
-/// A row of a typed table is read over all of valid time. Its definition may let it expire or bind a reaction to one of its
+/// A row of a typed table is read over all of valid time. Its definition may let it expire or bind a wakeup to one of its
 /// columns, and then a slice that the write leaves alone decides too. A row of a bound has neither.
 pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
@@ -575,12 +575,12 @@ impl<'a> Reads<'a> {
         Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, &scope)))
     }
 
-    pub(crate) fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
-        self.set.reaction_layout(id)
+    pub(crate) fn wakeup_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
+        self.set.wakeup_layout(id)
     }
 
-    pub(crate) fn reaction_keys(&self) -> Option<&rtdb_typed::submit::reaction::DeclaredReactionKeys> {
-        self.set.reaction_keys()
+    pub(crate) fn wakeup_keys(&self) -> Option<&rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys> {
+        self.set.wakeup_keys()
     }
 
     pub(crate) fn deadline_identity(&self, armed: rtdb_history::row_deadline::Armed) -> Option<rtdb_history::row_deadline::Armed> {
@@ -774,11 +774,11 @@ pub(crate) struct ReceiptKeys(BTreeMap<TableRef, ReceiptKeyDefinition>);
 
 struct ReceiptKeyDefinition {
     definition: Defined,
-    keys: Vec<DeclaredReactionKey>,
+    keys: Vec<DeclaredWakeupKey>,
 }
 
 impl ReceiptKeys {
-    pub(crate) fn bind(keys: &DeclaredReactionKeys, mut definitions: BTreeMap<TableName, Defined>) -> Result<Self> {
+    pub(crate) fn bind(keys: &DeclaredWakeupKeys, mut definitions: BTreeMap<TableName, Defined>) -> Result<Self> {
         let bound = keys.bind(|table| definitions.get(table).map(|defined| &defined.def))?;
         Ok(Self(bound.into_iter().map(|(table, keys)| {
             let definition = definitions.remove(&table).ok_or_else(crate::errors::invalid_record)?;
@@ -1412,7 +1412,7 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
-/// Whether the event that `effect` stages has to sign the address of the row it changes. A reaction on the row is matched
+/// Whether the event that `effect` stages has to sign the address of the row it changes. A wakeup on the row is matched
 /// with [`Effect::changed_row`] and judged from the signed addresses alone, so a change without one would pass both unseen.
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
@@ -1422,7 +1422,7 @@ fn owes_an_address(effect: &Effect) -> bool {
 
 #[cfg(test)]
 #[test]
-fn every_row_change_that_a_reaction_is_matched_with_signs_an_address_or_is_refused() {
+fn every_row_change_that_a_wakeup_is_matched_with_signs_an_address_or_is_refused() {
     use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
@@ -1553,7 +1553,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, Row, TableDef, ValidTime, Value as Cell},
         changes::KeySelector,
-        submit::reaction::ReactionInterest,
+        submit::wakeup_lane::WakeupInterest,
     };
 
     let table = TableName::new("app", "jobs").unwrap();
@@ -1566,12 +1566,12 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
     };
-    let enrollment = ReactionInterest::new_keyed(
+    let enrollment = WakeupInterest::new_keyed(
         uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),
         rtdb_typed::changes::lanes::LaneCount::ONE,
     ).unwrap();
     let columns = ReceiptKeys::bind(
-        &DeclaredReactionKeys::from_interests([&enrollment]),
+        &DeclaredWakeupKeys::from_interests([&enrollment]),
         BTreeMap::from([(table.clone(), Defined::fresh(definition.clone()))]),
     ).unwrap();
     let row = Row {
@@ -1582,7 +1582,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
     let table = table.table_ref();
     let lineage = LineageKeys::derive(&[8; 32]).unwrap();
     let cells = crate::typed::cells::cells(&row).unwrap();
-    let encoded = DeclaredReactionKey::bind(&definition, "queue").unwrap().encode_row(&row).unwrap();
+    let encoded = DeclaredWakeupKey::bind(&definition, "queue").unwrap().encode_row(&row).unwrap();
     assert_eq!(
         columns.0[&table].coordinates(&lineage, &table, &row.key(), Interval::ALL, &cells).unwrap(),
         BTreeMap::from([("queue".into(), lineage.change_column_coordinate(&table, "queue", &encoded))]),

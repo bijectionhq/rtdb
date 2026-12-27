@@ -211,7 +211,7 @@ Exact opening tests the version floor and strict restore interval before opening
 For local collection, `RetentionPolicy::Window` requests the last surviving cut in the elapsed prefix or its first cut for incremental work.
 Eligibility requires the recorded stamp plus the entire unsigned interval to fit under the witnessed lower bound.
 A missing witness keeps the floor in place, an unclocked or fresh cut closes the prefix, and a restore marker cannot advance the witness.
-`LocalDatabase::reclaim_window` runs this selection before the ordinary pin, fork and reaction clamps.
+`LocalDatabase::reclaim_window` runs this selection before the ordinary pin, fork and wakeup clamps.
 A durable submission resolves its policy on the post-decision proposal after installing the witness.
 The WAL binds the request, floor and clamp to that history, so replay can check the same observation without the original host policy.
 A caller can supply a separate time floor, which judges the selected version's recorded time.
@@ -363,18 +363,18 @@ The section carries only a name or a request digest and the requested end.
 The embedded WAL captures the changed register without advancing the data cut.
 Equal or shorter evidence leaves both logs alone.
 A witness reaching the greatest rejected expiry frees the name or key for ordinary admission even after restart.
-The register has three classes, each with its own budget (R45, `PinRegisterBudget` in `spec/history.allium`): `read` holds of live readers (every cursor enrollment, and every feed pin its holder names `read`), `durable` holds that outlive their requester's process (version pins, workflow-retained holds and named time pins, which record the time of the version that stands at the time asked), and `system` holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies).
+The register has three classes, each with its own budget (R45, `PinRegisterBudget` in `spec/history.allium`): `read` holds of live readers (every cursor enrollment, and every feed pin its holder names `read`), `durable` holds that outlive their requester's process (version pins, workflow-retained holds and named time pins, which record the time of the version that stands at the time asked), and `system` holds the database's host takes for its own machinery (deployments, fork reservations, lagging wakeups, copies).
 The `system` class is the host's reserve, so a holder that admits its application pins against its own quotas within the `durable` budget is never refused by the class.
 Each pin names its class on the request and records it in its `HistoryPin` record, so a renewal, acknowledgement, replay and restore count the key in the class that admitted it.
 A key contributes one slot, in its own class, across ordinary pins and cursor enrollments; a renewal naming another class is refused `PinConflict`.
-At one owner a keyed reaction lane with an armed or fired wake is itself a history hold.
+At one owner a keyed wakeup lane with an armed or fired wake is itself a history hold.
 Its least advanced constituent bounds explicit floor raises, the keeper's collection floor, and the readable root that sets the compaction horizon.
 A lane without a wake holds nothing, and neither does an enrollment.
 A lane that a birth left below it holds from the birth, because nothing below can be read there.
 Every row change and every erase wakes its lanes in its own commit, so an idle lane is owed nothing.
 The commit that wakes it moves its frontier to the commit before (`RowDeadlineIndex::stage_idle_lanes`), unless a restore or a definition that changes what the lane is owed lies in between (`DbHead::idle_lane_goes_on_from`).
 The hold lasts until the wake is consumed or the enrollment is withdrawn, and is independent of the lifetime of a Changes connection.
-A reaction without a key holds no history: its host reads from its own cursor and rebuilds if the floor has passed it.
+A wakeup without a key holds no history: its host reads from its own cursor and rebuilds if the floor has passed it.
 R60 restores reopen only a checkpoint whose lane frontiers are still retained.
 A new pin in a full class returns `CapacityExceeded` naming that class and the requesting holder's own key (on the wire, the class; the request's pin id names the holder), never another holder or a count.
 A full class never refuses another class: the `read` class is the read headroom, which no durable or system holder can take, and the `system` class is the host's reserve, which no application pin can take.
@@ -546,7 +546,7 @@ Retry from any surviving member of the family, including after the issuer retire
 The caller drives retries. There is no background worker.
 
 For a volatile or jointly checkpointed family, `Families::progress` also visits the live members whose retained histories still name erased keys.
-Each member collects through its own latest such commit subject to its own cursor, reaction and fork holds.
+Each member collects through its own latest such commit subject to its own cursor, wakeup and fork holds.
 A pin released inside the erase can let the key disappear at the same floor without a new commit or intake epoch.
 The report gives the requested and effective floor, clamp and remaining key work per member.
 Simulations that deliberately retain masked history can request only the linked writes via `Families::resolve`.

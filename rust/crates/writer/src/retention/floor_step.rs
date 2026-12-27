@@ -141,7 +141,7 @@ pub fn need_births(recorded: Option<i64>, opening: i64) -> bool {
     match recorded { Some(time) => opening > time, None => true }
 }
 
-/// Merge the reaction or suspension hold with the first reader of the window.
+/// Merge the wakeup or suspension hold with the first reader of the window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_lane_spec(after, standing)))]
 pub fn window_lane(after: Option<u64>, standing: Option<u64>) -> Option<u64> {
     match (after, standing) {
@@ -188,7 +188,7 @@ pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
     }
 }
 
-/// The lowest version that `after`, the reaction lane, or the birth cut of a fork child in `births` needs. A birth cut holds
+/// The lowest version that `after`, the wakeup lane, or the birth cut of a fork child in `births` needs. A birth cut holds
 /// while nothing after it was `decided`. A head that does not know what it decided keeps every one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lane(after, decided, births@, births@.len() as int)))]
 pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> Option<u64> {

@@ -6,13 +6,13 @@
 //! (its mask fact, its committing entry, its recorded admission); then one authority observation for all of them.
 //!
 //! The signed row addresses name the sources, so a prefix costs its changes and not the versions it spans. One gate check
-//! takes at most [`ChangeLimits::event_limit`] of them: commits that changed the place for a non-keyed reaction, events of
+//! takes at most [`ChangeLimits::event_limit`] of them: commits that changed the place for a non-keyed wakeup, events of
 //! the lane for a keyed one. A longer range passes in parts, each an Advance to an earlier cursor under the wake pending
 //! then. The progress starts the next part where the last one ended, so no source is skipped or judged twice.
 //!
 //! An instant series signs no row address. The head retains its edits themselves from the raised history floor on, also
-//! after an erase blanks one, so a non-keyed reaction takes its commits from there. An erased edit names its table alone, and
-//! the committed entry says whether it was of the place. No keyed reaction follows a series.
+//! after an erase blanks one, so a non-keyed wakeup takes its commits from there. An erased edit names its table alone, and
+//! the committed entry says whether it was of the place. No keyed wakeup follows a series.
 //!
 //! A range without a source is admitted only where the signed line covers it whole. The line names every row that a write
 //! or an exact erase changed. A family erase that names no row of the place is not in it, and is the owner's own order.
@@ -27,14 +27,14 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, Misstated, NamedLine, ReactionRetirements}};
+use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, Misstated, NamedLine, WakeupRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_tx::{record_effect::Effect, transact::{FiringRefusal, GuardedWrite, ResolvedTransact}};
 use rtdb_typed::{
     changes::{ChangeLimits, KeySelector, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneRetirement}, series_label},
     instant::{Edit, Op},
-    submit::{Mutation, Submit, reaction::{OwedWork, ReactionMutation, SourceConsume, gated_consumes}},
+    submit::{Mutation, Submit, wakeup_lane::{OwedWork, WakeupMutation, SourceConsume, gated_consumes}},
 };
 use rtdb_value::{
     coord::Version,
@@ -51,7 +51,7 @@ use super::{
     WriterCore,
     member_start::woken,
     firing_gate::{self, FiringTarget, GateVerdict, GatedSource, OwnerOrder, SourceEvidence},
-    row_deadlines::{ReactionHead, reactions::ReactionInterests},
+    row_deadlines::{WakeupHead, wakeups::WakeupInterests},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -91,7 +91,7 @@ struct KeyedEvent {
 
 /// The keyed retirement a gated keyed edit would record, before its sources are known.
 struct KeyedEdit {
-    address: rtdb_typed::submit::reaction::ReactionAddress,
+    address: rtdb_typed::submit::wakeup_lane::WakeupLaneAddress,
     lane: rtdb_typed::changes::lanes::LaneGuard,
     firing: uuid::Uuid,
 }
@@ -103,11 +103,11 @@ impl WriterCore {
     async fn refuse_owed_withdrawals(&self, principal: [u8; 32], submit: &Submit) -> Result<()> {
         let withdrawn = withdrawals(submit);
         if withdrawn.is_empty() { return Ok(()); }
-        let ReactionHead { index, roots, .. } = self.gate_read_head().await?;
+        let WakeupHead { index, roots, .. } = self.gate_read_head().await?;
         for id in withdrawn {
-            let Some(enrollment) = index.reaction_enrollment(roots, id).await? else { continue };
+            let Some(enrollment) = index.wakeup_enrollment(roots, id).await? else { continue };
             enrollment.require_principal(principal)?;
-            OwedWork::Refuse.admit(!index.reaction_slots(roots, &enrollment).await?.is_empty())?;
+            OwedWork::Refuse.admit(!index.wakeup_slots(roots, &enrollment).await?.is_empty())?;
         }
         Ok(())
     }
@@ -120,7 +120,7 @@ impl WriterCore {
         self.refuse_owed_withdrawals(*principal, submit).await?;
         let edits = gated_edits(submit)?;
         if edits.is_empty() { return Ok(Gated::Judge); }
-        let ReactionHead { index, roots, at, .. } = self.gate_read_head().await?;
+        let WakeupHead { index, roots, at, .. } = self.gate_read_head().await?;
         let head = self.applied_head()?;
         if super::row_deadlines::last_record(&head) != at {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
@@ -135,12 +135,12 @@ impl WriterCore {
         // The home's signed line does not name what another owner of a placed database committed.
         if head.meta.placed() {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
-                "A reaction firing requires certified historical owner coverage"));
+                "A wakeup firing requires certified historical owner coverage"));
         }
         for (edit, consume) in edits.iter().enumerate() {
             match consume {
                 SourceConsume::Keyed(mutation) => {
-                    let gated = index.gated_reaction_lane(roots, mutation.reaction, &mutation.place, *principal, at, mutation.commit).await?;
+                    let gated = index.gated_wakeup_lane(roots, mutation.wakeup, &mutation.place, *principal, at, mutation.commit).await?;
                     let table = gated.address.row().table.clone();
                     // No posting names a change of an instant series, so an empty lane would read as one without a change.
                     if head.meta.instant_series().is_instant_series_table(&table) { return Err(unsigned()); }
@@ -164,7 +164,7 @@ impl WriterCore {
                         if gated.lane.is_retired(cursor) { continue; }
                         let hash = row.coordinate(&gated.key).ok_or_else(invalid_posting)?;
                         prefix.push(Source {
-                            edit, enrollment: mutation.reaction.into_bytes(), firing: firing.into_bytes(), cursor, hash: Some(hash),
+                            edit, enrollment: mutation.wakeup.into_bytes(), firing: firing.into_bytes(), cursor, hash: Some(hash),
                             table: table.clone(), version,
                             event: SourceEvent::Keyed(KeyedEvent { iid: row.iid, writer_receipt: row.writer_receipt, row_hash: row.row_hash }),
                         });
@@ -188,11 +188,11 @@ impl WriterCore {
                     let (after, through) = progress.sealed(*through).map_err(|_| unbound())?;
                     if firing_sources_step::past_head(through.0, at.0) {
                         return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                            "A reaction cursor must consume history committed before its edit")
+                            "A wakeup cursor must consume history committed before its edit")
                             .with_remedy(rtdb_value::error::Remedy::CutPastHead { greatest: None }));
                     }
                     head.meta.check_not_undone(through.0)?;
-                    let matcher = ReactionInterests::from_durable(std::slice::from_ref(&entry))?;
+                    let matcher = WakeupInterests::from_durable(std::slice::from_ref(&entry))?;
                     let table = entry.interest.table.table_ref();
                     let series = head.meta.instant_series();
                     let of_series = series.is_instant_series_table(&table);
@@ -219,7 +219,7 @@ impl WriterCore {
                         let Some(transactions) = self.retained_transactions(version).await? else {
                             if !firing_sources_step::may_count_as_erased(names) { return Err(authority_unavailable()); }
                             // Nothing says any more whether the erased edit was of this place. It counts as an erased source
-                            // of it, so no effect rests on it and the reaction goes on with an Advance that has none.
+                            // of it, so no effect rests on it and the wakeup goes on with an Advance that has none.
                             unnamed.push(GatedSource {
                                 edit, enrollment: interest.into_bytes(), firing: event.into_bytes(),
                                 cursor: WriterChangeCursor::commit(version), hash: None, evidence: SourceEvidence::Masked,
@@ -246,7 +246,7 @@ impl WriterCore {
         let mut sources = unnamed;
         sources.reserve(prefix.len());
         for source in prefix {
-            // The log can still name a row whose erase left its rows in the ledger, and no reaction fires for an erased row.
+            // The log can still name a row whose erase left its rows in the ledger, and no wakeup fires for an erased row.
             // So the names of such an erase are read first, once for this gate.
             let whole = if head.tables_left_since(source.version).contains(&source.table) {
                 asked.of(&head, &source.table, &self.options.memory).await?
@@ -282,7 +282,7 @@ impl WriterCore {
                 }).collect::<Result<Vec<_>>>()?;
                 retirements.sort_by(|left, right| left.address.cmp(&right.address));
                 Ok(Gated::Refuse(FiringRefusal {
-                    retirements: (!retirements.is_empty()).then_some(ReactionRetirements { retirements, observation }),
+                    retirements: (!retirements.is_empty()).then_some(WakeupRetirements { retirements, observation }),
                 }))
             }
         }
@@ -301,7 +301,7 @@ impl WriterCore {
         let transactions = match self.retained_transactions(source.version).await {
             Ok(Some(transactions)) => transactions,
             Ok(None) => return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-                "A retained reaction source has no committed entry in this log")),
+                "A retained wakeup source has no committed entry in this log")),
             Err(error) if matches!(error.kind, Kind::Busy(_) | Kind::Unavailable(_)) => return Ok(SourceEvidence::CustodyBusy),
             Err(error) => return Err(error),
         };
@@ -311,7 +311,7 @@ impl WriterCore {
             })),
             SourceEvent::Member { transaction, .. } => transactions.get(*transaction),
         }.ok_or_else(|| Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-            "A retained reaction source has no stored event at its posting"))?;
+            "A retained wakeup source has no stored event at its posting"))?;
         let keys = head.snapshot().lineage_keys();
         let edits = || tx.metadata().instant_edits().iter().filter(move |edit| edit.table.table_ref() == source.table);
         let keyed = match &source.event {
@@ -368,7 +368,7 @@ impl WriterCore {
             .chain(edits().filter_map(|edit| series_label(edit, visibility)))
             .map(<[u8]>::to_vec).collect();
         let transaction = firing_sources_step::transaction_of(source.version.0).map(TxId).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "A reaction source version exceeds the event coordinate range")
+            Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "A wakeup source version exceeds the event coordinate range")
         })?;
         Ok(SourceEvidence::Recorded {
             event: EventPosition { transaction, ordinal: firing_sources_step::event_ordinal(ordinal) },
@@ -461,8 +461,8 @@ fn judged_after(
 /// range without a change.
 ///
 /// An inherited erase has no address either and does not refuse the range: it is no change that a firing consumes, and no
-/// account ordered it here. Its mask wakes the reactions of the places it takes rows from. The feed of each ends for it, and
-/// this commit is how the reaction goes on after its rebuild.
+/// account ordered it here. Its mask wakes the interests of the places it takes rows from. The feed of each ends for it, and
+/// this commit is how the wakeup goes on after its rebuild.
 fn require_signed(head: &DbHead, after: WriterChangeCursor) -> Result<()> {
     let first = after.first_version();
     head.check_retained_version(first)?;
@@ -471,19 +471,19 @@ fn require_signed(head: &DbHead, after: WriterChangeCursor) -> Result<()> {
 }
 
 fn unsigned() -> Anomaly {
-    Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the reaction's last consumed change")
+    Anomaly::from_code(crate::errors::CHANGES_UNSIGNED, "The row addresses are not signed from the wakeup's last consumed change")
 }
 
 /// The enrollments that an arm of `submit` withdraws only if they owe nothing.
 fn withdrawals(submit: &Submit) -> Vec<uuid::Uuid> {
     submit.all_ops().filter_map(|op| match op {
-        Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse }) => Some(*id),
+        Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: OwedWork::Refuse }) => Some(*id),
         _ => None,
     }).collect()
 }
 
 /// The source-consuming edits of every gated arm of `submit`, each once: an arm is gated when it consumes a source and
-/// bears an effect, and a Submit consumes one reaction place at most once across its arms.
+/// bears an effect, and a Submit consumes one wakeup place at most once across its arms.
 fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
     let arms = [Some(submit.ops.as_slice()), submit.alternative.as_ref().map(|alternative| alternative.on_false.as_slice())];
     // A bare consume is not judged, so its record would hold a statement that nobody checked.
@@ -496,7 +496,7 @@ fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
         match firing_sources_step::repeat_of(repeats(&edits, &consume)) {
             Repeat::Same => {}
             Repeat::Conflict => return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
-                "A gated submission consumes one reaction place with one edit")),
+                "A gated submission consumes one wakeup place with one edit")),
             Repeat::New => edits.push(consume),
         }
     }
@@ -504,21 +504,21 @@ fn gated_edits(submit: &Submit) -> Result<Vec<SourceConsume<'_>>> {
 }
 
 fn states_loss(ops: &[Mutation]) -> bool {
-    ops.iter().any(|op| matches!(op, Mutation::Reaction(edit) if edit.lost().is_some()))
+    ops.iter().any(|op| matches!(op, Mutation::Wakeup(edit) if edit.lost().is_some()))
 }
 
 /// Whether the edit among `edits` that consumes the place of `consume` is `consume` again. `None` where no edit does.
 fn repeats(edits: &[SourceConsume<'_>], consume: &SourceConsume<'_>) -> Option<bool> {
-    let (reaction, place) = consume_place(consume);
+    let (wakeup, place) = consume_place(consume);
     edits.iter().find(|edit| {
         let (held, held_place) = consume_place(edit);
-        firing_sources_step::same_place(held.as_u128(), held_place, reaction.as_u128(), place)
+        firing_sources_step::same_place(held.as_u128(), held_place, wakeup.as_u128(), place)
     }).map(|edit| edit == consume)
 }
 
 fn consume_place<'a>(edit: &'a SourceConsume<'_>) -> (uuid::Uuid, &'a [u8]) {
     match edit {
-        SourceConsume::Keyed(mutation) => (mutation.reaction, mutation.place.as_slice()),
+        SourceConsume::Keyed(mutation) => (mutation.wakeup, mutation.place.as_slice()),
         SourceConsume::Member { interest, place, .. } => (*interest, *place),
     }
 }
@@ -555,20 +555,20 @@ fn writer_ordinal(table: &TableRef, event: &KeyedEvent) -> Result<Option<u64>> {
 }
 
 fn authority_unavailable() -> Anomaly {
-    Anomaly::from_code(crate::errors::FIRING_AUTHORITY, "The writer has no grant-root observation to re-authorize a reaction firing")
+    Anomaly::from_code(crate::errors::FIRING_AUTHORITY, "The writer has no grant-root observation to re-authorize a wakeup firing")
 }
 
 fn unadmitted() -> Anomaly {
     Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-        "A reaction firing with effects requires its own recorded write admission")
+        "A wakeup firing with effects requires its own recorded write admission")
 }
 
 pub(super) fn unbound() -> Anomaly {
-    Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing cursor does not bind an unconsumed reaction prefix")
+    Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing cursor does not bind an unconsumed wakeup prefix")
 }
 
 fn invalid_posting() -> Anomaly {
-    Anomaly::from_code(crate::errors::ROW_DEADLINE_FRAME, "A keyed posting has no coordinate under its reaction's key")
+    Anomaly::from_code(crate::errors::ROW_DEADLINE_FRAME, "A keyed posting has no coordinate under its wakeup's key")
 }
 
 fn over_budget() -> Anomaly {
@@ -656,11 +656,11 @@ mod tests {
             database_id: [7; 32], retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], ops,
             alternative: None, within: None, fence_lineage: None, blinding: None,
         };
-        let advance = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
+        let advance = Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Advance {
             interest: uuid::Uuid::from_u128(1), place: b"p".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(3),
             lost: lost(2, LossReason::Inherited),
         });
-        let effect = Mutation::Reaction(ReactionMutation::Withdraw { id: uuid::Uuid::from_u128(9), owed: OwedWork::Refuse });
+        let effect = Mutation::Wakeup(WakeupMutation::Withdraw { id: uuid::Uuid::from_u128(9), owed: OwedWork::Refuse });
         assert!(gated_edits(&submit(vec![advance.clone()])).is_err());
         assert_eq!(gated_edits(&submit(vec![advance, effect])).unwrap().len(), 1);
     }

@@ -2532,7 +2532,7 @@ impl Committed {
                 | SectionFamily::OwnerCounterEdit
                 | SectionFamily::EventAdmission
                 | SectionFamily::DecisionBinding
-                | SectionFamily::ReactionRetirements
+                | SectionFamily::WakeupRetirements
                 | SectionFamily::TextWriteUpdates
                 | SectionFamily::RowAddresses => {
                     if !carries(SectionFamily::TxBatch) {

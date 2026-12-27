@@ -194,7 +194,7 @@ pub mod proto {
             SetMinimum(SetMinimum),
         }
     }
-    pub mod reaction_edit {
+    pub mod wakeup_edit {
         pub mod lost_history {
             #[derive(Clone, Copy)]
             #[repr(i32)]

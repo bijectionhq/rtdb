@@ -111,7 +111,7 @@ pub(crate) fn decide_resolution<'v>(view: &View<'v>, resolution: &FamilyResoluti
         census_moment,
         request: Some(request),
         adapter_frame: None,
-        write_admission: None, reaction_retirements: None, opened: super::super::opened::Opened::default().leaving(left),
+        write_admission: None, wakeup_retirements: None, opened: super::super::opened::Opened::default().leaving(left),
         appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
@@ -163,7 +163,7 @@ mod tests {
             effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part: 0, more: false }],
             metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
             admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
-            reaction_retirements: None,
+            wakeup_retirements: None,
             opened: Default::default(), appended: None,
         };
         validate_admission(&tx)?;
@@ -215,7 +215,7 @@ mod tests {
                     effects: vec![Effect::FamilyErase { issuer: [1; 16], position: 5, units: vec![[3; 32]], part, more: false }],
                     metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
                     admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
-                    reaction_retirements: None,
+                    wakeup_retirements: None,
                     opened: Default::default(), appended: None,
                 }
             };

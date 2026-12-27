@@ -34,7 +34,7 @@
     "proof::section_step::version_admitted": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::entry_amount": "rust/crates/index/src/section/section_step.rs",
     "proof::due_step::bucket_digit_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::reaction_subject_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
+    "proof::due_step::wakeup_subject_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::marker_kind_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::marker_waits_idle": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::due_time_non_negative": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -445,19 +445,19 @@
         }
       ]
     },
-    "due_step_reaction_subject_allows_zero_gen": {
-      "defect": "Reaction subject admits generation zero.",
+    "due_step_wakeup_subject_allows_zero_gen": {
+      "defect": "Wakeup subject admits generation zero.",
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
-          "find": "{\n    is_reaction_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil && generation != 0\n}",
-          "replace": "{\n    is_reaction_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil\n}"
+          "find": "{\n    is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil && generation != 0\n}",
+          "replace": "{\n    is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
-          "function": "reaction_subject_valid",
+          "function": "wakeup_subject_valid",
           "category": "postcondition not satisfied"
         }
       ]

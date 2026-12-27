@@ -371,7 +371,7 @@ struct RowAtCut {
     iid: Iid,
     /// What the history holds of the version that the row shows then.
     shown: Option<EventOp>,
-    /// Whether the reactions of its place may have consumed one of its versions at or below the cut.
+    /// Whether the wakeups of its place may have consumed one of its versions at or below the cut.
     consumed: bool,
     /// The valid time of its versions, for the question whether a deadline of it has ended.
     slices: Vec<Slice>,
@@ -417,7 +417,7 @@ async fn rows_at_cut_of(
 /// What a history still holds of a row at a cut, for a restore to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConsumedRow {
-    /// Whether it holds a version that the reactions of the row's place may have consumed ([`may_have_consumed`]).
+    /// Whether it holds a version that the wakeups of the row's place may have consumed ([`may_have_consumed`]).
     pub consumed: bool,
     /// The storage key. A row whose every version an erase has already rewritten names none.
     pub key: Option<Vec<u8>>,

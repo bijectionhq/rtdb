@@ -86,7 +86,7 @@ collection_kinds! {
     RetiredKeyLeases = "retired-key-leases" => Kept { because: "the sealed row refuses a later registration" };
     /// The floor of the held answers.
     HeldAnswerFloor = "held-answer-floor" => Kept { because: "without it the fence would start again at generation zero" };
-    /// The decision about the legal holds on a declared loss.
+    /// The decision about the retention holds on a declared loss.
     LossHolds = "loss-holds" => Kept { because: "the decision about a loss is taken once" };
     /// The proof that a disposal was admitted and prepared.
     DisposalReady = "disposal-ready" => Kept { because: "it closes the database id after the last tombstone is gone" };

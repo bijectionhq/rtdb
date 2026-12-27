@@ -1,6 +1,6 @@
 //! Composition laws for production step contracts.
 
-use crate::{digest_step, reaction_debt_step, router_step, sample_retention_step, space_step, structural_epochs_step};
+use crate::{digest_step, wakeup_debt_step, router_step, sample_retention_step, space_step, structural_epochs_step};
 use vstd::prelude::*;
 
 verus! {
@@ -63,10 +63,10 @@ proof fn timer_order_does_not_depend_on_act_order(a: u64, b: u64)
 
 proof fn an_upgrade_seeds_even_without_edits(root: u64)
     ensures
-        reaction_debt_step::edits_needed(0, true),
-        reaction_debt_step::seed(Some(root), false) == Some(Some(root)),
-        reaction_debt_step::seed(Some(root), true) is None,
-        reaction_debt_step::tag(false) != reaction_debt_step::tag(true),
+        wakeup_debt_step::edits_needed(0, true),
+        wakeup_debt_step::seed(Some(root), false) == Some(Some(root)),
+        wakeup_debt_step::seed(Some(root), true) is None,
+        wakeup_debt_step::tag(false) != wakeup_debt_step::tag(true),
 {
 }
 

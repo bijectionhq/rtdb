@@ -8,7 +8,7 @@ mod envelope_step;
 
 use envelope_step::{self as step, Admission, GuardCharge, Recipes, Terminal};
 use super::order::{self, Lane};
-use super::{Condition, Guard, Mutation, SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, SubmitEnvelope, reaction::ReactionMutation};
+use super::{Condition, Guard, Mutation, SUBMIT_BATCH, SUBMIT_ENVELOPE, SubmissionOrdinals, Submit, SubmitEnvelope, wakeup_lane::WakeupMutation};
 
 pub use envelope_step::SubmissionPlan;
 
@@ -91,7 +91,7 @@ impl Submit {
     }
 
     fn repartitions(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::Reaction(ReactionMutation::Repartition { .. })))
+        self.all_ops().any(|op| matches!(op, Mutation::Wakeup(WakeupMutation::Repartition { .. })))
     }
 
     /// The edits of both arms. An observation is charged as a guard.

@@ -794,7 +794,7 @@ impl Family {
     ) -> (BTreeSet<KeyId>, BTreeSet<KeyId>) {
         let holds = |event: &Event| Self::event_holds_units(event, units);
         for (name, table) in &state.tables {
-            if name.is_legal_hold() || !incarnations.insert((state.incarnation, name.clone(), table.generation)) { continue; }
+            if name.is_retention_hold() || !incarnations.insert((state.incarnation, name.clone(), table.generation)) { continue; }
             for event in table.unit_events(&digests).filter(|event| holds(event) && !event.erased(&closed) && seen.insert(event.version)) {
                 if let Some(copy) = Self::build_table_hold_version(name, table, event) { copies.push(copy); }
             }
@@ -1110,17 +1110,17 @@ impl MemoryDatabase {
         }
     }
 
-    fn stage_inherited_reactions(
+    fn stage_inherited_wakeups(
         &self,
         position: u64,
         units: &BTreeSet<KeyId>,
         erased: &ErasedAddresses,
         feed: &mut Vec<StoredChange>,
     ) -> Result<Option<State>> {
-        if self.state.reactions.is_empty() { return Ok(None); }
+        if self.state.wakeups.is_empty() { return Ok(None); }
         let mut state = self.state.as_ref().clone();
         let lost = self.history.values().flat_map(|entry| entry.erased_series(units)).collect();
-        state.apply_reactions(Version(position), None, &[], self, feed, &BTreeSet::new(), super::Taken::Inherited(units), erased, &lost)?;
+        state.apply_wakeups(Version(position), None, &[], self, feed, &BTreeSet::new(), super::Taken::Inherited(units), erased, &lost)?;
         Ok(Some(state))
     }
 
@@ -1136,7 +1136,7 @@ impl MemoryDatabase {
         let position = self.next_cut(observed)?;
         let units: BTreeSet<KeyId> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
-        let deadline_state = self.stage_inherited_reactions(position, &units, &erased, &mut feed)?;
+        let deadline_state = self.stage_inherited_wakeups(position, &units, &erased, &mut feed)?;
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
         let refunds = State::prepare_settlement(&settled, observed)?;
         let advance = self.state.purge_change(self.id, &units, &family.settled_closed_units(own));
@@ -1150,7 +1150,7 @@ impl MemoryDatabase {
         let mut state = self.state.as_ref().clone();
         if let Some(staged) = deadline_state {
             state.deadlines = staged.deadlines;
-            state.reaction_progress = staged.reaction_progress;
+            state.wakeup_progress = staged.wakeup_progress;
         }
         Arc::make_mut(&mut state.epochs).advance(&advance);
         state.time = Some(observed);

@@ -16,7 +16,7 @@ use crate::unit_name::KeyFamily;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndMark {
     /// Once the database goes and nobody can miss what its own writers still hold. A drop, an unborn child and an unsealed fork
-    /// reach that before the final retirement is recorded, and a declared loss only with the decision about its legal holds.
+    /// reach that before the final retirement is recorded, and a declared loss only with the decision about its retention holds.
     Writers,
     /// Once no relative can need the erases that the database issued: nothing is linked to it, nothing can be linked again, and
     /// nobody reads a patch of it, also no fork beside a declared loss. Until then its erase jobs go on, because its relatives

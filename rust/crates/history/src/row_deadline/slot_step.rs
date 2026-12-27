@@ -23,7 +23,7 @@ pub(super) enum Origin {
     Write,
     /// The restore at `marker` gave another id to the event that a write armed as `arming`.
     Restore { arming: u128, marker: u64 },
-    Reaction,
+    Wakeup,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
@@ -43,7 +43,7 @@ pub enum Refusal {
     StaleEvent,
 }
 
-/// Which slot of a reaction a cut leaves.
+/// Which slot of a wakeup a cut leaves.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AtCut {
@@ -136,7 +136,7 @@ pub(super) fn fires(slot: Shown, event: u128, now: i64) -> bool {
     slot.fired.is_none() && slot.event == event && slot.at <= now
 }
 
-/// Whether the wake of a reaction is needed again, once the firing of `event` has consumed the changes through `through`.
+/// Whether the wake of an interest is needed again, once the firing of `event` has consumed the changes through `through`.
 /// `observed` is the newest change that the wake covers. Only the firing that waits is consumed, and once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> slot.fired is Some && slot.event == event,
@@ -150,23 +150,23 @@ pub(super) fn wakes_again(slot: Shown, event: u128, through: u64, observed: u64)
 }
 
 /// Whether the arming of `event` for `at`, which stood at the cut of a restore to `cap`, is the one that `slot` came from. A slot
-/// that a later restore made is none of the cut. A reaction is brought back by [`at_cut`].
+/// that a later restore made is none of the cut. A wakeup is brought back by [`at_cut`].
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (slot.at == at && match origin {
         Origin::Write => slot.event == event,
         Origin::Restore { arming, marker } => arming == event && marker <= cap,
-        Origin::Reaction => false,
+        Origin::Wakeup => false,
     }),
 ))]
 pub(super) fn came_from(slot: Shown, origin: Origin, event: u128, at: i64, cap: u64) -> bool {
     slot.at == at && match origin {
         Origin::Write => slot.event == event,
         Origin::Restore { arming, marker } => arming == event && marker <= cap,
-        Origin::Reaction => false,
+        Origin::Wakeup => false,
     }
 }
 
-/// Which slot of a reaction stands after a restore to `cap`. `held` is the one of the history at the cut, and `now` the one of
+/// Which slot of a wakeup stands after a restore to `cap`. `held` is the one of the history at the cut, and `now` the one of
 /// the history that the restore leaves.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out {

@@ -263,7 +263,7 @@ impl AssignedTime {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from()))]
     pub(crate) fn grant(self) -> GrantedTime { self.grant }
 
-    /// The cut and the census moment of a retired reaction source, a real decision without a Submit frame. It is subject to
+    /// The cut and the census moment of a retired wakeup source, a real decision without a Submit frame. It is subject to
     /// the order that a replay checks.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == {

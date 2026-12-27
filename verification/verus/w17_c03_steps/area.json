@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for operator properties, read times, reaction enrollments, recovery barriers, folded successor chains and the shared read cache.",
+  "summary": "Pure decisions for operator properties, read times, wakeup enrollments, recovery barriers, folded successor chains and the shared read cache.",
   "caller_sources": [
     "rust/crates/typed/src/algebra.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",

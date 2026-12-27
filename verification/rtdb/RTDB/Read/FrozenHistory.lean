@@ -17,27 +17,27 @@ structure Pins where
   floor : Nat
   head : Nat
   holds : List (Nat × Nat)
-  reaction : Option Nat
+  wakeup : Option Nat
 
 /-- FrozenPins.floor includes every stored after, even without a fresh clock witness. -/
 def Pins.frozenFloor (p : Pins) : Nat :=
-  max p.floor (((p.holds.map Prod.snd) ++ p.reaction.toList).foldr min p.head)
+  max p.floor (((p.holds.map Prod.snd) ++ p.wakeup.toList).foldr min p.head)
 
 /-- Retention.collection_floor also sees live linked children. Requested position is head. -/
 def Pins.liveFloor (p : Pins) (forks : List Nat) : Nat :=
   max p.floor (((p.holds.map Prod.snd) ++ forks).foldr min
-    (min (p.reaction.getD p.head) p.head))
+    (min (p.wakeup.getD p.head) p.head))
 
 theorem independent_floor (p : Pins) : p.liveFloor [] = p.frozenFloor := by
   unfold Pins.liveFloor Pins.frozenFloor
   rw [List.foldr_append, List.foldr_append]
-  cases p.reaction <;> simp
+  cases p.wakeup <;> simp
 
-/-- The shared Rust fold seeds with the requested cut capped by the reaction.
+/-- The shared Rust fold seeds with the requested cut capped by the wakeup.
 The former live reduction first took the minimum of all feed and fork positions. -/
 def Pins.collectThrough (p : Pins) (forks : List Nat) (request : Nat) : Nat :=
   max p.floor (((p.holds.map Prod.snd) ++ forks).foldl min
-    (min request (p.reaction.getD request)))
+    (min request (p.wakeup.getD request)))
 
 private theorem reduce_min (xs : List Nat) (seed : Nat) :
     xs.foldl min seed = xs.foldr min seed := by
@@ -90,11 +90,11 @@ theorem floor_bounds (p : Pins) (legal : p.floor ≤ p.head) :
 the existing floor. A blocker never resurrects an already retired cut. -/
 theorem collection_interval (p : Pins) (forks : List Nat) (request c : Nat) :
     (p.collectThrough forks request ≤ c ∧ c ≤ p.head) ↔
-      p.floor ≤ c ∧ c ≤ p.head ∧ (request ≤ c ∨ p.reaction.getD request ≤ c ∨
+      p.floor ≤ c ∧ c ≤ p.head ∧ (request ≤ c ∨ p.wakeup.getD request ≤ c ∨
         ∃ x ∈ p.holds.map Prod.snd ++ forks, x ≤ c) := by
   rw [Pins.collectThrough, reduce_min, Nat.max_le, blocker]
-  have h : min request (p.reaction.getD request) ≤ c ↔
-      request ≤ c ∨ p.reaction.getD request ≤ c := by omega
+  have h : min request (p.wakeup.getD request) ≤ c ↔
+      request ≤ c ∨ p.wakeup.getD request ≤ c := by omega
   rw [h, or_assoc, and_assoc]
   exact and_congr Iff.rfl and_comm
 
@@ -102,7 +102,7 @@ theorem collection_interval (p : Pins) (forks : List Nat) (request c : Nat) :
 or below it, or it is the head. -/
 theorem kept_iff (p : Pins) (c : Nat) (old : p.floor ≤ c) :
     p.frozenFloor ≤ c ↔ p.head ≤ c ∨
-      ∃ x ∈ p.holds.map Prod.snd ++ p.reaction.toList, x ≤ c := by
+      ∃ x ∈ p.holds.map Prod.snd ++ p.wakeup.toList, x ≤ c := by
   simp only [Pins.frozenFloor, Nat.max_le, old, true_and, blocker]
 
 structure Cell where
@@ -439,7 +439,7 @@ theorem equal_times :
 theorem other_blockers :
     let p : Pins := ⟨42, 47, [], some 45⟩
     p.frozenFloor = 45 ∧ p.liveFloor [43] = 43 ∧
-    { p with reaction := none }.frozenFloor = 47 := by
+    { p with wakeup := none }.frozenFloor = 47 := by
   decide
 
 end Controls

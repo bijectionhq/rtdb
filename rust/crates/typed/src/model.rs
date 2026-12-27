@@ -697,7 +697,7 @@ impl From<TableName> for String {
 }
 
 impl TableName {
-    pub fn is_legal_hold(&self) -> bool { rtdb_value::id::matches_legal_hold_table(&self.schema, &self.name) }
+    pub fn is_retention_hold(&self) -> bool { rtdb_value::id::matches_retention_hold_table(&self.schema, &self.name) }
 
     pub fn new(schema: &str, name: &str) -> Option<Self> {
         rtdb_value::walks::run_where(typed_table(schema, name), || Self { schema: schema.to_owned(), name: name.to_owned() })
@@ -1250,10 +1250,10 @@ pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
 }
 
 /// The table held copies live in.
-pub fn legal_hold_definition() -> TableDef {
+pub fn retention_hold_definition() -> TableDef {
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None };
     TableDef {
-        table: TableName { schema: rtdb_value::id::LEGAL_HOLD_TABLE.0.to_owned(), name: rtdb_value::id::LEGAL_HOLD_TABLE.1.to_owned() },
+        table: TableName { schema: rtdb_value::id::RETENTION_HOLD_TABLE.0.to_owned(), name: rtdb_value::id::RETENTION_HOLD_TABLE.1.to_owned() },
         columns: vec![
             column("hold", ColumnType::Id),
             column("source_table", ColumnType::Utf8),
@@ -1308,7 +1308,7 @@ mod tests {
 
 
     fn backfilled(backfill: Option<Value>) -> TableDef {
-        let mut def = legal_hold_definition();
+        let mut def = retention_hold_definition();
         def.table = TableName::new("app", "t").unwrap();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
         def
@@ -1323,7 +1323,7 @@ mod tests {
     }
 
     fn placed(place_by: Option<PlaceBy>) -> TableDef {
-        let mut def = legal_hold_definition();
+        let mut def = retention_hold_definition();
         def.table = TableName::new("app", "t").unwrap();
         def.place_by = place_by;
         def
@@ -1396,7 +1396,7 @@ mod tests {
 
     #[test]
     fn an_added_required_column_needs_a_backfill() {
-        let current = legal_hold_definition();
+        let current = retention_hold_definition();
         let mut next = current.clone();
         next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });
         assert!(next.evolution(&current).is_err());

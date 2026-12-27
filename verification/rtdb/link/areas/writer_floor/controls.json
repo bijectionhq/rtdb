@@ -23,9 +23,9 @@
   {
     "name": "restore_searches_at_the_live_head",
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
-    "find": "Some(last) => ReactionWindow::Checkpoint(last)",
-    "replace": "Some(last) => ReactionWindow::Checkpoint(head)",
-    "theorem": "link_reaction_window_spec"
+    "find": "Some(last) => WakeupWindow::Checkpoint(last)",
+    "replace": "Some(last) => WakeupWindow::Checkpoint(head)",
+    "theorem": "link_wakeup_window_spec"
   },
   {
     "name": "a_present_seal_is_ignored",

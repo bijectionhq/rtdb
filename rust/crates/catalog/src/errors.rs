@@ -20,7 +20,7 @@ pub const INVALID_TRIE_CATALOG: Code =
     Code::new("rtdb.index/invalid-trie-catalog", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =
     Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
-/// A held copy or a held posting predates its hold's unit (legal-hold contract, SHARD-v2 R75): refused, never read through a shim
+/// A held copy or a held posting predates its hold's unit (retention-hold contract, SHARD-v2 R75): refused, never read through a shim
 /// and never backfilled. Zero users; the database is reinstalled.
 pub const PRE_CUTOVER_HELD: Code = Code::new("rtdb.held/pre-cutover", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const READ_ADMISSION: Code = Code::new("rtdb.index/read-admission", Kind::Incorrect(IncorrectKind::Invalid));

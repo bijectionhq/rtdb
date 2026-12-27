@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether retention looks for the history that reactions hold. A placed database keeps its lanes elsewhere.
+/// Whether retention looks for the history that wakeups hold. A placed database keeps its lanes elsewhere.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (index && slots && !placed),
 ))]

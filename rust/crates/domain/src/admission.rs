@@ -73,7 +73,7 @@ impl PermitProvenance {
     }
 
     /// Validates the body of stored provenance before any use of its owning realm.
-    /// These facts do not authorize a reaction or another protected effect.
+    /// These facts do not authorize a wakeup or another protected effect.
     pub fn from_recorded_structure(version: u32, position: AuthorityPosition, origin: PermitOrigin) -> Result<Self> {
         let (identifier, actor) = match &origin {
             PermitOrigin::Configured { actor, grant } => (grant, RecordedActor::Configured {

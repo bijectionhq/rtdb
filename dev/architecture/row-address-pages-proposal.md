@@ -17,7 +17,7 @@ Four readers use them:
 | Reader | What it asks | How far back |
 |---|---|---|
 | A page of a change feed | the changes of its lane between its cursor and the head, and the erases that name no key | to its cursor |
-| A keyed reaction | whether its lane has work after its frontier | to the frontier of the lane |
+| A keyed wakeup | whether its lane has work after its frontier | to the frontier of the lane |
 | `by` lanes of a feed | the same, for each window of the lane | to the oldest window |
 | Progress of a waiting read | which rows a commit touched | a few commits |
 
@@ -112,7 +112,7 @@ Neither an erase nor the end of an erase takes them out of the head today (`Purg
 
 ### 4. A lane with older work
 
-A wake of a reaction lane asks for the newest work of the lane, and it opens at most eight runs for that. If the bound ends it, the answer is "commits up to this version are not read".
+A wake of an interest lane asks for the newest work of the lane, and it opens at most eight runs for that. If the bound ends it, the answer is "commits up to this version are not read".
 
 - The lane then stays awake and fires again. A firing moves the lane on by its `Advance`, also when it found no event. **The slot is never cleared without an `Advance`,** because the lane would then count as owed nothing.
 - So the unread runs become fewer with every firing, and a lane cannot wake empty for ever.
@@ -132,7 +132,7 @@ The page is repaired like other pages of a root, from the copy of another region
 
 ### 7. No hold for addresses
 
-Reactions and feeds need no hold on the history for the sake of addresses, and none is built.
+Wakeups and feeds need no hold on the history for the sake of addresses, and none is built.
 
 ## How a root names its runs
 
@@ -154,13 +154,13 @@ Reactions and feeds need no hold on the history for the sake of addresses, and n
 - Such a page has no limit on its number of events.
 - A feed over a whole table leaves out the markers of erased events there and does not say so.
 
-**A block shared with the reaction checkpoints.** The reaction checkpoints of a log head are also a list that grows for good.
+**A block shared with the wakeup checkpoints.** The wakeup checkpoints of a log head are also a list that grows for good.
 Their pages hang on another root, so storage and collection cannot be shared. The list of runs with its three steps can.
 
 ## Every section of the head
 
 "Raise" is an ordered raise of the history floor. "Read floor" is the floor of the readable window.
-With a window of 100 years neither moves, so what only they trim is never trimmed. The deadlines of rows and reactions lie outside this table.
+With a window of 100 years neither moves, so what only they trim is never trimmed. The deadlines of rows and wakeups lie outside this table.
 
 ### What grows without an end
 

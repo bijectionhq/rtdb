@@ -1,11 +1,11 @@
 {
-  "summary": "Pure decisions for step meters, local write cuts, restore openings, bound ledgers, reaction observations and geodesic encounters.",
+  "summary": "Pure decisions for step meters, local write cuts, restore openings, bound ledgers, wakeup observations and geodesic encounters.",
   "caller_sources": [
     "rust/crates/host/src/metrics/step.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/typed/src/bound/ledger.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs"
   ],
@@ -33,12 +33,12 @@
     "proof::ledger_step::is_missing": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::ledger_step::column_bytes": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::ledger_step::lists_next": "rust/crates/typed/src/bound/ledger_step.rs",
-    "proof::reactions_step::is_enrolled": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::reactions_step::wake_for": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::reactions_step::combine": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::reactions_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::reactions_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
-    "proof::reactions_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "proof::wakeups_step::is_enrolled": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
+    "proof::wakeups_step::wake_for": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
+    "proof::wakeups_step::combine": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
+    "proof::wakeups_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
+    "proof::wakeups_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
+    "proof::wakeups_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
     "proof::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -399,103 +399,103 @@
         }
       ]
     },
-    "w22_c08_reactions_is_enrolled": {
+    "w22_c08_wakeups_is_enrolled": {
       "defect": "Leaves out the version that the enrollment begins at.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "    enrolled_at <= at\n}",
           "replace": "    enrolled_at < at\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "is_enrolled",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c08_reactions_wake_for": {
+    "w22_c08_wakeups_wake_for": {
       "defect": "A row erased across several lane values leaves no wake.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "        None if erase => Some(Wake::Every),",
           "replace": "        None if erase => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "wake_for",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c08_reactions_combine": {
+    "w22_c08_wakeups_combine": {
       "defect": "An erase that follows a signed row reaches only the lane at zero.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "        (None, Wake::One(_)) | (_, Wake::Every) => None,",
           "replace": "        (Some(set), Wake::Every) => Some((set, 0)),\n        (None, _) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "combine",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c08_reactions_takes_place": {
+    "w22_c08_wakeups_takes_place": {
       "defect": "Lets an interest without a selector take no place.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "{ Some(admits) => admits, None => true }",
           "replace": "{ Some(admits) => admits, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "takes_place",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c08_reactions_takes_nothing": {
+    "w22_c08_wakeups_takes_nothing": {
       "defect": "Forgets the losses that nothing names.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "    no_rows && no_series && no_unnamed\n",
           "replace": "    no_rows && no_series\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "takes_nothing",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w22_c08_reactions_observed": {
+    "w22_c08_wakeups_observed": {
       "defect": "Reports observations where there are none.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "find": "    if empty { None } else { Some(value) }\n",
           "replace": "    Some(value)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
           "function": "observed",
           "category": "postcondition not satisfied"
         }

@@ -114,7 +114,7 @@ impl DueKind {
     pub const ALL: [Self; 20] = [
         Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
-        Self::RowDeadline, Self::ReactionConversion, Self::RowExpiry, Self::HeldCopies, Self::AfterErase, Self::ScopeJob, Self::Restore,
+        Self::RowDeadline, Self::WakeupConversion, Self::RowExpiry, Self::HeldCopies, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -133,7 +133,7 @@ impl DueKind {
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
-            Self::ReactionConversion => "reaction_conversion",
+            Self::WakeupConversion => "wakeup_conversion",
             Self::RowExpiry => "row_expiry",
             Self::HeldCopies => "held_copies",
             Self::AfterErase => "after_erase",
@@ -218,18 +218,18 @@ impl DueMarker {
         self.kind == DueKind::ScopeJob && marker_token::scope_job_id(self.id.as_bytes())
     }
 
-    pub(crate) fn reaction_conversion(pool: Pool, db: Db, enrollment: uuid::Uuid, generation: rtdb_value::coord::Version) -> Self {
-        Self { pool, at: 0, kind: DueKind::ReactionConversion, id: format!("{db}.{}-{:016x}", enrollment.simple(), generation.0) }
+    pub(crate) fn wakeup_conversion(pool: Pool, db: Db, enrollment: uuid::Uuid, generation: rtdb_value::coord::Version) -> Self {
+        Self { pool, at: 0, kind: DueKind::WakeupConversion, id: format!("{db}.{}-{:016x}", enrollment.simple(), generation.0) }
     }
 
-    pub(crate) fn reaction_conversion_subject(&self) -> Option<(Db, uuid::Uuid, rtdb_value::coord::Version)> {
+    pub(crate) fn wakeup_conversion_subject(&self) -> Option<(Db, uuid::Uuid, rtdb_value::coord::Version)> {
         let (enrollment, generation) = self.token()?.split_once('-')?;
         let enrollment_hex = marker_token::hex_token(enrollment.as_bytes(), 32);
         let gen_hex = marker_token::hex_token(generation.as_bytes(), 16);
         let parsed_enrollment = parse_uuid_opt(enrollment)?;
         let parsed_gen = parse_hex_u64_opt(generation)?;
-        due_step::reaction_subject_valid(
-            self.kind == DueKind::ReactionConversion, enrollment_hex, gen_hex, parsed_enrollment.is_nil(), parsed_gen,
+        due_step::wakeup_subject_valid(
+            self.kind == DueKind::WakeupConversion, enrollment_hex, gen_hex, parsed_enrollment.is_nil(), parsed_gen,
         ).then_some((self.db()?, parsed_enrollment, rtdb_value::coord::Version(parsed_gen)))
     }
 
@@ -364,7 +364,7 @@ fn join_subject_token(subject: &str, token: Option<&str>) -> String {
 fn kind_tag(kind: DueKind) -> due_step::DueKindTag {
     match kind {
         DueKind::RowDeadline => due_step::DueKindTag::RowDeadline,
-        DueKind::ReactionConversion => due_step::DueKindTag::ReactionConversion,
+        DueKind::WakeupConversion => due_step::DueKindTag::WakeupConversion,
         DueKind::AfterErase => due_step::DueKindTag::AfterErase,
         DueKind::ScopeJob => due_step::DueKindTag::ScopeJob,
         DueKind::IndexExpiry => due_step::DueKindTag::IndexExpiry,
@@ -375,9 +375,9 @@ fn kind_tag(kind: DueKind) -> due_step::DueKindTag {
 fn validate_indexed_marker(marker: &DueMarker, token: Option<&str>) -> bool {
     let tag = kind_tag(marker.kind);
     let has_row = marker.kind == DueKind::RowDeadline && marker.row_deadline_subject().is_some();
-    let has_reaction = marker.kind == DueKind::ReactionConversion && marker.reaction_conversion_subject().is_some();
+    let has_wakeup = marker.kind == DueKind::WakeupConversion && marker.wakeup_conversion_subject().is_some();
     let has_expiry = token.is_some_and(|token| marker_token::hex_token(token.as_bytes(), 64));
-    due_step::marker_kind_valid(tag, has_row, has_reaction, marker.is_after_erase(), marker.is_scope_job(), has_expiry)
+    due_step::marker_kind_valid(tag, has_row, has_wakeup, marker.is_after_erase(), marker.is_scope_job(), has_expiry)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -790,7 +790,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| {
-            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion | DueKind::RowExpiry);
+            let named = matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::WakeupConversion | DueKind::RowExpiry);
             armed.kind == marker.kind && answers(
                 named && armed.id == marker.id, untokened, entry.body.deadline == body.deadline,
                 (marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed(), armed.id != armed.subject(),

@@ -5125,7 +5125,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
         .map(|claim| claim.object).filter(|object| only_lost.contains(object)).collect();
     collect_all(&cell).await;
     let kept = stored_keys(&cell).await;
-    assert!(tail.is_subset(&kept), "what a lost record can name waits for the decision about legal holds: {:?}",
+    assert!(tail.is_subset(&kept), "what a lost record can name waits for the decision about retention holds: {:?}",
         tail.difference(&kept).collect::<Vec<_>>());
     cell.logs.free_loss(witness).await.unwrap();
     for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
@@ -5231,7 +5231,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 }
 
 /// Unrun. The database is lost in the middle of a publication, whose fence instance gates every write of its descendants. A
-/// collection pass frees the slot before the successor has a root and before anybody decided about legal holds, and then the
+/// collection pass frees the slot before the successor has a root and before anybody decided about retention holds, and then the
 /// successor writes. The hold on the lost log stays where it was.
 #[tokio::test]
 async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
@@ -5264,7 +5264,7 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     assert!(!rtdb_reclaim_ledger::collection::CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
 }
 
-/// Unrun. The database is lost while a legal hold of it stands in the slot. The hold is on record before it leaves the slot. A
+/// Unrun. The database is lost while a retention hold of it stands in the slot. The hold is on record before it leaves the slot. A
 /// stalled writer that wakes after the pass places none, and the successor can place a hold of its own at once. Whether the units
 /// stay gated follows from what the End says, and the decision ends it.
 #[tokio::test]

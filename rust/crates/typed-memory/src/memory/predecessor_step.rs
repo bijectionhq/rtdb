@@ -158,7 +158,7 @@ pub(crate) fn layout_witness_context_valid(
     principal_matches && unrestricted_scope && observed <= head
 }
 
-/// Whether a reaction layout witness remains unchanged across incarnation and stored layout.
+/// Whether a wakeup layout witness remains unchanged across incarnation and stored layout.
 #[cfg_attr(verus_keep_ghost, verus_spec(unchanged =>
     ensures
         unchanged <==> (same_incarnation && same_layout),

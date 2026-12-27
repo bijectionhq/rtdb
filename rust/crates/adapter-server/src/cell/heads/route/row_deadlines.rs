@@ -62,12 +62,12 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<(Cleared<proto::ReactionDebtObservation>, AnswerRelease)> {
+    pub async fn wakeup_debt(&self, request: DecodedWakeupDebt) -> Reply<(Cleared<proto::ReactionDebtObservation>, AnswerRelease)> {
         let database = request.database.uuid();
         let (admitted, pool, scope) = self.sealed_read_scope(database).await?;
-        rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
+        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let read = self.heads.access.reaction_debt(reader, &pool, admitted, &request.place).await
+        let read = self.heads.access.wakeup_debt(reader, &pool, admitted, &request.place).await
             .map_err(sealed_changes::sealed_error())?;
         self.confirm_reader(database, admitted, &pool, &scope).await?;
         let (read, closure) = read.split();

@@ -1204,28 +1204,28 @@ impl HostedDatabase {
     }
 
     /// Resolves the exact cursor revision named by a live keyed interest.
-    pub async fn open_reaction_lane(
-        &self, address: rtdb_typed::submit::reaction::ReactionAddress, principal: rtdb_value::hash::Digest,
+    pub async fn open_wakeup_lane(
+        &self, address: rtdb_typed::submit::wakeup_lane::WakeupLaneAddress, principal: rtdb_value::hash::Digest,
         guard: rtdb_typed::changes::lanes::LaneGuard,
     ) -> Result<(rtdb_typed::changes::KeySelector, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
-        self.handle.writes.open_reaction_lane(address, principal, guard).await
+        self.handle.writes.open_wakeup_lane(address, principal, guard).await
     }
 
-    pub async fn lookup_reaction_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        self.handle.writes.lookup_reaction_layout(id, principal).await
+    pub async fn lookup_wakeup_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
+        self.handle.writes.lookup_wakeup_layout(id, principal).await
     }
 
-    /// Reads the current lane of a pending keyed reaction firing from the attached writer.
-    pub async fn reaction_lane_for_firing(
-        &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
-    ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
-        self.handle.writes.reaction_lane_for_firing(firing, principal).await
+    /// Reads the current lane of a pending keyed wakeup firing from the attached writer.
+    pub async fn wakeup_lane_for_firing(
+        &self, firing: rtdb_typed::submit::wakeup_lane::WakeupFiring, principal: rtdb_value::hash::Digest,
+    ) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
+        self.handle.writes.wakeup_lane_for_firing(firing, principal).await
     }
 
     /// Asks the attached writer where the host of a pending unkeyed wake can start to read.
     pub async fn member_start(
-        &self, wake: rtdb_typed::submit::reaction::MemberWake, principal: rtdb_value::hash::Digest,
-    ) -> Result<rtdb_typed::submit::reaction::MemberStart> {
+        &self, wake: rtdb_typed::submit::wakeup_lane::MemberWake, principal: rtdb_value::hash::Digest,
+    ) -> Result<rtdb_typed::submit::wakeup_lane::MemberStart> {
         self.handle.writes.member_start(wake, principal).await
     }
 
@@ -1684,7 +1684,7 @@ impl HostedDatabase {
     }
 
     /// The answer for an erase of the ancestor `issuer`, which can have ended. What can hold it is not looked for here, so a
-    /// pending answer has the same form whether a legal hold, a fork or only time stands in the way.
+    /// pending answer has the same form whether a retention hold, a fork or only time stands in the way.
     async fn inherited_erase_status(
         &self, issuer: Option<rtdb_value::coord::DatabaseId>, position: u64, ordinal: u32, read_at: rtdb_value::coord::TimedCut,
     ) -> Result<EraseStatusAnswer> {

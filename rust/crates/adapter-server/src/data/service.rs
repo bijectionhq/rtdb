@@ -18,7 +18,7 @@ mod globals;
 pub(crate) use globals::relayed_globals;
 mod owner_counters;
 mod index_coverage;
-mod reaction_lanes;
+mod wakeup_lanes;
 mod recovery;
 mod family;
 pub(in crate::data) mod page_release;
@@ -2535,7 +2535,7 @@ impl DataService {
     fn dispatch_control_ops(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         match control_ops_subgroup(request.uri().path()) {
             1 => self.dispatch_fences(request),
-            _ => self.dispatch_reactions(request),
+            _ => self.dispatch_wakeups(request),
         }
     }
 
@@ -2624,7 +2624,7 @@ impl DataService {
         }
     }
 
-    fn dispatch_reactions(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
+    fn dispatch_wakeups(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             data_paths::SUBSCRIBE_GLOBAL_CHANGES => streaming_route!(
@@ -2634,8 +2634,8 @@ impl DataService {
             data_paths::OWNER_COUNTER_PAGE => unary_route!(service, request, owner_counter_page, proto::OwnerCounterPageRequest, proto::OwnerCounterPage),
             data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
             data_paths::READ_GLOBAL_GENERATIONS => unary_route!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
-            data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_reaction_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
-            data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_reaction_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
+            data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
+            data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
@@ -2646,7 +2646,7 @@ impl DataService {
             data_paths::PENDING_ROW_DUES => {
                 unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
-            data_paths::REACTION_DEBT => unary_route!(service, request, reaction_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
+            data_paths::REACTION_DEBT => unary_route!(service, request, wakeup_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
             data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
             data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
             data_paths::READ_PIN_REGISTER => unary_route!(service, request, read_pin_register, proto::ReadPinRegisterRequest, proto::ReadPinRegisterReply),
@@ -3302,20 +3302,20 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_publish_reaction_lane_lookup() {
+    fn capabilities_publish_wakeup_lane_lookup() {
         assert_eq!(DataService::route(data_paths::LOOKUP_REACTION_LANE), Some(Route::Read));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FIRING_LOOKUP_FEATURE));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::MEMBER_START_FEATURE));
     }
 
     #[test]
-    fn capabilities_publish_reaction_debt() {
+    fn capabilities_publish_wakeup_debt() {
         assert_eq!(DataService::route(data_paths::REACTION_DEBT), Some(Route::Ordinary));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::DEBT_FEATURE));
     }
 
     #[test]
-    fn capabilities_publish_keyed_reactions() {
+    fn capabilities_publish_keyed_wakeups() {
         use rtdb_adapter_api::typed::changes::keyed::FEATURE;
 
         let reply = verbs::capabilities();

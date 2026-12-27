@@ -43,7 +43,7 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::NotSeat(_) | Reason::Withdrawn(_) | Reason::Suspended(_) | Reason::Terminal(_) | Reason::Overloaded(_)
             | Reason::Busy(_) | Reason::SpanBusy(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
             | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::ClockExhausted(_) | Reason::EpochExhausted(_)
-            // Tenure fences, reactions and founders.
+            // Tenure fences, wakeups and founders.
             | Reason::FencesUnconfirmed(_) | Reason::FencesUnenrolled(_) | Reason::IncarnationChanged(_)
             | Reason::FenceLineageSuperseded(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
             | Reason::ConfigurationDrift(_) | Reason::ReactionAuthorityRevoked(_) | Reason::ReactionSourcesRetired(_)

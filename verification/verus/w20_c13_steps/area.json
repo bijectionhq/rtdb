@@ -327,12 +327,12 @@
       ]
     },
     "w20_c13_ended_copies_application_row": {
-      "defect": "Removes reaction slots instead of application slots.",
+      "defect": "Removes wakeup slots instead of application slots.",
       "mutate": [
         {
           "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "fn application_row(reaction: bool) -> bool {\n    !reaction\n}",
-          "replace": "fn application_row(reaction: bool) -> bool {\n    reaction\n}"
+          "find": "fn application_row(wakeup: bool) -> bool {\n    !wakeup\n}",
+          "replace": "fn application_row(wakeup: bool) -> bool {\n    wakeup\n}"
         }
       ],
       "expect": [
@@ -344,11 +344,11 @@
       ]
     },
     "w20_c13_ended_copies_deadline_matches": {
-      "defect": "Reports a reaction as a row deadline.",
+      "defect": "Reports a wakeup as a row deadline.",
       "mutate": [
         {
           "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    !reaction && named",
+          "find": "    !wakeup && named",
           "replace": "    named"
         }
       ],

@@ -5,7 +5,7 @@
         "rust/crates/typed/src/model.rs"
       ],
       "require": {
-        "the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub fn is_legal_hold\\(&self\\) -> bool \\{\\s*rtdb_value::id::matches_legal_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}[\\s\\S]*?pub fn legal_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::LEGAL_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::LEGAL_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
+        "the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub fn is_retention_hold\\(&self\\) -> bool \\{\\s*rtdb_value::id::matches_retention_hold_table\\(&self\\.schema, &self\\.name\\)\\s*\\}[\\s\\S]*?pub fn retention_hold_definition\\(\\) -> TableDef \\{[\\s\\S]*?table: TableName \\{ schema: rtdb_value::id::RETENTION_HOLD_TABLE\\.0\\.to_owned\\(\\), name: rtdb_value::id::RETENTION_HOLD_TABLE\\.1\\.to_owned\\(\\) \\},"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/value/src/id/table.rs"
       ],
       "require": {
-        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const LEGAL_HOLD_SCHEMA: &str = \"sys\";\\s*pub const LEGAL_HOLD_NAME: &str = \"held\";[\\s\\S]*?pub fn matches_legal_hold_table\\(schema: &str, table: &str\\) -> bool \\{ schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME \\}[\\s\\S]*?pub fn is_legal_hold\\(&self\\) -> bool \\{ matches_legal_hold_table\\(self\\.schema\\.as_str\\(\\), self\\.table\\.as_str\\(\\)\\) \\}"
+        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const RETENTION_HOLD_SCHEMA: &str = \"sys\";\\s*pub const RETENTION_HOLD_NAME: &str = \"held\";[\\s\\S]*?pub fn matches_retention_hold_table\\(schema: &str, table: &str\\) -> bool \\{ schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME \\}[\\s\\S]*?pub fn is_retention_hold\\(&self\\) -> bool \\{ matches_retention_hold_table\\(self\\.schema\\.as_str\\(\\), self\\.table\\.as_str\\(\\)\\) \\}"
       }
     },
     {
@@ -41,7 +41,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "A held copy derives its logical cell from the source row": "if table.is_legal_hold\\(\\)\\s*&& let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self.view.head, &source, &key\\)\\);"
+        "A held copy derives its logical cell from the source row": "if table.is_retention_hold\\(\\)\\s*&& let Some\\(\\(source, key\\)\\) = crate::typed::hold_places::hold_source_cells\\(cells\\)\\s*\\{\\s*return Ok\\(crate::typed::placer::declared_cell\\(self.view.head, &source, &key\\)\\);"
       }
     },
     {

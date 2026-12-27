@@ -61,8 +61,8 @@ impl State {
             state_step::keep_bucket(key, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
         self.deadlines.retain(|row, _| {
-            let reaction = rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some();
-            state_step::deadline_stays(reaction, !reaction && filter.contains(&row.table, &row.row_key))
+            let wakeup = rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some();
+            state_step::deadline_stays(wakeup, !wakeup && filter.contains(&row.table, &row.row_key))
         });
         self.inherit_expiries(filter);
         Arc::make_mut(&mut self.carries).inherit(filter)
@@ -259,7 +259,7 @@ impl State {
                     StoredChange::end_rows(feed, table);
                 }
                 Write::Put { table, row } => {
-                    if table.is_legal_hold() { *held += 1; }
+                    if table.is_retention_hold() { *held += 1; }
                     let key = row.key();
                     if let Some(expires) = row.expires {
                         self.expiries.insert((expires, table.clone(), key.clone()));

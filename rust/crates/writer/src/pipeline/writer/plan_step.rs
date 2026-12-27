@@ -22,7 +22,7 @@ pub(super) fn allows_append_witness(force_stamped: bool, batchable: bool, open_t
 pub(super) struct PlainPutFacts {
     pub(super) no_expiries: bool,
     pub(super) no_head_removals: bool,
-    pub(super) no_reaction_edits: bool,
+    pub(super) no_wakeup_edits: bool,
     pub(super) no_retirement_section: bool,
     pub(super) has_decision: bool,
     pub(super) plain_sql: bool,
@@ -33,7 +33,7 @@ pub(super) struct PlainPutFacts {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (facts.no_expiries
         && facts.no_head_removals
-        && facts.no_reaction_edits
+        && facts.no_wakeup_edits
         && facts.no_retirement_section
         && facts.has_decision
         && (facts.plain_sql || facts.plain_adapter)),
@@ -41,7 +41,7 @@ pub(super) struct PlainPutFacts {
 pub(super) fn skips_deadline_decode(facts: PlainPutFacts) -> bool {
     facts.no_expiries
         && facts.no_head_removals
-        && facts.no_reaction_edits
+        && facts.no_wakeup_edits
         && facts.no_retirement_section
         && facts.has_decision
         && (facts.plain_sql || facts.plain_adapter)

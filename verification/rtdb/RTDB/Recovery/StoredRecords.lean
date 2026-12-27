@@ -616,7 +616,7 @@ def FamilyBirth.fields : Iso (Bool × List Byte) FamilyBirth where
 
 def familyBirth : Codec FamilyBirth := ((flag.pair (fixed 16)).behind [3]).along FamilyBirth.fields
 
-/-- `submit/reaction/layout/stored.rs`. -/
+/-- `submit/wakeup_lane/layout/stored.rs`. -/
 structure Witness where
   incarnation : Nat
   observed : Nat

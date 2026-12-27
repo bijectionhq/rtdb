@@ -598,7 +598,7 @@ impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
         let units = std::cell::OnceCell::new();
         self.matches_columns(&row.place, &row.valid, &|column| match column {
-            Column::Units if self.table.is_legal_hold() => Cow::Borrowed(units.get_or_init(|| {
+            Column::Units if self.table.is_retention_hold() => Cow::Borrowed(units.get_or_init(|| {
                 Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
             })),
             _ => column.read(row),

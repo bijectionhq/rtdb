@@ -25,16 +25,16 @@ pub enum PrimaryAccessPathKind {
     PlaceSeek,
 }
 
-/// Checks whether a query's staging, membership, and legal-hold flags allow direct columnar execution.
+/// Checks whether a query's staging, membership, and retention-hold flags allow direct columnar execution.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (staged_empty && !has_membership && !is_legal_hold),
+    ensures out <==> (staged_empty && !has_membership && !is_retention_hold),
 ))]
 pub fn columnar_plan_precheck(
     staged_empty: bool,
     has_membership: bool,
-    is_legal_hold: bool,
+    is_retention_hold: bool,
 ) -> bool {
-    staged_empty && !has_membership && !is_legal_hold
+    staged_empty && !has_membership && !is_retention_hold
 }
 
 /// Checks whether an optional destination set fits within one primary window (`limit + WINDOW_SLACK`)
@@ -189,14 +189,14 @@ pub fn vectorized_prefix_admitted(
 
 /// Checks whether a `Filter::Contains` term can be evaluated vectorized over Arrow columns.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_units_col && value_is_binary && !is_legal_hold),
+    ensures out <==> (is_units_col && value_is_binary && !is_retention_hold),
 ))]
 pub fn vectorized_contains_admitted(
     is_units_col: bool,
     value_is_binary: bool,
-    is_legal_hold: bool,
+    is_retention_hold: bool,
 ) -> bool {
-    is_units_col && value_is_binary && !is_legal_hold
+    is_units_col && value_is_binary && !is_retention_hold
 }
 
 /// Checks whether a scalar `Filter::Compare` or `Filter::In` operand is admitted for vectorized evaluation.

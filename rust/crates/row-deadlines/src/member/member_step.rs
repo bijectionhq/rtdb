@@ -1,4 +1,4 @@
-//! What a gated reaction edit may consume, and the key under which a member keeps its progress.
+//! What a gated wakeup edit may consume, and the key under which a member keeps its progress.
 //!
 //! `verification/verus/w20_c04_steps` mounts this file.
 

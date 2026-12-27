@@ -18,10 +18,10 @@ pub(super) open spec fn marked(own: Option<u64>, restore_at: u64) -> u64 {
 
 }
 
-/// Whether an application may edit the slot of a role. The slot of a reaction is no deadline of the row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> valid_role && !reaction))]
-pub(super) fn is_editable(valid_role: bool, reaction: bool) -> bool {
-    valid_role && !reaction
+/// Whether an application may edit the slot of a role. The slot of a wakeup is no deadline of the row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> valid_role && !wakeup))]
+pub(super) fn is_editable(valid_role: bool, wakeup: bool) -> bool {
+    valid_role && !wakeup
 }
 
 /// Whether a row that has `held` slots takes no other.

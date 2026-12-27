@@ -49,12 +49,12 @@ pub fn erased_units_empty(units_len: usize) -> bool {
     units_len == 0
 }
 
-/// Whether reaction edits have their required durable row-deadline store configured.
+/// Whether wakeup edits have their required durable row-deadline store configured.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
         ok == has_store,
 ))]
-pub fn reaction_index_present(has_store: bool) -> bool {
+pub fn wakeup_index_present(has_store: bool) -> bool {
     has_store
 }
 

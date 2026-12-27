@@ -122,7 +122,7 @@ pub struct StagedWrite {
     pub(super) index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
     pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
-    /// The places of instant series that lost a sample to this write's erase, for the reactions that follow them. The head
+    /// The places of instant series that lost a sample to this write's erase, for the wakeups that follow them. The head
     /// marks the table alone.
     pub(super) erased_series: std::collections::BTreeSet<(TableRef, Vec<u8>)>,
     pub(super) segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,

@@ -128,7 +128,7 @@ pub(super) fn chain_target_within_head(target: u64, head: u64) -> bool {
     target <= head
 }
 
-/// Whether retention preparation trims reaction cuts below `retained_version`.
+/// Whether retention preparation trims wakeup cuts below `retained_version`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (has_index && retained_version != 0 && !has_pending_append),
 ))]

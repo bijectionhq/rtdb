@@ -35,7 +35,7 @@ pub(super) fn valid_end(to: Option<i64>) -> i64 {
     }
 }
 
-/// The legal-hold copy whose source an entry names. Only an entry of the copies' units names one.
+/// The retention-hold copy whose source an entry names. Only an entry of the copies' units names one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     of_units ==> out == held,
     !of_units ==> out is None,

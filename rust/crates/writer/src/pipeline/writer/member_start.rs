@@ -1,26 +1,26 @@
-//! Where the host of an unkeyed reaction can start to read at a pending wake.
+//! Where the host of an unkeyed wakeup can start to read at a pending wake.
 //!
-//! The reaction has no frontier in RTDB that a page follows: its host reads from a cursor of its own. If the history floor has
-//! passed that cursor, the page is expired, also where nothing of the reaction lies in between. What the deadline roots and
+//! The wakeup has no frontier in RTDB that a page follows: its host reads from a cursor of its own. If the history floor has
+//! passed that cursor, the page is expired, also where nothing of the wakeup lies in between. What the deadline roots and
 //! the head still hold can prove that nothing does.
 //!
 //! The event of a wake that a commit arms at an empty slot is a digest of the version and the address. So a commit that the
-//! head still names as a change of the place, and whose event is the pending one, armed the wake. The reaction checkpoint
+//! head still names as a change of the place, and whose event is the pending one, armed the wake. The wakeup checkpoint
 //! before that commit shows the empty slot and what the host had consumed by then.
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_history::row_deadline::REACTION_PURPOSE;
+use rtdb_history::row_deadline::WAKEUP_PURPOSE;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_typed::{
     changes::lanes::MemberProgress,
-    submit::reaction::{AdmittedInterest, EnrollmentFiring, MemberStart, MemberWake, ReactionAddress},
+    submit::wakeup_lane::{AdmittedInterest, EnrollmentFiring, MemberStart, MemberWake, WakeupLaneAddress},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
 
-use super::{WriterCore, firing_sources::{place_commits, series_commits, unbound}, row_deadlines::ReactionHead};
+use super::{WriterCore, firing_sources::{place_commits, series_commits, unbound}, row_deadlines::WakeupHead};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod start_step;
@@ -32,7 +32,7 @@ const CANDIDATES: usize = 256;
 /// What is proved of the commit that armed a pending wake.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Woken {
-    /// The version before that commit. The reaction owed nothing there.
+    /// The version before that commit. The wakeup owed nothing there.
     pub(super) quiet_through: Version,
     /// What the host had consumed there. It can have consumed ahead of its own cursor.
     consumed: Version,
@@ -42,9 +42,9 @@ pub(super) struct Woken {
 /// it, it is an erase that names no row, or a consume in parts, a restore or a fork armed the wake.
 pub(super) async fn woken(
     index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, head: &DbHead, keys: &LineageKeys,
-    address: &ReactionAddress, entry: &AdmittedInterest, progress: MemberProgress, event: Uuid,
+    address: &WakeupLaneAddress, entry: &AdmittedInterest, progress: MemberProgress, event: Uuid,
 ) -> Result<Option<Woken>> {
-    let Some((place, _)) = ReactionAddress::parts(&address.row().row_key) else { return Ok(None); };
+    let Some((place, _)) = WakeupLaneAddress::parts(&address.row().row_key) else { return Ok(None); };
     let (table, range) = (&address.row().table, entry.interest.range);
     let (after, through) = (progress.after(), head.index().cut().basis.version());
     let armed = |at: &Version| address.wake_event(*at) == event;
@@ -55,8 +55,8 @@ pub(super) async fn woken(
         place_commits(head.index(), table, keys.change_place(table, place), range, after, through).take(CANDIDATES).find(armed)
     };
     let Some(quiet_through) = at.and_then(Version::previous) else { return Ok(None); };
-    let Some((_, before)) = index.reaction_cut(roots, quiet_through).await? else { return Ok(None); };
-    let occupied = index.slots(before, address.row()).await.map(|slots| slots.get(REACTION_PURPOSE).is_some());
+    let Some((_, before)) = index.wakeup_cut(roots, quiet_through).await? else { return Ok(None); };
+    let occupied = index.slots(before, address.row()).await.map(|slots| slots.get(WAKEUP_PURPOSE).is_some());
     let Some(quiet) = start_step::quiet_checkpoint(before, occupied)? else { return Ok(None); };
     let consumed = start_step::prior_progress(
         index.member_progress(quiet, address).await, MemberProgress::existing(entry.enrolled_at, Version(0)),
@@ -65,7 +65,7 @@ pub(super) async fn woken(
 }
 
 impl Woken {
-    /// The answer for a host whose cursor covers every change through `complete`. `goes_on` says up to where a reaction that
+    /// The answer for a host whose cursor covers every change through `complete`. `goes_on` says up to where a wakeup that
     /// owed nothing at a version can pass what lies after it: no restore, and no definition that changes what it is owed.
     fn start(
         self, retained: bool, complete: Version, enrolled_at: Version, goes_on: impl FnOnce(Version) -> Option<Version>,
@@ -82,11 +82,11 @@ impl WriterCore {
     /// Where the host of the pending `wake` can start to read, from one committed deadline root. The wake of a whole enrollment
     /// has nothing to read, and the refusal names the loss that its host settles.
     pub(in crate::pipeline) async fn member_start(&self, wake: &MemberWake, principal: Digest) -> Result<MemberStart> {
-        let ReactionHead { index, roots, .. } = self.keyed_read_head().await?;
+        let WakeupHead { index, roots, .. } = self.keyed_read_head().await?;
         let head = self.applied_head()?;
         let row = wake.address.row();
-        let (place, id) = ReactionAddress::parts(&row.row_key).ok_or_else(unbound)?;
-        if ReactionAddress::is_of_enrollment(&row.row_key) {
+        let (place, id) = WakeupLaneAddress::parts(&row.row_key).ok_or_else(unbound)?;
+        if WakeupLaneAddress::is_of_enrollment(&row.row_key) {
             let firing = EnrollmentFiring::new(row.table.clone(), id, wake.event).ok_or_else(unbound)?;
             if firing.address() != &wake.address { return Err(unbound()); }
             let lost = index.enrollment_loss(roots, &firing, principal).await?;

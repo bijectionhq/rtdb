@@ -33,9 +33,9 @@ pub enum Succession {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owed {
-    /// Row deadlines, armed or fired, and the wakes of ordinary reactions, which stand in the same slots.
+    /// Row deadlines, armed or fired, and the wakes of ordinary wakeups, which stand in the same slots.
     RowDeadlines,
-    /// The wakes and cursors of keyed reaction lanes. A lane that lost changes says so in its own page.
+    /// The wakes and cursors of keyed wakeup lanes. A lane that lost changes says so in its own page.
     KeyedWakes,
     /// Pending wakes of a lane layout that has been replaced, which are to be converted.
     WakeConversions,
@@ -51,9 +51,9 @@ pub enum Owed {
     CondemnedRewrites,
     /// The retirement of a router model that an erased row trained.
     RouterRetirements,
-    /// Copies under a legal hold whose erase is not closed.
+    /// Copies under a retention hold whose erase is not closed.
     HeldCopies,
-    /// The custodian's decision about legal holds on the commits above the cut.
+    /// The custodian's decision about retention holds on the commits above the cut.
     LogHolds,
     /// A place in the family's one hold-fence slot.
     FamilySlot,

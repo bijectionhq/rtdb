@@ -30,7 +30,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "The runner fires against the database's own slots and retries a competing reaction conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_reaction_due\\(db, due\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, due, &self\\.memory\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, due\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+        "The runner fires against the database's own slots and retries a competing wakeup conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_wakeup_due\\(db, due\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, due, &self\\.memory\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_wakeup_due\\(db, due\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -71,7 +71,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\.uuid\\(\\)\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
+        "fired and wakeup-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn wakeup_debt\\(.*?let holder = Db\\(database\\.uuid\\(\\)\\);.*?index\\.wakeup_debt\\(roots, place\\)\\.await\\?;"
       }
     },
     {

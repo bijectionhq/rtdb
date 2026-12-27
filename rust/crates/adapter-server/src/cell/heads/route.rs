@@ -17,7 +17,7 @@ use rtdb_cell::head_access::{AdmittedDatabase, Binding, FootprintAudience, ForkF
 use rtdb_cell_records::records::Pool;
 use rtdb_history::continuation::Continuation;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, DecodedWriterContinuation, HeadQuery};
-use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
+use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedWakeupDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_value::timestamp::Timestamp;

@@ -7,7 +7,7 @@
 mod held_copies_step;
 
 use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Preparation, HeldCopiesStep};
-use rtdb_typed::{erase::ErasedUnits as _, model::{Row, legal_hold_definition}, submit::Write};
+use rtdb_typed::{erase::ErasedUnits as _, model::{Row, retention_hold_definition}, submit::Write};
 use rtdb_value::{retry_identity::same_slot, key_id::{KeyId, is_held_unit}};
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
@@ -81,7 +81,7 @@ fn check_step(effects: &[Effect], unit: [u8; 32], step: HeldCopiesStep, part: u6
 }
 
 fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
-    let held = legal_hold_definition().table.table_ref();
+    let held = retention_hold_definition().table.table_ref();
     let stored = held_tables();
     let mut put = 0;
     for effect in effects {
@@ -102,7 +102,7 @@ fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
 }
 
 fn only_held(effects: &[Effect]) -> bool {
-    let held = legal_hold_definition().table.table_ref();
+    let held = retention_hold_definition().table.table_ref();
     let stored = held_tables();
     effects.iter().all(|effect| match effect.written_table() {
         Some(table) => admission::removal_write(stored.contains(table), matches!(effect, Effect::Put { table, .. } if *table == held)),
@@ -138,7 +138,7 @@ pub(crate) fn decide_held_copies<'v>(
         receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace: key.namespace, admitted_at: now, census_moment,
         request: Some(canonical(record.member, record.unit, record.part, record.removes(), dependency)),
-        adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
+        adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
@@ -182,7 +182,7 @@ fn checked_writes(
 /// The puts of the `copies` that an erase before this record did not take from every hold. The closing record judges each
 /// source again by the same rule, and its count is the sum of what these records put.
 fn kept(candidate: &Candidate<'_>, copies: &[Row]) -> Result<Vec<Write>> {
-    let table = legal_hold_definition().table;
+    let table = retention_hold_definition().table;
     let kept = all_read(copies.iter().map(|copy| {
         for unit in copy.units.iter().filter(|unit| is_held_unit(unit)) {
             if !admission::keep_copy(candidate.is_erased(unit))? { return Ok(None); }
@@ -234,7 +234,7 @@ mod tests {
             effects: effects.into_iter().chain([Effect::HeldCopies { unit, step }]).collect(),
             metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(),
             dated_units: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
-            reaction_retirements: None, opened: Default::default(), appended: None,
+            wakeup_retirements: None, opened: Default::default(), appended: None,
         }
     }
 
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn a_record_of_copies_counts_what_it_puts_and_changes_the_hold_table_alone() {
-        let held = legal_hold_definition().table.table_ref();
+        let held = retention_hold_definition().table.table_ref();
         let mark = held_preparation(&[3; 32]);
         let whole = record(write(), written(1), vec![put(held.clone(), &mark)]);
         validate_admission(&whole).unwrap();

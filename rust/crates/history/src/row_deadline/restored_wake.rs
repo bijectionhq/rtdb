@@ -1,6 +1,6 @@
-//! Which rows a restore wakes the reactions of.
+//! Which rows a restore wakes the interests of.
 //!
-//! A restore returns the reactions to what they had consumed at its cut, and an erase above the cut still masks what they
+//! A restore returns the wakeups to what they had consumed at its cut, and an erase above the cut still masks what they
 //! read there. The erase woke them in the undone history, so the restore wakes them again. Where nothing names the place any
 //! more, the restore tells the whole enrollment of a loss instead.
 //! `verification/verus/restored_wake` mounts this file.
@@ -12,7 +12,7 @@ use vstd::prelude::*;
 
 use rtdb_value::time::EventOp;
 
-/// Whether the reactions of a row's place may have consumed the payload of one version of it, where `held` is what the files
+/// Whether the wakeups of a row's place may have consumed the payload of one version of it, where `held` is what the files
 /// hold of the version without the erase masks. A rewrite after an erase leaves the version without its payload.
 ///
 /// A restore wakes for a row that an erase names if this holds of any version at or below the cut: a row can have several
@@ -31,7 +31,7 @@ pub fn may_have_consumed(held: EventOp) -> bool {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Told {
-    /// The reactions of its place.
+    /// The wakeups of its place.
     Place,
     /// Every enrollment on its table, without a place.
     Enrollments,
@@ -39,7 +39,7 @@ pub enum Told {
 }
 
 /// Whom a restore tells of one row that an erase names. `consumed` and `keyed` are what the files still hold at the cut: a
-/// version that the reactions may have consumed, and the row's key. `since_cut` says that an erase above the cut can have
+/// version that the wakeups may have consumed, and the row's key. `since_cut` says that an erase above the cut can have
 /// taken a version from there. Files that lost every version of the row cannot tell whether it stood at the cut, so the
 /// enrollments are told of a row that was put and erased above the cut as well.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -99,7 +99,7 @@ mod tests {
         assert_eq!(told_of(true, true, true), Told::Place);
         for (consumed, keyed) in [(true, false), (false, false), (false, true)] {
             assert_eq!(told_of(consumed, keyed, true), Told::Enrollments);
-            assert_eq!(told_of(consumed, keyed, false), Told::Nobody, "its reactions had seen the erase at the cut");
+            assert_eq!(told_of(consumed, keyed, false), Told::Nobody, "its wakeups had seen the erase at the cut");
         }
     }
 

@@ -695,7 +695,7 @@ impl super::WriterCore {
         self.end_unreadable_answers().await?;
         self.flush_read().register_roots(writer_epoch, None).await?;
         if let Some(seat) = self.db_log.seat() {
-            self.arm_recovered_reaction_conversions(&seat.log).await?;
+            self.arm_recovered_wakeup_conversions(&seat.log).await?;
         }
         self.bound_reclaim.restart();
         self.bound_seed.restart();
@@ -1679,7 +1679,7 @@ impl Forks<'_> {
     async fn require_restorable_lane_history(
         &self, log: &DatabaseLog, observed: &Versioned<Head>, cap: Version, floor: u64,
     ) -> Result<Option<Version>> {
-        let after = self.database.reaction_history_at(log, observed, Some(cap)).await?;
+        let after = self.database.wakeup_history_at(log, observed, Some(cap)).await?;
         if !plan_step::lane_history_kept(after.map(|after| after.0), floor) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
         }
@@ -1687,7 +1687,7 @@ impl Forks<'_> {
     }
 
     /// Stages the slots a parked restore returns the row deadlines to, and arms what they owe before the head that names
-    /// them is public: the timers, the conversions of superseded reaction firings and the wake for the first automatic
+    /// them is public: the timers, the conversions of superseded wakeup firings and the wake for the first automatic
     /// expiry. A crash after that head leaves nothing for a later caller to arm. The restore's receipt is stored, so no
     /// declared loss gives this restore up and none of these outlives it. The claim keeps every other reader from the head
     /// meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
@@ -1760,8 +1760,8 @@ impl Forks<'_> {
         let head = self.database.require_prefix()?.transactions.head();
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
-            for (enrollment, generation) in index.reaction_conversions_due(next).await? {
-                reporter.arm_reaction_conversion(self.database.options.database, enrollment, generation).await?;
+            for (enrollment, generation) in index.wakeup_conversions_due(next).await? {
+                reporter.arm_wakeup_conversion(self.database.options.database, enrollment, generation).await?;
             }
             if let Some(at_micros) = index.next_automatic_expiry(next).await? {
                 reporter.arm_row_expiry(self.database.options.database, at_micros).await?;
@@ -1809,7 +1809,7 @@ impl Forks<'_> {
     }
 
     /// [`WriterCore::places_consumed_at`] at the head that the seat holds.
-    async fn restored_places(&self, cut: rtdb_value::coord::TimedCut) -> Result<super::writer::row_deadlines::reactions::MaskedPlaces> {
+    async fn restored_places(&self, cut: rtdb_value::coord::TimedCut) -> Result<super::writer::row_deadlines::wakeups::MaskedPlaces> {
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineHead;
 

@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use crate::{
-    carry_step as carry, geodesic_step as geodesic, ledger_step as ledger, reactions_step as reactions,
+    carry_step as carry, geodesic_step as geodesic, ledger_step as ledger, wakeups_step as wakeups,
     pieces::{Encounter, append, instant},
     restored_opening_step as opening,
 };
@@ -71,20 +71,20 @@ proof fn each_owner_adds_two_numbers(owners: int)
 
 /// An enrollment that observes a version observes each later one.
 proof fn an_enrollment_stays(enrolled_at: u64, at: u64, later: u64)
-    requires reactions::enrolled(enrolled_at, at), at <= later,
-    ensures reactions::enrolled(enrolled_at, later),
+    requires wakeups::enrolled(enrolled_at, at), at <= later,
+    ensures wakeups::enrolled(enrolled_at, later),
 {
 }
 
 /// An erase with no single coordinate reaches every lane and remains so after any further change.
-pub fn an_erase_reaches_every_lane<H>(prior: Option<H>, later: reactions::Wake)
+pub fn an_erase_reaches_every_lane<H>(prior: Option<H>, later: wakeups::Wake)
 {
-    let erase = reactions::wake_for(None, true);
-    assert(erase == Some(reactions::Wake::Every));
+    let erase = wakeups::wake_for(None, true);
+    assert(erase == Some(wakeups::Wake::Every));
     if let Some(wake) = erase {
-        let all = reactions::combine(prior, wake);
+        let all = wakeups::combine(prior, wake);
         assert(all is None);
-        let after = reactions::combine(all, later);
+        let after = wakeups::combine(all, later);
         assert(after is None);
     }
 }
@@ -92,10 +92,10 @@ pub fn an_erase_reaches_every_lane<H>(prior: Option<H>, later: reactions::Wake)
 /// A signed coordinate adds exactly that coordinate even when the signed address names an erase.
 pub fn a_signed_address_keeps_its_coordinate<H>(prior: H, h: u32, erase: bool)
 {
-    let signed = reactions::wake_for(Some(h), erase);
-    assert(signed == Some(reactions::Wake::One(h)));
+    let signed = wakeups::wake_for(Some(h), erase);
+    assert(signed == Some(wakeups::Wake::One(h)));
     if let Some(wake) = signed {
-        let next = reactions::combine(Some(prior), wake);
+        let next = wakeups::combine(Some(prior), wake);
         assert(next == Some((prior, h)));
     }
 }

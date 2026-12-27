@@ -376,14 +376,14 @@ fn descendant_probe_rounds_are_capped() {
 /// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
 /// and the predicate is exercised directly.
 #[tokio::test]
-async fn reaction_edits_require_a_durable_deadline_index() {
+async fn wakeup_edits_require_a_durable_deadline_index() {
     use crate::test_support::{Cell, DATABASE};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.options.row_deadline_store = None;
-    assert_eq!(writer.require_reaction_index().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+    assert_eq!(writer.require_wakeup_index().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
 }
 
 #[tokio::test]

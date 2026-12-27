@@ -102,7 +102,7 @@ pub struct PoolPorts {
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
     /// The cell's grant-root observation every writer's firing gate decides through; a writer without it withholds
-    /// every gated reaction arm.
+    /// every gated wakeup arm.
     pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
     /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
     pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,

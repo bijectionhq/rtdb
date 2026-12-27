@@ -182,7 +182,7 @@ impl ErasureWork<'_> {
         if let Err(error) = &removed {
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
-                format!("Copies under a legal hold stand without the erase that makes them final, and their removal failed: {error}. No \
+                format!("Copies under a retention hold stand without the erase that makes them final, and their removal failed: {error}. No \
                     reader is shown them. The due held_copies of the database tries again, and so does its next write or open"),
             ).with_database(self.database.options.database.to_string()));
         }

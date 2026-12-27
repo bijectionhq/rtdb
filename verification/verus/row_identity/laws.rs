@@ -5,7 +5,7 @@ use crate::handle::tag;
 use crate::iid::{Iid, IidFault};
 use crate::lex::{before_is_precedes, precedes};
 use crate::placement_class::PlacementClass;
-use crate::table::{LEGAL_HOLD_NAME, LEGAL_HOLD_SCHEMA, TableRef, survives_restore};
+use crate::table::{RETENTION_HOLD_NAME, RETENTION_HOLD_SCHEMA, TableRef, survives_restore};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
@@ -55,8 +55,8 @@ pub fn a_placed_iid_reads_back(place: [u8; 4], home: &Iid) -> (out: Result<Iid, 
 // LAW: every index table of the held copies survives a restore.
 pub fn an_index_of_the_held_copies_survives(table: &TableRef, index: Ghost<Seq<u8>>) -> (out: bool)
     requires
-        table.schema@ == LEGAL_HOLD_SCHEMA@,
-        encode_utf8(table.table@) == encode_utf8(LEGAL_HOLD_NAME@) + seq![36u8] + index@,
+        table.schema@ == RETENTION_HOLD_SCHEMA@,
+        encode_utf8(table.table@) == encode_utf8(RETENTION_HOLD_NAME@) + seq![36u8] + index@,
     ensures out,
 {
     survives_restore(table)

@@ -43,12 +43,12 @@
 -- Detached copies and reopening preserve the discipline but need a fresh directory lease.
 -- A registered checkpoint requires installation recovery. Independent recovery refuses it.
 -- Attaching a WAL turn preserves the writer discipline of its working copy.
--- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.
+-- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or wakeup hold, as if collecting through the head.
 -- A local retention window uses the stored lower bound and surviving cuts strictly after the floor.
 -- A cut qualifies when its stamp plus the window is at most that bound, with exact arithmetic even before the epoch.
 -- A missing bound holds the floor. A missing or fresh stamp ends the prefix. The policy may select only its first cut.
 -- The local WAL records the resolved request, effective floor and exact clamp. Replay checks that observation without a policy.
--- Live collection caps the requested position at every stored after, linked child and reaction position, then takes the maximum with the existing floor.
+-- Live collection caps the requested position at every stored after, linked child and wakeup position, then takes the maximum with the existing floor.
 -- A standalone export uses the head as the request and has no linked children.
 -- Neither collector resamples expiry, and both keep the floor itself including all answer digests there.
 -- Each retained cut preserves its winning valid slices, occupancy extents, change evidence and structural epochs.
@@ -321,7 +321,7 @@
 -- An opening charges the stored bytes of the registers, the schema pages and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
 -- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
 -- Each root that a writer stores moves the charge to its own size. Where the node has no room for the growth the writer serves on, the charge stays as it was, and a large root is told.
--- What the root decodes to, the reaction checkpoints and the growth between two roots are not charged.
+-- What the root decodes to, the wakeup checkpoints and the growth between two roots are not charged.
 -- What is told names the largest section of the part and what makes that section smaller.
 -- The size of each section is also a gauge (rtdb_root_section_bytes) under a fixed set of names. It is counted from the bytes that the root was encoded to, and it names no database and no table.
 -- An ordered raise is the way back. It appends one record without rows. Where the root of the unpublished cut is still refused, since that cut was taken before the raise, the writer rolls its segment, and the boundary cut takes the rows at the head after the raise.
@@ -477,7 +477,7 @@
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
 -- Reapplying automatic expiry edits that leave both orders identical preserves the slot root.
--- A reaction rewind returns the checkpointed enrollment, stock, lane progress and member progress ranges of the slot root to their content at the selected checkpoint.
+-- A wakeup rewind returns the checkpointed enrollment, stock, lane progress and member progress ranges of the slot root to their content at the selected checkpoint.
 -- It edits only the keys whose rows differ between the current slot root and that checkpoint, found by a structural diff that skips every page the two roots share.
 -- A page reference exists only with a height, a length and a database id that its decoder admits.
 -- A tree page is written only where its reader opens it: from one to the most rows of its kind, keys or fences in ascending order without overlap, children of one height below, and at most the page size limit.
@@ -783,7 +783,7 @@ entity RaisedFloor {
     -- A disposed, unlinked child holds nothing.
     -- No ordered raise passes the fence of a standing suspension. The writer refuses every raise while the database is suspended, so the caller resumes it first.
     -- The answer names the holder that clamped it from the very observation that chose the floor, including in memory.
-    -- A feed pin or durable reaction lane wins an equal-position tie with a fork, and a request that does not exceed the floor has no clamp.
+    -- A feed pin or durable wakeup lane wins an equal-position tie with a fork, and a request that does not exceed the floor has no clamp.
     -- A pending fork's pin records a physical root identity, and its authenticated logical frontier clamps the raise.
     -- A raise to or below the floor in force changes nothing and logs nothing.
     -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
@@ -863,7 +863,7 @@ entity FeedPin {
     -- The commit that wakes an idle lane moves its frontier up to the commit before itself, at most to the head before its append group, in the reservation of the wake.
     -- A restore wakes for none of the changes that it undoes, and a definition wakes nobody. The lane stays at its frontier if a restore lies in between, or a definition that changes the generation of the table, drops it or changes its label column, or if the head no longer holds the definition before one in between. If the floor has passed the frontier, the lane then states the loss as BelowFloor.
     -- Any other definition in between is not told to the lane, which reads under the definition in force.
-    -- A reaction without a key holds no history. Its host reads from a cursor of its own, so a cursor below the floor is answered Expired. A host that asks LookupReactionLane at the wake first learns where to start if nothing of the reaction lies in between, and rebuilds only otherwise. Nothing is lost in silence.
+    -- A wakeup without a key holds no history. Its host reads from a cursor of its own, so a cursor below the floor is answered Expired. A host that asks LookupReactionLane at the wake first learns where to start if nothing of the wakeup lies in between, and rebuilds only otherwise. Nothing is lost in silence.
     -- The embedded engine has no such question, and its host rebuilds.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor that hold.
     -- The hold needs no live subscription or clock renewal.
@@ -1006,7 +1006,7 @@ entity PinRegister {
     -- durable: holds that outlive their requester's process until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry: version pins, workflow-retained holds and named time pins.
     -- A named time pin holds the version that stands at the time asked and records that version's own time, so a read at the version, and at every time from it to the time asked, is never refused as retired while the pin holds.
     -- Two times at which the same version stands name the same pin. A time before the first commit refuses BasisRetired.
-    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
+    -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging wakeups, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
     -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
     -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.
     -- A record or snapshot without a class is invalid.
@@ -1118,7 +1118,7 @@ rule PinLeaseSettlement {
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
     -- A placement armed on its append's settling submission is never left to witnessed expiry: the register decides it from that submission's recorded evidence, its receipt (PinReceiptSettlement), a definite refusal (PinRefusalFence) or its fence passing unanswered (PinFenceSettlement), whether or not the caller's process still lives.
     -- Witnessed expiry ends only an unarmed key: a read hold, or a pin whose holder armed no submission.
-    -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, reaction hold, deployment pin, pre-copy hold or fork reservation).
+    -- So every live record names exactly one live key, and a record that ends gives its slot back by its own commit, never by lapse, whatever its holder (version pin, wakeup hold, deployment pin, pre-copy hold or fork reservation).
     -- The register settles an armed pin itself (PinReceiptSettlement), so the settlement above needs no release the holder sends after the receipt.
     -- A read hold has no record: its last owner releases it, with no append.
     when: PinLeaseSettled(register, kind, append, released)
@@ -1560,9 +1560,9 @@ rule RaiseFloor {
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
     -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
     -- Equality is admitted on both lines.
-    -- Floor advancement keeps the newest reaction checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
+    -- Floor advancement keeps the newest wakeup checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
     -- A continuing fork and an exported image read the checkpoint after their cut was admitted, and the parent may have trimmed since.
-    -- Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no reaction.
+    -- Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no wakeup.
     -- An export applies this floor even when the head has no deadline slots and the exporter has no deadline store.
     -- While the database is awake, the owner of its writer deletes the pages of the deadline index that no head names, in rounds of bounded size.
     -- A round deletes only what it listed before the head moved and what neither the moved head nor any checkpoint of it names. It deletes nothing while an append is undecided or a checkpoint cannot be read.
@@ -1731,7 +1731,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- Parent end and the standalone target exemption keep their own rules. A supplied fence always binds.
     -- Invalidating an uncertain journal handle issues no retirement and no disposal evidence.
     -- Admission requires the successor still at its first frame.
-    -- A row branch requires no live deadline or reaction. A continuation rebinds ordinary duties at birth.
+    -- A row branch requires no live deadline or wakeup. A continuation rebinds ordinary duties at birth.
     -- Neither proves keyed cursor reconstruction. Such an enrollment blocks single succession.
     -- A kept restore copy never succeeds a writer. Frozen, single and ordered split destinations remain distinct.
     -- Reopening reconstructs the deadline from the decision.
@@ -1743,7 +1743,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- The installation publishes that closure before returning the observation, including a refusal or a closed fork list.
     -- An earlier clock sample cannot restore access, including after recovery.
     -- A zero duration permits none of them, and a fork without a clock cannot use a terminal hold.
-    -- Ordinary live feeds, witness registrations, reaction lanes, census, query planning and global observations do not open a succeeded or split parent, even while the hold lasts.
+    -- Ordinary live feeds, witness registrations, wakeup lanes, census, query planning and global observations do not open a succeeded or split parent, even while the hold lasts.
     -- The sealed indexed feed checks the observation against the deadline and its upper bound against the recorded closing cut before projecting rows.
     -- Retaining the engine for custody, collection or recovery does not confer any ordinary read right.
     -- A standalone writer freeze with no successor preserves its readable cuts and authorizes no fork.

@@ -321,21 +321,21 @@ impl MemoryDatabase {
         Ok((state, effects))
     }
 
-    /// Decides the reactions of `state` over the writes of `decided` and over the samples that its erase takes.
+    /// Decides the wakeups of `state` over the writes of `decided` and over the samples that its erase takes.
     fn react(
         &self, decided: &DecidedSubmit, state: &mut State, effects: &mut Effects, erased: &BTreeSet<KeyId>,
     ) -> Result<(), Refusal> {
         let position = decided.head().cut.through;
-        let edits: Vec<_> = decided.arm.reactions.iter().cloned().map(Mutation::Reaction).collect();
+        let edits: Vec<_> = decided.arm.wakeups.iter().cloned().map(Mutation::Wakeup).collect();
         let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
         // The samples that this submit's erase takes, which no write of it names.
         let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
         let lost = if closed.is_empty() { BTreeSet::new() } else {
             self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
         };
-        state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
+        state.apply_wakeups(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
                 &ErasedAddresses::default(), &lost)
-                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+                .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
         Ok(())
     }
 
@@ -361,7 +361,7 @@ impl MemoryDatabase {
         Ok(own_closed)
     }
 
-    /// Publishes a staged decision with its receipt. Only the reaction edits can still refuse, before anything changes.
+    /// Publishes a staged decision with its receipt. Only the wakeup edits can still refuse, before anything changes.
     pub(super) fn commit(
         &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
         erased: &BTreeSet<KeyId>,
@@ -371,8 +371,8 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
-        if decided_step::should_apply_reactions(
-            decided.branch().is_some(), decided.arm.reactions.is_empty(), state.reactions.is_empty(),
+        if decided_step::should_apply_wakeups(
+            decided.branch().is_some(), decided.arm.wakeups.is_empty(), state.wakeups.is_empty(),
         ) {
             self.react(decided, &mut state, &mut effects, erased)?;
         }
@@ -443,10 +443,10 @@ fn window_of((not_before, before): Window) -> Result<HistoryWindow> {
 /// for some erases, so its next firing had another name. Nothing is damaged, and the record is refused as another form.
 fn older_wakes(refusal: Refusal) -> Refusal {
     match refusal {
-        Refusal::Reaction(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::ReactionFiringNotPending)) =>
-            Refusal::Reaction(Box::new(super::snapshot::other_format(
-                "a journal of an older build, which did not wake a reaction for every erase; take a checkpoint with that build before the upgrade",
-                "a journal in which every erase wakes its reactions",
+        Refusal::Wakeup(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::ReactionFiringNotPending)) =>
+            Refusal::Wakeup(Box::new(super::snapshot::other_format(
+                "a journal of an older build, which did not wake an interest for every erase; take a checkpoint with that build before the upgrade",
+                "a journal in which every erase wakes its interests",
             ))),
         refusal => refusal,
     }

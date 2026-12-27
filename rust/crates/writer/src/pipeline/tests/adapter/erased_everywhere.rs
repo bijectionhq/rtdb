@@ -62,7 +62,7 @@ const STAYS: [&str; 2] = ["unit address", "claim.unit address"];
 /// Whoever reads the storage can test a guess of the unit's name there (`Open` under `LogicalErasure`). A record that is
 /// repaired leaves this list and that line.
 const GUESSED: [(&str, &str); 3] = [
-    ("the register of a legal hold", "/fork-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
+    ("the register of a retention hold", "/fork-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
     ("a root that owes an erase", OWING_ROOT),
 ];
 const OWING_ROOT: &str = "encoded root that owes an erase";
@@ -795,7 +795,7 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     }
 }
 
-/// The name of this unit is one that a stranger can guess. Each record that lets them test the guess stands at once: a legal hold
+/// The name of this unit is one that a stranger can guess. Each record that lets them test the guess stands at once: a retention hold
 /// that is taken, a part that is staged and a root that a replacement in another region starts from. None is left once the
 /// unit is purged.
 #[tokio::test(start_paused = true)]
@@ -827,7 +827,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     ).await.unwrap();
     let hold = adapter::Mutation::Erase(adapter::EraseUnits {
         units: [NAME.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(NAME.to_vec(), adapter::HeldUnit::Stands)].into(), rows: [].into() }),
+        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(NAME.to_vec(), adapter::HeldUnit::Stands)].into(), rows: [].into() }),
     });
     let hold = GuardedWrite::adapter(PRINCIPAL, submission(&world.cell, &root, 2, vec![], vec![hold]));
     let (fence, _request, _capture) = root.prepare_family_hold(&hold).await.unwrap().unwrap();

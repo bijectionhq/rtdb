@@ -46,8 +46,8 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "what a child inherits is read whole from the parent's slots at one version": "at,\\s*ended_through: self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\),\\s*masked: self\\.masked_armings\\(roots\\)\\.await\\?,\\s*reactions: self\\.inherited_reactions\\(roots, at\\)\\.await\\?,",
-        "a child that continues its parent arms every live arming, under the parent's masks and floor": "pub async fn stage_continued_birth\\([\\s\\S]*?if parent\\.at != birth\\.at \\{ return Err\\([\\s\\S]*?let ended_through = parent\\.ended_through;\\s*if let Some\\(ended\\) = ended_through \\{ folded\\.retain_above\\(ended\\); \\}\\s*let mut folded = folded\\.rows;\\s*folded\\.retain\\(\\|row, _\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*for roles in folded\\.values_mut\\(\\) \\{ roles\\.retain\\(\\|_, armed\\| !parent\\.masked\\.contains\\(&armed\\.event_id\\)\\); \\}\\s*let child = self\\.stage_rows\\(child, continued_slots\\(folded, birth\\.child\\.0, birth\\.root, birth\\.at\\.0\\)\\)\\.await\\?;",
+        "what a child inherits is read whole from the parent's slots at one version": "at,\\s*ended_through: self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\),\\s*masked: self\\.masked_armings\\(roots\\)\\.await\\?,\\s*wakeups: self\\.inherited_wakeups\\(roots, at\\)\\.await\\?,",
+        "a child that continues its parent arms every live arming, under the parent's masks and floor": "pub async fn stage_continued_birth\\([\\s\\S]*?if parent\\.at != birth\\.at \\{ return Err\\([\\s\\S]*?let ended_through = parent\\.ended_through;\\s*if let Some\\(ended\\) = ended_through \\{ folded\\.retain_above\\(ended\\); \\}\\s*let mut folded = folded\\.rows;\\s*folded\\.retain\\(\\|row, _\\| WakeupLaneAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*for roles in folded\\.values_mut\\(\\) \\{ roles\\.retain\\(\\|_, armed\\| !parent\\.masked\\.contains\\(&armed\\.event_id\\)\\); \\}\\s*let child = self\\.stage_rows\\(child, continued_slots\\(folded, birth\\.child\\.0, birth\\.root, birth\\.at\\.0\\)\\)\\.await\\?;",
         "a continuing child records its parent's floor and masks": "let record = DeadlineBirth \\{ purpose: ForkPurpose::Continue, ended_through \\};\\s*let masks = parent\\.masked\\.iter\\(\\)\\.map\\(\\|event\\| \\(masked_arming_key\\(\\*event\\), Some\\(Vec::new\\(\\)\\)\\)\\)\\.collect\\(\\);\\s*self\\.stage_birth\\(child, record, masks\\)\\.await",
         "a branch takes no deadline and ends every inherited arming": "pub async fn stage_branch_birth\\(&self, at: Version\\) -> Result<RowDeadlineRoots> \\{\\s*self\\.stage_birth\\(RowDeadlineRoots::default\\(\\), DeadlineBirth \\{ purpose: ForkPurpose::Branch, ended_through: Some\\(at\\) \\}, TreeEdits::new\\(\\)\\)\\.await\\s*\\}",
         "a restore arms nothing a branch did not inherit": "if let Some\\(ended\\) = self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\) \\{ folded\\.retain_above\\(ended\\); \\}"
@@ -55,11 +55,11 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
       ],
       "require": {
-        "a fork emits only the reaction purpose into an empty child slot": "let forked = archived\\.fork_reaction\\(birth\\);\\s*if forked\\.arming_events\\(\\)\\.count\\(\\) != usize::from\\(forked\\.get\\(REACTION_PURPOSE\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*if !self\\.slots\\(child, row\\)\\.await\\?\\.is_empty\\(\\) \\|\\| slots\\.insert\\(row\\.clone\\(\\), forked\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid\\(",
-        "one child checkpoint seals the projected slots and birth origin together": "if child\\.slots\\.is_none\\(\\) \\{ return Ok\\(child\\); \\}\\s*let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;\\s*let child = self\\.fork_reaction_origin\\(child, position\\)\\.await\\?;\\s*self\\.record_reaction_cut\\(child, position\\)\\.await\\s*\\}"
+        "a fork emits only the wakeup purpose into an empty child slot": "let forked = archived\\.fork_wakeup\\(birth\\);\\s*if forked\\.arming_events\\(\\)\\.count\\(\\) != usize::from\\(forked\\.get\\(WAKEUP_PURPOSE\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*if !self\\.slots\\(child, row\\)\\.await\\?\\.is_empty\\(\\) \\|\\| slots\\.insert\\(row\\.clone\\(\\), forked\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid\\(",
+        "one child checkpoint seals the projected slots and birth origin together": "if child\\.slots\\.is_none\\(\\) \\{ return Ok\\(child\\); \\}\\s*let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;\\s*let child = self\\.fork_wakeup_origin\\(child, position\\)\\.await\\?;\\s*self\\.record_wakeup_cut\\(child, position\\)\\.await\\s*\\}"
       }
     },
     {
@@ -118,7 +118,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a birth arms what its succession takes over": "\\} = timers\\(succession\\);[\\s\\S]*?if deadlines \\{ arm_slots\\([\\s\\S]*?if conversions \\{\\s*for \\(enrollment, generation\\) in index\\.reaction_conversions_due\\(owed\\.roots\\)\\.await\\? \\{\\s*dues\\.push\\(DatabaseDue::new\\(DueMarker::reaction_conversion\\([\\s\\S]*?if first_expiry && owed\\.expiring_rows \\{ dues\\.push\\(DatabaseDue::now\\(pool, db, DueKind::RowExpiry, armed_by\\)\\); \\}\\s*if index_stages \\{\\s*for expiry in &owed\\.index_stages \\{[\\s\\S]*?dues\\.push\\(DatabaseDue::named\\(DueMarker::index_expiry\\([\\s\\S]*?registers\\.arm_database_dues\\(&cell, db, Some\\(pool\\), &dues\\)\\.await\\?;"
+        "a birth arms what its succession takes over": "\\} = timers\\(succession\\);[\\s\\S]*?if deadlines \\{ arm_slots\\([\\s\\S]*?if conversions \\{\\s*for \\(enrollment, generation\\) in index\\.wakeup_conversions_due\\(owed\\.roots\\)\\.await\\? \\{\\s*dues\\.push\\(DatabaseDue::new\\(DueMarker::wakeup_conversion\\([\\s\\S]*?if first_expiry && owed\\.expiring_rows \\{ dues\\.push\\(DatabaseDue::now\\(pool, db, DueKind::RowExpiry, armed_by\\)\\); \\}\\s*if index_stages \\{\\s*for expiry in &owed\\.index_stages \\{[\\s\\S]*?dues\\.push\\(DatabaseDue::named\\(DueMarker::index_expiry\\([\\s\\S]*?registers\\.arm_database_dues\\(&cell, db, Some\\(pool\\), &dues\\)\\.await\\?;"
       }
     },
     {

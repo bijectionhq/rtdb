@@ -279,12 +279,12 @@
       ]
     },
     "w29_c11_opens_generation": {
-      "defect": "Keeps reads across a reaction edit.",
+      "defect": "Keeps reads across a wakeup edit.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
-          "find": "pub(super) fn opens_generation(erases: bool, reaction_edits: bool) -> bool {\n    erases || reaction_edits\n}\n",
-          "replace": "pub(super) fn opens_generation(erases: bool, reaction_edits: bool) -> bool {\n    erases\n}\n"
+          "find": "pub(super) fn opens_generation(erases: bool, wakeup_edits: bool) -> bool {\n    erases || wakeup_edits\n}\n",
+          "replace": "pub(super) fn opens_generation(erases: bool, wakeup_edits: bool) -> bool {\n    erases\n}\n"
         }
       ],
       "expect": [

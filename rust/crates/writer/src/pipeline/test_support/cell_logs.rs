@@ -270,7 +270,7 @@ impl CellLogs {
         rtdb_log::lost_end::LostEnd::checked(lost, &sealed.value)
     }
 
-    /// Lets what is left of `lost` go, as the custodian's decision that no legal hold can cover it does.
+    /// Lets what is left of `lost` go, as the custodian's decision that no retention hold can cover it does.
     pub async fn free_loss(&self, lost: rtdb_log::lost_end::LostEnd) -> Result<()> {
         use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossNamed};
         let records = CollectionRecords::new(self.store.as_ref());

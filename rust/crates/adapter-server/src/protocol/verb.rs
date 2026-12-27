@@ -57,7 +57,7 @@ verbs! {
     LookupReactionLane,
     LookupReactionLayout,
     PendingRowDues,
-    ReactionDebt,
+    WakeupDebt,
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,

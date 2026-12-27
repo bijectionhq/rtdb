@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_typed::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{Mutation, PutRow, Term, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}},
+    submit::{Mutation, PutRow, Term, wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation}},
 };
 use uuid::Uuid;
 
@@ -10,7 +10,7 @@ use crate::{Batch, Decision};
 
 impl Adapter {
     /// R78 due scope and the owner and lineage of each due, which only a placed serving path addresses.
-    /// A database of one shard holds every due at owner 0, and a reaction's custody address lies at coordinate 0.
+    /// A database of one shard holds every due at owner 0, and a wakeup's custody address lies at coordinate 0.
     pub(super) async fn due_scope(&mut self) -> Result<()> {
         let table = TableName::new("app", &format!("due_scope_{}", self.scope.simple())).ok_or("an invalid due scope table name")?;
         let def = TableDef {
@@ -22,7 +22,7 @@ impl Adapter {
             place_by: None,
             domain: None,
         };
-        let reaction = Uuid::new_v4();
+        let wakeup = Uuid::new_v4();
         let place = b"tenant\0scope".to_vec();
         let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
         unit.extend_from_slice(table.name.as_bytes());
@@ -35,7 +35,7 @@ impl Adapter {
         };
         for (retry, ops) in [
             (1, vec![Mutation::Define(def.clone())]),
-            (2, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(reaction, table.clone(), None, None)?))]),
+            (2, vec![Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(wakeup, table.clone(), None, None)?))]),
             (3, vec![Mutation::Put { table: table.clone(), row }]),
         ] {
             let decision = self.submit_batch(&batch(retry, ops)).await?;
@@ -43,10 +43,10 @@ impl Adapter {
                 return Err(format!("the due scope setup was not applied: {decision:?}").into());
             }
         }
-        let start = ReactionAddress::prefix(reaction);
+        let start = WakeupLaneAddress::prefix(wakeup);
         let end = crate::prefix_end(&start);
         let fired = self.pending_dues(&table, start.clone(), end.clone(), super::now()).await?;
-        let [due] = fired.as_slice() else { return Err(format!("expected one fired reaction, received {fired:?}").into()) };
+        let [due] = fired.as_slice() else { return Err(format!("expected one fired wakeup, received {fired:?}").into()) };
         if due.owner != Some(0) || due.lineage_id.as_deref() != Some(self.target.id.as_slice()) {
             return Err(format!("the home due names owner {:?} and lineage {:?}", due.owner, due.lineage_id).into());
         }
@@ -74,11 +74,11 @@ impl Adapter {
                 return Err(format!("a scoped due page held {:?}, expected {expected} of the fired due", page.dues).into());
             }
         }
-        let withdrawn = self.submit_batch(&batch(4, vec![Mutation::Reaction(ReactionMutation::Withdraw {
-            id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp,
+        let withdrawn = self.submit_batch(&batch(4, vec![Mutation::Wakeup(WakeupMutation::Withdraw {
+            id: wakeup, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp,
         })])).await?;
         if !matches!(withdrawn, Decision::Applied(_)) {
-            return Err(format!("the due scope reaction was not withdrawn: {withdrawn:?}").into());
+            return Err(format!("the due scope wakeup was not withdrawn: {withdrawn:?}").into());
         }
         Ok(())
     }

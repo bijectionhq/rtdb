@@ -328,7 +328,7 @@ fn adapter_request_plain(request: &GuardedWrite) -> bool {
 
 fn adapter_tx_plain(tx: &ResolvedTransact) -> bool {
     tx.metadata.is_empty() && tx.dated_units.is_empty()
-        && tx.reaction_retirements.is_none() && tx.receipt_namespace.is_none()
+        && tx.wakeup_retirements.is_none() && tx.receipt_namespace.is_none()
 }
 
 fn adapter_write_plain(write: &StagedWrite, head: &HeadState) -> bool {
@@ -371,7 +371,7 @@ fn adapter_submit_before_bound(submit: &rtdb_typed::submit::Submit) -> Option<Op
     let no_fences_global = !submit.has_issued_fence_writes() && !submit.has_fence_writes() && !submit.sets_global();
     let no_sweeps = adapter_submit_no_sweeps(submit);
     let ok = state_step::adapter_submit_rebind_eligible(
-        submit.fence_lineage.is_none(), !submit.erases() && !submit.has_reaction_edits(), no_fences_global, no_sweeps,
+        submit.fence_lineage.is_none(), !submit.erases() && !submit.has_wakeup_edits(), no_fences_global, no_sweeps,
     );
     ok.then_some(before)
 }
@@ -1421,7 +1421,7 @@ impl PreparedAppend {
         state_step::can_defer_entry_parts(
             tx.metadata.is_empty(),
             tx.receipt.erasure.is_none(),
-            tx.reaction_retirements.is_none(),
+            tx.wakeup_retirements.is_none(),
             other == MetadataSections::default(),
             tx.check_owner_sections().is_ok(),
         )
@@ -2227,8 +2227,8 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     Ok(())
 }
 
-/// The place of each row `effects` erase, by the digest a reaction on that place is matched with. A row that no typed
-/// storage key names has no place and wakes no reaction.
+/// The place of each row `effects` erase, by the digest a wakeup on that place is matched with. A row that no typed
+/// storage key names has no place and wakes no wakeup.
 fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_value::id::Iid)> {
     use rtdb_value::id::EntityId;
 
@@ -2506,13 +2506,13 @@ fn prepare_receipt_keys(
     submit: Option<&rtdb_typed::submit::Submit>, typed: Option<&super::decide::TypedArtifacts>,
     tx: &ResolvedTransact,
 ) -> Result<Option<Option<ReceiptKeys>>> {
-    let mut keys = set.reaction_keys().cloned().unwrap_or_default();
-    if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())
+    let mut keys = set.wakeup_keys().cloned().unwrap_or_default();
+    if let Some(submit) = submit.filter(|submit| submit.has_wakeup_edits())
         && let Some(branch) = typed.and_then(|typed| typed.selected)
     {
         let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
         keys.extend(ops.iter().filter_map(|op| match op {
-            rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest)) => Some(interest),
+            rtdb_typed::submit::Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Enroll(interest)) => Some(interest),
             _ => None,
         }));
     }
@@ -2521,7 +2521,7 @@ fn prepare_receipt_keys(
 
 fn bind_prepare_receipt_keys(
     head: &HeadState, view: &View<'_>, reads: &Reads<'_>, tx: &ResolvedTransact,
-    keys: &rtdb_typed::submit::reaction::DeclaredReactionKeys,
+    keys: &rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys,
 ) -> Result<Option<Option<ReceiptKeys>>> {
     let writes_typed = tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table);
     if !state_step::prepare_needs_receipt_keys(head.meta.placed(), keys.is_empty(), writes_typed) { return Ok(Some(None)); }

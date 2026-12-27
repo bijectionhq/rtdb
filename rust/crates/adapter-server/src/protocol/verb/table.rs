@@ -41,7 +41,7 @@ pub enum Verb {
     LookupReactionLane,
     LookupReactionLayout,
     PendingRowDues,
-    ReactionDebt,
+    WakeupDebt,
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
@@ -144,7 +144,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::WatchIndexCoverage | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
         | Verb::SealedRead | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
-        | Verb::ReactionDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
+        | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount
         | Verb::ListCellAccounts | Verb::ResolveFenceActor | Verb::ReadFenceRebuild | Verb::WatchSession

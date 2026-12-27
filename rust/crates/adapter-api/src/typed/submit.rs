@@ -8,7 +8,7 @@ use rtdb_typed::{
     submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, GlobalRef, Guard, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
-use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
+use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupInterest, WakeupMutation, wakeup_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
 use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of, reach}, unit::{Unit, UnitForm, unit_form}};
@@ -61,30 +61,30 @@ pub fn dedicated_turn_from_wire(wire: &proto::DedicatedTurnTicket) -> Option<rtd
     Some(rtdb_typed::reservation::Ticket::new(id, sequence, Timestamp(lapse)))
 }
 
-fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
+fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::ReactionEdit, Status> {
     use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw};
 
-    edit.check().map_err(|_| invalid("invalid reaction edit"))?;
+    edit.check().map_err(|_| invalid("invalid wakeup edit"))?;
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => enrollment_to_wire(interest),
-        ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
+        WakeupMutation::Enroll(interest) => enrollment_to_wire(interest),
+        WakeupMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
             id: Bytes::copy_from_slice(id.as_bytes()),
             owed: owed_to_wire(*owed).into(),
         }),
-        ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
+        WakeupMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
             event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
             lost: lost.map(super::changes::keyed::lost_history_to_wire),
         }),
-        ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
+        WakeupMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
             id: Bytes::copy_from_slice(id.as_bytes()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
         }),
-        ReactionMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
+        WakeupMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
     };
     Ok(proto::ReactionEdit { edit: Some(edit) })
 }
 
-fn enrollment_to_wire(interest: &ReactionInterest) -> proto::reaction_edit::Edit {
+fn enrollment_to_wire(interest: &WakeupInterest) -> proto::reaction_edit::Edit {
     use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange};
 
     let enrollment = Enroll {
@@ -133,10 +133,10 @@ fn owed_from_wire(owed: i32) -> Result<OwedWork, Status> {
 }
 
 /// The interest of an enrollment that names no key.
-fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionInterest, Status> {
+fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<WakeupInterest, Status> {
     use proto::reaction_edit::enroll::Members;
 
-    let id = reaction_id(&enroll.id).ok_or_else(invalid_reaction_id)?;
+    let id = wakeup_id(&enroll.id).ok_or_else(invalid_wakeup_id)?;
     let told = enroll.members.as_ref().map(|members| match members {
         Members::EveryPlace(_) => Reach::Everything,
         members => Reach::To(members),
@@ -144,7 +144,7 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
     let members = match limit_of("enroll.members", told).map_err(field_refused)? {
         Some(Members::Places(places)) => {
             let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
-            if !submit_step::all_distinct(unique.len(), places.place.len()) { return Err(invalid("reaction member places must be distinct")); }
+            if !submit_step::all_distinct(unique.len(), places.place.len()) { return Err(invalid("wakeup member places must be distinct")); }
             Some(Selector::Places(unique))
         }
         Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
@@ -152,49 +152,49 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
     };
     let range = enroll.range.as_ref().map(|range| {
         let start = present("enroll.range.start", range.start).map_err(field_refused)?;
-        KeyHashRange::new(start, range.end).ok_or_else(|| invalid("invalid reaction hash range"))
+        KeyHashRange::new(start, range.end).ok_or_else(|| invalid("invalid wakeup hash range"))
     }).transpose()?;
-    ReactionInterest::new(id, super::table(enroll.table.as_ref())?, members, range)
-        .map_err(|_| invalid("invalid reaction enrollment"))
+    WakeupInterest::new(id, super::table(enroll.table.as_ref())?, members, range)
+        .map_err(|_| invalid("invalid wakeup enrollment"))
 }
 
 /// The interest of an enrollment that names a key. Its lanes divide the key hashes, so it has no range of them.
-fn keyed_interest(enroll: &proto::reaction_edit::EnrollKeyed) -> Result<ReactionInterest, Status> {
+fn keyed_interest(enroll: &proto::reaction_edit::EnrollKeyed) -> Result<WakeupInterest, Status> {
     let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
-    if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
+    if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary wakeup range")); }
     let interest = ordinary_interest(ordinary)?;
     let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
     let count = super::changes::keyed::lane_count(enroll.lane_count)?;
-    ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
-        .map_err(|_| invalid("invalid keyed reaction enrollment"))
+    WakeupInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
+        .map_err(|_| invalid("invalid keyed wakeup enrollment"))
 }
 
-fn invalid_reaction_id() -> Status { invalid("a reaction id must be a nonzero UUID") }
+fn invalid_wakeup_id() -> Status { invalid("a wakeup id must be a nonzero UUID") }
 
-pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
+pub fn wakeup_from_wire(wire: &proto::ReactionEdit) -> Result<WakeupMutation, Status> {
     use proto::reaction_edit::Edit;
 
-    let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(invalid_reaction_id);
-    let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing reaction edit"))? {
-        Edit::Enroll(enroll) => ReactionMutation::Enroll(ordinary_interest(enroll)?),
-        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
+    let id = |bytes: &[u8]| wakeup_id(bytes).ok_or_else(invalid_wakeup_id);
+    let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing wakeup edit"))? {
+        Edit::Enroll(enroll) => WakeupMutation::Enroll(ordinary_interest(enroll)?),
+        Edit::Withdraw(withdraw) => WakeupMutation::Withdraw {
             id: id(&withdraw.id)?,
             owed: owed_from_wire(withdraw.owed)?,
         },
-        Edit::Advance(advance) => ReactionMutation::Advance {
+        Edit::Advance(advance) => WakeupMutation::Advance {
             interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
-            through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
+            through: Version(advance.through.ok_or_else(|| invalid("missing consumed wakeup position"))?),
             lost: advance.lost.as_ref().map(super::changes::keyed::lost_history).transpose()?,
         },
-        Edit::EnrollKeyed(enroll) => ReactionMutation::Enroll(keyed_interest(enroll)?),
-        Edit::Repartition(repartition) => ReactionMutation::Repartition {
+        Edit::EnrollKeyed(enroll) => WakeupMutation::Enroll(keyed_interest(enroll)?),
+        Edit::Repartition(repartition) => WakeupMutation::Repartition {
             id: id(&repartition.id)?,
             expected_generation: Version(repartition.expected_generation.ok_or_else(|| invalid("missing expected layout generation"))?),
             lane_count: super::changes::keyed::lane_count(repartition.lane_count)?,
         },
-        Edit::Lane(lane) => ReactionMutation::Lane(super::changes::keyed::lane_edit(lane)?),
+        Edit::Lane(lane) => WakeupMutation::Lane(super::changes::keyed::lane_edit(lane)?),
     };
-    edit.check().map_err(|_| invalid("invalid reaction edit"))?;
+    edit.check().map_err(|_| invalid("invalid wakeup edit"))?;
     Ok(edit)
 }
 
@@ -413,7 +413,7 @@ pub(super) fn mutation_to_wire<'a>(
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
         Mutation::Fence(_) | Mutation::RequireUnique(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
             premise_op(mutation),
-        Mutation::Erase(_) | Mutation::Reaction(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => checked_op(mutation)?,
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
     let op = op.ok_or_else(|| invalid("a maintenance operation requires the writer's maintenance port"))?;
@@ -479,7 +479,7 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
 
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
-        Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
+        Mutation::Wakeup(edit) => Op::Reaction(wakeup_to_wire(edit)?),
         Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
             key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
         }),
@@ -752,14 +752,14 @@ mod tests {
         use proto::reaction_edit::{Edit, withdraw::Owed};
         let id = uuid::Uuid::from_u128(74);
         for (owed, sent) in [(OwedWork::Refuse, Owed::Refuse), (OwedWork::GiveUp, Owed::GiveUp)] {
-            let edit = ReactionMutation::Withdraw { id, owed };
-            let wire = reaction_to_wire(&edit).unwrap();
+            let edit = WakeupMutation::Withdraw { id, owed };
+            let wire = wakeup_to_wire(&edit).unwrap();
             assert!(matches!(&wire.edit, Some(Edit::Withdraw(withdraw)) if withdraw.owed == sent as i32));
-            assert_eq!(reaction_from_wire(&wire).unwrap(), edit);
+            assert_eq!(wakeup_from_wire(&wire).unwrap(), edit);
         }
         for owed in [Owed::Unspecified as i32, 3] {
             let edit = Edit::Withdraw(proto::reaction_edit::Withdraw { id: Bytes::copy_from_slice(id.as_bytes()), owed });
-            assert!(reaction_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+            assert!(wakeup_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
         }
     }
 
@@ -767,17 +767,17 @@ mod tests {
     fn keyed_enrollment_is_encoded_with_an_explicit_validated_count() {
         use proto::reaction_edit::Edit;
         let id = uuid::Uuid::from_u128(74);
-        let interest = ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
+        let interest = WakeupInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
             KeySelector::DeclaredColumn("tenant".into()), rtdb_typed::changes::lanes::LaneCount::try_from(16).unwrap()).unwrap();
-        let expected = ReactionMutation::Enroll(interest);
-        let wire = reaction_to_wire(&expected).unwrap();
-        assert_eq!(reaction_from_wire(&wire).unwrap(), expected);
+        let expected = WakeupMutation::Enroll(interest);
+        let wire = wakeup_to_wire(&expected).unwrap();
+        assert_eq!(wakeup_from_wire(&wire).unwrap(), expected);
         let Some(Edit::EnrollKeyed(keyed)) = wire.edit else { panic!("expected a keyed enrollment"); };
         assert_eq!(keyed.key.as_ref().unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
         assert_eq!(keyed.lane_count, Some(16));
         for count in [None, Some(0), Some(3), Some(512)] {
             let edit = Edit::EnrollKeyed(proto::reaction_edit::EnrollKeyed { lane_count: count, ..keyed.clone() });
-            assert!(reaction_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+            assert!(wakeup_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
         }
         let enrollment = keyed.enrollment.unwrap();
         assert_eq!(enrollment.id.as_ref(), id.as_bytes());

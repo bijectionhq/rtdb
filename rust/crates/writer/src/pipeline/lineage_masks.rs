@@ -12,7 +12,7 @@ use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::Framed, timestamp::Timestamp};
 
-use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::reactions::MaskedPlaces}};
+use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::wakeups::MaskedPlaces}};
 
 #[path = "lineage_masks_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -242,14 +242,14 @@ impl WriterCore {
         Ok((index, roots))
     }
 
-    /// What `masks` take from the tables that a reaction of this database follows, so the record at `version` wakes it. The
+    /// What `masks` take from the tables that a wakeup of this database follows, so the record at `version` wakes it. The
     /// rows that this database wrote itself are not here: the resolution of the erase names them, and is ordered before.
     async fn masked_places(
         &self, head: &HeadState, masks: &rtdb_fold_core::erasure::LineageErasures, version: rtdb_value::coord::Version,
     ) -> Result<MaskedPlaces> {
         let Some(objects) = &self.options.row_deadline_store else { return Ok(MaskedPlaces::default()); };
         let (index, roots) = self.open_row_deadlines(objects).await?;
-        let followed: BTreeSet<_> = index.reaction_enrollments(roots).await?.iter()
+        let followed: BTreeSet<_> = index.wakeup_enrollments(roots).await?.iter()
             .map(|enrollment| enrollment.interest.table.table_ref()).collect();
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
@@ -259,7 +259,7 @@ impl WriterCore {
         Ok(MaskedPlaces { rows, series, unnamed: BTreeSet::new() })
     }
 
-    /// What the erase masks take from the places that the reactions of `roots` followed at `cut`, for the restore to it. Each
+    /// What the erase masks take from the places that the wakeups of `roots` followed at `cut`, for the restore to it. Each
     /// erase above the cut woke them, and the restore undoes that wake with the rest. An erase of samples leaves only a mark on
     /// its table, so it wakes each place of the table that still has a series. A place that lost every series is named by
     /// nothing, so every enrollment on the table is told of a loss as well. An erase whose ledger entry is retired names no row,
@@ -269,8 +269,8 @@ impl WriterCore {
         &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, cut: rtdb_value::coord::TimedCut,
     ) -> Result<MaskedPlaces> {
         let position = cut.basis.version();
-        let Some((_, historical)) = index.reaction_cut(roots, position).await? else { return Ok(MaskedPlaces::default()); };
-        let followed: BTreeSet<_> = index.reaction_enrollments(historical).await?.iter()
+        let Some((_, historical)) = index.wakeup_cut(roots, position).await? else { return Ok(MaskedPlaces::default()); };
+        let followed: BTreeSet<_> = index.wakeup_enrollments(historical).await?.iter()
             .map(|enrollment| enrollment.interest.table.table_ref()).collect();
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let head = self.erasure().masked(self.require_prefix()?.transactions.head())?;

@@ -461,7 +461,7 @@ pub fn an_unknown_family_is_never_taken_as_flagged(facts: OwedFacts)
 // A range nothing certifies is excused only for a drop, and one missing condition keeps it. `RTDB.Reclaim.UnreadDisposal`
 // gives the history that each condition prevents.
 
-pub fn a_possible_legal_hold_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+pub fn a_possible_retention_hold_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
     requires
         !facts.unread.no_hold,
 {

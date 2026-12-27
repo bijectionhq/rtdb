@@ -64,7 +64,7 @@ impl RowIidKey {
         self.derive_digest(b"rtdb/change-range/v1\0", table, 0, &keyed_message::range(start, end))
     }
 
-    /// The reaction coordinate of a canonical typed value, separated by table and column.
+    /// The wakeup coordinate of a canonical typed value, separated by table and column.
     pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
         coordinate(keyed_message::value(
             &self.hmac, b"rtdb/change-column/v1\0", table.schema.as_bytes(), table.table.as_bytes(), column.as_bytes(), value,

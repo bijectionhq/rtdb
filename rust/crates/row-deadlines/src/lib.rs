@@ -8,11 +8,11 @@ pub mod errors;
 
 pub mod enrollments;
 mod lanes;
-pub use lanes::{LaneCursors, LaneHistory, StagedReactionLanes};
+pub use lanes::{LaneCursors, LaneHistory, StagedWakeupLanes};
 mod member;
 pub use member::GatedLane;
-mod reaction_cuts;
-mod reaction_debt;
+mod wakeup_cuts;
+mod wakeup_debt;
 mod ended_copies;
 pub use ended_copies::{StandingWakes, StoredIndex, Unreached};
 mod lost_page;
@@ -38,7 +38,7 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::HeadRevision};
-use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::reaction::{ReactionAddress, ReactionDebtChange}};
+use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::wakeup_lane::{WakeupLaneAddress, WakeupDebtChange}};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableFamily, RemovableKey, WriteDiscipline};
@@ -293,23 +293,23 @@ pub struct InheritedDeadlines {
     ended_through: Option<Version>,
     /// The events that an erase of the lineage ended. The folded armings can still name them.
     masked: BTreeSet<Uuid>,
-    reactions: Vec<InheritedReaction>,
+    wakeups: Vec<InheritedWakeup>,
 }
 
-/// One enrollment at the last reaction checkpoint through the inherited version, with the slots its child projects.
+/// One enrollment at the last wakeup checkpoint through the inherited version, with the slots its child projects.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct InheritedReaction {
-    enrollment: enrollments::ReactionEnrollment,
+struct InheritedWakeup {
+    enrollment: enrollments::WakeupEnrollment,
     slots: Vec<(RowAddress, Slots)>,
-    /// Where the lanes start at each place of a keyed reaction with a pending wake. The lanes of any other place start at the birth.
-    places: Vec<(ReactionAddress, LaneProgress<WriterChangeCursor>)>,
+    /// Where the lanes start at each place of a keyed wakeup with a pending wake. The lanes of any other place start at the birth.
+    places: Vec<(WakeupLaneAddress, LaneProgress<WriterChangeCursor>)>,
 }
 
 impl InheritedDeadlines {
     /// What a database without a slot root holds.
     pub fn none(at: Version) -> Self {
-        Self { at, ended_through: None, masked: BTreeSet::new(), reactions: Vec::new() }
+        Self { at, ended_through: None, masked: BTreeSet::new(), wakeups: Vec::new() }
     }
 
     /// The inherited version.
@@ -343,8 +343,8 @@ pub struct RestoredDeadlines {
 
 #[cfg(test)]
 impl RestoredDeadlines {
-    /// A restore of reactions alone.
-    fn reactions(at: Version, cap: Timestamp, marker: Version) -> Self {
+    /// A restore of wakeups alone.
+    fn wakeups(at: Version, cap: Timestamp, marker: Version) -> Self {
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], at.0), system_time: cap };
         Self { folded: WrittenArmings::default(), cut, marker, witnessed_upper: cap }
     }
@@ -565,19 +565,19 @@ impl<'a> RowDeadlineIndex<'a> {
         Err(invalid("A named deadline differs from its slot"))
     }
 
-    /// The index with the keys that name a reaction's place in its progress. Every other operation works without them.
+    /// The index with the keys that name a wakeup's place in its progress. Every other operation works without them.
     pub fn with_lineage(mut self, keys: &LineageKeys) -> Self {
         self.lineage = Some(keys.clone());
         self
     }
 
-    /// The keyed digest a reaction's progress names `address`'s place by.
+    /// The keyed digest a wakeup's progress names `address`'s place by.
     ///
     /// Progress outlives the rows of its place, since a row that comes back must not deliver a consumed change again. A
     /// place can equal an erased row's key, so no progress key holds one.
-    fn progress_place(&self, address: &ReactionAddress) -> Result<(Uuid, Iid)> {
-        let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
-        let keys = self.lineage.as_ref().ok_or_else(|| invalid("Reaction progress needs the lineage keys of its database"))?;
+    fn progress_place(&self, address: &WakeupLaneAddress) -> Result<(Uuid, Iid)> {
+        let (place, id) = WakeupLaneAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid wakeup address"))?;
+        let keys = self.lineage.as_ref().ok_or_else(|| invalid("Wakeup progress needs the lineage keys of its database"))?;
         Ok((id, keys.change_place(&address.row().table, place)))
     }
 
@@ -703,7 +703,7 @@ impl<'a> RowDeadlineIndex<'a> {
         for table in tables {
             let rows = self.read_table_rows(root, table).await?;
             removed.extend(rows.into_iter()
-                .filter(|row| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none())
+                .filter(|row| rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_none())
                 .map(|row| (row, Slots::default())));
         }
         Ok(())
@@ -757,7 +757,7 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, base: Option<&RootRef>, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
         upgrade_debt: bool, edits: &mut DeadlineEdits,
     ) -> Result<()> {
-        if changes.is_empty() { return self.edit_reaction_debt(base, Vec::new(), upgrade_debt, &mut edits.slots).await; }
+        if changes.is_empty() { return self.edit_wakeup_debt(base, Vec::new(), upgrade_debt, &mut edits.slots).await; }
         let names = self.written_names().await?;
         let mut debt_changes = Vec::new();
         for (row, next) in changes {
@@ -765,14 +765,14 @@ impl<'a> RowDeadlineIndex<'a> {
             let before = self.read_before_slots(base, &key).await?;
             let action = deadline_step::slot_change_action(before == next, next.is_empty());
             if matches!(action, SlotChangeAction::Unchanged) { continue; }
-            debt_changes.extend(ReactionDebtChange::between(&row, &before, &next));
+            debt_changes.extend(WakeupDebtChange::between(&row, &before, &next));
             record_mask_armings(transition, &row, &before, &mut edits.slots);
             diff_named_slots(&names, &row, &before, &next, &mut edits.slots)?;
             diff_fired_slots(&row, &before, &next, edits)?;
             let slots = encode_slot_action(action, &row, &next)?;
             edits.slots.insert(key, slots);
         }
-        self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
+        self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
     }
 
     async fn read_before_slots(&self, base: Option<&RootRef>, key: &[u8]) -> Result<Slots> {
@@ -801,12 +801,12 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut edits = DeadlineEdits::default();
         let mut before = self.all_slots(roots).await?;
         let mut changes = BTreeMap::new();
-        let reaction = self.reaction_rewind(roots, cut.basis.version(), cut.system_time, marker).await?;
-        let checkpoint = self.apply_reaction_rewind(roots, reaction, marker, &mut before, &mut changes, &mut edits.slots).await?;
+        let wakeup = self.wakeup_rewind(roots, cut.basis.version(), cut.system_time, marker).await?;
+        let checkpoint = self.apply_wakeup_rewind(roots, wakeup, marker, &mut before, &mut changes, &mut edits.slots).await?;
         let mut restored = reconcile_restored_slots(
             folded, &before, cut.system_time, marker.0, cut.basis.position(), witnessed_upper,
         );
-        restored.extend(before.iter().filter(|(row, _)| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some())
+        restored.extend(before.iter().filter(|(row, _)| rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some())
             .map(|(row, slots)| (row.clone(), slots.clone())));
         changes.extend(before.into_keys().map(|row| (row, Slots::default())));
         changes.extend(restored.clone());
@@ -815,13 +815,13 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok((next, restored))
     }
 
-    async fn apply_reaction_rewind(
-        &self, roots: RowDeadlineRoots, reaction: Option<reaction_cuts::ReactionRewind>, marker: Version,
+    async fn apply_wakeup_rewind(
+        &self, roots: RowDeadlineRoots, wakeup: Option<wakeup_cuts::WakeupRewind>, marker: Version,
         before: &mut BTreeMap<RowAddress, Slots>, changes: &mut BTreeMap<RowAddress, Slots>, slot_edits: &mut TreeEdits,
     ) -> Result<Option<Version>> {
-        let Some(reaction) = reaction else { return Ok(None) };
-        self.edit_reaction_rewind(roots, reaction.historical, marker, slot_edits).await?;
-        for (row, slots) in reaction.rows {
+        let Some(wakeup) = wakeup else { return Ok(None) };
+        self.edit_wakeup_rewind(roots, wakeup.historical, marker, slot_edits).await?;
+        for (row, slots) in wakeup.rows {
             if slots.is_empty() {
                 before.remove(&row);
                 changes.insert(row, slots);
@@ -855,7 +855,7 @@ impl<'a> RowDeadlineIndex<'a> {
         rows.first().map(|row| decode_value(BIRTH_FORMAT, &row.value)).transpose()
     }
 
-    /// The first slot root of a child that branches from its parent: no deadline, no reaction, and the mark that ends every
+    /// The first slot root of a child that branches from its parent: no deadline, no wakeup, and the mark that ends every
     /// inherited arming.
     pub async fn stage_branch_birth(&self, at: Version) -> Result<RowDeadlineRoots> {
         self.stage_birth(RowDeadlineRoots::default(), DeadlineBirth { purpose: ForkPurpose::Branch, ended_through: Some(at) }, TreeEdits::new()).await
@@ -863,33 +863,33 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// What a child that continues this database at `at` takes of the slots at `roots`, which stand at or above `at`.
     ///
-    /// `kept_from` is the lowest version that `roots` still keep a reaction checkpoint for. Below it the checkpoint can be
-    /// trimmed, and then the slots look as if the database had no reaction at `at`, so the read is refused.
+    /// `kept_from` is the lowest version that `roots` still keep a wakeup checkpoint for. Below it the checkpoint can be
+    /// trimmed, and then the slots look as if the database had no wakeup at `at`, so the read is refused.
     pub async fn inherited(&self, roots: RowDeadlineRoots, at: Version, kept_from: Version) -> Result<InheritedDeadlines> {
         if at < kept_from {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The database keeps no reaction checkpoint of this cut any more"));
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The database keeps no wakeup checkpoint of this cut any more"));
         }
         Ok(InheritedDeadlines {
             at,
             ended_through: self.birth(roots).await?.and_then(|birth| birth.ended_through),
             masked: self.masked_armings(roots).await?,
-            reactions: self.inherited_reactions(roots, at).await?,
+            wakeups: self.inherited_wakeups(roots, at).await?,
         })
     }
 
     /// The first slot root of a child that continues `parent`.
     ///
     /// `folded` holds the armings the child's own registered image leaves live. The parent's slots add only what no
-    /// arming says: which armings a branch or an erase already ended, and the reaction checkpoint.
+    /// arming says: which armings a branch or an erase already ended, and the wakeup checkpoint.
     pub async fn stage_continued_birth(
         &self, parent: &InheritedDeadlines, mut folded: WrittenArmings, birth: ChildBirth,
     ) -> Result<RowDeadlineRoots> {
         if parent.at != birth.at { return Err(invalid("The inherited deadlines were taken at another version than the child's")); }
-        let child = self.stage_fork_reactions(parent, birth.root).await?;
+        let child = self.stage_fork_wakeups(parent, birth.root).await?;
         let ended_through = parent.ended_through;
         if let Some(ended) = ended_through { folded.retain_above(ended); }
         let mut folded = folded.rows;
-        folded.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none());
+        folded.retain(|row, _| WakeupLaneAddress::parts(&row.row_key).is_none());
         for roles in folded.values_mut() { roles.retain(|_, armed| !parent.masked.contains(&armed.event_id)); }
         let child = self.stage_rows(child, continued_slots(folded, birth.child.0, birth.root, birth.at.0)).await?;
         let record = DeadlineBirth { purpose: ForkPurpose::Continue, ended_through };
@@ -1073,9 +1073,9 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, mut edits: TreeEdits, rewind_cut: Option<Version>,
     ) -> Result<Option<[u8; 32]>> {
         if deadline_step::apply_noop(edits.is_empty(), rewind_cut.is_some()) { return Ok(observed); }
-        if let Some(previous) = base.map(reaction_cuts::inline_cut).transpose()?.flatten() {
-            if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(reaction_cuts::cut_key(previous)) {
-                entry.insert(Some(reaction_cuts::encode_cut(observed)?));
+        if let Some(previous) = base.map(wakeup_cuts::inline_cut).transpose()?.flatten() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(wakeup_cuts::cut_key(previous)) {
+                entry.insert(Some(wakeup_cuts::encode_cut(observed)?));
             }
         }
         self.apply(observed, base, edits, rewind_cut).await
@@ -1115,9 +1115,9 @@ fn row_timer(row: &RowAddress, role: &str, at_micros: i64, event_id: Uuid) -> Ro
 }
 
 fn record_mask_armings(transition: DeadlineTransition, row: &RowAddress, before: &Slots, slot_edits: &mut TreeEdits) {
-    // A mask ends the armings of the rows it erases. The slot of a reaction is no row's: the mask only wakes it.
+    // A mask ends the armings of the rows it erases. The slot of a wakeup is no row's: the mask only wakes it.
     if matches!(transition, DeadlineTransition::LineageMask)
-                && rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none()
+                && rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_none()
     {
         for event in before.arming_events() {
             slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
@@ -1195,7 +1195,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 mod tests {
     use super::*;
     use rtdb_value::id::Iid;
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, continued_deadline_event_id, restored_deadline_event_id};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot, continued_deadline_event_id, restored_deadline_event_id};
     use rtdb_history::row_deadline::Edit;
 
     fn row(key: &[u8]) -> RowAddress {
@@ -1670,7 +1670,7 @@ mod tests {
         assert!(source.all_slots(masked).await.unwrap().is_empty());
         assert_eq!(masked.fired, None);
 
-        let masked = source.trim_reaction_cuts_below(masked, Version(5)).await.unwrap();
+        let masked = source.trim_wakeup_cuts_below(masked, Version(5)).await.unwrap();
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),
         };
@@ -1796,7 +1796,7 @@ mod tests {
         let successor = RowDeadlineIndex::new(&objects, &memory, "cell", GRANDCHILD);
         let born = branch.stage_branch_birth(BORN.at).await.unwrap();
         assert!(branch.all_slots(born).await.unwrap().is_empty());
-        assert!(branch.reaction_enrollments(born).await.unwrap().is_empty());
+        assert!(branch.wakeup_enrollments(born).await.unwrap().is_empty());
 
         // The folded table of the branch still holds the parent's arming at version 5, beside its own at version 6.
         let roots = branch.stage_rows(born, BTreeMap::from([(row(b"own"), slots_of(9))])).await.unwrap();

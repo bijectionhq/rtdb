@@ -41,17 +41,17 @@ pub(crate) fn listing_bytes(objects: usize, per_object: usize) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !reaction,
+    ensures out <==> !wakeup,
 ))]
-pub(crate) fn application_row(reaction: bool) -> bool {
-    !reaction
+pub(crate) fn application_row(wakeup: bool) -> bool {
+    !wakeup
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!reaction && named),
+    ensures out <==> (!wakeup && named),
 ))]
-pub(crate) fn deadline_matches(reaction: bool, named: bool) -> bool {
-    !reaction && named
+pub(crate) fn deadline_matches(wakeup: bool, named: bool) -> bool {
+    !wakeup && named
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

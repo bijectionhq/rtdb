@@ -361,7 +361,7 @@ pub trait DueExecutor: Send + Sync {
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
-    async fn convert_reaction_firings(
+    async fn convert_wakeup_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome>;
 
@@ -944,11 +944,11 @@ impl DueReporter for CellDueReporter {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
     }
 
-    fn arm_reaction_conversion(
+    fn arm_wakeup_conversion(
         &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let marker = DueMarker::reaction_conversion(self.pool.clone(), Db(database), enrollment, generation);
+            let marker = DueMarker::wakeup_conversion(self.pool.clone(), Db(database), enrollment, generation);
             self.arm(database, DatabaseDue::new(marker, &self.armed_by)).await
         })
     }

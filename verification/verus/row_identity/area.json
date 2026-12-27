@@ -8,11 +8,11 @@
   ],
   "required_functions": {
     "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
-    "proof::table::matches_legal_hold_table": "rust/crates/value/src/id/table.rs",
+    "proof::table::matches_retention_hold_table": "rust/crates/value/src/id/table.rs",
     "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
     "proof::table::is_based_on": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::is_legal_hold": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::stores_legal_holds": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::is_retention_hold": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::stores_retention_holds": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::retired_owned_schema": "rust/crates/value/src/id/table.rs",
     "proof::entity::Keyword::as_str": "rust/crates/value/src/id/entity.rs",
@@ -48,7 +48,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": " || table.stores_legal_holds()\n",
+          "find": " || table.stores_retention_holds()\n",
           "replace": "\n"
         }
       ],
@@ -65,14 +65,14 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": "{ schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME }",
-          "replace": "{ schema == LEGAL_HOLD_SCHEMA }"
+          "find": "{ schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME }",
+          "replace": "{ schema == RETENTION_HOLD_SCHEMA }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "function": "matches_legal_hold_table",
+          "function": "matches_retention_hold_table",
           "category": "postcondition not satisfied"
         }
       ]
@@ -116,14 +116,14 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": "{ matches_legal_hold_table(self.schema.as_str(), self.table.as_str()) }",
-          "replace": "{ self.table.as_str() == LEGAL_HOLD_NAME }"
+          "find": "{ matches_retention_hold_table(self.schema.as_str(), self.table.as_str()) }",
+          "replace": "{ self.table.as_str() == RETENTION_HOLD_NAME }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "function": "is_legal_hold",
+          "function": "is_retention_hold",
           "category": "postcondition not satisfied"
         }
       ]
@@ -133,14 +133,14 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": "self.schema.as_str() == LEGAL_HOLD_SCHEMA && is_based_on(",
+          "find": "self.schema.as_str() == RETENTION_HOLD_SCHEMA && is_based_on(",
           "replace": "is_based_on("
         }
       ],
       "expect": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "function": "stores_legal_holds",
+          "function": "stores_retention_holds",
           "category": "postcondition not satisfied"
         }
       ]

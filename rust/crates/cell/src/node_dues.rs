@@ -165,9 +165,9 @@ pub trait PoolDueWork: Send + Sync {
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome>;
     /// Converts the exact superseded event if this keyed wake belongs to an older layout.
-    async fn convert_reaction_due(&self, db: Db, due: &EventTimer) -> Result<bool>;
+    async fn convert_wakeup_due(&self, db: Db, due: &EventTimer) -> Result<bool>;
     /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
-    async fn convert_reaction_firings(
+    async fn convert_wakeup_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome>;
 
@@ -711,17 +711,17 @@ impl PoolDueWork for NodePoolDueWork {
         }
     }
 
-    async fn convert_reaction_due(&self, db: Db, due: &EventTimer) -> Result<bool> {
-        row_deadlines::convert_reaction_due(
+    async fn convert_wakeup_due(&self, db: Db, due: &EventTimer) -> Result<bool> {
+        row_deadlines::convert_wakeup_due(
             &self.registers, &self.log.database(db.0), &self.pool, db,
             self.databases.opener(), due,
         ).await
     }
 
-    async fn convert_reaction_firings(
+    async fn convert_wakeup_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome> {
-        row_deadlines::convert_reaction_firings(
+        row_deadlines::convert_wakeup_firings(
             &self.registers, &self.log.database(db.0), &self.pool, db, self.databases.opener(), enrollment, generation,
         ).await
     }
@@ -1638,9 +1638,9 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, due: &EventTimer) -> Result<()> {
-        if self.work.convert_reaction_due(db, due).await? { return Ok(()); }
+        if self.work.convert_wakeup_due(db, due).await? { return Ok(()); }
         let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?;
-        if !fired && !self.work.convert_reaction_due(db, due).await? {
+        if !fired && !self.work.convert_wakeup_due(db, due).await? {
             return Err(log_error(Refusal::Busy));
         }
         Ok(())
@@ -1668,11 +1668,11 @@ impl DueExecutor for NodeDueExecutor {
         ended
     }
 
-    async fn convert_reaction_firings(
+    async fn convert_wakeup_firings(
         &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Result<FireOutcome> {
         match self.classify_head(db).await? {
-            HeadFireState::Hot | HeadFireState::Cold => self.work.convert_reaction_firings(db, enrollment, generation).await,
+            HeadFireState::Hot | HeadFireState::Cold => self.work.convert_wakeup_firings(db, enrollment, generation).await,
             HeadFireState::Suspended => Ok(FireOutcome::Deferred),
             HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
             HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),

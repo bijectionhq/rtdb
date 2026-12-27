@@ -448,7 +448,7 @@ impl Erased<'_> {
         members: &[&Member],
         tables: &mut BTreeSet<TableRef>,
     ) -> Result<()> {
-        let held = rtdb_typed::model::legal_hold_definition().table;
+        let held = rtdb_typed::model::retention_hold_definition().table;
         tables.insert(held.table_ref());
         tables.insert(rtdb_typed::seek::Index::Units.of(&held));
         tables.extend(self.unposted_tables(plan, members).await?);
@@ -814,7 +814,7 @@ impl ReceiptDependencies {
 /// Whether an erase by unit searches every file of `table` for its units, whatever the ledger names.
 pub(super) fn searched_by_attachment(table: &TableRef) -> bool {
     plan_step::searched_by_attachment_kind(
-        table.is_legal_hold(),
+        table.is_retention_hold(),
         rtdb_typed::seek::is_held_units(table),
         *table == receipts_table(),
         untyped_may_write(table),
@@ -1362,7 +1362,7 @@ mod tests {
 
     #[test]
     fn held_attachment_search_uses_current_segment_evidence() {
-        let held = rtdb_typed::model::legal_hold_definition().table;
+        let held = rtdb_typed::model::retention_hold_definition().table;
         let attached = KeyId::of(b"attached");
         let absent = KeyId::of(b"absent");
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);

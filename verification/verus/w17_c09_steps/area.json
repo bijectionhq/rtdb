@@ -1,10 +1,10 @@
 {
-  "summary": "Pure decisions for Arrow IPC columns, erase records, instant edits, reaction interests, cube-face cells and key-domain names.",
+  "summary": "Pure decisions for Arrow IPC columns, erase records, instant edits, wakeup interests, cube-face cells and key-domain names.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/wire_ipc.rs",
     "rust/crates/database/src/adapter.rs",
     "rust/crates/typed/src/instant.rs",
-    "rust/crates/typed/src/submit/reaction/decision.rs",
+    "rust/crates/typed/src/submit/wakeup_lane/decision.rs",
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/keys/src/bucket.rs"
   ],
@@ -47,11 +47,11 @@
     "proof::instant_step::put_stands": "rust/crates/typed/src/instant/instant_step.rs",
     "proof::instant_step::unit_stands": "rust/crates/typed/src/instant/instant_step.rs",
     "proof::instant_step::kept_extent": "rust/crates/typed/src/instant/instant_step.rs",
-    "proof::decision_step::told_at_its_end": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
-    "proof::decision_step::selects": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
-    "proof::decision_step::sees_change": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
-    "proof::decision_step::is_awaited": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
-    "proof::decision_step::sweep_start": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+    "proof::decision_step::told_at_its_end": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
+    "proof::decision_step::selects": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
+    "proof::decision_step::sees_change": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
+    "proof::decision_step::is_awaited": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
+    "proof::decision_step::sweep_start": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
     "proof::cells_step::next_corner": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::face_axis": "rust/crates/geometry/src/cells/cells_step.rs",
     "proof::cells_step::face_sides": "rust/crates/geometry/src/cells/cells_step.rs",
@@ -609,14 +609,14 @@
       "defect": "Tells a loss at a version behind its last.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "find": "    through == decided\n",
           "replace": "    through <= decided\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "function": "told_at_its_end",
           "category": "postcondition not satisfied"
         }
@@ -626,14 +626,14 @@
       "defect": "Lets an enrollment without a filter select no place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "function": "selects",
           "category": "postcondition not satisfied"
         }
@@ -643,14 +643,14 @@
       "defect": "Wakes an interest for a change before its enrollment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "find": "    !enrolled_later && selects(admits)\n",
           "replace": "    selects(admits)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "function": "sees_change",
           "category": "postcondition not satisfied"
         }
@@ -660,14 +660,14 @@
       "defect": "Settles a loss for which there is no wake.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "function": "is_awaited",
           "category": "postcondition not satisfied"
         }
@@ -677,14 +677,14 @@
       "defect": "Puts an interest without a range behind the first hash.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/decision/decision_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_step.rs",
           "function": "sweep_start",
           "category": "postcondition not satisfied"
         }

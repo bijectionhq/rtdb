@@ -229,7 +229,7 @@
   },
   "rtdb.fold.ReactionRetirements": {
    "crate": "rtdb-fold-persisted",
-   "type": "ReactionRetirements",
+   "type": "WakeupRetirements",
    "schema_id": "proto:91dea103319b3503c8b99238ce590a5e984c19c88d14385fc6eba1db0a6cb046",
    "proto_scope": "rtdb.fold.ReactionRetirements"
   },
@@ -11195,13 +11195,13 @@
    "DueKind::late_birth",
    "DueKind::maintenance",
    "DueKind::pin_expiry",
-   "DueKind::reaction_conversion",
    "DueKind::register_disposal",
    "DueKind::restore",
    "DueKind::row_deadline",
    "DueKind::row_expiry",
    "DueKind::scope_job",
    "DueKind::unbound",
+   "DueKind::wakeup_conversion",
    "DuePurpose::AfterErase",
    "DuePurpose::App",
    "DuePurpose::Awake",
@@ -11571,8 +11571,8 @@
    "IndexKind::Total",
    "IndexKind::Vector",
    "IndexedSlot::ArmedByWrite",
-   "IndexedSlot::Reaction",
    "IndexedSlot::RekeyedByRestore",
+   "IndexedSlot::Wakeup",
    "InstallationState::Installed",
    "InstallationState::Installing",
    "Instant::At",
@@ -11855,7 +11855,6 @@
    "Mutation::PrepareIndex",
    "Mutation::Put",
    "Mutation::PutBound",
-   "Mutation::Reaction",
    "Mutation::ReclaimBounds",
    "Mutation::RequireUnique",
    "Mutation::Retract",
@@ -11864,6 +11863,7 @@
    "Mutation::SetGlobal",
    "Mutation::SettleOwnerCounter",
    "Mutation::SweepExpired",
+   "Mutation::Wakeup",
    "NameGone::Dropped",
    "NameGone::Ended",
    "NameGone::Lost",
@@ -12106,11 +12106,6 @@
    "Query::Rel",
    "Query::Unify",
    "Query::UnionAll",
-   "ReactionMutation::Advance",
-   "ReactionMutation::Enroll",
-   "ReactionMutation::Lane",
-   "ReactionMutation::Repartition",
-   "ReactionMutation::Withdraw",
    "ReadPattern::Ranged",
    "ReadPattern::Whole",
    "RebuildStatus::Draining",
@@ -12941,6 +12936,11 @@
    "Volatility::Immutable",
    "Volatility::Stable",
    "Volatility::Volatile",
+   "WakeupMutation::Advance",
+   "WakeupMutation::Enroll",
+   "WakeupMutation::Lane",
+   "WakeupMutation::Repartition",
+   "WakeupMutation::Withdraw",
    "WindowFunction::Lag",
    "WindowFunction::Lead",
    "WindowFunction::RowNumber",
@@ -19790,6 +19790,19 @@
     "wire.literal logkeeper segment wire=0xCD"
    ],
    "reason": "The version of a keeper's disk and the version byte between Logkeeper's client and its keepers are formats of Logkeeper alone. RTDB decodes neither, so the snapshot no longer records them."
+  },
+  {
+   "names": [
+    "serde.variant DueKind::reaction_conversion",
+    "serde.variant IndexedSlot::Reaction",
+    "serde.variant Mutation::Reaction",
+    "serde.variant ReactionMutation::Advance",
+    "serde.variant ReactionMutation::Enroll",
+    "serde.variant ReactionMutation::Lane",
+    "serde.variant ReactionMutation::Repartition",
+    "serde.variant ReactionMutation::Withdraw"
+   ],
+   "reason": "RTDB arms and fires a row's deadline for a declared interest and does not name the caller's reactions, so its Rust types say wakeup. The purpose of such a deadline is stored as wakeup-lane. No wire message changes, no former name is accepted, and a database of the earlier build is reset."
   }
  ]
 }

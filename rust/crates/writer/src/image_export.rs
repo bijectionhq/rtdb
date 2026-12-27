@@ -83,7 +83,7 @@ pub struct ExportedHistory {
     pub open_erases: Zeroizing<Vec<u8>>,
     /// The version of the newest erase of whole rows among them ([`rtdb_keys::family_head::recovery::CertificateBody::open_erase`]).
     pub open_erase: Option<u64>,
-    /// What the image says of legal holds. The export reads no hold yet, so it is always [`HeldRows::NotKnown`]. A reader of the
+    /// What the image says of retention holds. The export reads no hold yet, so it is always [`HeldRows::NotKnown`]. A reader of the
     /// hold table at the cut is a condition of `RecoveryActivation` (`dev/architecture/storage.md`).
     pub held_rows: HeldRows,
 }
@@ -193,7 +193,7 @@ impl DatabaseOpener {
     }
 
     /// What `log`'s slots at the observed `head` hold for a replacement born at `at`. The head was observed at or after
-    /// the cut, and its slots keep the reaction checkpoint of every version a restore can select. A cut below the floor of
+    /// the cut, and its slots keep the wakeup checkpoint of every version a restore can select. A cut below the floor of
     /// that head is refused, and the next export takes a newer one.
     async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
         use rtdb_row_deadlines::{InheritedDeadlines, RowDeadlineIndex};
@@ -203,7 +203,7 @@ impl DatabaseOpener {
         let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
         let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some(), at.0, kept_from.0) {
             Deadlines::Retired => return Err(Anomaly::from_code(
-                rtdb_row_deadlines::errors::CUT_RETIRED, "The recovery cut is below the retained reaction checkpoints",
+                rtdb_row_deadlines::errors::CUT_RETIRED, "The recovery cut is below the retained wakeup checkpoints",
             )),
             Deadlines::Read(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))

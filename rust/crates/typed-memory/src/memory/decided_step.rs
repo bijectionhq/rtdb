@@ -2,7 +2,7 @@
 //!
 //! Covers decided-record withholding, wire-format header classification, record
 //! coherence invariants, journal install predecessor/successor gating, pin-fence
-//! settlement checks, custody-edep advancement, and reaction-apply eligibility.
+//! settlement checks, custody-edep advancement, and wakeup-apply eligibility.
 //!
 //! `verification/verus/w7_typed_mem_steps` mounts this file.
 
@@ -107,14 +107,14 @@ pub fn custody_edep_next(
     }
 }
 
-/// Checks whether `MemoryDatabase::commit` must run reaction application.
+/// Checks whether `MemoryDatabase::commit` must run wakeup application.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_branch && !(arm_reactions_empty && state_reactions_empty)),
+    ensures out <==> (has_branch && !(arm_wakeups_empty && state_wakeups_empty)),
 ))]
-pub fn should_apply_reactions(
+pub fn should_apply_wakeups(
     has_branch: bool,
-    arm_reactions_empty: bool,
-    state_reactions_empty: bool,
+    arm_wakeups_empty: bool,
+    state_wakeups_empty: bool,
 ) -> bool {
-    has_branch && !(arm_reactions_empty && state_reactions_empty)
+    has_branch && !(arm_wakeups_empty && state_wakeups_empty)
 }

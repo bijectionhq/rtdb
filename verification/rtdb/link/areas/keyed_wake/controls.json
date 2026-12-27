@@ -64,28 +64,28 @@
   },
   {
     "name": "zero_generation_passes_as_visible",
-    "file": "rust/crates/typed/src/submit/reaction/layout/visibility.rs",
+    "file": "rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs",
     "find": "out == (id != 0 && generation > 0 && generation <= observed)",
     "replace": "out == (id != 0 && generation <= observed)",
     "theorem": "link_visible_layout"
   },
   {
     "name": "enrollment_starts_one_frame_late",
-    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
     "find": "{ enrolled_at <= at }",
     "replace": "{ enrolled_at < at }",
     "theorem": "link_enrolled"
   },
   {
     "name": "unaddressed_erases_are_silent",
-    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
     "find": "None => if erase { Some(Wake::Every) } else { None },",
     "replace": "None => if !erase { Some(Wake::Every) } else { None },",
     "theorem": "link_addressed"
   },
   {
     "name": "all_signed_rows_go_to_zero",
-    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
     "find": "Some(set) => Some((set, h)),",
     "replace": "Some(set) => Some((set, 0)),",
     "theorem": "link_combined"

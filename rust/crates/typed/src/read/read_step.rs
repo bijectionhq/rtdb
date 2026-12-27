@@ -87,16 +87,16 @@ pub fn admits_ordered_operator(needs_ordered: bool, is_ordered: bool) -> bool {
 
 /// Whether a row query may resolve canonical `(place, id)` point keys on a placed table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (placed && !is_legal_hold && has_closed_places && is_row_shape),
+    ensures out == (placed && !is_retention_hold && has_closed_places && is_row_shape),
 ))]
 // lean-link: served_page = RTDB.Read.PageLaws.pointEligible
 pub fn admits_point_key_query(
     placed: bool,
-    is_legal_hold: bool,
+    is_retention_hold: bool,
     has_closed_places: bool,
     is_row_shape: bool,
 ) -> bool {
-    placed && !is_legal_hold && has_closed_places && is_row_shape
+    placed && !is_retention_hold && has_closed_places && is_row_shape
 }
 
 /// A point set suffices on its own. Otherwise the first place must have a narrower window.

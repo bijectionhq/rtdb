@@ -585,7 +585,7 @@ pub fn a_covered_window_misses_no_commit(
     }
 }
 
-/// The firing gate of a reaction (`firing_sources.rs`) asks the matcher only about the commits that the signed addresses of
+/// The firing gate of a wakeup (`firing_sources.rs`) asks the matcher only about the commits that the signed addresses of
 /// the place name. `matched` are the commits that the matcher would select. The commit path keeps `named`: it refuses an
 /// effect that changes a row and signs no address of it, and the matcher reads the same change (`Effect::changed_row`,
 /// `db_writer.rs` `owes_an_address`). So a range that the gate judges leaves no matched commit out, and one that shows no

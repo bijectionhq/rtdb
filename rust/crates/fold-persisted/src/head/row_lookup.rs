@@ -277,7 +277,7 @@ impl HeadState {
         ended
     }
 
-    /// The rows of `tables` that the inherited `masks` take a version from, read before the masks apply. A reaction that
+    /// The rows of `tables` that the inherited `masks` take a version from, read before the masks apply. A wakeup that
     /// consumed such a version can keep a copy of it, also where the row has changed since, so the visible version decides
     /// nothing here. A subject that this history never held names no row.
     pub async fn rows_under_masks(
@@ -297,7 +297,7 @@ impl HeadState {
     }
 
     /// What the masks of this head take from the rows of `tables` at `cut` ([`told_of`]). A restore to `cut` wakes the
-    /// reactions of the rows that are named, as each erase above it did in the history that the restore undoes.
+    /// wakeups of the rows that are named, as each erase above it did in the history that the restore undoes.
     pub async fn rows_consumed_at(
         &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
         tables: &BTreeSet<TableRef>, cut: rtdb_value::coord::TimedCut,
@@ -450,7 +450,7 @@ fn evidence_bytes(table: &TableRef, row: &RowLookup) -> u64 {
     row_lookup_step::row_bytes(table.schema.len(), table.table.len(), row.place.len(), row.projections.len(), groups) as u64
 }
 
-/// What the erases took from the rows that the reactions had consumed at a cut.
+/// What the erases took from the rows that the wakeups had consumed at a cut.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConsumedRows {
     pub rows: Vec<ErasedRow>,
@@ -459,7 +459,7 @@ pub struct ConsumedRows {
 }
 
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage
-/// key, which locate the reaction interests whose selection holds it. No content.
+/// key, which locate the wakeup interests whose selection holds it. No content.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ErasedRow {
     pub table: TableRef,

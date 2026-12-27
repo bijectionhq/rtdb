@@ -1,4 +1,4 @@
-//! Composition laws for archives, reaction edits and decision waves.
+//! Composition laws for archives, wakeup edits and decision waves.
 
 use crate::{archive_step, decision_w31_step, decisions_w31_step};
 use vstd::prelude::*;

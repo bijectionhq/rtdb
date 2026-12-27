@@ -270,7 +270,7 @@ import RTDB.Query.All
 import RTDB.Trust.CertificateEnd
 import RTDB.Trust.DialBudget
 import RTDB.Trust.ListenerWait
-import RTDB.Trust.ReactionFiring
+import RTDB.Trust.WakeupFiring
 import RTDB.Trust.ReceiptScope
 import RTDB.Trust.RecordedPermit
 import RTDB.Trust.RootStaleness

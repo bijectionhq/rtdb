@@ -53,7 +53,7 @@ fn address(edit: &Mutation) -> Result<Address<Cow<'_, TableName>>, Status> {
         RowDeadline(edit) => Edit::Row(Cow::Owned(deadline_table(edit)?)),
         Erase(_) => Edit::Erase,
         Observe(_) => Edit::Observe,
-        Reaction(_) => Edit::Reaction,
+        Wakeup(_) => Edit::Wakeup,
         SweepExpired(_) | ReclaimBounds(_) | SeedBound(_) | ExpireIndexStage(_) => Edit::Maintenance,
         Fence(_) => Edit::Fence,
         SetGlobal { .. } => Edit::Global,

@@ -570,7 +570,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.has_generation_lease() && !self.request.uses_erasure() && !self.request.validates_only() && self.request.ticket().is_none()
-            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
+            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_wakeup_edits()
                 || submit.has_issued_fence_writes())
     }
 }
@@ -3478,7 +3478,7 @@ fn puts_only_rows(request: &GuardedWrite) -> bool {
 /// Whether the adapter submission that `write` applied touched no deadline and removed nothing.
 fn applied_plainly(write: &Append) -> bool {
     write.transaction().is_some_and(|tx| {
-        tx.reaction_retirements().is_none()
+        tx.wakeup_retirements().is_none()
             && tx.row_removals().is_empty()
             && matches!(
                 tx.receipt().adapter.as_ref(),
@@ -3490,15 +3490,15 @@ fn applied_plainly(write: &Append) -> bool {
 
 impl Planned {
     fn mark_plain_put_without_deadlines(mut self, request: &GuardedWrite) -> Self {
-        use rtdb_fold_persisted::history::ReactionRetirements;
+        use rtdb_fold_persisted::history::WakeupRetirements;
         use rtdb_value::schema::Schema;
 
         if let Self::Append(write) = &mut self {
             let facts = plan_step::PlainPutFacts {
                 no_expiries: write.automatic_expiries.is_empty(),
                 no_head_removals: write.head_removals.is_empty(),
-                no_reaction_edits: !write.reaction_edits,
-                no_retirement_section: write.sections().section(ReactionRetirements::NAME).is_none(),
+                no_wakeup_edits: !write.wakeup_edits,
+                no_retirement_section: write.sections().section(WakeupRetirements::NAME).is_none(),
                 has_decision: write.decision.is_some(),
                 plain_sql: puts_only_rows(request),
                 plain_adapter: applied_plainly(write),
@@ -3868,8 +3868,8 @@ impl WriteView<'_> {
             leave: self.database.write_state.leave.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
-            reaction_head: Some(self.database.applied_head()?),
-            owner_reactions: None,
+            wakeup_head: Some(self.database.applied_head()?),
+            owner_wakeups: None,
             restore: self.database.applied_head()?.meta.newest_incarnation(),
             memory: Arc::clone(&self.database.options.memory),
             due_reporter: self.database.options.due_reporter.clone(),
@@ -4198,7 +4198,7 @@ impl Writes<'_> {
 
     pub(super) async fn append_lineage_mask(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        removals: rtdb_row_deadlines::RowRemovals, masked: row_deadlines::reactions::MaskedPlaces,
+        removals: rtdb_row_deadlines::RowRemovals, masked: row_deadlines::wakeups::MaskedPlaces,
     ) -> Result<()> {
         let sections = RecordSections::plain(sections)?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
@@ -4245,7 +4245,7 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        rewind: Option<(rtdb_row_deadlines::RestoredDeadlines, row_deadlines::reactions::MaskedPlaces)>,
+        rewind: Option<(rtdb_row_deadlines::RestoredDeadlines, row_deadlines::wakeups::MaskedPlaces)>,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let sections = RecordSections::plain(sections)?;
@@ -4523,8 +4523,8 @@ impl Append {
             head_removals: Default::default(),
             rewind: None,
             automatic_expiries: BTreeMap::new(),
-            reaction_edits: false,
-            reaction_receipts: None,
+            wakeup_edits: false,
+            wakeup_receipts: None,
             erased_series: Default::default(),
             masked: Default::default(),
             armed_expiry_micros: None,

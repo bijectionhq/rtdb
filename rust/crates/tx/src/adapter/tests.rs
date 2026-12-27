@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, legal_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, retention_hold_definition}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, scope::DecisionScope, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
@@ -25,7 +25,7 @@ struct View {
     row_reads: std::cell::Cell<usize>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     definitions: BTreeMap<TableName, Defined>,
-    reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
+    wakeup_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     /// The columns that a row of `rows` does not tell.
     unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
@@ -107,8 +107,8 @@ impl Predecessor for View {
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
 
-    fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
-        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
+    fn declared_wakeup_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] {
+        self.wakeup_keys.get(table).map_or(&[], Vec::as_slice)
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> {
@@ -165,7 +165,7 @@ impl Predecessor for View {
     }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
         Ok(self.deadlines.iter()
-            .filter(|(legal_hold_definition, held)| legal_hold_definition == table && key.is_none_or(|key| held.row_key == key))
+            .filter(|(retention_hold_definition, held)| retention_hold_definition == table && key.is_none_or(|key| held.row_key == key))
             .map(|(_, held)| held.clone())
             .collect())
     }
@@ -270,8 +270,8 @@ fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
 }
 
 #[test]
-fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm() {
-    use rtdb_typed::changes::DeclaredReactionKey;
+fn a_declared_wakeup_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm() {
+    use rtdb_typed::changes::DeclaredWakeupKey;
     use rtdb_value::error::{IncorrectKind, Kind};
 
     let mut view = defined();
@@ -279,11 +279,11 @@ fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm
     view.rows.insert((table(), old.key()), vec![old]);
     assert!(matches!(outcome(&view, &submit(vec![put(b"a", "west")])), BatchOutcome::Writes { .. }));
 
-    view.reaction_keys.insert(table(), vec![DeclaredReactionKey::bind(&def(), "owner").unwrap()]);
+    view.wakeup_keys.insert(table(), vec![DeclaredWakeupKey::bind(&def(), "owner").unwrap()]);
     assert!(matches!(outcome(&view, &submit(vec![put(b"a", "east")])), BatchOutcome::Writes { .. }));
     let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() };
     for arm in [vec![delete(b"a"), put(b"a", "west")], vec![put(b"b", "east"), delete(b"b"), put(b"b", "west")]] {
-        let Err(Refusal::Reaction(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
+        let Err(Refusal::Wakeup(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::KeyColumnChanged));
     }
 }
@@ -954,7 +954,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert_eq!(erasures, vec![rtdb_typed::submit::erasure_id(Version(6), 0)]);
-    let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == legal_hold_definition().table)).count();
+    let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == retention_hold_definition().table)).count();
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"unit/subject".to_vec()].into(),
@@ -970,7 +970,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
 fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
     use rtdb_typed::submit::SubmitSite;
 
-    let held = legal_hold_definition();
+    let held = retention_hold_definition();
     let table = held.table.clone();
     let mut view = defined();
     view.definitions.insert(table.clone(), Defined::fresh(held));
@@ -1028,7 +1028,7 @@ fn an_erase_counts_the_copies_ahead_of_it_and_writes_the_others() {
     }
     let judged = |ops: Vec<Mutation>| {
         let BatchOutcome::Writes { writes, held_losses, copies_ahead, .. } = outcome(&view, &submit(ops)) else { panic!("writes") };
-        let put = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if table.is_legal_hold())).count();
+        let put = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if table.is_retention_hold())).count();
         let copies: Vec<_> = held_losses.values().map(|losses| losses.copies()).collect();
         let lost: u64 = held_losses.values().flat_map(|losses| losses.lines()).map(|line| line.versions).sum();
         (put, copies, copies_ahead, lost)
@@ -1071,7 +1071,7 @@ fn a_hold_copies_the_versions_that_carry_its_units_and_no_other() {
     for (view, copies_written, standing) in [(&own, 4, 0), (&family, 4, 0), (&ahead, 0, 4)] {
         let BatchOutcome::Writes { writes, held_losses, copies_ahead, .. } = outcome(view, &submit(ops())) else { panic!("writes") };
         let copied: Vec<_> = writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } if table.is_legal_hold() => Some((row.columns["hold"].clone(), row.columns["source_id"].clone())),
+            Write::Put { table, row } if table.is_retention_hold() => Some((row.columns["hold"].clone(), row.columns["source_id"].clone())),
             _ => None,
         }).collect();
         assert_eq!((copied.len(), copies_ahead), (copies_written, standing));
@@ -1110,7 +1110,7 @@ fn a_hold_copies_every_version_of_a_record_that_it_names() {
     for (rows, copied) in [(vec![], vec![]), (vec![(table(), &b"a"[..])], vec![b"a".to_vec()]), (vec![(other, &b"a"[..])], vec![])] {
         let BatchOutcome::Writes { writes, held_losses, .. } = outcome(&view, &erase(&rows)) else { panic!("writes") };
         let sources: Vec<_> = writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } if table.is_legal_hold() => Some(row.columns["source_id"].clone()),
+            Write::Put { table, row } if table.is_retention_hold() => Some(row.columns["source_id"].clone()),
             _ => None,
         }).collect();
         assert_eq!(sources, copied.iter().cloned().map(Value::Id).collect::<Vec<_>>());
@@ -1210,15 +1210,15 @@ fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
         let (writes, losses) = judged(&standing, vec![held(hold)]);
         assert!(lines(&losses[&0]).is_empty());
         writes.into_iter().filter_map(|write| match write {
-            Write::Put { table, row } if table == legal_hold_definition().table => Some(row),
+            Write::Put { table, row } if table == retention_hold_definition().table => Some(row),
             _ => None,
         })
     }).collect();
     assert_eq!(copies.len(), 4);
     standing.unit_versions.clear();
     for copy in copies {
-        standing.rows.insert((legal_hold_definition().table, copy.key()), vec![copy.clone()]);
-        standing.unit_versions.push(UnitVersion { table: legal_hold_definition().table, ..carrying(copy, 60) });
+        standing.rows.insert((retention_hold_definition().table, copy.key()), vec![copy.clone()]);
+        standing.unit_versions.push(UnitVersion { table: retention_hold_definition().table, ..carrying(copy, 60) });
     }
     let (_, losses) = judged(&standing, vec![takes.clone()]);
     assert_eq!(lines(&losses[&0]), [(LossKind::Removed, b"first".to_vec(), 1), (LossKind::Removed, b"second".to_vec(), 1)]);
@@ -1237,7 +1237,7 @@ fn an_erase_counts_a_held_copy_as_removed_only_if_no_version_of_it_stands() {
 
     let (old, new) = (b"unit/old".to_vec(), b"unit/new".to_vec());
     let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None });
-    let held = legal_hold_definition().table;
+    let held = retention_hold_definition().table;
     let copy = |id: &[u8], unit: &[u8]| Row {
         columns: [(rtdb_typed::erase::HOLD_ID.to_owned(), Value::Id(b"hold".to_vec()))].into(), ..row(id, "a copy", &[unit])
     };
@@ -1277,7 +1277,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let copies = writes.iter().filter_map(|write| match write {
-        Write::Put { table, row } if *table == legal_hold_definition().table => Some(row),
+        Write::Put { table, row } if *table == retention_hold_definition().table => Some(row),
         _ => None,
     }).collect::<Vec<_>>();
     assert_eq!(copies.len(), 2);
@@ -1318,7 +1318,7 @@ fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_orde
     let copied = |view: &View, ops: Vec<Mutation>| {
         let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(ops)) else { panic!("writes") };
         writes.into_iter().filter_map(|write| match write {
-            Write::Put { table, row } if table == legal_hold_definition().table => Some(row.columns["source_id"].clone()),
+            Write::Put { table, row } if table == retention_hold_definition().table => Some(row.columns["source_id"].clone()),
             _ => None,
         }).collect::<Vec<_>>()
     };
@@ -1370,7 +1370,7 @@ fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_
     let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     let copy = held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
     assert_eq!(copy.units.len(), MAX_ROW_UNITS + 2, "beside them the units of its hold and of its record");
-    copy.conforms(&legal_hold_definition()).unwrap();
+    copy.conforms(&retention_hold_definition()).unwrap();
 
     for reserved in [held_unit(b"unit/ada"), held_source(b"a")] {
         let put = put_in(b"b", &[reserved.as_slice()]);
@@ -1382,7 +1382,7 @@ fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_
 fn a_put_of_a_copy_carries_the_unit_of_the_record_that_its_image_and_its_row_name() {
     use rtdb_value::key_id::held_source;
 
-    let held = legal_hold_definition();
+    let held = retention_hold_definition();
     let mut view = defined();
     view.definitions.insert(held.table.clone(), Defined::fresh(held.clone()));
     let source = row(b"a", "ada", &[b"unit/ada"]);
@@ -1462,7 +1462,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
-    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::legal_hold_definition())])).unwrap_err(),
+    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::retention_hold_definition())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
 
     let row = Row {
@@ -1928,7 +1928,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
         fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
         fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
-        fn declared_reaction_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] { &[] }
+        fn declared_wakeup_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] { &[] }
         fn erases_in_parts(&self) -> bool { false }
         fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> { self.0.row_ends(table, key) }
         fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }

@@ -207,7 +207,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     head: Head,
     key: RetryIdentity,
     definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
-    reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
+    wakeup_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
@@ -311,7 +311,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
-            definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: std::sync::Arc::new(BTreeMap::new()), wakeup_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
@@ -380,7 +380,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         // What a copy of each version would carry beside the unit of its hold. A version without an image gets no copy.
         let held_attachments = predecessor.unit_versions.iter()
             .chain(predecessor.hold_family.iter().flat_map(|versions| versions.iter().map(|version| &version.source)))
-            .filter(|version| !version.table.is_legal_hold())
+            .filter(|version| !version.table.is_retention_hold())
             .filter_map(|version| version.row.as_ref())
             .flat_map(rtdb_typed::erase::source_attachments);
         let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_attachments)
@@ -413,8 +413,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions_arc(view)?;
-        if let Some(keys) = view.reads.reaction_keys() {
-            predecessor.reaction_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
+        if let Some(keys) = view.reads.wakeup_keys() {
+            predecessor.wakeup_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
         }
         let Some(assigned) = assigned else { return Ok(predecessor) };
         let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
@@ -496,7 +496,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         use super::super::OpenedWitness;
         let view = self.view;
         let result = match request.witnesses.get(sealed) {
-            Some(Ok(OpenedWitness::ReactionLayout(witness))) => self.check_reaction_layout_witness(request, witness),
+            Some(Ok(OpenedWitness::WakeupLayout(witness))) => self.check_wakeup_layout_witness(request, witness),
             Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
             Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                 return Err(error.clone()),
@@ -507,7 +507,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(())
     }
 
-    fn check_reaction_layout_witness(
+    fn check_wakeup_layout_witness(
         &self,
         request: &super::super::AdapterSubmission,
         witness: &crate::model::LayoutWitness,
@@ -521,7 +521,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             WitnessCheck::Invalid
         } else {
             let unchanged = view.meta().incarnation_at(at.0) == witness.incarnation
-                && view.reads.reaction_layout(witness.id) == Some((witness.principal, witness.layout));
+                && view.reads.wakeup_layout(witness.id) == Some((witness.principal, witness.layout));
             WitnessCheck::Checked { first: (!unchanged).then_some(at), expiry: None }
         }
     }
@@ -854,7 +854,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     }
 
     pub(super) fn read_hold_destinations(&mut self, keys: BTreeSet<Vec<u8>>) -> Result<()> {
-        let table = typed::legal_hold_definition().table;
+        let table = typed::retention_hold_definition().table;
         let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = all_read(keys.into_iter().map(|key| {
             let rows = entity_rows(self.view, defined, &key)?;
@@ -1007,8 +1007,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(lookup::at(&self.definitions, table))
     }
 
-    fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
-        read_pieces::listed(&self.reaction_keys, table)
+    fn declared_wakeup_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] {
+        read_pieces::listed(&self.wakeup_keys, table)
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {
@@ -1090,7 +1090,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 
     fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> std::result::Result<(), Refusal> {
-        let table = typed::legal_hold_definition().table;
+        let table = typed::retention_hold_definition().table;
         let asked = keys.into_iter().map(|key| (key.clone(), (table.clone(), key))).collect::<Vec<_>>();
         read_pieces::all_read(asked, &self.rows).map_err(Refusal::HoldDestinationsUnread)
     }
@@ -1221,7 +1221,7 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions: BTreeMap<TableName, Defined> = std::iter::once(typed::legal_hold_definition())
+    let mut definitions: BTreeMap<TableName, Defined> = std::iter::once(typed::retention_hold_definition())
         .chain(rtdb_typed::bound::ledger_tables()).map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);

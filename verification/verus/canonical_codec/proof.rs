@@ -25,9 +25,9 @@ pub mod edge_page;
 pub mod birth_root;
 #[path = "../../../rust/crates/lineage/src/lineage_secrets/stored.rs"]
 pub mod family_birth;
-#[path = "../../../rust/crates/typed/src/submit/reaction/layout/stored.rs"]
+#[path = "../../../rust/crates/typed/src/submit/wakeup_lane/layout/stored.rs"]
 pub mod layout_witness;
-#[path = "../../../rust/crates/typed/src/submit/reaction/layout/visibility.rs"]
+#[path = "../../../rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs"]
 mod layout_visibility;
 #[path = "../../../rust/crates/typed/src/reservation/stored.rs"]
 pub mod conflict_header;

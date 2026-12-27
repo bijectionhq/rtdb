@@ -112,7 +112,7 @@ pub(super) enum Edit<T> {
     Row(T),
     Erase,
     Observe,
-    Reaction,
+    Wakeup,
     Maintenance,
     Fence,
     Global,
@@ -130,7 +130,7 @@ pub(super) enum Address<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> (edit is Maintenance || edit is Fence || edit is Global || edit is OwnerCounter),
     out == Some(Address::Terminal) <==> edit is Erase,
-    out == Some(Address::Home) <==> (edit is Observe || edit is Reaction),
+    out == Some(Address::Home) <==> (edit is Observe || edit is Wakeup),
     edit matches Edit::Define(table, placed) ==> out == Some(Address::Schema(table, Some(placed))),
     edit matches Edit::Schema(table) ==> out == Some(Address::Schema(table, None)),
     edit matches Edit::Row(table) ==> out == Some(Address::Row(table)),
@@ -141,7 +141,7 @@ pub(super) fn edit_address<T>(edit: Edit<T>) -> Option<Address<T>> {
         Edit::Schema(table) => Some(Address::Schema(table, None)),
         Edit::Row(table) => Some(Address::Row(table)),
         Edit::Erase => Some(Address::Terminal),
-        Edit::Observe | Edit::Reaction => Some(Address::Home),
+        Edit::Observe | Edit::Wakeup => Some(Address::Home),
         Edit::Maintenance | Edit::Fence | Edit::Global | Edit::OwnerCounter => None,
     }
 }

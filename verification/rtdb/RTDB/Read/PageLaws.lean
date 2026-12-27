@@ -22,17 +22,17 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
-def pointEligible (placed legalHold closed rows : Bool) : Prop :=
-  placed = true ∧ legalHold = false ∧ closed = true ∧ rows = true
+def pointEligible (placed retentionHold closed rows : Bool) : Prop :=
+  placed = true ∧ retentionHold = false ∧ closed = true ∧ rows = true
 
 def restrictedPrimary (points : Bool) (narrowed : Option Bool) : Prop :=
   points = true ∨ narrowed = some true
 
 /-- Without a narrower window the planner needs a point set from an eligible row query. -/
-theorem points_required {placed legalHold closed rows points : Bool} {narrowed : Option Bool}
-    (admission : points = true → pointEligible placed legalHold closed rows)
+theorem points_required {placed retentionHold closed rows points : Bool} {narrowed : Option Bool}
+    (admission : points = true → pointEligible placed retentionHold closed rows)
     (selected : restrictedPrimary points narrowed) (whole : narrowed ≠ some true) :
-    points = true ∧ placed = true ∧ legalHold = false ∧ closed = true ∧ rows = true := by
+    points = true ∧ placed = true ∧ retentionHold = false ∧ closed = true ∧ rows = true := by
   have hit : points = true := Or.resolve_right selected whole
   exact ⟨hit, admission hit⟩
 

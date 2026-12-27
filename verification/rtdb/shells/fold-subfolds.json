@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/history/reaction_retirement.rs"],
+      "paths": ["rust/crates/fold-persisted/src/history/wakeup_retirement.rs"],
       "require": {
         "retirement source uniqueness uses both cursor coordinates and the previous hash": "let previous = sources\\.insert\\(WriterChangeCursor::event\\(version, receipt\\), hash\\);\\s*if !fields::first_source\\(previous\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);",
         "retirement readback pairs both policy fields and validates every lane": "let policy = match fields::read_policy\\(observation\\.policy_digest, observation\\.policy_version\\) \\{[\\s\\S]*?Err\\(\\(\\)\\) => return Err\\(invalid\\([\\s\\S]*?if !decoded\\.valid\\(\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);\\s*\\}\\s*Ok\\(decoded\\)"
@@ -249,7 +249,7 @@
         "rust/crates/value/src/id/table.rs"
       ],
       "require": {
-        "the receipts and the held copies with their index tables survive a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\) == RECEIPTS_SCHEMA && table\\.table\\.as_str\\(\\) == RECEIPTS_NAME\\) \\|\\| table\\.stores_legal_holds\\(\\)\\s*\\}"
+        "the receipts and the held copies with their index tables survive a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\) == RECEIPTS_SCHEMA && table\\.table\\.as_str\\(\\) == RECEIPTS_NAME\\) \\|\\| table\\.stores_retention_holds\\(\\)\\s*\\}"
       }
     }
   ]

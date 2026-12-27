@@ -9,8 +9,8 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn tagged(legal_hold: bool, held: bool) -> bool {
-    legal_hold || held
+pub open spec fn tagged(retention_hold: bool, held: bool) -> bool {
+    retention_hold || held
 }
 
 pub open spec fn ordinary(units: bool, held: bool, put: bool) -> bool {
@@ -20,10 +20,10 @@ pub open spec fn ordinary(units: bool, held: bool, put: bool) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == tagged(legal_hold, held_postings),
+        out == tagged(retention_hold, held_postings),
 ))]
-pub(crate) fn needs_tag(legal_hold: bool, held_postings: bool) -> bool {
-    legal_hold || held_postings
+pub(crate) fn needs_tag(retention_hold: bool, held_postings: bool) -> bool {
+    retention_hold || held_postings
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -44,10 +44,10 @@ pub(crate) fn read_attachment(put: bool, columns: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (legal_hold && put),
+        out == (retention_hold && put),
 ))]
-pub(crate) fn read_source(legal_hold: bool, put: bool) -> bool {
-    legal_hold && put
+pub(crate) fn read_source(retention_hold: bool, put: bool) -> bool {
+    retention_hold && put
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -182,7 +182,7 @@ impl MemoryDatabase {
         ) { return Err(invalid()); }
         // A crash during checkpoint replacement can leave the prior directory with a lower floor.
         if raises_floor(self.retention.floor, floor) {
-            let observed = self.retention.collection_floor(floor, self.state.reaction_history_after());
+            let observed = self.retention.collection_floor(floor, self.state.wakeup_history_after());
             if !floor_agrees(observed.floor, floor) { return Err(invalid()); }
             self.apply_collection(observed);
         }
@@ -225,7 +225,7 @@ impl MemoryDatabase {
     /// post-decision snapshot so the submission and its collection share a single WAL record.
     pub fn journal_collection(&mut self, requested: Version) -> Result<Vec<u8>> {
         self.require_collection(requested)?;
-        let raised = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
+        let raised = self.retention.collection_floor(requested.0, self.state.wakeup_history_after());
         let mut body = Vec::new();
         snapshot_write!(&mut body, (
             control_code(Control::Collection), self.state.ancestry.0, self.storage_witness(), requested.0, raised.floor, raised.clamp,
@@ -240,7 +240,7 @@ impl MemoryDatabase {
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
         let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;
         if self.birth.excludes(target) || self.birth.excludes(floor) { return Err(invalid()); }
-        let observed = self.retention.collection_floor(target, self.state.reaction_history_after());
+        let observed = self.retention.collection_floor(target, self.state.wakeup_history_after());
         if !collection_admitted(observed.floor, floor, observed.clamp == clamp) { return Err(invalid()); }
         Ok(self.apply_collection(observed))
     }

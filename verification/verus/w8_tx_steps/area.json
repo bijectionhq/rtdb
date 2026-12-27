@@ -1485,8 +1485,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_fence_lineage && no_erases_or_reactions && no_fence_or_global && no_sweeps_or_reclaims\n}",
-          "replace": "    no_fence_lineage && no_erases_or_reactions && no_fence_or_global\n}"
+          "find": "    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims\n}",
+          "replace": "    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global\n}"
         }
       ],
       "expect": [

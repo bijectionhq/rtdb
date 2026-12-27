@@ -64,11 +64,11 @@ class WriterShellTests(ShellCase):
 
     def test_quiet_checkpoint_uses_the_wake_predecessor_and_its_own_progress(self):
         found = "only the requested wake names the predecessor checkpoint"
-        progress = "member progress comes from the same root whose reaction slot was quiet"
+        progress = "member progress comes from the same root whose wakeup slot was quiet"
         for law, original, mutant in (
             (found, "address.wake_event(*at) == event", "true"),
             (found, "at.and_then(Version::previous)", "at"),
-            (found, "index.reaction_cut(roots, quiet_through)", "index.reaction_cut(roots, through)"),
+            (found, "index.wakeup_cut(roots, quiet_through)", "index.wakeup_cut(roots, through)"),
             (progress, "index.slots(before, address.row())", "index.slots(roots, address.row())"),
             (progress, "start_step::quiet_checkpoint(before, occupied)", "Ok(Some(before))"),
             (progress, "index.member_progress(quiet, address)", "index.member_progress(roots, address)"),
@@ -3898,9 +3898,9 @@ class WriterShellTests(ShellCase):
             (retry, "if !raise_step::roll_past_cut(cut, raised)", "if !raise_step::roll_past_cut(cut, None)"),
             (retry, "finish_raised_floor(writer_epoch).await?;", "finish_raised_floor(writer_epoch).await;"),
             (source, "placed, self.db_log.seat()", "false, self.db_log.seat()"),
-            (source, "self.reaction_history_at(log, &observed, None)", "Ok(None)"),
+            (source, "self.wakeup_history_at(log, &observed, None)", "Ok(None)"),
             (window, "cap.map(|v| v.0)", "None"),
-            (window, "index.reaction_cut(roots, Version(end)).await?", "index.reaction_cut(roots, Version(end)).await.ok().flatten()"),
+            (window, "index.wakeup_cut(roots, Version(end)).await?", "index.wakeup_cut(roots, Version(end)).await.ok().flatten()"),
             (window, "checkpoint, Version(end), Version(0)", "checkpoint, Version(end), head.meta.floor_version()"),
             (report, "raise_step::pin_report(at, requested, clamp)", "raise_step::pin_report(at, requested, at)"),
             (report, "PinReport::Below => {}", "PinReport::Below => witnessed = true,"),
@@ -3911,7 +3911,7 @@ class WriterShellTests(ShellCase):
         admission = "the request is checked before clamping and the folded position rules out a second append"
         collection = "collection and answer retirement follow the observed effective floor"
         completion = "completion reads the first surviving batch and both independent floor witnesses"
-        holds = "every source contributes to the same minimum including reactions and linked births"
+        holds = "every source contributes to the same minimum including wakeups and linked births"
         for law, original, mutant in (
             (admission, "if !raise_step::within_head(requested,", "if !raise_step::within_head(0,"),
             (admission, "raise_end(requested, clamp.map(|clamp| clamp.at))", "requested"),
@@ -3922,7 +3922,7 @@ class WriterShellTests(ShellCase):
             (collection, "history.collected_before, raised_to, floor.position", "history.collected_before, raised_to, raised_to"),
             (completion, "raised.time).await?", "raised.time).await.unwrap_or(None)"),
             (completion, "unfinished(expected, in_force, recorded)", "unfinished(expected, in_force, Some(in_force))"),
-            ("the retention snapshot receives the observed reaction hold and window",
+            ("the retention snapshot receives the observed wakeup hold and window",
              "held_lane(after, through, window)", "held_lane(None, through, window)"),
             (holds, "hold(FloorHolder::Hold, after.0)", "hold(FloorHolder::Hold, u64::MAX)"),
             (holds, "hold(FloorHolder::ForkBirth, at);", "continue;"),

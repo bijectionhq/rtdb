@@ -7,7 +7,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a retained commit still says of the place that a reaction follows.
+/// What a retained commit still says of the place that a wakeup follows.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -39,9 +39,9 @@ pub(crate) open spec fn may_count_as_erased_spec(names: Names) -> bool {
     }
 }
 
-/// Two edits consume one place of one reaction.
-pub(super) open spec fn one_place(reaction: u128, place: Seq<u8>, other: u128, other_place: Seq<u8>) -> bool {
-    reaction == other && place == other_place
+/// Two edits consume one place of one wakeup.
+pub(super) open spec fn one_place(wakeup: u128, place: Seq<u8>, other: u128, other_place: Seq<u8>) -> bool {
+    wakeup == other && place == other_place
 }
 }
 
@@ -104,10 +104,10 @@ pub(super) fn repeat_of(equal: Option<bool>) -> Repeat {
     }
 }
 
-/// Whether two edits consume one place of one reaction.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one_place(reaction, place@, other, other_place@)))]
-pub(super) fn same_place(reaction: u128, place: &[u8], other: u128, other_place: &[u8]) -> bool {
-    if reaction != other || place.len() != other_place.len() {
+/// Whether two edits consume one place of one wakeup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one_place(wakeup, place@, other, other_place@)))]
+pub(super) fn same_place(wakeup: u128, place: &[u8], other: u128, other_place: &[u8]) -> bool {
+    if wakeup != other || place.len() != other_place.len() {
         return false;
     }
     let mut next = 0;
@@ -115,7 +115,7 @@ pub(super) fn same_place(reaction: u128, place: &[u8], other: u128, other_place:
         invariant
             next <= place@.len(),
             place@.len() == other_place@.len(),
-            reaction == other,
+            wakeup == other,
             forall|i: int| 0 <= i < next ==> #[trigger] place@[i] == other_place@[i],
         decreases place@.len() - next,
     ))]

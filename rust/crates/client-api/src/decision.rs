@@ -140,7 +140,7 @@ fn undecided(refusal: &Refusal) -> Option<SubmitError> {
         | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. } | Refusal::GenerationBelowFloor { .. }
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::At { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
-        | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::Reaction(_)
+        | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::Wakeup(_)
         | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => None,
     }
 }

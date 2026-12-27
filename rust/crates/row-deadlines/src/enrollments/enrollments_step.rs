@@ -1,4 +1,4 @@
-//! What the registry of reaction enrollments holds: its keys, its rows and the stock that each enrollment takes.
+//! What the registry of wakeup enrollments holds: its keys, its rows and the stock that each enrollment takes.
 //!
 //! `verification/verus/w17_c03_steps` mounts this file.
 

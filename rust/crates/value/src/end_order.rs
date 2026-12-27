@@ -1,7 +1,7 @@
 //! The order that ended a dropped database, as its End and a signed statement of the End name it.
 //!
 //! The head of the database shows an [`EndOrder`] beside its End, in the same write, and a pool states the same one. It is a
-//! digest that tells nothing by itself. In particular it does not say whether legal holds stood, because whoever may hear of an
+//! digest that tells nothing by itself. In particular it does not say whether retention holds stood, because whoever may hear of an
 //! end may not hear of a hold. Whoever has the signed release that a drop stood on computes the digest of it, and learns
 //! whether this End was made on that release.
 
@@ -31,7 +31,7 @@ pub enum DropOrdered {
 }
 
 impl EndOrder {
-    /// An order that stood on the signed `release` of the legal holds, by the digest of that statement. `restore` is the restore
+    /// An order that stood on the signed `release` of the retention holds, by the digest of that statement. `restore` is the restore
     /// that hid the head and over which the holds were released, and `quarantine` the quarantine that the order named. Nobody
     /// guesses a signed statement, so the digest tells of the release only to those who have it.
     pub fn on_release(release: &[u8; 32], restore: Option<&[u8; 32]>, quarantine: Option<&[u8; 32]>) -> Self {

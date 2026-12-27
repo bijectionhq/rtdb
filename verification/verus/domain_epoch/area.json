@@ -4,7 +4,7 @@
     "rust/crates/adapter-api/src/typed/epochs.rs",
     "rust/crates/value/src/domain.rs",
     "rust/crates/value/src/epochs.rs",
-    "rust/crates/adapter-server/src/data/service/reaction_lanes.rs"
+    "rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"
   ],
   "flags": [
     "--no-external-by-default"

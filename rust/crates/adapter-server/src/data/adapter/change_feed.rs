@@ -11,7 +11,7 @@ use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_u
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
-    submit::reaction::ReactionAddress,
+    submit::wakeup_lane::WakeupLaneAddress,
 };
 
 /// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
@@ -307,10 +307,10 @@ impl ReadCall {
 
     async fn open_bound_lane(&self, rows: &KeyedRows) -> Outcome<Lane<WriterChangeCursor>> {
         let invalid = || Reason::InvalidRequest(Default::default());
-        let (reaction, guard) = rows.binding.ok_or_else(invalid)?;
+        let (wakeup, guard) = rows.binding.ok_or_else(invalid)?;
         let place = rows.selection.places.first().ok_or_else(invalid)?;
-        let address = ReactionAddress::new(rows.selection.table.table_ref(), place, reaction).ok_or_else(invalid)?;
-        let (key, lane) = self.attachment().open_reaction_lane(address, submit_principal(&self.principal), guard).await
+        let address = WakeupLaneAddress::new(rows.selection.table.table_ref(), place, wakeup).ok_or_else(invalid)?;
+        let (key, lane) = self.attachment().open_wakeup_lane(address, submit_principal(&self.principal), guard).await
             .map_err(|error| refusal_of(&error))?;
         if !change_feed_step::lane_matches(key == rows.key, lane.range() == rows.lane_range) { return Err(invalid()); }
         Ok(lane)

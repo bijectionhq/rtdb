@@ -49,12 +49,12 @@ theorem link_roll_past_cut_spec (cut : Option (Option Nat)) (raised : Option Nat
     roll_past_cut_spec cut raised ↔ FloorRaise.rollover cut raised := by
   cases cut <;> simp [roll_past_cut_spec, FloorRaise.rollover]
 
-def windowOf : FloorRaise.ReactionWindow → ReactionWindow
+def windowOf : FloorRaise.WakeupWindow → WakeupWindow
   | .live head floor => .Live head floor
   | .checkpoint cap => .Checkpoint cap
 
-theorem link_reaction_window_spec (head floor : Nat) (cap : Option Nat) :
-    reaction_window_spec head floor cap = windowOf (FloorRaise.reactionWindow head floor cap) := by
+theorem link_wakeup_window_spec (head floor : Nat) (cap : Option Nat) :
+    wakeup_window_spec head floor cap = windowOf (FloorRaise.wakeupWindow head floor cap) := by
   cases cap <;> rfl
 
 theorem link_raise_end_spec (requested : Nat) (clamp : Option Nat) :
@@ -83,7 +83,7 @@ theorem link_collection_owed_spec (collected goal effective : Nat) :
 #print axioms link_limits_raise_spec
 #print axioms link_pin_report_spec
 #print axioms link_roll_past_cut_spec
-#print axioms link_reaction_window_spec
+#print axioms link_wakeup_window_spec
 #print axioms FloorRaise.witness_is_the_clamped_cut
 #print axioms FloorRaise.a_missing_cut_cannot_roll
 #print axioms FloorRaise.a_restore_is_independent_of_the_live_window

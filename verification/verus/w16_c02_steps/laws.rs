@@ -70,10 +70,10 @@ proof fn a_control_member_serves_no_data(stated: Stated)
 }
 
 /// Edits of one place are of the same place as each other, so the first one found stands for all.
-proof fn edits_of_one_place_agree(reaction: u128, place: Seq<u8>, one: u128, one_place: Seq<u8>, other: u128, other_place: Seq<u8>)
+proof fn edits_of_one_place_agree(wakeup: u128, place: Seq<u8>, one: u128, one_place: Seq<u8>, other: u128, other_place: Seq<u8>)
     requires
-        firing_sources_step::one_place(one, one_place, reaction, place),
-        firing_sources_step::one_place(other, other_place, reaction, place),
+        firing_sources_step::one_place(one, one_place, wakeup, place),
+        firing_sources_step::one_place(other, other_place, wakeup, place),
     ensures firing_sources_step::one_place(one, one_place, other, other_place),
 {
 }

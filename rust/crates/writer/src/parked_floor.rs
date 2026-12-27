@@ -217,7 +217,7 @@ impl ParkedFloor {
         };
         let fence = log.suspension_fence(head).await.map_err(log_error)?;
         let committed_head = state.transactions.head();
-        let after = self.reaction_history_after(log, head, committed_head).await?;
+        let after = self.wakeup_history_after(log, head, committed_head).await?;
         let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head, fence };
         let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
         let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
@@ -263,7 +263,7 @@ impl ParkedFloor {
         Ok((state, buffers))
     }
 
-    async fn reaction_history_after(
+    async fn wakeup_history_after(
         &self,
         log: &DatabaseLog,
         observed: &Versioned<Head>,
@@ -277,7 +277,7 @@ impl ParkedFloor {
         let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let (basis, floor) = step::history_versions(head.cut().basis.version(), head.meta.floor_version());
-        index.reaction_history_after(RowDeadlineRoots { slots, fired }, basis, floor).await
+        index.wakeup_history_after(RowDeadlineRoots { slots, fired }, basis, floor).await
     }
 }
 

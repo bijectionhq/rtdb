@@ -125,7 +125,7 @@ pub fn is_changes(table: &TableRef) -> bool {
 
 /// The held-image postings also carry the hold's erasure attachments.
 pub fn is_held_units(table: &TableRef) -> bool {
-    table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_legal_hold_table(&table.schema, name))
+    table.table.strip_suffix("$units").is_some_and(|name| rtdb_value::id::matches_retention_hold_table(&table.schema, name))
 }
 
 /// The `units` entries of `unit`.

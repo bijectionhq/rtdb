@@ -1,4 +1,4 @@
-//! Collects a legal-hold cut while the family admission fence is open.
+//! Collects a retention-hold cut while the family admission fence is open.
 
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
@@ -184,7 +184,7 @@ impl WriterCore {
 
     /// Frees the hold slot of the family from `issuer`, which stands in the way, if its masking mark is closed. Whether it was.
     /// An ended database runs no writer, and a delayed one can still add until the first settlement closes the slot for it, so
-    /// whoever meets what it left settles it. A legal hold among it is put on the record of the ended database first.
+    /// whoever meets what it left settles it. A retention hold among it is put on the record of the ended database first.
     async fn settle_ended_issuer(&self, issuer: Uuid) -> Result<bool> {
         let Some(marks) = &self.options.masking_marks else { return Ok(false) };
         let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };
@@ -240,7 +240,7 @@ impl WriterCore {
         // The fence of a hold names its units to the end, and one without a unit would hold nothing.
         if units.is_empty() {
             return Err(rtdb_value::error::Anomaly::from_code(
-                Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "A legal hold names no unit",
+                Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "A retention hold names no unit",
             ));
         }
         let (retry, _) = self
@@ -349,7 +349,7 @@ impl RestoreHoldParty {
     /// its next hold or seat open ([`ForkFence::release_restore_party`]).
     pub async fn release(self) {
         if let Err(error) = ForkFence::release_restore_party(self.store.as_ref(), self.family, self.issuer).await {
-            tracing::warn!(code = %error.code, issuer = %self.issuer, "A restore left its legal-hold party to its issuer's next firing");
+            tracing::warn!(code = %error.code, issuer = %self.issuer, "A restore left its retention-hold party to its issuer's next firing");
         }
     }
 }
@@ -722,7 +722,7 @@ fn takeover_blocked() -> rtdb_value::error::Anomaly {
 /// asks again; never a mask over an uncaptured version.
 pub fn capture_blocked(cause: &'static str) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
-        "A legal hold's capture cannot complete yet (hold-capture-blocked)")
+        "A retention hold's capture cannot complete yet (hold-capture-blocked)")
         .with_context("cause", cause.into())
 }
 

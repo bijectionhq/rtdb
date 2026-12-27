@@ -83,7 +83,7 @@ mod key_id_step;
 
 const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
 
-/// The unit that a copy under a legal hold carries for the unit `unit` of its image. An erase that names `unit` alone
+/// The unit that a copy under a retention hold carries for the unit `unit` of its image. An erase that names `unit` alone
 /// leaves the copy to its hold, and an erase that names this unit as well takes the copy too. It keeps the first eight
 /// bytes of `unit`, so both have one anchor.
 pub fn held_unit(unit: &[u8]) -> Vec<u8> {

@@ -48,7 +48,7 @@ pub(in crate::transact) struct Placing<'a> {
     /// Whether the table is placed, so that the row and each entry name their place.
     pub(super) placed: bool,
     pub(super) permit: Option<[u8; 32]>,
-    /// The legal-hold copy that the row is.
+    /// The retention-hold copy that the row is.
     pub(super) held: Option<&'a typed::Row>,
 }
 
@@ -185,7 +185,7 @@ pub(super) fn lower_onto<'a>(
                     batch.other(EngineOp::Bound { row: bound, edit: edit(from_commit()?, stored), placed: is_placed })
                 } else {
                     let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-                    let note = Placing { placed: is_placed, permit: None, held: table.is_legal_hold().then_some(row) };
+                    let note = Placing { placed: is_placed, permit: None, held: table.is_retention_hold().then_some(row) };
                     index::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
                 };
             }
@@ -313,7 +313,7 @@ fn entry_op(entry: index::Entry, note: Placing<'_>) -> Result<LoweredOp> {
     entry.lower(put_entry, erase, end)
 }
 
-/// Names in the `cells` of an entry the row that the legal-hold copy `held` was made of, and the units that it carries.
+/// Names in the `cells` of an entry the row that the retention-hold copy `held` was made of, and the units that it carries.
 fn name_source(cells: &mut StructFields<Value>, held: &typed::Row) -> Result<()> {
     for column in ["source_table", "source_place", "source_id"] {
         if let Some(value) = held.columns.get(column) {

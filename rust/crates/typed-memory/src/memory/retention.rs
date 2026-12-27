@@ -50,7 +50,7 @@ pub enum CollectionPace {
 
 /// Obligations for auxiliary evidence keyed by database position.
 /// Sample after installation, under the same writer turn as the projection.
-/// The installed floor includes holds, linked forks and reaction frontiers.
+/// The installed floor includes holds, linked forks and wakeup frontiers.
 /// Restore and undo readings live in the native history of restore links.
 #[derive(Clone, Copy, Debug)]
 pub struct EvidenceRetention {
@@ -444,41 +444,41 @@ impl Retention {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
     }
 
-    pub(super) fn tells_no_more(&self, floor: u64, reaction: Option<ChangeCursor>) -> bool {
-        tells_no_more(floor, &self.holds, &self.done, reaction)
+    pub(super) fn tells_no_more(&self, floor: u64, wakeup: Option<ChangeCursor>) -> bool {
+        tells_no_more(floor, &self.holds, &self.done, wakeup)
     }
 
-    pub(super) fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> RaisedFloor<u64> {
+    pub(super) fn collection_floor(&mut self, requested: u64, wakeup: Option<Version>) -> RaisedFloor<u64> {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);
         retained_floor(self.floor, requested, self.holds.values().filter_map(|pin| pin.after),
-            forks.iter().map(|(at, _)| *at), reaction)
+            forks.iter().map(|(at, _)| *at), wakeup)
     }
 }
 
 /// Whether nobody still has to read the rest of the commit at `floor`. A feed hold that is no cursor pin reads from the end of
 /// its commit.
 fn tells_no_more(
-    floor: u64, holds: &BTreeMap<String, HistoryPinState>, done: &BTreeSet<String>, reaction: Option<ChangeCursor>,
+    floor: u64, holds: &BTreeMap<String, HistoryPinState>, done: &BTreeSet<String>, wakeup: Option<ChangeCursor>,
 ) -> bool {
     let no_cursor_inside = !holds.iter().any(|(name, pin)| pin.cursor_started.is_some() && pin.after == Some(floor) && !done.contains(name));
-    let reaction_ok = retention_step::tells_no_more_reaction(
-        reaction.map(|after| after.version().0),
-        reaction.is_some_and(|after| after.ordinal().is_some()),
+    let wakeup_ok = retention_step::tells_no_more_wakeup(
+        wakeup.map(|after| after.version().0),
+        wakeup.is_some_and(|after| after.ordinal().is_some()),
         floor,
     );
-    no_cursor_inside && reaction_ok
+    no_cursor_inside && wakeup_ok
 }
 
 /// Both collectors use the captured positions without taking a new expiry witness.
 /// Only the live family contributes linked children.
 fn retained_floor(
     old: u64, requested: u64, holds: impl Iterator<Item = u64>, forks: impl Iterator<Item = u64>,
-    reaction: Option<Version>,
+    wakeup: Option<Version>,
 ) -> RaisedFloor<u64> {
     let hold = holds.min().unwrap_or(u64::MAX);
     let fork = forks.min().unwrap_or(u64::MAX);
-    let lane = reaction.map(|after| after.0);
+    let lane = wakeup.map(|after| after.0);
     let floor = retention_step::retained_floor_step(old, requested, hold.min(fork), lane);
     // As in the writer, a lane or pin wins a tie with a fork. Both facts
     // come from the same observation, even if the child is dropped now.
@@ -951,12 +951,12 @@ impl MemoryDatabase {
     /// A live feed hold, a keyed lane with a pending wake or a linked child clamps the floor to its own cut.
     ///
     /// The commit at the floor is still told to a cursor inside it, unless it erased rows: then its changes go too, such a
-    /// cursor has expired, and the keys of the rows go with them. A cursor pin or a reaction lane that stands inside the
+    /// cursor has expired, and the keys of the rows go with them. A cursor pin or a wakeup lane that stands inside the
     /// commit keeps them until it moves on or ends. So after an erase the caller needs no further commit, only this call and the
     /// checkpoint that [`Self::erase_status`] asks for.
     pub fn reclaim(&mut self, requested: Version) -> Result<RaisedFloor<TimedCut>> {
         self.require_collection(requested)?;
-        let decision = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
+        let decision = self.retention.collection_floor(requested.0, self.state.wakeup_history_after());
         Ok(self.apply_collection(decision))
     }
 
@@ -1070,11 +1070,11 @@ fn restores_pin(pin: &HistoryPinState, birth: super::BirthLine, floor: u64, head
 impl FrozenPins {
     pub(super) fn floor(&self, head: u64, state: &super::State) -> u64 {
         retained_floor(self.floor, head, self.holds.values().filter_map(|pin| pin.after),
-            std::iter::empty(), state.reaction_history_after()).floor
+            std::iter::empty(), state.wakeup_history_after()).floor
     }
 
     pub(super) fn tells_no_more(&self, floor: u64, state: &super::State) -> bool {
-        tells_no_more(floor, &self.holds, &self.done, state.reaction_frontier())
+        tells_no_more(floor, &self.holds, &self.done, state.wakeup_frontier())
     }
 
     pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }

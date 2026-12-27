@@ -1,4 +1,4 @@
-//! Reaction retention, durable deadline cuts and restored arming identities.
+//! Wakeup retention, durable deadline cuts and restored arming identities.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

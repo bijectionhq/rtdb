@@ -33,7 +33,9 @@ pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
 /// The largest fired deadline page a request is admitted with (`rtdb_typed::request_limit::admitted_limit`): one
 /// page is copied out of the head and answered in one reply, so a larger request is refused, never clamped.
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
-pub const REACTION_PURPOSE: &str = "reaction";
+/// The purpose reserved for the deadline of a wakeup lane. [`Slots::edit`] refuses it, so it differs from the purpose of every
+/// deadline that a caller names, `rtdb_typed::wakeup::PURPOSE` among them.
+pub const WAKEUP_PURPOSE: &str = "wakeup-lane";
 
 pub use removal::valid_time;
 
@@ -136,19 +138,19 @@ pub struct Slots(BTreeMap<String, IndexedSlot>);
 enum IndexedSlot {
     ArmedByWrite(Slot),
     RekeyedByRestore { slot: Slot, arming_event_id: Uuid, marker: u64 },
-    Reaction { slot: Slot, observed_through: u64 },
+    Wakeup { slot: Slot, observed_through: u64 },
 }
 
 impl IndexedSlot {
     fn slot(&self) -> Slot {
         match *self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Reaction { slot, .. } => slot,
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Wakeup { slot, .. } => slot,
         }
     }
 
     fn slot_mut(&mut self) -> &mut Slot {
         match self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Reaction { slot, .. } => slot,
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Wakeup { slot, .. } => slot,
         }
     }
 
@@ -156,7 +158,7 @@ impl IndexedSlot {
         match *self {
             Self::ArmedByWrite(_) => Origin::Write,
             Self::RekeyedByRestore { arming_event_id, marker, .. } => Origin::Restore { arming: arming_event_id.as_u128(), marker },
-            Self::Reaction { .. } => Origin::Reaction,
+            Self::Wakeup { .. } => Origin::Wakeup,
         }
     }
 
@@ -167,7 +169,7 @@ impl IndexedSlot {
 
     fn arming_event_id(&self) -> Uuid {
         match *self {
-            Self::ArmedByWrite(slot) | Self::Reaction { slot, .. } => slot.schedule().event_id,
+            Self::ArmedByWrite(slot) | Self::Wakeup { slot, .. } => slot.schedule().event_id,
             Self::RekeyedByRestore { arming_event_id, .. } => arming_event_id,
         }
     }
@@ -178,10 +180,10 @@ impl Slots {
 
     pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).map(IndexedSlot::slot) }
 
-    /// The newest change an outstanding reaction wake covers.
+    /// The newest change an outstanding interest wake covers.
     pub fn wake_observed_through(&self) -> Option<u64> {
-        match self.0.get(REACTION_PURPOSE)? {
-            IndexedSlot::Reaction { observed_through, .. } => Some(*observed_through),
+        match self.0.get(WAKEUP_PURPOSE)? {
+            IndexedSlot::Wakeup { observed_through, .. } => Some(*observed_through),
             IndexedSlot::ArmedByWrite(_) | IndexedSlot::RekeyedByRestore { .. } => None,
         }
     }
@@ -246,8 +248,8 @@ impl Slots {
     pub fn edit(&mut self, role: &str, edit: Edit, new_event: impl FnOnce() -> Uuid)
         -> Result<Option<Armed>, Refusal>
     {
-        let reaction = matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. }));
-        if !row_deadline_w33_step::is_editable(valid_role(role), reaction) { return Err(Refusal::InvalidRole); }
+        let wakeup = matches!(self.0.get(role), Some(IndexedSlot::Wakeup { .. }));
+        if !row_deadline_w33_step::is_editable(valid_role(role), wakeup) { return Err(Refusal::InvalidRole); }
         let current = self.get(role).map(|slot| slot.shown().event);
         let full = row_deadline_w33_step::is_full(self.0.len(), MAX_ROW_DEADLINES);
         let Some(at_micros) = slot_step::judge_edit(current, edit.asked(), full)? else {
@@ -260,20 +262,20 @@ impl Slots {
         Ok(Some(armed))
     }
 
-    /// Ends the slot `role` of an application, armed or fired, and returns it. A reaction's slot is no deadline of a row.
+    /// Ends the slot `role` of an application, armed or fired, and returns it. A wakeup's slot is no deadline of a row.
     pub fn end(&mut self, role: &str) -> Option<Slot> {
-        if matches!(self.0.get(role), Some(IndexedSlot::Reaction { .. })) { return None; }
+        if matches!(self.0.get(role), Some(IndexedSlot::Wakeup { .. })) { return None; }
         self.0.remove(role).map(|slot| slot.slot())
     }
 
-    /// Rebuilds the archived reaction generation at a restore cap using the same R63 event identity rules.
+    /// Rebuilds the archived wakeup generation at a restore cap using the same R63 event identity rules.
     /// A current firing of that generation is usable only if the cap contains its firing.
-    pub fn rewind_reaction(&self, current: Option<&Self>, cap: Timestamp, marker: u64, position: u64) -> Self {
-        let Some(IndexedSlot::Reaction { slot, observed_through }) = self.0.get(REACTION_PURPOSE).copied() else {
+    pub fn rewind_wakeup(&self, current: Option<&Self>, cap: Timestamp, marker: u64, position: u64) -> Self {
+        let Some(IndexedSlot::Wakeup { slot, observed_through }) = self.0.get(WAKEUP_PURPOSE).copied() else {
             return Self::default();
         };
         let armed = slot.schedule();
-        let now = current.and_then(|slots| slots.get(REACTION_PURPOSE));
+        let now = current.and_then(|slots| slots.get(WAKEUP_PURPOSE));
         let at_cap = match (slot_step::at_cut(slot.shown(), now.map(Slot::shown), cap.0), now) {
             (AtCut::Held, _) => slot,
             (AtCut::Current, Some(now)) => now,
@@ -282,33 +284,33 @@ impl Slots {
                 ..armed
             }),
         };
-        Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot: at_cap, observed_through })]))
+        Self(BTreeMap::from([(WAKEUP_PURPOSE.to_owned(), IndexedSlot::Wakeup { slot: at_cap, observed_through })]))
     }
 
     /// A fork owns its inherited wake under a generation scoped to the child birth.
-    pub fn fork_reaction(&self, birth: [u8; 32]) -> Self {
-        let Some(IndexedSlot::Reaction { slot, observed_through }) = self.0.get(REACTION_PURPOSE).copied() else {
+    pub fn fork_wakeup(&self, birth: [u8; 32]) -> Self {
+        let Some(IndexedSlot::Wakeup { slot, observed_through }) = self.0.get(WAKEUP_PURPOSE).copied() else {
             return Self::default();
         };
         let armed = slot.schedule();
-        let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/forked-reaction/v1\0")
+        let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/forked-wakeup/v1\0")
             .chain_update(birth).chain_update(armed.event_id.as_bytes()).finalize().into();
         let mut bytes = [0; 16];
         bytes.copy_from_slice(&digest[..16]);
         let event_id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
         let slot = Slot::Armed(Armed { event_id, ..armed });
-        Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot, observed_through })]))
+        Self(BTreeMap::from([(WAKEUP_PURPOSE.to_owned(), IndexedSlot::Wakeup { slot, observed_through })]))
     }
 
-    /// Apply one matching commit at the reaction's custody address. Once a wake is owed, only its
+    /// Apply one matching commit at the wakeup's custody address. Once a wake is owed, only its
     /// observed position changes, including while its original firing is pending.
-    pub fn observe_reaction(
+    pub fn observe_wakeup(
         &mut self, changed_at: u64, new_event: impl FnOnce() -> Uuid,
     ) -> Result<Option<Armed>, Refusal> {
         let full = self.0.len() >= MAX_ROW_DEADLINES;
-        match self.0.entry(REACTION_PURPOSE.to_owned()) {
+        match self.0.entry(WAKEUP_PURPOSE.to_owned()) {
             Entry::Occupied(mut entry) => {
-                let IndexedSlot::Reaction { observed_through, .. } = entry.get_mut() else {
+                let IndexedSlot::Wakeup { observed_through, .. } = entry.get_mut() else {
                     return Err(Refusal::InvalidRole);
                 };
                 *observed_through = (*observed_through).max(changed_at);
@@ -316,7 +318,7 @@ impl Slots {
             }
             Entry::Vacant(_) if full => Err(Refusal::Limit),
             Entry::Vacant(entry) => {
-                let (slot, armed) = Self::immediate_reaction(changed_at, Uuid::nil(), new_event())?;
+                let (slot, armed) = Self::immediate_wakeup(changed_at, Uuid::nil(), new_event())?;
                 entry.insert(slot);
                 Ok(Some(armed))
             }
@@ -325,26 +327,26 @@ impl Slots {
 
     /// Consume the exact firing whose handler advances the cursor. An uncovered change produces a
     /// fresh arming in this same transition, eligible to fire as soon as the cursor commit lands.
-    pub fn consume_reaction(
+    pub fn consume_wakeup(
         &mut self, event_id: Uuid, consumed_through: u64, new_event: impl FnOnce() -> Uuid,
     ) -> Result<Option<Armed>, Refusal> {
-        let Entry::Occupied(mut entry) = self.0.entry(REACTION_PURPOSE.to_owned()) else {
+        let Entry::Occupied(mut entry) = self.0.entry(WAKEUP_PURPOSE.to_owned()) else {
             return Err(Refusal::StaleEvent);
         };
-        let IndexedSlot::Reaction { slot, observed_through } = *entry.get() else { return Err(Refusal::StaleEvent) };
+        let IndexedSlot::Wakeup { slot, observed_through } = *entry.get() else { return Err(Refusal::StaleEvent) };
         if !slot_step::wakes_again(slot.shown(), event_id.as_u128(), consumed_through, observed_through)? {
             entry.remove();
             return Ok(None);
         }
-        let (slot, armed) = Self::immediate_reaction(observed_through, event_id, new_event())?;
+        let (slot, armed) = Self::immediate_wakeup(observed_through, event_id, new_event())?;
         entry.insert(slot);
         Ok(Some(armed))
     }
 
-    fn immediate_reaction(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
+    fn immediate_wakeup(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
         if !slot_step::is_new_event(event_id.as_u128(), Some(previous.as_u128())) { return Err(Refusal::StaleEvent); }
         let armed = Armed { at_micros: 0, event_id };
-        Ok((IndexedSlot::Reaction { slot: Slot::Armed(armed), observed_through }, armed))
+        Ok((IndexedSlot::Wakeup { slot: Slot::Armed(armed), observed_through }, armed))
     }
 
     pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
@@ -497,13 +499,13 @@ pub enum KeyNamespace {
     EnrollmentByTable = 6,
     OwnerStock = 7,
     DatabaseStock = 8,
-    ReactionCut = 9,
+    WakeupCut = 9,
     // 10 was assigned to a row restore marker. It and 12 are reserved.
-    ReactionLaneProgress = 11,
-    ReactionLaneOrigin = 13,
-    ReactionDebt = 14,
-    /// A non-keyed reaction's consumed position at one member place.
-    ReactionMemberProgress = 15,
+    WakeupLaneProgress = 11,
+    WakeupLaneOrigin = 13,
+    WakeupDebt = 14,
+    /// A non-keyed wakeup's consumed position at one member place.
+    WakeupMemberProgress = 15,
     /// What a forked database took of its parent's deadlines at birth.
     Birth = 16,
     /// The row and role of each slot, under the name that its timer carries outside the index.
@@ -632,35 +634,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_reaction_slot_coalesces_later_changes_and_rearms_only_for_uncovered_work() {
+    fn a_wakeup_slot_coalesces_later_changes_and_rearms_only_for_uncovered_work() {
         let first = Uuid::from_u128(1);
         let next = Uuid::from_u128(2);
         let mut slots = Slots::default();
-        let armed = slots.observe_reaction(10, || first).unwrap().unwrap();
-        assert_eq!(slots.consume_reaction(first, 10, || unreachable!()), Err(Refusal::StaleEvent));
-        assert_eq!(slots.observe_reaction(12, || unreachable!()), Ok(None));
-        let fired = slots.fire(REACTION_PURPOSE, first, 20).unwrap();
+        let armed = slots.observe_wakeup(10, || first).unwrap().unwrap();
+        assert_eq!(slots.consume_wakeup(first, 10, || unreachable!()), Err(Refusal::StaleEvent));
+        assert_eq!(slots.observe_wakeup(12, || unreachable!()), Ok(None));
+        let fired = slots.fire(WAKEUP_PURPOSE, first, 20).unwrap();
         assert_eq!(fired.armed, armed);
-        assert_eq!(slots.observe_reaction(15, || unreachable!()), Ok(None));
-        assert_eq!(slots.observe_reaction(11, || unreachable!()), Ok(None));
-        assert_eq!(slots.pending().collect::<Vec<_>>(), vec![(REACTION_PURPOSE, fired)]);
-        assert_eq!(slots.consume_reaction(first, 12, || first), Err(Refusal::StaleEvent));
+        assert_eq!(slots.observe_wakeup(15, || unreachable!()), Ok(None));
+        assert_eq!(slots.observe_wakeup(11, || unreachable!()), Ok(None));
+        assert_eq!(slots.pending().collect::<Vec<_>>(), vec![(WAKEUP_PURPOSE, fired)]);
+        assert_eq!(slots.consume_wakeup(first, 12, || first), Err(Refusal::StaleEvent));
 
-        assert_eq!(slots.consume_reaction(first, 12, || next), Ok(Some(Armed { at_micros: 0, event_id: next })));
-        assert!(slots.fire(REACTION_PURPOSE, next, 20).is_some());
-        assert_eq!(slots.consume_reaction(first, 15, || unreachable!()), Err(Refusal::StaleEvent));
-        assert_eq!(slots.consume_reaction(next, 15, || unreachable!()), Ok(None));
+        assert_eq!(slots.consume_wakeup(first, 12, || next), Ok(Some(Armed { at_micros: 0, event_id: next })));
+        assert!(slots.fire(WAKEUP_PURPOSE, next, 20).is_some());
+        assert_eq!(slots.consume_wakeup(first, 15, || unreachable!()), Err(Refusal::StaleEvent));
+        assert_eq!(slots.consume_wakeup(next, 15, || unreachable!()), Ok(None));
         assert!(slots.is_empty());
     }
 
     #[test]
-    fn an_ordinary_deadline_edit_cannot_replace_or_consume_a_reaction() {
+    fn an_ordinary_deadline_edit_cannot_replace_or_consume_a_wakeup() {
         let event_id = Uuid::from_u128(1);
         let mut slots = Slots::default();
-        slots.observe_reaction(10, || event_id).unwrap();
-        assert_eq!(slots.edit(REACTION_PURPOSE, Edit::Cancel { event_id }, || unreachable!()), Err(Refusal::InvalidRole));
-        assert!(slots.fire(REACTION_PURPOSE, event_id, 20).is_some());
-        assert_eq!(slots.edit(REACTION_PURPOSE, Edit::Set { at_micros: 30 }, || Uuid::from_u128(2)), Err(Refusal::InvalidRole));
+        slots.observe_wakeup(10, || event_id).unwrap();
+        assert_eq!(slots.edit(WAKEUP_PURPOSE, Edit::Cancel { event_id }, || unreachable!()), Err(Refusal::InvalidRole));
+        assert!(slots.fire(WAKEUP_PURPOSE, event_id, 20).is_some());
+        assert_eq!(slots.edit(WAKEUP_PURPOSE, Edit::Set { at_micros: 30 }, || Uuid::from_u128(2)), Err(Refusal::InvalidRole));
     }
 
     #[test]

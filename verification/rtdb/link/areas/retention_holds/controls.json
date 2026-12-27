@@ -35,7 +35,7 @@
     "theorem": "link_fence_stands"
   },
   {
-    "name": "standing_suspension_forgets_the_reaction_cursor",
+    "name": "standing_suspension_forgets_the_wakeup_cursor",
     "file": "rust/crates/writer/src/retention/floor_step.rs",
     "find": "window_lane_spec(after, Some(fence))",
     "replace": "Some(fence)",

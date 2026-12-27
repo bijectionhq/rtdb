@@ -1,4 +1,4 @@
-//! Cold-head admission, move fencing and the inputs to reaction retention.
+//! Cold-head admission, move fencing and the inputs to wakeup retention.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

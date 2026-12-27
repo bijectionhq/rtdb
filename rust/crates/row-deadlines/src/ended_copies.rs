@@ -4,12 +4,12 @@
 //! disposed database and not those of one erased row: a page that names the row still opens, until this sweep deletes it.
 //! Lean `RTDB.Erase.SealedCopies.an_erase_that_relies_on_the_seal_leaves_a_readable_page`.
 //!
-//! A deadline transition copies the pages it changes and leaves the old ones, and a reaction checkpoint keeps the whole
+//! A deadline transition copies the pages it changes and leaves the old ones, and a wakeup checkpoint keeps the whole
 //! slot tree of its version. Both still name every row that had a deadline then, an erased one included.
 //! The slot tree at the head never does: the append that takes the last version of a row ends its deadlines
 //! ([`RowDeadlineIndex::removed`], [`rtdb_history::row_deadline::removal::names_row`]).
 //!
-//! A reaction wake names its row's place, and a place can equal the row's key. The erase wakes the reaction too, so a
+//! An interest wake names its row's place, and a place can equal the row's key. The erase wakes the interest too, so a
 //! wake on an erased row's place stays until its handler consumes it or its enrollment is withdrawn ([`RowDeadlineIndex::wake_of_erased`]).
 //!
 //! A sweep needs no clock. It rests on three rules. No page name is used twice. The listing comes before the head moves.
@@ -30,14 +30,14 @@ use rtdb_history::row_deadline::{KeyNamespace, RowAddress, RowRange, Slots};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 use rtdb_log::deadline::{KeptHistory, RowDeadlineRoots, UnreadHead};
 use rtdb_store::{register::{self, ListContinuation, ListingWalk, Tag}, value_envelope::decode_value};
-use rtdb_typed::submit::reaction::ReactionAddress;
+use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
 
 use super::{
     EXPIRY_DEADLINE_FORMAT, ExpiryDeadline, NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, automatic_prefix,
     removable_key, table_prefix,
-    reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
+    wakeup_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
     stored::{CONCURRENT, LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored},
 };
 
@@ -72,7 +72,7 @@ pub struct StandingWakes {
 fn wake_on(row: &Row, erased: Version, places: &ErasedPlaces) -> Result<Option<Uuid>> {
     let (address, slots): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
     if slots.wake_observed_through().is_some_and(|through| through <= erased.0) {
-        return Ok(ReactionAddress::parts(&address.row_key)
+        return Ok(WakeupLaneAddress::parts(&address.row_key)
             .filter(|(place, _)| places.names(&address.table, place)).map(|(_, enrollment)| enrollment));
     }
     Ok(None)
@@ -110,9 +110,9 @@ impl RowDeadlineIndex<'_> {
         }
     }
 
-    /// Takes the application rows out of every reaction checkpoint at or below `through`. Only reaction state is read
+    /// Takes the application rows out of every wakeup checkpoint at or below `through`. Only wakeup state is read
     /// from a checkpoint, and no restore selects a version below the oldest kept root, so nothing readable is lost.
-    pub async fn scrub_reaction_cuts(&self, roots: RowDeadlineRoots, through: Version) -> Result<RowDeadlineRoots> {
+    pub async fn scrub_wakeup_cuts(&self, roots: RowDeadlineRoots, through: Version) -> Result<RowDeadlineRoots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(roots) };
         let mut edits = TreeEdits::new();
         for (key, checkpoint) in self.cuts_through(&root, through).await? {
@@ -126,7 +126,7 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
-    /// Whether [`Self::scrub_reaction_cuts`] has work, for a head that can take no further change.
+    /// Whether [`Self::scrub_wakeup_cuts`] has work, for a head that can take no further change.
     pub async fn owes_scrub(&self, roots: RowDeadlineRoots, through: Version) -> Result<bool> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(false) };
         for (_, checkpoint) in self.cuts_through(&root, through).await? {
@@ -159,8 +159,8 @@ impl RowDeadlineIndex<'_> {
             let slots = RowRange { table: Some(table), start: &[], end: None }.fired_keys();
             rtdb_cow_tree::visit(&self.pages, &root, slots, self.memory, |row| {
                 let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-                let reaction = ReactionAddress::parts(&address.row_key).is_some();
-                found = ended_copies_step::deadline_matches(reaction, erased.names(&address.table, &address.row_key));
+                let wakeup = WakeupLaneAddress::parts(&address.row_key).is_some();
+                found = ended_copies_step::deadline_matches(wakeup, erased.names(&address.table, &address.row_key));
                 Ok(!found)
             }).await?;
             if found { return Ok(true); }
@@ -224,7 +224,7 @@ impl RowDeadlineIndex<'_> {
 
     async fn cuts_through(&self, root: &RootRef, through: Version) -> Result<Vec<(Vec<u8>, [u8; 32])>> {
         let mut cuts = Vec::new();
-        rtdb_cow_tree::visit(&self.pages, root, cut_key(through)..KeyNamespace::ReactionCut.end(), self.memory, |row| {
+        rtdb_cow_tree::visit(&self.pages, root, cut_key(through)..KeyNamespace::WakeupCut.end(), self.memory, |row| {
             if let Some(slots) = stored_cut(&row.value)? { cuts.push((row.key, slots)); }
             Ok(true)
         }).await?;
@@ -238,12 +238,12 @@ impl RowDeadlineIndex<'_> {
         let rows = RowRange { table: None, start: &[], end: None }.fired_keys();
         rtdb_cow_tree::visit(&self.pages, &base, rows, self.memory, |row| {
             let (address, _): (RowAddress, Slots) = decode_value(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            if ended_copies_step::application_row(ReactionAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
+            if ended_copies_step::application_row(WakeupLaneAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
         rtdb_cow_tree::visit_prefix(&self.pages, &base, KeyNamespace::NamedSlot.key(), self.memory, |row| {
             let (address, _): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &row.value)?;
-            if ended_copies_step::application_row(ReactionAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
+            if ended_copies_step::application_row(WakeupLaneAddress::parts(&address.row_key).is_some()) { edits.insert(row.key, None); }
             Ok(true)
         }).await?;
         for namespace in [KeyNamespace::AutomaticByTime, KeyNamespace::AutomaticByRow] {
@@ -338,18 +338,18 @@ mod tests {
         let armed_roots = index.stage_rows(
             RowDeadlineRoots::default(), BTreeMap::from([(gone.clone(), armed(1)), (kept.clone(), armed(2))]),
         ).await.unwrap();
-        let checkpointed = index.record_reaction_cut(armed_roots, Version(3)).await.unwrap();
+        let checkpointed = index.record_wakeup_cut(armed_roots, Version(3)).await.unwrap();
         let ended = index.stage_rows(checkpointed, BTreeMap::from([(gone.clone(), Slots::default())])).await.unwrap();
         assert!(stores(&index, b"erased-row-key").await);
 
-        let live = index.scrub_reaction_cuts(ended, Version(9)).await.unwrap();
+        let live = index.scrub_wakeup_cuts(ended, Version(9)).await.unwrap();
         assert!(!index.owes_scrub(live, Version(9)).await.unwrap());
         let stored = index.list_unreached(live, None, None).await.unwrap();
         assert!(index.delete_unreached(stored, live, None).await.unwrap().damaged.is_empty());
 
         assert!(!stores(&index, b"erased-row-key").await);
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
-        assert_eq!(index.reaction_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
+        assert_eq!(index.wakeup_cut(live, Version(9)).await.unwrap().unwrap().0, Version(3));
     }
 
     #[tokio::test]
@@ -443,10 +443,10 @@ mod tests {
         let memory: Arc<MemoryBudget> = MemoryBudget::new(1 << 24);
         let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
         let enrollment = Uuid::from_u128(7);
-        let place = |name: &[u8]| ReactionAddress::new(TableRef::new("public", "holds"), name, enrollment).unwrap().row().clone();
+        let place = |name: &[u8]| WakeupLaneAddress::new(TableRef::new("public", "holds"), name, enrollment).unwrap().row().clone();
         let wake = |at: u64, event: u128| {
             let mut slots = Slots::default();
-            slots.observe_reaction(at, || Uuid::from_u128(event)).unwrap();
+            slots.observe_wakeup(at, || Uuid::from_u128(event)).unwrap();
             slots
         };
         let kept = |oldest, erased| KeptHistory { oldest: Version(oldest), erased: Version(erased) };
@@ -458,7 +458,7 @@ mod tests {
         };
         let erased = ended("holds", b"erased-place");
         let woken = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(place(b"erased-place"), wake(5, 1))])).await.unwrap();
-        let woken = index.record_reaction_cut(woken, Version(5)).await.unwrap();
+        let woken = index.record_wakeup_cut(woken, Version(5)).await.unwrap();
         assert_eq!(index.wake_of_erased(woken, kept(5, 5), &erased).await.unwrap(), Some(enrollment));
         assert_eq!(index.wake_of_erased(woken, kept(4, 4), &erased).await.unwrap(), None, "the change lies past that erase");
         for elsewhere in [ended("holds", b"other-place"), ended("others", b"erased-place")] {
@@ -479,10 +479,10 @@ mod tests {
         let consumed = index.stage_rows(woken, BTreeMap::from([
             (place(b"erased-place"), Slots::default()), (place(b"other-place"), wake(8, 2)),
         ])).await.unwrap();
-        let consumed = index.record_reaction_cut(consumed, Version(8)).await.unwrap();
+        let consumed = index.record_wakeup_cut(consumed, Version(8)).await.unwrap();
         assert_eq!(index.wake_of_erased(consumed, kept(6, 5), &erased).await.unwrap(), Some(enrollment), "a restore to version 6 delivers it");
         assert_eq!(standing(consumed, &erased, 2, 1).await, none(true), "only the head is searched");
-        let trimmed = index.trim_reaction_cuts_below(consumed, Version(8)).await.unwrap();
+        let trimmed = index.trim_wakeup_cuts_below(consumed, Version(8)).await.unwrap();
         assert_eq!(index.wake_of_erased(trimmed, kept(8, 5), &erased).await.unwrap(), None);
         let stored = index.list_unreached(trimmed, None, None).await.unwrap();
         index.delete_unreached(stored, trimmed, None).await.unwrap();

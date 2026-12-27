@@ -28,7 +28,7 @@ mod scope_ceiling;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
-pub mod reaction;
+pub mod wakeup_lane;
 mod recorded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_cut;
@@ -418,7 +418,7 @@ impl BoundedAdd {
     fn cell(&self) -> (&TableName, &[u8], &[u8], &str) { (&self.table, &self.place, &self.id, &self.column) }
 }
 
-/// A standing legal hold an erase copies its versions into `sys.held` under.
+/// A standing retention hold an erase copies its versions into `sys.held` under.
 /// The hold ID is the copy's read label.
 /// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
 ///
@@ -520,7 +520,7 @@ pub enum Mutation {
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
-    Reaction(reaction::ReactionMutation),
+    Wakeup(wakeup_lane::WakeupMutation),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
@@ -565,7 +565,7 @@ impl Mutation {
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Add(_) | Self::Erase(_)
-            | Self::Reaction(_) | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::Fence(_)
+            | Self::Wakeup(_) | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::Fence(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
         }
     }
@@ -586,7 +586,7 @@ impl Mutation {
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
-            Self::Reaction(_) => Sort::Reaction,
+            Self::Wakeup(_) => Sort::Wakeup,
             Self::SweepExpired(_) => Sort::Sweep,
             Self::ReclaimBounds(_) => Sort::Reclaim,
             Self::SeedBound(_) => Sort::Seed,
@@ -638,7 +638,7 @@ impl Mutation {
             }).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
             | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::Delta(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
-            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Reaction(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Wakeup(_) | Self::Fence(_) | Self::SetGlobal { .. }
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Observe(_) => Vec::new(),
         }
     }
@@ -1091,7 +1091,7 @@ fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
         Mutation::Add(add) => Some((add.table.clone(), row_key(&add.place, &add.id))),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) => None,
     }
@@ -1109,7 +1109,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::RowDeadline(_) | Mutation::Delta(_) | Mutation::Add(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) => {}
     }
@@ -1134,9 +1134,9 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
         Mutation::InstantSeries(edit) => Some(&edit.table),
         Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
-        Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => Some(&interest.table),
-        Mutation::Reaction(reaction::ReactionMutation::Withdraw { .. } | reaction::ReactionMutation::Advance { .. }
-            | reaction::ReactionMutation::Lane(_) | reaction::ReactionMutation::Repartition { .. })
+        Mutation::Wakeup(wakeup_lane::WakeupMutation::Enroll(interest)) => Some(&interest.table),
+        Mutation::Wakeup(wakeup_lane::WakeupMutation::Withdraw { .. } | wakeup_lane::WakeupMutation::Advance { .. }
+            | wakeup_lane::WakeupMutation::Lane(_) | wakeup_lane::WakeupMutation::Repartition { .. })
         | Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
         | Mutation::SeedBound(_) | Mutation::RowDeadline(_) => None,
@@ -1157,7 +1157,7 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
         Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Delta(_)
-        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
         | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
     }
@@ -1197,7 +1197,7 @@ fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::Add(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
-        | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::Wakeup(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::Delta(_) => None,
     }
@@ -1212,7 +1212,7 @@ pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Reaction(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Wakeup(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) | Mutation::Delta(_) => None,
@@ -1375,8 +1375,8 @@ impl Submit {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
     }
 
-    /// Whether either guarded branch settles a reaction enrollment or cursor.
-    pub fn has_reaction_edits(&self) -> bool { self.asks(Ask::Reaction) }
+    /// Whether either guarded branch settles a wakeup enrollment or cursor.
+    pub fn has_wakeup_edits(&self) -> bool { self.asks(Ask::Wakeup) }
 
     /// Whether an operation of either branch answers `ask`.
     fn asks(&self, ask: Ask) -> bool { self.all_ops().any(|op| op.answers(ask)) }
@@ -1387,8 +1387,8 @@ impl Submit {
     /// Whether it carries one operation and nothing besides.
     fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.alternative.is_some(), self.within.is_some()) }
 
-    pub fn require_reaction_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
-        reaction::require_admission(self.all_ops(), publication)
+    pub fn require_wakeup_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
+        wakeup_lane::require_admission(self.all_ops(), publication)
     }
 
     pub fn procedure_digest(&self) -> Option<Digest> {
@@ -1789,9 +1789,9 @@ pub enum Refusal {
     /// The selected arm's predecessor guard evidence is needed before the decision can settle.
     #[serde(skip)]
     ArmObservationsUnread(Branch),
-    /// An embedded reaction was refused before its rows or receipt were published.
+    /// An embedded wakeup was refused before its rows or receipt were published.
     #[serde(skip)]
-    Reaction(Box<rtdb_value::error::Anomaly>),
+    Wakeup(Box<rtdb_value::error::Anomaly>),
     Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
@@ -2093,7 +2093,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The declared column keys from the ordered predecessor's active keyed enrollments.
-    fn declared_reaction_keys(&self, table: &TableName) -> &[crate::changes::DeclaredReactionKey];
+    fn declared_wakeup_keys(&self, table: &TableName) -> &[crate::changes::DeclaredWakeupKey];
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
@@ -2340,7 +2340,7 @@ impl Write {
         }
     }
 
-    /// The address whose change a reaction observes: the row that the write names, or the series that it edits.
+    /// The address whose change a wakeup observes: the row that the write names, or the series that it edits.
     pub fn changed_address(&self) -> Option<(&TableName, Vec<u8>)> {
         match self {
             Self::InstantSeries(edit) => Some((&edit.table, edit.row_key())),

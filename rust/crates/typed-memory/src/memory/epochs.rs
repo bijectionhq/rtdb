@@ -17,7 +17,7 @@ use rtdb_value::{
 impl State {
     /// The epochs the judged batch advances over this state, from what it writes under its tables' declarations: the
     /// catalog and the whole of a table's domain when it defines or drops the table, erasure when it erases, writes
-    /// legal hold storage, or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables
+    /// retention hold storage, or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables
     /// (creating a live binding or lineage attachment row advances no erasure epoch), and the domain of every row it
     /// puts, deletes or erases. Refuses the table whose definition declares a domain in another shape than the database
     /// holds it, or one domain more than it admits.
@@ -87,7 +87,7 @@ impl<'a> JudgedEpochs<'a> {
 
     fn put(&mut self, table: &TableName, row: &Row) {
         let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
-        let gates = memory_step::epoch_gates_erasure(table.is_legal_hold(), live);
+        let gates = memory_step::epoch_gates_erasure(table.is_retention_hold(), live);
         let shows = memory_step::epoch_arrival(row.expires, row.valid.from);
         self.mask.record_row(Entry::Row, gates, self.held(table), &row.key(), |column| {
             epochs_step::shown_value(row.partition_value(column), shows).and_then(|value| DomainBucket::of_partition(column, value))
@@ -102,7 +102,7 @@ impl<'a> JudgedEpochs<'a> {
 
 /// Whether the rows of `table` decide what an erase reaches.
 fn gates_erasure(table: &TableName) -> bool {
-    memory_step::epoch_gates_erasure(table.is_legal_hold(), epochs_step::removed_row(binding::is_system_table(table)))
+    memory_step::epoch_gates_erasure(table.is_retention_hold(), epochs_step::removed_row(binding::is_system_table(table)))
 }
 
 impl MemoryDatabase {

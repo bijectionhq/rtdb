@@ -1,5 +1,5 @@
 {
-  "summary": "How a firing gets past changes that nobody can name. Its caller states a loss, and only the exact one passes: the last version that the line cannot name and the reason of it. A loss that ends elsewhere, has another reason or is not stated is refused with the true one, and a statement where the line names every version is refused as nothing lost. So a reaction's cursor passes changes that its handler never saw only over a loss that the writer confirms.",
+  "summary": "How a firing gets past changes that nobody can name. Its caller states a loss, and only the exact one passes: the last version that the line cannot name and the reason of it. A loss that ends elsewhere, has another reason or is not stated is refused with the true one, and a statement where the line names every version is refused as nothing lost. So a wakeup's cursor passes changes that its handler never saw only over a loss that the writer confirms.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/named_line.rs",
     "rust/crates/writer/src/pipeline/writer/firing_sources.rs"

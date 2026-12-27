@@ -68,7 +68,7 @@ fn a_forced_stamp_never_uses_append_witness(
     assert(!round_w);
     let skips = writer_plan::skips_deadline_decode(facts);
     assert(skips ==> (facts.has_decision && facts.no_expiries && facts.no_head_removals
-        && facts.no_reaction_edits && facts.no_retirement_section));
+        && facts.no_wakeup_edits && facts.no_retirement_section));
 }
 
 /// Without live rows or batch times no flush cut is due even for a park trigger,

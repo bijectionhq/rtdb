@@ -153,7 +153,7 @@ pub struct WriterOptions {
     pub row_deadline_store: Option<rtdb_row_deadlines::DeadlineStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
-    /// The cell's grant-root observation the firing gate re-authorizes a gated reaction arm's sources against. Without it
+    /// The cell's grant-root observation the firing gate re-authorizes a gated wakeup arm's sources against. Without it
     /// every gated arm withholds: the gate fails closed.
     pub firing_authority: Option<Arc<dyn writer::firing_gate::FiringAuthority>>,
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
@@ -719,10 +719,10 @@ impl WriterCore {
     async fn settle_seated_start(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         if let Some(seat) = self.db_log.seat() {
             writer::row_deadlines::settle(&seat.log).await?;
-            self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
+            self.upgrade_wakeup_debt(&seat.log, writer_epoch).await?;
             // An append arms the conversions it decides before its record; those a restore brings back follow its record.
             if self.require_prefix()?.transactions.head().meta.last_restore_marker().is_some() {
-                self.arm_recovered_reaction_conversions(&seat.log).await?;
+                self.arm_recovered_wakeup_conversions(&seat.log).await?;
             }
         }
         Ok(())

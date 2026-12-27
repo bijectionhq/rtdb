@@ -229,7 +229,7 @@ impl TryFrom<AfterEraseWire> for AfterErase {
     }
 }
 
-/// One legal-hold close invitation per issuer (§2.10-H.2.5, H.19 G3).
+/// One retention-hold close invitation per issuer (§2.10-H.2.5, H.19 G3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HoldFenceClose(pub Uuid);
 
@@ -602,7 +602,7 @@ pub struct DeriveInput {
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
     pub earliest_receipt_reclamation_micros: Option<i64>,
-    /// Whether the head holds copies under a legal hold without the record that closes their erase, or a database that serves
+    /// Whether the head holds copies under a retention hold without the record that closes their erase, or a database that serves
     /// has not named the rows that an erase of its family hides.
     pub has_unfinished_erase: bool,
     /// Optional single application due entry.
@@ -750,7 +750,7 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
     }
 
-    /// Wakes the issuer to judge the standing legal-hold fences it issued.
+    /// Wakes the issuer to judge the standing retention-hold fences it issued.
     fn arm_hold_fence_close(&self, due: HoldFenceClose, asker: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = asker;
         let set = DueSet::from_iter([DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(due), at_micros: 0 }]);
@@ -769,13 +769,13 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
-    fn arm_reaction_conversion(
+    fn arm_wakeup_conversion(
         &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let _ = (database, enrollment, generation);
         Box::pin(async {
             Err(rtdb_value::error::Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,
-                "The pool has no keyed reaction conversion sink"))
+                "The pool has no keyed wakeup conversion sink"))
         })
     }
 

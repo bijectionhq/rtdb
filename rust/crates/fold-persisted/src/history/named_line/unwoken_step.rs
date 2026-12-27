@@ -42,7 +42,7 @@ impl Unwoken<'_> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Defined {
     /// Whether the lanes of the table are owed the same rows after the definition `next`. A key column needs no word here, since
-    /// it is fixed while a reaction is enrolled on it.
+    /// it is fixed while a wakeup is enrolled on it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.like(next) && same_labels)))]
     pub fn owes_alike(self, next: Self, same_labels: bool) -> bool {
         self.generation == next.generation && self.dropped == next.dropped && same_labels

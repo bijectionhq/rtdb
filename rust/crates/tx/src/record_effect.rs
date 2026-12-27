@@ -131,7 +131,7 @@ impl Effect {
         }
     }
 
-    /// The row that this effect changes, by its table and storage key: what a reaction is matched with, and what the commit
+    /// The row that this effect changes, by its table and storage key: what a wakeup is matched with, and what the commit
     /// signs an address of ([`crate::transact::db_writer`]). Both read it here, so no change is matched and left unnamed.
     ///
     /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep
@@ -221,7 +221,7 @@ impl Effect {
 
 /// The structural epochs a committed record advances (spec/writer.allium `StructuralEpochs`), derived from what it
 /// actually writes under the domains its tables declare (`rtdb_value::domain`): the catalog when it defines or drops a
-/// table or fixes a placement class, erasure when it erases, writes legal hold storage, or deletes, erases or writes a
+/// table or fixes a placement class, erasure when it erases, writes retention hold storage, or deletes, erases or writes a
 /// non-live row of the unit binding or lineage attachment tables (creating a live binding or lineage attachment row
 /// advances no erasure epoch), the whole of a table's domain when it defines or drops a
 /// table that declares one, and for each row it puts, deletes or erases in a table declaring a domain, that domain: the
@@ -291,18 +291,18 @@ fn epoch_entry(effect: &Effect) -> (Entry, Option<(&TableRef, Option<EntityId>)>
 
 /// The tables that a put of a held copy writes: `sys.held` and its index tables.
 pub(crate) fn held_tables() -> BTreeSet<TableRef> {
-    let held = rtdb_typed::model::legal_hold_definition().table;
+    let held = rtdb_typed::model::retention_hold_definition().table;
     rtdb_typed::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()
 }
 
-/// Whether `effect` on `table` writes legal hold storage or changes non-live state of the unit binding or lineage
+/// Whether `effect` on `table` writes retention hold storage or changes non-live state of the unit binding or lineage
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure epoch.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
     let live_put = rtdb_typed::model::TableName::new(&table.schema, &table.table)
         .filter(rtdb_typed::erase::binding::is_system_table)
         .map(|name| is_live_binding_put(&name, effect));
-    effect_step::gates(table.stores_legal_holds(), live_put)
+    effect_step::gates(table.stores_retention_holds(), live_put)
 }
 
 fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> bool {
@@ -437,11 +437,11 @@ mod tests {
         assert_eq!(structural_change(&[], &[put, delete(&stops, b"s"), erase], &domain_of),
             StructuralMask::domain(decl.name.clone(), DomainAdvance::Partitioned { buckets: row(b"g2") | holder })
                 .union(&StructuralMask::domain(control.name.clone(), DomainAdvance::Whole)).union(&StructuralMask::ERASURE_ONLY));
-        let hold = rtdb_typed::model::legal_hold_definition().table.table_ref();
+        let hold = rtdb_typed::model::retention_hold_definition().table.table_ref();
         let binding = rtdb_typed::erase::binding::table().table_ref();
         for gate in [hold, binding] {
             assert_eq!(structural_change(&[], &[delete(&gate, b"h")], &domain_of), StructuralMask::ERASURE_ONLY,
-                "a legal hold or unit binding changes what an erase reaches");
+                "a retention hold or unit binding changes what an erase reaches");
         }
         // A put that names no readable row still changes its table: it invalidates the whole domain, never nothing.
         let unnamed = |table: &TableRef, cells: &[(&str, Value)]| Effect::Put {
@@ -522,7 +522,7 @@ mod tests {
         );
 
         let hold_put = Effect::Put {
-            table: rtdb_typed::model::legal_hold_definition().table.table_ref(),
+            table: rtdb_typed::model::retention_hold_definition().table.table_ref(),
             valid: Interval::ALL,
             cells: StructFields::from([("_id".to_owned(), Value::Binary(b"h1".to_vec()))]),
         };

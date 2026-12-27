@@ -1,4 +1,4 @@
-//! What the fire of a row deadline does, which copies of a deadline go, and when a conversion of reactions is over.
+//! What the fire of a row deadline does, which copies of a deadline go, and when a conversion of wakeups is over.
 //!
 //! The head names the deadlines that a database owes. A pool keeps a timer for each armed one, and an entry for each fired one
 //! that nobody has claimed yet. So a copy goes only if the head does not name it. `verification/verus/due_row` mounts this file.
@@ -9,9 +9,9 @@
 use vstd::prelude::*;
 
 /// Whether a timer that was listed before the head was read goes. `readable`: its payload was read, so it is known whether it is
-/// of a reaction. The fire of a `reaction` ends its own timer, because a conversion arms before any head names the deadline.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (readable && !reaction && !named)))]
-pub(crate) fn timer_goes(readable: bool, reaction: bool, named: bool) -> bool { readable && !reaction && !named }
+/// of a wakeup. The fire of a `wakeup` ends its own timer, because a conversion arms before any head names the deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (readable && !wakeup && !named)))]
+pub(crate) fn timer_goes(readable: bool, wakeup: bool, named: bool) -> bool { readable && !wakeup && !named }
 
 /// Whether a fired entry goes. The head names it as `pending`, or names the event as `armed`: a fire writes its entry before the
 /// head that publishes it.
@@ -43,8 +43,8 @@ pub(crate) fn is_early(now: i64, at: i64) -> bool { now < at }
 
 /// Whether the head moves before the timer of an event ends that it does not fire. A conversion arms before its head, so the
 /// move makes one that is under way lose its head and arm again.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (reaction && !named)))]
-pub(crate) fn moves_the_head_first(named: bool, reaction: bool) -> bool { reaction && !named }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (wakeup && !named)))]
+pub(crate) fn moves_the_head_first(named: bool, wakeup: bool) -> bool { wakeup && !named }
 
 /// Whether what a move staged in its destination is given back. `staged`: every write succeeded. `selected`: the head still
 /// selects the move after the last one.

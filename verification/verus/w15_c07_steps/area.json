@@ -37,7 +37,7 @@
     "proof::engine_step::told_before_opening": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::lost_reaction": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::lost_wakeup": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::keeps_receipts": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -394,7 +394,7 @@
         }
       ]
     },
-    "w15_c07_engine_lost_reaction": {
+    "w15_c07_engine_lost_wakeup": {
       "defect": "Reports a lane that stands at the floor as lost.",
       "mutate": [
         {
@@ -406,7 +406,7 @@
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "lost_reaction",
+          "function": "lost_wakeup",
           "category": "postcondition not satisfied"
         }
       ]

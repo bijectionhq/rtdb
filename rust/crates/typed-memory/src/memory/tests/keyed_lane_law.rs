@@ -1,6 +1,6 @@
 //! Every change and every erase that a keyed lane is owed is told to it or named as lost, in runs of random steps.
 
-use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
+use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowAddress, Slots};
 use rtdb_typed::changes::lanes::LaneCount;
 
 use super::*;
@@ -97,7 +97,7 @@ impl Run {
 
     fn repartition(&mut self) {
         let count = LaneCount::try_from(u32::try_from(self.below(2) + 1).unwrap()).unwrap();
-        self.layout = commit_embedded_repartition(&mut self.rows.db, self.rows.reaction, self.layout, count);
+        self.layout = commit_embedded_repartition(&mut self.rows.db, self.rows.wakeup, self.layout, count);
     }
 
     /// Reads the page of one woken lane and consumes it whole or up to one of its commits. A page that ended is given up by name.
@@ -156,7 +156,7 @@ impl Run {
     }
 
     fn pending(&self) -> BTreeSet<RowAddress> {
-        self.rows.db.state.deadlines.iter().filter(|(_, slots)| slots.get(REACTION_PURPOSE).is_some()).map(|(row, _)| row.clone()).collect()
+        self.rows.db.state.deadlines.iter().filter(|(_, slots)| slots.get(WAKEUP_PURPOSE).is_some()).map(|(row, _)| row.clone()).collect()
     }
 
     /// Takes back the wakes that were armed since `before`.

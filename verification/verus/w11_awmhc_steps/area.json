@@ -104,7 +104,7 @@
     "proof::publication_flow_step::publication_holds_payloads": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::fenced_epoch_below": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::erased_units_empty": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::reaction_index_present": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+    "proof::publication_flow_step::wakeup_index_present": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::discard_released_any": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::discard_over_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
@@ -1484,19 +1484,19 @@
         }
       ]
     },
-    "w11_publication_flow_step_reaction_index_present_inverts": {
-      "defect": "reaction_index_present accepts missing store.",
+    "w11_publication_flow_step_wakeup_index_present_inverts": {
+      "defect": "wakeup_index_present accepts missing store.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn reaction_index_present(has_store: bool) -> bool {\n    has_store\n}",
-          "replace": "pub fn reaction_index_present(has_store: bool) -> bool {\n    !has_store\n}"
+          "find": "pub fn wakeup_index_present(has_store: bool) -> bool {\n    has_store\n}",
+          "replace": "pub fn wakeup_index_present(has_store: bool) -> bool {\n    !has_store\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "function": "reaction_index_present",
+          "function": "wakeup_index_present",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1761,8 +1761,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    has_epoch && !needed_armings && reaction_keys_empty\n}",
-          "replace": ") -> bool {\n    has_epoch && reaction_keys_empty\n}"
+          "find": ") -> bool {\n    has_epoch && !needed_armings && wakeup_keys_empty\n}",
+          "replace": ") -> bool {\n    has_epoch && wakeup_keys_empty\n}"
         }
       ],
       "expect": [
@@ -1791,12 +1791,12 @@
       ]
     },
     "w11_speculation_step_deadline_reader_settle_needed_ignores_placed": {
-      "defect": "deadline_reader_settle_needed settles reactions on placed heads.",
+      "defect": "deadline_reader_settle_needed settles wakeups on placed heads.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    (!placed && needs_reactions) || !armings_empty\n}",
-          "replace": ") -> bool {\n    needs_reactions || !armings_empty\n}"
+          "find": ") -> bool {\n    (!placed && needs_wakeups) || !armings_empty\n}",
+          "replace": ") -> bool {\n    needs_wakeups || !armings_empty\n}"
         }
       ],
       "expect": [

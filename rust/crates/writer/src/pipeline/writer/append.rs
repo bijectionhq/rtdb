@@ -98,8 +98,8 @@ pub(in crate::pipeline) struct Authority {
     pub(super) leave: super::leave::LeaveAsks,
     pub(super) hold_gate: Option<Arc<FenceGate>>,
     pub(super) row_deadline_store: Option<DeadlineStore>,
-    pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
-    pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
+    pub(super) wakeup_head: Option<rtdb_tx::transact::HeadState>,
+    pub(super) owner_wakeups: Option<row_deadlines::OwnerWakeups>,
     pub(super) restore: u64,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
@@ -289,7 +289,7 @@ impl Authority {
     }
 
     /// Refreshes the published head coordinates and log budget when nothing of this authority's is in flight,
-    /// retaining cached owner reaction enrollments across consecutive groups of the same burst.
+    /// retaining cached owner wakeup enrollments across consecutive groups of the same burst.
     pub(in crate::pipeline) fn refresh_published(&mut self, view: WriteView<'_>) -> Result<()> {
         let writer_epoch = view.database.authority()?;
         if !append_step::same_epoch(self.writer_epoch.epoch.0, writer_epoch.epoch.0) {
@@ -304,8 +304,8 @@ impl Authority {
         self.budget = view.log_budget()?;
         self.wal_schemas = Arc::clone(view.database.require_prefix()?.wal_schemas());
         self.wal_emitted = Arc::clone(view.database.require_prefix()?.wal_emitted());
-        if self.owner_reactions.is_none() {
-            self.reaction_head = Some(view.database.applied_head()?);
+        if self.owner_wakeups.is_none() {
+            self.wakeup_head = Some(view.database.applied_head()?);
         }
         Ok(())
     }
@@ -356,8 +356,8 @@ impl Authority {
         let mut captures = Vec::with_capacity(group_size);
         let mut special: Option<Box<Sealed>> = None;
         let mut application_batch = false;
-        let mut has_reaction_edits = false;
-        let mut wakes_reactions = false;
+        let mut has_wakeup_edits = false;
+        let mut wakes_interests = false;
         for (offset, mut write) in writes.into_iter().enumerate() {
             if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
                 return Err(AttemptError::Local(order_error(
@@ -373,8 +373,8 @@ impl Authority {
             let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, write.skip_deadline_decode)
                 && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
             application_batch |= append_w33_step::is_application(has_tx_batch, trust_only);
-            has_reaction_edits |= write.reaction_edits;
-            wakes_reactions |= !write.masked.is_empty();
+            has_wakeup_edits |= write.wakeup_edits;
+            wakes_interests |= !write.masked.is_empty();
             if let Some(reporter) = &self.due_reporter
                 && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
             {
@@ -405,7 +405,7 @@ impl Authority {
             }
         }
         let runtime = Arc::clone(&self.runtime);
-        let (sealed, reactions) = bijection_effects::join2(
+        let (sealed, wakeups) = bijection_effects::join2(
             async {
                 match special {
                     Some(frame) => Ok(vec![*frame]),
@@ -413,8 +413,8 @@ impl Authority {
                 }
             },
             async {
-                if (application_batch || wakes_reactions) && self.owner_reactions.is_none() {
-                    Box::pin(self.open_owner_reactions()).await
+                if (application_batch || wakes_interests) && self.owner_wakeups.is_none() {
+                    Box::pin(self.open_owner_wakeups()).await
                 } else {
                     Ok(())
                 }
@@ -484,12 +484,12 @@ impl Authority {
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
         let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
-        reactions.map_err(AttemptError::BeforeAppend)?;
+        wakeups.map_err(AttemptError::BeforeAppend)?;
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
-            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
+            &mut frames, self.row_deadline_store.as_ref(), self.restore, self.owner_wakeups.as_ref(),
         ).map_err(AttemptError::BeforeAppend)?;
-        if has_reaction_edits {
-            self.owner_reactions = None;
+        if has_wakeup_edits {
+            self.owner_wakeups = None;
         }
         if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
             Box::pin(self.invite_row_expiry(row)).await;
@@ -567,7 +567,7 @@ impl Authority {
                 Err(error) => {
                     if let Some((issuer, stood)) = gate.long_standing().await {
                         tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
-                            "A legal-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once the custodian of the legal holds decides about that (`decide_loss_holds`, or the hold decision in the drop's order)");
+                            "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once the custodian of the retention holds decides about that (`decide_loss_holds`, or the hold decision in the drop's order)");
                     }
                     return Sending::Refused(AttemptError::BeforeAppend(error), batch);
                 }

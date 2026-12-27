@@ -12,7 +12,7 @@ use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSel
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
-use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
+use rtdb_typed::submit::wakeup_lane::{WakeupDebt, WakeupDebtSelection};
 use rtdb_value::{coord::{TimedCut, WriterEpoch}, error::{Anomaly, Kind, UnsupportedKind}, scope::ScopeFilter};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -104,11 +104,11 @@ pub struct PendingRowDues {
     pub watermark: Option<PendingWatermark>,
 }
 
-pub struct ReactionDebtRead {
+pub struct WakeupDebtRead {
     pub holder: Db,
     pub through: TimedCut,
     pub slots_root: Option<[u8; 32]>,
-    pub debt: ReactionDebt,
+    pub debt: WakeupDebt,
 }
 
 #[derive(Debug)]
@@ -152,9 +152,9 @@ fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rt
 }
 
 /// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home and for a
-/// reaction custody address, which lies at its member place's anchor cell.
+/// wakeup custody address, which lies at its member place's anchor cell.
 fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> Result<u32> {
-    if rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some() {
+    if rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some() {
         return Ok(0);
     }
     Ok(row_deadlines_step::coordinate_or_home(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate()))
@@ -470,10 +470,10 @@ impl HeadAccess {
         self.open_pending_row_dues(reader, pool, database, scope).await?.page(resume, limit).await
     }
 
-    /// Certify the selected reaction's slot debt from exactly one authoritative deadline holder.
-    pub async fn reaction_debt(
-        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase, place: &ReactionDebtSelection,
-    ) -> std::result::Result<Cleared<ReactionDebtRead>, SealedChangesError> {
+    /// Certify the selected wakeup's slot debt from exactly one authoritative deadline holder.
+    pub async fn wakeup_debt(
+        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase, place: &WakeupDebtSelection,
+    ) -> std::result::Result<Cleared<WakeupDebtRead>, SealedChangesError> {
         let read = self.row_deadline_read(reader, pool, database, false).await?;
         let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(&head, Some(head.cut().basis.position())).await?;
@@ -483,9 +483,9 @@ impl HeadAccess {
         head.check_erasure_pending(head.cut(), tables).await?;
         let roots = read.roots;
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &reader.views.opener().settings().memory, self.cell.as_str(), holder);
-        let debt = index.reaction_debt(roots, place).await?;
+        let debt = index.wakeup_debt(roots, place).await?;
         read.confirm().await?;
-        let debt = ReactionDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
+        let debt = WakeupDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
         Ok(read.view.handle().clear_family(&InflightBasis::of(&head), None, debt).await?)
     }
 
@@ -553,7 +553,7 @@ impl PendingDuesRead<'_> {
 
     /// Whether the row of `due` is visible to this reader and its deadline has not ended.
     async fn due_stands(&self, due: &FiredRow) -> Result<bool> {
-        if let Some(admits) = self.scope.reaction(&due.row, &due.role) {
+        if let Some(admits) = self.scope.wakeup(&due.row, &due.role) {
             return Ok(admits);
         }
         Ok(self.row_visible(&due.row).await?

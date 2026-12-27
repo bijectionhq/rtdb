@@ -60,11 +60,11 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [What happens to a record that a suspension should not hold](suspension-evidence-proposal.md) is a proposal, and nothing in it is built.
 [How a writer opens from the root the log names](root-from-log-proposal.md) is a proposal, and nothing in it is built.
 [How a damaged object is repaired from its recovery copy](damaged-object-repair-proposal.md) is a proposal, and only the incident is built.
-[What a commit keeps of the reaction state](reaction-checkpoints-proposal.md) is a proposal, and nothing in it is built.
+[What a commit keeps of the wakeup state](wakeup-checkpoints-proposal.md) is a proposal, and nothing in it is built.
 [How stored objects are read again to find damage](object-scrub-proposal.md) is a proposal, and nothing in it is built.
 [How a large index is cut into objects](index-section-form-proposal.md) is a proposal, and nothing in it is built.
 [How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal. Recipe v3 came with a reset instead.
-[How an operator lists and withdraws reaction enrollments](reaction-enrollment-proposal.md) is a proposal, and nothing in it is built.
+[How an operator lists and withdraws wakeup enrollments](wakeup-enrollment-proposal.md) is a proposal, and nothing in it is built.
 [Signed consent for Create and inherited Attach](placement-consent-proposal.md) is a proposal, and nothing in it is built.
 [Chains that need their account](account-bound-chains-proposal.md) is a proposal, and nothing in it is built.
 [What an audited read must prove](read-audit-proposal.md) is a proposal, and only its first step, the refusal, is built.
@@ -273,7 +273,7 @@ The host assembles certificate identity with the keeper transport.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
-`rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and reaction lanes.
+`rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and wakeup lanes.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.

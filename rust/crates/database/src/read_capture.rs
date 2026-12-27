@@ -193,7 +193,7 @@ impl UnopenedHead {
     /// Whether this head reads the stored file or page view `file` for `table`. It opens no row.
     pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> { self.0.fold().reads_file(table, file).await }
 
-    /// The newest work at this head of one reaction lane whose wake has observed `observed`, from the signed row addresses.
+    /// The newest work at this head of one wakeup lane whose wake has observed `observed`, from the signed row addresses.
     pub fn newest_lane_work(
         &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,
         lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: rtdb_value::coord::Version,

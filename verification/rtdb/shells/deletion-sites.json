@@ -172,7 +172,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "forbid": {
-        "the deadline index is trimmed and swept by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:trim_reaction_cuts_below|scrub_reaction_cuts|delete_unreached|delete_all|deadline_page_beat)\\("
+        "the deadline index is trimmed and swept by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:trim_wakeup_cuts_below|scrub_wakeup_cuts|delete_unreached|delete_all|deadline_page_beat)\\("
       }
     },
     {
@@ -182,7 +182,7 @@
       "require": {
         "the listing comes before the head whose version the round remembers": "scan_page\\(&prefix, after, LIST_PAGE\\)\\.await\\?;[\\s\\S]*?let seen = log\\.head_snapshot\\(\\)\\.await\\?\\.revision\\(\\);",
         "a round deletes only below a head that moved after its listing, by what that head names": "sweep_run::begin\\(listed\\.seen\\.number\\(\\)\\);[\\s\\S]*?Act::Look\\s*=>\\s*\\{\\s*let\\s*head\\s*=\\s*log\\.head_snapshot\\(\\)\\.await\\?;\\s*if\\s*!head\\.is_hot\\(\\)\\s*\\{\\s*return\\s*Ok\\(Told::Cold\\);\\s*\\}\\s*let\\s*at\\s*=\\s*head\\.revision\\(\\)\\.number\\(\\);\\s*Told::Head\\(head,\\s*at\\)\\s*\\}[\\s\\S]*?Act::Move\\(head\\)\\s*=>\\s*log\\.advance_head\\(head\\)\\.await\\?[\\s\\S]*?let\\s*at\\s*=\\s*moved\\.revision\\(\\)\\.number\\(\\);\\s*Told::Head\\(moved,\\s*at\\)[\\s\\S]*?Act::Names\\(head\\)\\s*=>\\s*match\\s*self\\.named\\(index,\\s*log,\\s*&head,\\s*false\\)\\.await\\?\\s*\\{\\s*Some\\(named\\)\\s*=>\\s*Told::Named\\(named\\),\\s*None\\s*=>\\s*Told::NotNow,\\s*\\},\\s*Act::Delete\\(named\\)\\s*=>\\s*\\{[\\s\\S]*?index\\.delete_stored\\(objects,\\s*&\\|object\\|\\s*self\\.names\\(&named,\\s*object\\)\\)\\.await\\?;",
-        "every checkpoint of the head and of the slots an ended head keeps is named": "let mut checkpoints = index\\.reaction_cut_roots\\(live\\)\\.await\\?;\\s*checkpoints\\.extend\\(index\\.reaction_cut_roots\\(RowDeadlineRoots \\{ slots: retained, fired: None \\}\\)\\.await\\?\\);"
+        "every checkpoint of the head and of the slots an ended head keeps is named": "let mut checkpoints = index\\.wakeup_cut_roots\\(live\\)\\.await\\?;\\s*checkpoints\\.extend\\(index\\.wakeup_cut_roots\\(RowDeadlineRoots \\{ slots: retained, fired: None \\}\\)\\.await\\?\\);"
       }
     },
     {
@@ -214,7 +214,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a flush trims the checkpoints at the lower of the floor and the newest registered root": "let retained = Version\\(floor\\.position\\.max\\(in_force\\.position\\)\\)\\.min\\(self\\.loss_start\\.unwrap_or\\(Version\\(0\\)\\)\\);[\\s\\S]*?index\\.trim_reaction_cuts_below\\(from, retained\\)\\.await\\?"
+        "a flush trims the checkpoints at the lower of the floor and the newest registered root": "let retained = Version\\(floor\\.position\\.max\\(in_force\\.position\\)\\)\\.min\\(self\\.loss_start\\.unwrap_or\\(Version\\(0\\)\\)\\);[\\s\\S]*?index\\.trim_wakeup_cuts_below\\(from, retained\\)\\.await\\?"
       }
     },
     {
@@ -223,7 +223,7 @@
       ],
       "require": {
         "the start of a declared loss is the newest root that the register publishes": "register\\.root_published\\(\\)\\.any\\(\\|root\\| root == \\(newest\\.through\\.0, newest\\.root\\)\\)\\);\\s*Ok\\(registered\\.then_some\\(newest\\.frontier\\)\\)",
-        "a raise trims the checkpoints at the lower of the floor and the newest registered root": "let Some\\(loss_start\\) = self\\.loss_start\\(\\)\\.await\\? else \\{ return Ok\\(observed\\); \\};[\\s\\S]*?\\.position\\)\\.min\\(loss_start\\);[\\s\\S]*?index\\.trim_reaction_cuts_below\\(roots, floor\\)\\.await\\?"
+        "a raise trims the checkpoints at the lower of the floor and the newest registered root": "let Some\\(loss_start\\) = self\\.loss_start\\(\\)\\.await\\? else \\{ return Ok\\(observed\\); \\};[\\s\\S]*?\\.position\\)\\.min\\(loss_start\\);[\\s\\S]*?index\\.trim_wakeup_cuts_below\\(roots, floor\\)\\.await\\?"
       }
     },
     {
@@ -231,7 +231,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a review trims the checkpoints at the oldest kept root": "index\\.trim_reaction_cuts_below\\(roots, kept\\.oldest\\)\\.await\\?"
+        "a review trims the checkpoints at the oldest kept root": "index\\.trim_wakeup_cuts_below\\(roots, kept\\.oldest\\)\\.await\\?"
       }
     },
     {

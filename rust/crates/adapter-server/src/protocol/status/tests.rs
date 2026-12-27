@@ -76,7 +76,7 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
 }
 
 #[test]
-fn retired_reaction_sources_require_reevaluation_after_a_definite_refusal() {
+fn retired_wakeup_sources_require_reevaluation_after_a_definite_refusal() {
     use rtdb_value::error::{ConflictKind, Kind, Retry};
 
     let error = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(),

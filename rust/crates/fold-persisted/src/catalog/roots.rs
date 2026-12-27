@@ -188,7 +188,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::FenceFloors>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FenceEdits>().expect("unique schema family");
     inventory.add_lazy::<crate::history::FencesEnrolled>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::ReactionRetirements>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::WakeupRetirements>().expect("unique schema family");
     inventory.add_lazy::<crate::history::StructuralEpochHistory>().expect("unique schema family");
     inventory.add_lazy::<crate::history::ColdArchiveIndex>().expect("unique schema family");
     inventory.add_lazy::<crate::history::InstantSeriesManifest>().expect("unique schema family");
@@ -954,11 +954,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_single_stream_fork_keeps_reactions_at_its_inherited_version() {
+    async fn a_single_stream_fork_keeps_wakeups_at_its_inherited_version() {
         use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::Db;
-        use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
+        use rtdb_typed::{model::TableName, submit::wakeup_lane::WakeupInterest};
 
         let catalogs = catalogs();
         let pin = pinned_at(&catalogs, &parent_meta(), Lsn(1)).await;
@@ -967,15 +967,15 @@ mod tests {
         let source = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(PARENT));
         let target = RowDeadlineIndex::new(&objects, &catalogs.memory, "cell", Db(CHILD));
         let id = Uuid::from_u128(3);
-        let interest = ReactionInterest::new(id, TableName::new("app", "docs").unwrap(), None, None).unwrap();
-        let roots = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
-        let roots = source.record_reaction_cut(roots, Version(2)).await.unwrap();
+        let interest = WakeupInterest::new(id, TableName::new("app", "docs").unwrap(), None, None).unwrap();
+        let roots = source.stage_wakeup_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
+        let roots = source.record_wakeup_cut(roots, Version(2)).await.unwrap();
 
         let version = fork.meta.inherited_birth_version().unwrap();
-        let inherited = target.stage_fork_reactions(&source.inherited(roots, version, version).await.unwrap(), [2; 32]).await.unwrap();
-        assert!(target.reaction_enrollment(inherited, id).await.unwrap().is_some());
-        assert!(target.reaction_cut(inherited, Version(1)).await.unwrap().is_none());
-        assert_eq!(target.reaction_cut(inherited, Version(2)).await.unwrap().unwrap().0, Version(2));
+        let inherited = target.stage_fork_wakeups(&source.inherited(roots, version, version).await.unwrap(), [2; 32]).await.unwrap();
+        assert!(target.wakeup_enrollment(inherited, id).await.unwrap().is_some());
+        assert!(target.wakeup_cut(inherited, Version(1)).await.unwrap().is_none());
+        assert_eq!(target.wakeup_cut(inherited, Version(2)).await.unwrap().unwrap().0, Version(2));
     }
 
     #[tokio::test]

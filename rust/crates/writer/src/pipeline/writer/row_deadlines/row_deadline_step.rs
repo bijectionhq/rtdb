@@ -1,4 +1,4 @@
-//! Pure Verus-verified row-deadline staging, reaction-cursor, automatic-expiry, and history-trim
+//! Pure Verus-verified row-deadline staging, wakeup-cursor, automatic-expiry, and history-trim
 //! decisions for `writer/src/pipeline/writer/row_deadlines.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/writer` verifies it in place.
@@ -11,16 +11,16 @@ use vstd::prelude::*;
 /// Whether `DeadlineEdits::from_append` can skip decoding a frame entirely.
 #[cfg_attr(verus_keep_ghost, verus_spec(skip =>
     ensures
-        skip == (skip_decode && !reaction_edits && auto_empty && removals_empty && registry_empty),
+        skip == (skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty),
 ))]
 pub fn can_skip_deadline_decode(
     skip_decode: bool,
-    reaction_edits: bool,
+    wakeup_edits: bool,
     auto_empty: bool,
     removals_empty: bool,
     registry_empty: bool,
 ) -> bool {
-    skip_decode && !reaction_edits && auto_empty && removals_empty && registry_empty
+    skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty
 }
 
 /// Whether a control record's `Restored` section matches its attached rewind payload when a deadline index exists.
@@ -103,12 +103,12 @@ pub fn reserve_missing_reporter(
     !has_reporter && (!timers_empty || !conversions_empty)
 }
 
-/// Whether a looked-up reaction layout's generation lies at or before the read head version `at`.
+/// Whether a looked-up wakeup layout's generation lies at or before the read head version `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(valid =>
     ensures
         valid == (generation <= at),
 ))]
-pub fn reaction_layout_valid(generation: u64, at: u64) -> bool {
+pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {
     generation <= at
 }
 
@@ -121,7 +121,7 @@ pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {
     observed_epoch == authority_epoch
 }
 
-/// Whether keyed reaction custody is admitted (never-placed database with `RowAddresses` admitted).
+/// Whether keyed wakeup custody is admitted (never-placed database with `RowAddresses` admitted).
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures
         admitted == (!is_placed && has_row_addresses_schema),
@@ -133,14 +133,14 @@ pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -
 /// Whether `DeadlineBatch::from_writes` requires a deadline store for a frame's edits.
 #[cfg_attr(verus_keep_ghost, verus_spec(needs =>
     ensures
-        needs == (!edits_empty || !auto_entries_empty || has_reactions || has_keyed || !lanes_empty),
+        needs == (!edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty),
 ))]
 pub fn edits_require_deadline_store(
     edits_empty: bool,
     auto_entries_empty: bool,
-    has_reactions: bool,
+    has_wakeups: bool,
     has_keyed: bool,
     lanes_empty: bool,
 ) -> bool {
-    !edits_empty || !auto_entries_empty || has_reactions || has_keyed || !lanes_empty
+    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty
 }

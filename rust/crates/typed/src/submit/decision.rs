@@ -29,7 +29,7 @@ impl RefusalClass {
             Refusal::OutsideWindow(WindowSide::Late) => Some(Self::OutsideLate),
             Refusal::ClockExhausted => Some(Self::ClockExhausted),
             Refusal::Fence(_) => Some(Self::Fence),
-            Refusal::Reaction(error) => Self::of_cause(error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired)), refusal),
+            Refusal::Wakeup(error) => Self::of_cause(error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired)), refusal),
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
             | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }

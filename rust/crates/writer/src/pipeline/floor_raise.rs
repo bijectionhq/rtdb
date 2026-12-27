@@ -17,7 +17,7 @@ use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
-use raise_step::{PinReport, ReactionWindow, clamps_further, needs_record, raise_end, unfinished};
+use raise_step::{PinReport, WakeupWindow, clamps_further, needs_record, raise_end, unfinished};
 
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
@@ -94,24 +94,24 @@ impl WriterCore {
     }
 
     /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
-    pub(super) async fn reaction_history_after(&self) -> Result<Option<Version>> {
+    pub(super) async fn wakeup_history_after(&self) -> Result<Option<Version>> {
         if self.options.row_deadline_store.is_none() { return Ok(None); }
         let placed = self.require_prefix()?.transactions.head().meta.placed();
-        let Some(log) = raise_step::reaction_log(
+        let Some(log) = raise_step::wakeup_log(
             placed, self.db_log.seat().map(|seat| &seat.log), self.seat.fresh.as_ref().map(|fresh| fresh.log()),
         ) else { return Ok(None); };
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        self.reaction_history_at(log, &observed, None).await
+        self.wakeup_history_at(log, &observed, None).await
     }
 
     /// The lowest version whose history something outside the pins still needs, for a floor through `through` under `window`:
-    /// the reaction lane's, the fence of a standing suspension, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
+    /// the wakeup lane's, the fence of a standing suspension, or the birth cut of a linked child ([`crate::retention::RetentionSnapshot::held_lane`]).
     pub(super) async fn history_lane(&self, through: Timestamp, window: Duration) -> Result<Option<Version>> {
-        let after = self.reaction_history_after().await?;
+        let after = self.wakeup_history_after().await?;
         self.fork_history().retention_snapshot()?.held_lane(after, through, window).await
     }
 
-    pub(super) async fn reaction_history_at(
+    pub(super) async fn wakeup_history_at(
         &self, log: &rtdb_log::DatabaseLog, observed: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         cap: Option<Version>,
     ) -> Result<Option<Version>> {
@@ -126,10 +126,10 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-        match raise_step::reaction_window(head.cut().basis.version().0, head.meta.floor_version().0, cap.map(|v| v.0)) {
-            ReactionWindow::Live(at, floor) => index.reaction_history_after(roots, Version(at), Version(floor)).await,
-            ReactionWindow::Checkpoint(end) => match index.reaction_cut(roots, Version(end)).await? {
-                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, Version(end), Version(0)).await,
+        match raise_step::wakeup_window(head.cut().basis.version().0, head.meta.floor_version().0, cap.map(|v| v.0)) {
+            WakeupWindow::Live(at, floor) => index.wakeup_history_after(roots, Version(at), Version(floor)).await,
+            WakeupWindow::Checkpoint(end) => match index.wakeup_cut(roots, Version(end)).await? {
+                Some((_, checkpoint)) => index.wakeup_history_after(checkpoint, Version(end), Version(0)).await,
                 None => Ok(None),
             },
         }
@@ -151,7 +151,7 @@ impl WriterCore {
                 lowest = Some(FloorClamp { holder, at });
             }
         };
-        if let Some(after) = self.reaction_history_after().await? {
+        if let Some(after) = self.wakeup_history_after().await? {
             hold(FloorHolder::Hold, after.0);
         }
         for (_, pin) in head.meta.live_pins(None) {

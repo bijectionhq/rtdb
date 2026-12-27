@@ -33,7 +33,7 @@ pub enum Remedy {
     /// The read asks for a cut before `floor`, which its own session must see, or the restore for one before the earliest
     /// version to which a restore still goes.
     CutBeforeFloor { floor: u64 },
-    /// The database committed after the owner of its legal holds looked at them.
+    /// The database committed after the owner of its retention holds looked at them.
     HoldDecisionOutdated,
     /// The time in the retry key is ahead of the clock of the cell by more than the skew that it allows.
     KeyFromFuture,

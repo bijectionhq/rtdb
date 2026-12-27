@@ -55,7 +55,7 @@ pub enum ImagesHeld {
     /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or an
     /// index of expiries names a row at an end that the erase left no version of.
     Deadlines,
-    /// A reaction wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
+    /// An interest wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
     /// handler consumes it, or an operator withdraws `enrollment`.
     Wake { enrollment: Uuid },
     /// Census declarations that kept roots carry name the key or the place of an erased row, and no live row has it. Only an

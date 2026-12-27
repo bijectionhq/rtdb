@@ -1,4 +1,4 @@
-//! The firing gate: the all-or-nothing re-authorization of every source a reaction arm consumes.
+//! The firing gate: the all-or-nothing re-authorization of every source a wakeup arm consumes.
 //!
 //! The gate is a Passive Object. It assigns one authority observation to the recorded sources of a sealed prefix
 //! and folds the resulting classes. The writer builds its inputs against the ordered predecessor and calls it
@@ -44,7 +44,7 @@ pub enum SourceEvidence {
     CustodyBusy,
 }
 
-/// One source of a gated arm: the edit that consumes it, the reaction and firing of that edit, its cursor and its key
+/// One source of a gated arm: the edit that consumes it, the wakeup and firing of that edit, its cursor and its key
 /// hash (keyed lanes only).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GatedSource<C> {
@@ -56,7 +56,7 @@ pub struct GatedSource<C> {
     pub evidence: SourceEvidence,
 }
 
-/// One recorded source handed to the authority, with the reaction coordinates of the firing that consumes it.
+/// One recorded source handed to the authority, with the wakeup coordinates of the firing that consumes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordedSource<'a> {
     pub event: EventPosition,

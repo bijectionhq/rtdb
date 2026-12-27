@@ -161,7 +161,7 @@ pub fn node_domain(
     }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
-    // Every writer of a serving node re-authorizes a gated reaction arm against the cell's one grant-root observation.
+    // Every writer of a serving node re-authorizes a gated wakeup arm against the cell's one grant-root observation.
     ports.firing_authority = Some(firing);
     // A serving node's writer records an equivocation before it answers the refused writes.
     ports.equivocations = Some(equivocations);

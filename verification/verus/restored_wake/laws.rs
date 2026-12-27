@@ -1,7 +1,7 @@
-// After a restore, a place whose content differs from what its reactions last saw has a wake pending, or the enrollments on
+// After a restore, a place whose content differs from what its wakeups last saw has a wake pending, or the enrollments on
 // its table are told of a loss.
 //
-// A restore takes the slots, the registry and the content back to its cut. The reactions had then consumed the content of the
+// A restore takes the slots, the registry and the content back to its cut. The wakeups had then consumed the content of the
 // cut, or a wake was pending there, which the restore brings back. The erases above the cut are the only records that still
 // change the content. So a place differs only by a version of a row that an erase takes now and did not take then.
 //
@@ -27,7 +27,7 @@ pub struct Row {
     pub since_cut: bool,
 }
 
-/// What a reaction reads of a version that was committed as `written`, under the erases `slot`.
+/// What a wakeup reads of a version that was committed as `written`, under the erases `slot`.
 pub open spec fn payload(written: EventOp, slot: Option<Slot>, closed: bool) -> bool {
     reads(written, slot, closed) matches Some(op) && op is Put
 }
@@ -37,7 +37,7 @@ pub open spec fn holds(held: Option<EventOp>, written: EventOp) -> bool {
     held matches Some(op) ==> op == written || (written is Put && op is Redacted)
 }
 
-/// A version whose payload the reactions saw at the cut is hidden from them now. So an erase above the cut took it.
+/// A version whose payload the wakeups saw at the cut is hidden from them now. So an erase above the cut took it.
 pub open spec fn taken(
     row: Row, at: int, written: EventOp, at_cut: Option<Slot>, now: Option<Slot>, closed: bool,
 ) -> bool {
@@ -89,7 +89,7 @@ fn row_is_consumed(versions: &Vec<Option<EventOp>>) -> (out: bool)
     consumed_yet
 }
 
-/// Whether the restore wakes the reactions of the place that holds `rows`, and whether it tells the enrollments of the table,
+/// Whether the restore wakes the interests of the place that holds `rows`, and whether it tells the enrollments of the table,
 /// where `pending` says that a wake of the place was pending at the cut.
 pub fn restore_tells(rows: &Vec<Row>, pending: bool) -> (out: (bool, bool))
     ensures
@@ -127,7 +127,7 @@ pub fn restore_tells(rows: &Vec<Row>, pending: bool) -> (out: (bool, bool))
     (woken, told)
 }
 
-/// Whichever version of whichever row differs from what the reactions last saw, a wake of the place is pending after the
+/// Whichever version of whichever row differs from what the wakeups last saw, a wake of the place is pending after the
 /// restore or the enrollments are told, also where a rewrite has removed the whole row from the files.
 pub fn a_restore_tells_where_an_erase_took_what_was_seen(
     rows: &Vec<Row>, pending: bool, Ghost(row): Ghost<int>, Ghost(at): Ghost<int>,

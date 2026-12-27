@@ -82,7 +82,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
     vectors.push(f.instant_series());
-    vectors.push(f.keyed_reactions());
+    vectors.push(f.keyed_wakeups());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
@@ -2641,47 +2641,47 @@ impl Fixture {
         }
     }
 
-    fn keyed_reactions(&self) -> Vector {
+    fn keyed_wakeups(&self) -> Vector {
         use rtdb_typed::{
             changes::{KeySelector, lanes::LaneCount},
-            submit::reaction::{ReactionInterest, ReactionMutation},
+            submit::wakeup_lane::{WakeupInterest, WakeupMutation},
         };
 
-        let def = self.def("keyed_reactions");
-        let reaction = uuid::Uuid::from_u128(0x6b65_7965_642d_7265_6163_7469_6f6e_0001);
+        let def = self.def("keyed_wakeups");
+        let wakeup = uuid::Uuid::from_u128(0x6b65_7965_642d_7265_6163_7469_6f6e_0001);
         let count = LaneCount::try_from(2).unwrap();
-        let interest = ReactionInterest::new_keyed(reaction, def.table.clone(), None, KeySelector::RowId, count).unwrap();
+        let interest = WakeupInterest::new_keyed(wakeup, def.table.clone(), None, KeySelector::RowId, count).unwrap();
         let dues = |through, save, places: Vec<Vec<u8>>| Check {
-            operation: Operation::ReactionDues { table: def.table.clone(), reaction, through, save },
-            expected: Expected::ReactionDues { places, generation: "enrolled", count },
+            operation: Operation::WakeupDues { table: def.table.clone(), wakeup, through, save },
+            expected: Expected::WakeupDues { places, generation: "enrolled", count },
         };
         let debt = |place: &[u8], armed, fired, earliest| Check {
-            operation: Operation::ReactionDebt { table: def.table.clone(), reaction, place: place.to_vec() },
-            expected: Expected::ReactionDebt { armed, fired, earliest },
+            operation: Operation::WakeupDebt { table: def.table.clone(), wakeup, place: place.to_vec() },
+            expected: Expected::WakeupDebt { armed, fired, earliest },
         };
         Vector {
-            name: "a keyed reaction fires one exact lane wake that its enroller looks up and settles",
+            name: "a keyed wakeup fires one exact lane wake that its enroller looks up and settles",
             features: &["typed.keyed-reactions", "typed.keyed-reactions-fixed-fanout", "typed.reaction-debt", "typed.reaction-lane-lookup"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
-                applied(self.batch(2, vec![Mutation::Reaction(ReactionMutation::Enroll(interest))]), "enrolled"),
-                Check { operation: Operation::ReactionLayout { reaction }, expected: Expected::ReactionLayout { generation: "enrolled", count } },
+                applied(self.batch(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]), "enrolled"),
+                Check { operation: Operation::WakeupLayout { wakeup }, expected: Expected::WakeupLayout { generation: "enrolled", count } },
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "wake"))]), "written"),
                 dues(self.time(3), Some("firing"), vec![HERE.to_vec()]),
                 debt(HERE, 0, 1, false),
                 debt(THERE, 0, 0, false),
                 Check {
-                    operation: Operation::ReactionLane { table: def.table.clone(), firing: "firing", save: "lane" },
-                    expected: Expected::ReactionLane { key: KeySelector::RowId, generation: "enrolled", revised: "enrolled", count },
+                    operation: Operation::WakeupLane { table: def.table.clone(), firing: "firing", save: "lane" },
+                    expected: Expected::WakeupLane { key: KeySelector::RowId, generation: "enrolled", revised: "enrolled", count },
                 },
                 Check {
-                    operation: Operation::SettleReaction { batch: self.batch(4, vec![]), firing: "firing", lane: "lane", through: "written" },
+                    operation: Operation::SettleWakeup { batch: self.batch(4, vec![]), firing: "firing", lane: "lane", through: "written" },
                     expected: Expected::Applied { mark: "settled", adds: vec![] },
                 },
                 dues(self.time(4), None, vec![]),
                 debt(HERE, 0, 0, false),
-                applied(self.batch(5, vec![Mutation::Reaction(ReactionMutation::Withdraw {
-                    id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::Refuse,
+                applied(self.batch(5, vec![Mutation::Wakeup(WakeupMutation::Withdraw {
+                    id: wakeup, owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse,
                 })]), "withdrawn"),
             ],
         }
@@ -2908,7 +2908,7 @@ impl Fixture {
         let held = |unit: Vec<u8>| Query {
             predicate: Predicate {
                 filter: Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit) }),
-                ..predicate(&rtdb_typed::model::legal_hold_definition(), HERE)
+                ..predicate(&rtdb_typed::model::retention_hold_definition(), HERE)
             },
             ..shape(&def, Shape::Count)
         };

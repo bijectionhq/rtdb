@@ -37,13 +37,13 @@ verus! {
         ensures !covers(false, admitted, observed),
     {}
 
-    fn reaction_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
+    fn wakeup_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
         let actor = recorded_write_decision(true, true, true, position, position, true, false, false);
         let grant = recorded_write_decision(true, true, true, position, position, false, true, false);
         assert(actor == RecordedWriteDecision::Revoked && grant == RecordedWriteDecision::Revoked);
     }
 
-    fn reaction_needs_the_same_exact_event_and_current_authority() {
+    fn wakeup_needs_the_same_exact_event_and_current_authority() {
         let different_event = recorded_write_decision(false, true, true, 2, 3, false, false, false);
         let different_realm = recorded_write_decision(true, false, true, 2, 3, false, false, false);
         let different_authority = recorded_write_decision(true, true, false, 2, 3, false, false, false);
@@ -52,7 +52,7 @@ verus! {
         assert(different_authority == RecordedWriteDecision::Anomalous);
     }
 
-    fn reaction_waits_for_a_lagging_observation_and_fails_other_authority(admitted: u64, accepted: u64)
+    fn wakeup_waits_for_a_lagging_observation_and_fails_other_authority(admitted: u64, accepted: u64)
         requires accepted < admitted,
     {
         let lagging = recorded_write_decision(true, true, true, admitted, accepted, true, true, true);

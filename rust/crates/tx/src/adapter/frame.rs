@@ -115,10 +115,10 @@ impl SubmitFrame {
     fn expected_empty_order(&self, ops: &[rtdb_typed::submit::Mutation], procedure: bool) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { branch, writes, .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
         let denial = procedure && *branch == rtdb_typed::submit::Branch::Alternative;
-        match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), orders_reactions(ops)) {
+        match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), orders_wakeups(ops)) {
             Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
             Ordered::ProcedureDenial => Ok(EmptyOrder::ProcedureDenial),
-            Ordered::Reaction => Ok(EmptyOrder::Reaction),
+            Ordered::Wakeup => Ok(EmptyOrder::Reaction),
             Ordered::Unfounded => Err(invalid_frame()),
         }
     }
@@ -447,8 +447,8 @@ impl SubmitFrame {
     }
 }
 
-fn orders_reactions(ops: &[rtdb_typed::submit::Mutation]) -> bool {
-    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Reaction(_)))
+fn orders_wakeups(ops: &[rtdb_typed::submit::Mutation]) -> bool {
+    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Wakeup(_)))
 }
 
 /// A field the frame needs, refusing its absence.
@@ -538,8 +538,8 @@ mod tests {
     }
 
     #[test]
-    fn a_reaction_only_submit_binds_its_selected_edit() {
-        use rtdb_typed::submit::{Mutation, reaction::ReactionMutation};
+    fn a_wakeup_only_submit_binds_its_selected_edit() {
+        use rtdb_typed::submit::{Mutation, wakeup_lane::WakeupMutation};
 
         let mut frame = applied(Vec::new(), Vec::new());
         let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
@@ -547,7 +547,7 @@ mod tests {
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
         let mut submit = rtdb_typed::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
-            ops: vec![Mutation::Reaction(ReactionMutation::Withdraw { id: uuid::Uuid::from_u128(1), owed: rtdb_typed::submit::reaction::OwedWork::Refuse })],
+            ops: vec![Mutation::Wakeup(WakeupMutation::Withdraw { id: uuid::Uuid::from_u128(1), owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse })],
             alternative: None, fence_lineage: None, blinding: None,
         };
         let check = |submit: &rtdb_typed::submit::Submit| {

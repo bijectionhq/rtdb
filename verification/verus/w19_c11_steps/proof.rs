@@ -6,8 +6,8 @@ mod sample_retention_step;
 mod digest_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs"]
 mod space_step;
-#[path = "../../../rust/crates/row-deadlines/src/reaction_debt/reaction_debt_step.rs"]
-mod reaction_debt_step;
+#[path = "../../../rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs"]
+mod wakeup_debt_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/router/router_step.rs"]
 mod router_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"]

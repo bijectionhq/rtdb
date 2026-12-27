@@ -1146,8 +1146,8 @@
       "mutate": [
         {
           "file": "rust/crates/row-deadlines/src/lanes/lanes_step.rs",
-          "find": "    reaction && keyed\n}",
-          "replace": "    reaction || keyed\n}"
+          "find": "    wakeup && keyed\n}",
+          "replace": "    wakeup || keyed\n}"
         }
       ],
       "expect": [

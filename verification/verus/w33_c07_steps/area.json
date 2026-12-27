@@ -17,12 +17,12 @@
     "proof::laws::a_second_restore_keeps_the_marker": "verification/verus/w33_c07_steps/laws.rs"
   },
   "controls": {
-    "w33_c07_row_deadline_edits_a_reaction": {
-      "defect": "Lets an application edit the slot of a reaction.",
+    "w33_c07_row_deadline_edits_a_wakeup": {
+      "defect": "Lets an application edit the slot of a wakeup.",
       "mutate": [
         {
           "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
-          "find": "    valid_role && !reaction\n",
+          "find": "    valid_role && !wakeup\n",
           "replace": "    valid_role\n"
         }
       ],

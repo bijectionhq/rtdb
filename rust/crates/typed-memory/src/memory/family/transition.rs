@@ -1163,10 +1163,10 @@ impl<A: FamilyWriters> FamilySet<A> {
     ) -> family_step::Seal {
         let kind = child.and_then(|db| self.fork_kind(db.id));
         // At its birth frame Continue has rebound ordinary deadlines and
-        // reactions. Keyed lanes can instead reopen at the cut, which needs
+        // wakeups. Keyed lanes can instead reopen at the cut, which needs
         // a rebuild agreement this operation cannot convey.
-        let keyed = parent.state.reactions.enrollments().any(|entry| entry.layout().is_some());
-        let ordinary = !parent.state.deadlines.is_empty() || !parent.state.reactions.is_empty();
+        let keyed = parent.state.wakeups.enrollments().any(|entry| entry.layout().is_some());
+        let ordinary = !parent.state.deadlines.is_empty() || !parent.state.wakeups.is_empty();
         family_step::seal(
             expected.agrees(parent.family_cut()), child.is_some_and(|db| self.descends(family, parent, expected, db)),
             child.is_some_and(|db| self.published(db.id)), matches!(kind, Some(ForkKind::WholeBranch | ForkKind::Continue)),

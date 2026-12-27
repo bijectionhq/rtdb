@@ -203,13 +203,13 @@ pub enum Operation {
     /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
     Seal,
     SealedIndexedChanges { after: Mark, selection: Selection },
-    ReactionLayout { reaction: uuid::Uuid },
+    WakeupLayout { wakeup: uuid::Uuid },
     /// Fired wakes of one keyed enrollment through a witnessed time; a single due is saved under `save`.
-    ReactionDues { table: TableName, reaction: uuid::Uuid, through: Timestamp, save: Option<Mark> },
-    ReactionDebt { table: TableName, reaction: uuid::Uuid, place: Vec<u8> },
-    ReactionLane { table: TableName, firing: Mark, save: Mark },
+    WakeupDues { table: TableName, wakeup: uuid::Uuid, through: Timestamp, save: Option<Mark> },
+    WakeupDebt { table: TableName, wakeup: uuid::Uuid, place: Vec<u8> },
+    WakeupLane { table: TableName, firing: Mark, save: Mark },
     /// Advance the saved lane past the saved firing through a whole commit.
-    SettleReaction { batch: Batch, firing: Mark, lane: Mark, through: Mark },
+    SettleWakeup { batch: Batch, firing: Mark, lane: Mark, through: Mark },
     /// Enroll a retained change cursor; it holds the floor until acknowledged past or lapsed.
     EnrollCursor { pin: u64, at: Mark },
     PinnedChanges { pin: u64, after: Mark, through: Mark, selection: Selection },
@@ -372,16 +372,16 @@ pub struct Change {
     pub action: ChangeAction,
 }
 
-/// A fired keyed reaction wake: its lane address and the exact pending event.
+/// A fired keyed interest wake: its lane address and the exact pending event.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReactionDue {
+pub struct WakeupDue {
     pub row_key: Vec<u8>,
     pub event: uuid::Uuid,
 }
 
 /// The current lane of a pending firing, its key selector and hash range.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ReactionLane {
+pub struct WakeupLane {
     pub key: rtdb_typed::changes::KeySelector,
     pub guard: rtdb_typed::changes::lanes::LaneGuard,
     pub range: (u32, u64),
@@ -389,7 +389,7 @@ pub struct ReactionLane {
 
 /// The armed and fired wakes of one enrollment at one place.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReactionDebt {
+pub struct WakeupDebt {
     pub armed: u64,
     pub fired: u64,
     pub earliest_armed_at_micros: Option<i64>,
@@ -508,10 +508,10 @@ pub enum Expected {
     CensusPages(Vec<Vec<Vec<u8>>>),
     HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
-    ReactionLayout { generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
-    ReactionDues { places: Vec<Vec<u8>>, generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
-    ReactionDebt { armed: u64, fired: u64, earliest: bool },
-    ReactionLane { key: rtdb_typed::changes::KeySelector, generation: Mark, revised: Mark, count: rtdb_typed::changes::lanes::LaneCount },
+    WakeupLayout { generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
+    WakeupDues { places: Vec<Vec<u8>>, generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
+    WakeupDebt { armed: u64, fired: u64, earliest: bool },
+    WakeupLane { key: rtdb_typed::changes::KeySelector, generation: Mark, revised: Mark, count: rtdb_typed::changes::lanes::LaneCount },
     FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
@@ -600,16 +600,16 @@ pub trait Runner {
     fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
-    fn reaction_layout(
-        &mut self, reaction: uuid::Uuid,
+    fn wakeup_layout(
+        &mut self, wakeup: uuid::Uuid,
     ) -> impl Future<Output = Result<(Version, rtdb_typed::changes::lanes::LaneCount)>>;
-    fn reaction_dues(
-        &mut self, table: &TableName, reaction: uuid::Uuid, through: Timestamp,
-    ) -> impl Future<Output = Result<Vec<ReactionDue>>>;
-    fn reaction_debt(
-        &mut self, table: &TableName, reaction: uuid::Uuid, place: &[u8],
-    ) -> impl Future<Output = Result<ReactionDebt>>;
-    fn reaction_lane(&mut self, table: &TableName, due: &ReactionDue) -> impl Future<Output = Result<ReactionLane>>;
+    fn wakeup_dues(
+        &mut self, table: &TableName, wakeup: uuid::Uuid, through: Timestamp,
+    ) -> impl Future<Output = Result<Vec<WakeupDue>>>;
+    fn wakeup_debt(
+        &mut self, table: &TableName, wakeup: uuid::Uuid, place: &[u8],
+    ) -> impl Future<Output = Result<WakeupDebt>>;
+    fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> impl Future<Output = Result<WakeupLane>>;
     fn pinned_changes(
         &mut self, pin: u64, after: u64, through: u64, selection: &Selection,
     ) -> impl Future<Output = Result<Vec<Change>>>;
@@ -638,7 +638,7 @@ struct Observations {
     global_cursors: BTreeMap<Mark, global_changes::Cursor>,
     answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
     continuations: BTreeMap<Mark, Vec<u8>>,
-    firings: BTreeMap<Mark, ReactionDue>,
+    firings: BTreeMap<Mark, WakeupDue>,
     lanes: BTreeMap<Mark, rtdb_typed::changes::lanes::LaneGuard>,
     bound_units: BTreeMap<Mark, BoundUnit>,
     subject_pages: BTreeMap<Mark, (u64, Option<MemberSubjectPosition>)>,
@@ -968,42 +968,42 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
                 assert_eq!(&keys, expected, "{}", vector.name);
             }
-            Operation::ReactionLayout { reaction } => {
-                let Expected::ReactionLayout { generation, count } = expected else { panic!("expected a reaction layout") };
-                let (actual, lanes) = runner.reaction_layout(*reaction).await?;
+            Operation::WakeupLayout { wakeup } => {
+                let Expected::WakeupLayout { generation, count } = expected else { panic!("expected a wakeup layout") };
+                let (actual, lanes) = runner.wakeup_layout(*wakeup).await?;
                 assert_eq!((actual, lanes), (Version(observed.position(generation)), *count), "{}", vector.name);
             }
-            Operation::ReactionDues { table, reaction, through, save } => {
-                use rtdb_typed::submit::reaction::ReactionAddress;
+            Operation::WakeupDues { table, wakeup, through, save } => {
+                use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
 
-                let Expected::ReactionDues { places, generation, count } = expected else { panic!("expected reaction dues") };
-                let dues = runner.reaction_dues(table, *reaction, *through).await?;
+                let Expected::WakeupDues { places, generation, count } = expected else { panic!("expected wakeup dues") };
+                let dues = runner.wakeup_dues(table, *wakeup, *through).await?;
                 let starts = count.ranges().map(|range| range.start()).collect::<BTreeSet<_>>();
                 let mut actual = Vec::new();
                 for due in &dues {
-                    let (place, id, layout, start) = ReactionAddress::lane_parts(&due.row_key).expect("a keyed lane address");
-                    assert_eq!((id, layout), (*reaction, Version(observed.position(generation))), "{}", vector.name);
+                    let (place, id, layout, start) = WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
+                    assert_eq!((id, layout), (*wakeup, Version(observed.position(generation))), "{}", vector.name);
                     assert!(starts.contains(&start), "{}", vector.name);
                     assert!(!due.event.is_nil());
                     actual.push(place.to_vec());
                 }
                 assert_eq!(&actual, places, "{}", vector.name);
                 if let Some(mark) = save {
-                    let [due] = <[ReactionDue; 1]>::try_from(dues).expect("one saved reaction due");
+                    let [due] = <[WakeupDue; 1]>::try_from(dues).expect("one saved wakeup due");
                     assert!(observed.firings.insert(*mark, due).is_none());
                 }
             }
-            Operation::ReactionDebt { table, reaction, place } => {
-                let Expected::ReactionDebt { armed, fired, earliest } = expected else { panic!("expected reaction debt") };
-                let debt = runner.reaction_debt(table, *reaction, place).await?;
+            Operation::WakeupDebt { table, wakeup, place } => {
+                let Expected::WakeupDebt { armed, fired, earliest } = expected else { panic!("expected wakeup debt") };
+                let debt = runner.wakeup_debt(table, *wakeup, place).await?;
                 assert_eq!((debt.armed, debt.fired), (*armed, *fired), "{}", vector.name);
                 assert_eq!(debt.earliest_armed_at_micros.is_some(), *earliest, "{}", vector.name);
             }
-            Operation::ReactionLane { table, firing, save } => {
-                let Expected::ReactionLane { key, generation, revised, count } = expected else { panic!("expected a reaction lane") };
+            Operation::WakeupLane { table, firing, save } => {
+                let Expected::WakeupLane { key, generation, revised, count } = expected else { panic!("expected a wakeup lane") };
                 let due = observed.firings[firing].clone();
-                let lane = runner.reaction_lane(table, &due).await?;
-                let (_, _, _, start) = rtdb_typed::submit::reaction::ReactionAddress::lane_parts(&due.row_key).expect("a keyed lane address");
+                let lane = runner.wakeup_lane(table, &due).await?;
+                let (_, _, _, start) = rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
                 assert_eq!(&lane.key, key, "{}", vector.name);
                 assert_eq!(lane.guard.start, start, "{}", vector.name);
                 assert_eq!(lane.guard.layout_generation, Version(observed.position(generation)), "{}", vector.name);
@@ -1012,17 +1012,17 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 assert_eq!(lane.range, (range.start(), range.end()), "{}", vector.name);
                 assert!(observed.lanes.insert(*save, lane.guard).is_none());
             }
-            Operation::SettleReaction { batch, firing, lane, through } => {
+            Operation::SettleWakeup { batch, firing, lane, through } => {
                 use rtdb_typed::{
                     changes::{WriterChangeCursor, lanes::LaneCommit},
-                    submit::reaction::{ReactionAddress, ReactionLaneMutation, ReactionMutation},
+                    submit::wakeup_lane::{WakeupLaneAddress, WakeupLaneMutation, WakeupMutation},
                 };
 
                 let due = &observed.firings[firing];
-                let (place, reaction, _, _) = ReactionAddress::lane_parts(&due.row_key).expect("a keyed lane address");
+                let (place, wakeup, _, _) = WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
                 let mut batch = batch.clone();
-                batch.ops.push(Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
-                    reaction, place: place.to_vec(),
+                batch.ops.push(Mutation::Wakeup(WakeupMutation::Lane(WakeupLaneMutation {
+                    wakeup, place: place.to_vec(),
                     commit: LaneCommit::Advance {
                         lane: observed.lanes[lane], firing: due.event,
                         through: WriterChangeCursor::commit(Version(observed.position(through))),

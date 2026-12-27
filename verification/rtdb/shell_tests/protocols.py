@@ -309,7 +309,7 @@ class ProtocolsShellTests(ShellCase):
             "cell-ingress", "The method decoder accepts exactly the named variants",
             "Some(Self::$name),)+ _ => None", ("Some(Self::$name),)+ _ => Some(Self::Read)",))
 
-    def test_reaction_lane_firing_and_loss(self):
+    def test_wakeup_lane_firing_and_loss(self):
         request = "An enrollment sends the exact firing with a present empty host cursor"
         response = "The scoped writer returns the matching lane or member answer and preserves typed history loss"
         for law, original, mutant in (
@@ -321,20 +321,20 @@ class ProtocolsShellTests(ShellCase):
             ("The lane read decodes the host before consulting the keyed firing route",
              "match member_wake(body)?", "match None"),
             (response, "Some(lost) => refused(Reason::HistoryLost(lost_history_to_wire(lost)))", "Some(_) => pre(error)"),
-            (response, "NoErasable::ReactionLane), release", "NoErasable::ReactionLane), other"),
+            (response, "NoErasable::WakeupLane), release", "NoErasable::WakeupLane), other"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
-    def test_reaction_layout_cut_and_witness(self):
+    def test_wakeup_layout_cut_and_witness(self):
         layout = "The same scoped layout supplies the released cut generation count and witness"
         for law, original, mutant in (
             ("Cut encoding keeps the position and delegates timestamp presence to the same cut",
              "epoch_step::write_cut_time(position, cut.system_time.0)", "Some(cut.system_time.0)"),
-            ("The layout lookup binds the writer read to the supplied database and reaction",
+            ("The layout lookup binds the writer read to the supplied database and wakeup",
              "WriterRead::LookupReactionLayout, request,", "WriterRead::LookupReactionLane, request,"),
             (layout, "Some(rtdb_adapter_api::typed::epochs::cut_to_wire(read.cut))", "None"),
             (layout, "witness: read.witness.into(),", "witness: Default::default(),"),
-            (layout, "NoErasable::ReactionLayout), release", "NoErasable::ReactionLayout), other"),
+            (layout, "NoErasable::WakeupLayout), release", "NoErasable::WakeupLayout), other"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -1017,7 +1017,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_staged_admission_and_receipt_sites_follow_the_same_order(self):
         for law, original, mutant in (
-            ("only the typed mutation projection reaches edit admission", "Erase(_) => Edit::Erase,", "Erase(_) => Edit::Reaction,"),
+            ("only the typed mutation projection reaches edit admission", "Erase(_) => Edit::Erase,", "Erase(_) => Edit::Wakeup,"),
             ("both arms and the choice supply their own table placements", ".chain(fallback(submit))", ""),
             ("schema exclusion uses only span writes in the current routing pass", "span_write(table, placed)", "span_write(table, false)"),
             ("a plan binds the target and routes both arms before measuring sections and the remaining claim",

@@ -148,7 +148,7 @@ fn ended_slots<'a>(
         .filter(move |(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| sample_retention_step::in_extent(first, last, *start)))
 }
 
-/// What a closure took from readers. The places go to the reactions that follow them and are not kept in the history.
+/// What a closure took from readers. The places go to the wakeups that follow them and are not kept in the history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LostSamples {
     pub places: BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
@@ -193,7 +193,7 @@ impl InstantSeriesManifest {
         Ok(live)
     }
 
-    /// Legal holds read retained history, including masked starts (but
+    /// Retention holds read retained history, including masked starts (but
     /// never already erased data). A block outlives its feed interval.
     pub fn retained_samples(
         &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&KeyId) -> bool, admission: &mut rtdb_catalog::Admission,

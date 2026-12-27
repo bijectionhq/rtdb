@@ -190,7 +190,7 @@ entity EraseStatusAnswer {
     -- A missing object or a retired cut keeps its own refusal and never reads as NoDecision.
     -- Beside a pending, purged or retired erase the answer tells what the erase took from the holds, the same at every read. The commit's own answer and its retry tell nothing of it.
     -- A hold's id in that list is for the service that erases, never for the caller of the commit or an app.
-    -- Beside a pending erase alone the answer also names what stands in the issuer's head now and can hold the purge: the enrollment of a reaction's wake on an erased place, and a census counter or group that names an erased row or place without a live row.
+    -- Beside a pending erase alone the answer also names what stands in the issuer's head now and can hold the purge: the enrollment of an interest's wake on an erased place, and a census counter or group that names an erased row or place without a live row.
     -- Neither the pending statement nor any other signature covers that list, and it is not what the erase job has established. An empty list never says that nothing holds the erase.
     -- It lists at most 32 and reads at most 16 pages of the erase's ledger entry and 4096 deadline slots. Where a bound or a failed read left something out it says that more can stand, and the status answers all the same.
     -- It names no row key and no place. A caller who may erase but not read the whole database learns the kinds alone.
@@ -750,14 +750,14 @@ rule FamilyReadAdmitsCommittedErase {
 -- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.
 -- A writer-port read returns its reply only with its closure check, or with the named reason no erase can reach it (delivery::cleared::Cleared).
 -- A change feed frame, a sealed changes page and a sealed read require the same evidence, and a relayed feed frame was cleared by the node that read it.
--- Every other unary answer of the Data and Cell services requires it too, pending row dues and reaction debt after their capture is confirmed.
+-- Every other unary answer of the Data and Cell services requires it too, pending row dues and wakeup debt after their capture is confirmed.
 -- The armed and fired deadline lists and a pool feed page's row dues list a deadline only while its row stands at its database's current head (HeadAccess::clear_deadlines).
 -- The head's slots reflect the database's own erases, and a member that inherits erases has each row read under the family mask in force before the page leaves.
 -- A database that cannot be judged has none of its deadlines listed, and a pool feed page names it as clipped.
 -- One page opens at most FORK_OPENS_PER_PAGE forks that the node does not already follow.
 -- Past that bound an armed or fired page refuses DeadlinePageForks for a retry with a smaller limit, a page of one fired due per database ends before the first such fork, and a pool feed page names the forks as clipped.
 -- A logical census confirms the masks behind its totals after its last head read and refuses MasksChanged when an erase is ahead of them.
--- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a reaction's lane and layout, an index's build coverage, and a census register without totals: each says nothing about a row.
+-- The exempt replies are the directory of routes, scopes, positions and seals, a fork's stated filter, a footprint's bytes, the fence enrollments, the database's history floors, the global generations, the fence register, the owner counters, a wakeup's lane and layout, an index's build coverage, and a census register without totals: each says nothing about a row.
 -- A live feed takes the closure when it opens and ends ReadOvertaken once an inherited unit mask advances, since an inherited mask has no position on its line.
 -- A sealed continuation stamps the admitted head's erasure fingerprint and refuses a resume under any other before reading a row: section, scan, census, ranked and native query continuations alike.
 -- A protected answer's delivery window (host monotonic, PLAINTEXT_DELIVERY_WINDOW) fits inside EraseInflight::DELIVERY_MARGIN, which is shorter than the least legal in-flight bound (keeper time, EraseInflight::MIN), so a single answer never needs the deadline judgment.
@@ -1411,17 +1411,17 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 }
 
 rule PurgeWaitsForDeadlineCopies {
-    -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and reaction checkpoint superseded since.
+    -- A row deadline is stored in more places than its slot: the timer's payload, the fired entries, and every index page and wakeup checkpoint superseded since.
     -- The commit that erases the row, or that applies an ancestor's mask, ends the slot. The copies outlive it.
     -- The commit or the mask that takes the last version of a row ends every slot of it, also where the row showed none of them then (removal::names_row, area deadline_rebuild). The review takes the committed slots as they are and does not ask this again.
-    -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every reaction checkpoint at or below its oldest kept root, and every index object its head does not reach.
+    -- So a member retires its images only after its copies are cleared: the timers and fired entries its committed slots do not name, the application rows of every wakeup checkpoint at or below its oldest kept root, and every index object its head does not reach.
     -- A checkpoint is named by a version, so the oldest kept root counts by its version and not by its log position. The two differ in a database that was imported from another region.
     -- The index is swept behind a head move: an object listed before the move that the moved head does not reach was staged for a version that can no longer be published.
     -- A superseded root of the index that does not open stays alone: every other unreached object goes, each review reports the root by name, and no erase waits for it, because a root names a page and no row.
     -- A disposal clears every copy before it destroys anything, and a pool move removes the source pool's index with its timers.
-    -- A reaction's place can equal the key of the row that wakes it, so it is erased content too.
-    -- A reaction keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.
-    -- Its armed or fired wake names the place itself. The erase wakes the reaction, so a wake on an erased row's place whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root (ImagesHeld::Wake, which names the enrollment in the late alert).
+    -- A wakeup's place can equal the key of the row that wakes it, so it is erased content too.
+    -- A wakeup keeps what it consumed under a keyed digest of the place, since a row that comes back must not deliver a consumed change again.
+    -- Its armed or fired wake names the place itself. The erase wakes the interest, so a wake on an erased row's place whose newest change is at or before the erase holds the review, in the head and in the checkpoint of the oldest kept root (ImagesHeld::Wake, which names the enrollment in the late alert).
     -- The erase's ledger entry records the table and keyed digest of each erased row's place, and a wake is compared by that digest. A wake on any other place or table does not hold.
     -- The issuer's entry names the rows of its own history. For an erase by unit the member's own resolution names those of the member's, except the rows it inherited from a fork between it and the issuer: that fork's resolution already hides them, and names them alone. So the entries of the whole chain are read, and they name every row the erase ended there (RTDB.Erase.NamingEntries). A row that another erase had ended before is named by the entry of that erase, which holds its own review. While the member has not resolved the erase, and does not share it with its issuer, every wake at or before the erase holds.
     -- The wake is a promise to the handler and is never dropped: the handler consumes it, or an operator withdraws the enrollment. A place an enrollment selects by name is the enroller's configuration.
@@ -1445,7 +1445,7 @@ rule PurgeWaitsForCensusKeys {
     -- Bijection does: it declares two groups whose names, tables and places are constants of its code, declares no counter and never edits the register.
     -- A row is reached whole or by single versions, as every erase by unit does. The versions are those the same ledger entries name. While the member has not resolved the erase, every counter is taken as reached.
     -- The operator replaces the register without the entry, once. The replaced declaration leaves the head as the read floor passes the edit, and every root cut after that is without it (history.allium CensusForgetsReplacedDeclarations). RaiseFloor to a commit after the edit does it at once.
-    -- So whatever holds the read floor at or before the edit holds such an erase too: a pin, a reaction lane with a pending wake, or the fence of a suspension from the time of the edit. A suspension holds an erase nowhere else. No RaiseFloor is admitted there, so the end of the suspension ends it.
+    -- So whatever holds the read floor at or before the edit holds such an erase too: a pin, a wakeup lane with a pending wake, or the fence of a suspension from the time of the edit. A suspension holds an erase nowhere else. No RaiseFloor is admitted there, so the end of the suspension ends it.
     -- A key or place that live data has does not hold: it belongs to that data. The newest root has to show the row, at a version no erase of the member's ledger chain covers, read after the root.
     -- A counter's row reached whole has to be written after the erase. One that lost single versions is live by any version left, since the erase names each version it ended. A deleted row that keeps such a version is not live, so it holds.
     -- A group's place has to have a live row, whenever it was written.
@@ -1791,7 +1791,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The floor tells a commit that erased rows to nobody any more: its feed and its erased addresses go, a cursor inside it has expired, and a cursor at its end goes on.
 -- With it go the rows that show no image and have no later change, in every retained cut, and their entries by unit, by version, by place and by expiry. The erase is dated at the newest time the engine had seen then.
 -- The host has to call reclaim, and no further commit is needed.
--- What holds the floor below the erase, or keeps its commit told: a pin, an open fork of the database from before the erase, and a keyed reaction with a pending wake whose lane has not read past it, which the erase itself wakes where it concerns the lane.
+-- What holds the floor below the erase, or keeps its commit told: a pin, an open fork of the database from before the erase, and a keyed wakeup with a pending wake whose lane has not read past it, which the erase itself wakes where it concerns the lane.
 -- A host that raises the floor only by an age of history, and not at a checkpoint, leaves the erase pending for that age.
 -- Known limit: a fork or a pin that lives long delays the purge for as long. The erase settles at the first reclaim after it ends.
 -- The answer purged is about the memory of the engine, and it is not final before the files are clean. An older checkpoint, with the log after it, brings the key back, and the engine that opens it answers pending again.

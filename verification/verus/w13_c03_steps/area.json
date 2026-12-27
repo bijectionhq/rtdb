@@ -266,8 +266,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    legal_hold || held_postings\n}",
-          "replace": "    legal_hold\n}"
+          "find": "    retention_hold || held_postings\n}",
+          "replace": "    retention_hold\n}"
         }
       ],
       "expect": [
@@ -317,8 +317,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/unit_filter/unit_filter_step.rs",
-          "find": "    legal_hold && put\n}",
-          "replace": "    legal_hold\n}"
+          "find": "    retention_hold && put\n}",
+          "replace": "    retention_hold\n}"
         }
       ],
       "expect": [

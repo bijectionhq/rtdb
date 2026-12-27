@@ -224,7 +224,7 @@ impl<'a> Candidate<'a> {
     /// the places its copies lie at, and a split, merge or seat transfer of a place carries the copies' markers with the place
     /// (K13). A copy naming no source row lies at the row's own cell, a home table's.
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
-        if table.is_legal_hold()
+        if table.is_retention_hold()
             && let Some((source, key)) = crate::typed::hold_places::hold_source_cells(cells)
         {
             return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
@@ -1550,7 +1550,7 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
-        let held = rtdb_typed::model::legal_hold_definition().table;
+        let held = rtdb_typed::model::retention_hold_definition().table;
         let typed = rtdb_typed::model::TableName::new("app", "docs").unwrap();
         for table in [
             held.table_ref(), rtdb_typed::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),

@@ -151,14 +151,18 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
 4. **Interests in place of reactions.**
    RTDB keeps a declared selector that arms a deadline in the matching commit.
    Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.
-   This is the largest step: `reaction` stands on 2,557 lines of the storage crates.
+   The names are cut (built, unverified): the lane, its debt and its retirement say `wakeup` in RTDB's own code, from `rtdb_row_deadlines::wakeup_debt` to `rtdb_typed::submit::wakeup_lane`, and a lane's deadline has the reserved purpose `wakeup-lane`.
+   It differs from the purpose `wakeup` of the [wakeup pair](#the-order-of-the-cut), because a caller may name that one and not this one.
+   `reaction` stood on 2,559 lines of the storage crates and stands on 82. Those name wire messages, wire fields, error codes and the error kinds of these codes.
+   The mechanism itself has not moved yet, and neither have the wire names `ReactionEdit`, `ReactionDebt` and `LookupReaction*`.
 5. **Retention holds in place of legal holds (built in `rtdb-lineage`, unverified).**
    In `rtdb-lineage` a retention hold is a set of opaque unit digests that the family's `ForkFence` keeps from erasure.
    `fork_retention` records which children keep a parent's files, and `unconfirmed_holds` what an ended database left undecided.
    The crate names no custody and no legal process, and `kernel_vocabulary.py` holds it to that.
    The conflict `HoldGated`, the due job `HoldFenceClose` and the calls `ReadLossHolds` and `DecideLossHolds` still have their names, because they are on the wire or in another crate's records.
    `sys.held` keeps the images that an erase must pass over, under an opaque hold id.
-   The identifiers `legal_hold` follow once the work on opaque scopes in `rtdb-value` and `rtdb-database` has landed, because they share those files.
+   In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
+   The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.
 6. **System tables in place of register reads**, and the forms of Submit joined into Commit.
 7. **The wakeup pair leaves RTDB.**
    `rtdb_typed::wakeup` composes a row, a payload row and a deadline from public types.
@@ -174,3 +178,11 @@ For step 1:
 Bijection pins an RTDB revision, so nothing breaks until it moves the pin.
 Then the `duty` module of its store port takes `rtdb_typed::wakeup::{self, WakeupAddress}`.
 Its `DEADLINE_ROLE` follows `wakeup::PURPOSE`, whose stored value changed from `duty` to `wakeup`: a deadline armed before is not found under the new purpose, so its databases are reset.
+
+For the names of steps 4 and 5, when it moves the pin:
+
+- The purpose of a lane's deadline is `wakeup-lane` and was `reaction`. A caller that selects fired deadlines by purpose takes `rtdb_history::row_deadline::WAKEUP_PURPOSE`.
+- The Rust names follow: `Mutation::Wakeup`, `WakeupMutation`, `WakeupInterest`, `WakeupLaneAddress`, `OwedWakeup`, `WakeupDebt` and the modules `submit::wakeup_lane` and `wakeup_debt`.
+- `matches_legal_hold_table` is `matches_retention_hold_table`, and the other `legal_hold` identifiers follow it.
+- The label of the due kind in the metrics is `wakeup_conversion` and was `reaction_conversion`.
+- The databases are reset. The stored purpose, the stored names of the due kind and of the indexed slot, and the hash domains of a held image have changed.

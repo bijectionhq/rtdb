@@ -90,10 +90,10 @@ pub(crate) fn extend_key(key: &mut Vec<u8>, part: &[u8]) {
 
 /// Whether a row of the superseded index is a wake of a keyed lane.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (reaction && keyed),
+    ensures out <==> (wakeup && keyed),
 ))]
-pub(crate) fn keyed_wake(reaction: bool, keyed: bool) -> bool {
-    reaction && keyed
+pub(crate) fn keyed_wake(wakeup: bool, keyed: bool) -> bool {
+    wakeup && keyed
 }
 
 /// Whether the lane was already moved at `at` or later.
@@ -123,7 +123,7 @@ pub(crate) fn divided_again(generation: u64, enrolled: u64) -> bool {
     generation != enrolled
 }
 
-/// `same_place` holds none for a row that is of no reaction.
+/// `same_place` holds none for a row that is of no wakeup.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (pending && same_place == Some(true)),
 ))]

@@ -500,7 +500,7 @@ impl Query {
             expired: self.reads_expiry(),
             in_key_order: matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
             moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
-            legal_hold: predicate.table.is_legal_hold(),
+            retention_hold: predicate.table.is_retention_hold(),
             temporal: def.valid_time(),
             expires: def.expires,
             series: def.instant_series(),

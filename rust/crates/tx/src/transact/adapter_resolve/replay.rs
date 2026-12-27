@@ -88,7 +88,7 @@ impl<'a> Asked<'a> {
     fn puts(&self, table: &TableName, key: Vec<u8>) -> Asks {
         Asks {
             row: self.rows.contains(&(table.clone(), key)), table: self.drops(table), units: false,
-            copies: self.holds && table.is_legal_hold(),
+            copies: self.holds && table.is_retention_hold(),
         }
     }
 

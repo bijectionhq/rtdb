@@ -147,14 +147,14 @@ No application-specific issuer topology and no Store-writer fence grant live in 
 
 ## What Trust does not interpret
 
-An application that embeds RTDB owns its principals, its grants, the authority of its reactions and its delegation policies.
+An application that embeds RTDB owns its principals, its grants, the authority of its wakeups and its delegation policies.
 Trust checks storage access: a verified right on an exact database birth, and whether an authority that was recorded still holds.
 Two values of the caller cross that boundary, and Trust carries both without reading them:
 
 | Value | Made by | What Trust does with it |
 |---|---|---|
 | `receipt_namespace::OwnerId` | `rtdb_principal::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
-| `consumer`, `attempt` and `effect` of `authorization::RecordedUse` | The caller that acts on a committed write | Each must have a nonzero byte. The writer's firing gate passes the enrollment, the firing and the selected effect of a reaction. |
+| `consumer`, `attempt` and `effect` of `authorization::RecordedUse` | The caller that acts on a committed write | Each must have a nonzero byte. The writer's firing gate passes the enrollment, the firing and the selected effect of a wakeup. |
 
 `authorize_recorded_write` answers one question: whether the authority that admitted a committed write still holds under one observation.
 It answers Admitted, Revoked or Lagging, and it fails on evidence of another event, birth, realm or authority.
@@ -399,8 +399,8 @@ It records one digest for good, and each check compares its own kind of digest:
 | Digest | Made by | What is refused |
 |---|---|---|
 | Submit principal ID | `rtdb_principal::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
-| Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the reactions to events that it wrote |
-| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the reactions to events written under it |
+| Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the wakeups for events that it wrote |
+| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the wakeups for events written under it |
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |
 
 It never refuses a login, a read, a watch or a submission without a fence.
@@ -413,14 +413,14 @@ The times below start when Control has the row, which is before the answer to th
 |---|---|---|
 | Control: operator calls, lifecycle orders, copy exports, new keys and key lookups | It reads the rows for each call. | None: the next call. A call that Control has admitted already runs on. |
 | The writer of a database: typed submissions that write or claim a fence | It reads the rows one second after its last read ended. | A second and the time of a read and an append. While it cannot read the rows it goes on with those it has, without a limit. An incident tells of it once no read has succeeded for three minutes, and again every three minutes (`writer/revocations.rs`). |
-| The writer of a database: reactions to the events of a revoked actor, credential or grant | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer decides no such reaction. |
+| The writer of a database: wakeups to the events of a revoked actor, credential or grant | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer decides no such wakeup. |
 
 The act publishes the roots before it answers, so an operator who has a success waits those 30 seconds at most.
 If the act could not publish them, its answer says that the revocation may stand.
 Every control process compares the rows with the published roots each minute and carries what is missing (`run_revocation_carry`).
 While one control process runs and reaches the store, that makes a minute and 30 seconds in all, and the time of the reads and writes themselves.
 Without them there is no limit: an incident tells of it once the carry failed for three minutes, and again every three minutes.
-A reaction that was decided before is not undone, and the host that runs it may finish its work.
+A wakeup that was decided before is not undone, and the host that runs it may finish its work.
 
 Other rules bound a writer that cannot read the rows.
 If it cannot read the grant roots either, as when the whole store of Control's registers is away, it decides no write that carries a permit once its last read of them is 30 seconds old.

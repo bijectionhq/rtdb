@@ -256,31 +256,31 @@ pub enum ReleasePinAction {
 }
 
 /// Computes the next retained floor from `old`, `requested`, the minimum active
-/// hold/fork blocker `min_blocker`, and an optional `reaction` horizon.
-/// Never lowers `old` and never exceeds `requested`, `min_blocker`, or `reaction`
+/// hold/fork blocker `min_blocker`, and an optional `wakeup` horizon.
+/// Never lowers `old` and never exceeds `requested`, `min_blocker`, or `wakeup`
 /// whenever those lie at or above `old`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= old,
         out == {
             let bound = if requested <= min_blocker { requested } else { min_blocker };
-            let limit = match reaction {
+            let limit = match wakeup {
                 Some(r) => if r < bound { r } else { bound },
                 None => bound,
             };
             if old < limit { limit } else { old }
         },
-        (requested >= old && min_blocker >= old && (reaction matches Some(r) ==> r >= old))
-            ==> (out <= requested && out <= min_blocker && (reaction matches Some(r) ==> out <= r)),
-        out == old || out == requested || out == min_blocker || (reaction matches Some(r) && out == r),
+        (requested >= old && min_blocker >= old && (wakeup matches Some(r) ==> r >= old))
+            ==> (out <= requested && out <= min_blocker && (wakeup matches Some(r) ==> out <= r)),
+        out == old || out == requested || out == min_blocker || (wakeup matches Some(r) && out == r),
 ))]
 pub fn retained_floor_step(
     old: u64,
     requested: u64,
     min_blocker: u64,
-    reaction: Option<u64>,
+    wakeup: Option<u64>,
 ) -> u64 {
-    let limit = match reaction {
+    let limit = match wakeup {
         Some(after) => if requested <= after { requested } else { after },
         None => requested,
     };
@@ -450,21 +450,21 @@ pub fn snapshot_pin_in_bounds(
     after_ok && at_ok
 }
 
-/// Checks whether a reaction frontier allows the floor commit to be told no more.
+/// Checks whether a wakeup frontier allows the floor commit to be told no more.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> match reaction_ver {
-            Some(v) => v != floor || !reaction_has_ordinal,
+        out <==> match wakeup_ver {
+            Some(v) => v != floor || !wakeup_has_ordinal,
             None => true,
         },
 ))]
-pub fn tells_no_more_reaction(
-    reaction_ver: Option<u64>,
-    reaction_has_ordinal: bool,
+pub fn tells_no_more_wakeup(
+    wakeup_ver: Option<u64>,
+    wakeup_has_ordinal: bool,
     floor: u64,
 ) -> bool {
-    match reaction_ver {
-        Some(v) => v != floor || !reaction_has_ordinal,
+    match wakeup_ver {
+        Some(v) => v != floor || !wakeup_has_ordinal,
         None => true,
     }
 }

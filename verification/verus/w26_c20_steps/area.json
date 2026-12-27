@@ -506,7 +506,7 @@
       ]
     },
     "w26_c20_declared_key_binding": {
-      "defect": "Refuses a table with a declared reaction key.",
+      "defect": "Refuses a table with a declared wakeup key.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/changes/declared_key_step.rs",

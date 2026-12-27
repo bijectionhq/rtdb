@@ -1302,7 +1302,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if includes(at) { ended.insert(iid); }
         }
     }
-    let of_page = if nomination.rows.is_some() || rtdb_typed::model::typed_table(&table.schema, &table.table) && !table.is_legal_hold() {
+    let of_page = if nomination.rows.is_some() || rtdb_typed::model::typed_table(&table.schema, &table.table) && !table.is_retention_hold() {
         let selects = |key: &[u8]| request.selects(key);
         let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
         let set = storage.feed_named_histories(head, table, rows, ranges, told, cells, request.columns.as_ref(), scope, &mut scratch).await?;
@@ -1909,7 +1909,7 @@ async fn interval_erases(
 /// The record that showed held copies stored at or below `after`, where a reader of `table` that stood there was not shown
 /// them. No later change names such a copy, so that reader reads the table again.
 fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Option<u64> {
-    if !rtdb_value::id::matches_legal_hold_table(&table.schema, &table.table) { return None; }
+    if !rtdb_value::id::matches_retention_hold_table(&table.schema, &table.table) { return None; }
     head.fold().meta.held_copies_shown_after(Version(after)).map(|shown| shown.0)
 }
 

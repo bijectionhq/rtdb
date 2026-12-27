@@ -50,11 +50,11 @@ pub enum NoErasable {
     FenceRegister,
     /// Commit metering: a scope the application chose for its meter, with a count. A meter binds no unit.
     OwnerCounters,
-    /// The declared key column's name, the lane's hash range and the change positions a reaction has consumed.
+    /// The declared key column's name, the lane's hash range and the change positions a wakeup has consumed.
     /// A position is a commit version with the digest of a table name, a row address and an ordinal, never of a value.
-    ReactionLane,
-    /// A reaction's lane count and layout generation.
-    ReactionLayout,
+    WakeupLane,
+    /// A wakeup's lane count and layout generation.
+    WakeupLayout,
     /// The name, lease and coverage counts of an index under construction.
     IndexCoverage,
     /// The positions and times below which a database no longer restores or retains history, and who holds them.

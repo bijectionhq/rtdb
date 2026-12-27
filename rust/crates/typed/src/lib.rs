@@ -164,14 +164,14 @@ pub mod checkpoint {
     use crate::{
         changes::{ChangeCursor, lanes::LaneProgress},
         model::Defined,
-        submit::{Recorded, reaction::{AdmittedInterest, ReactionAddress}},
+        submit::{Recorded, wakeup_lane::{AdmittedInterest, WakeupLaneAddress}},
     };
 
     #[derive(serde::Serialize, serde::Deserialize)]
     pub struct Catalog {
         pub definitions: Vec<Defined>,
         pub enrollments: Vec<AdmittedInterest>,
-        pub progress: Vec<(ReactionAddress, LaneProgress<ChangeCursor>)>,
+        pub progress: Vec<(WakeupLaneAddress, LaneProgress<ChangeCursor>)>,
     }
 
     /// Writes a value of a type with optional fields as its self-describing bytes, inside a form that is not.

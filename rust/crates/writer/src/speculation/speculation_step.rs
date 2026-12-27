@@ -51,14 +51,14 @@ pub fn prefetch_census_moment(cut_time: i64, fold_moment: i64) -> i64 {
 /// Whether a prefetch dispatch may construct a `PreResolved` rebindable append.
 #[cfg_attr(verus_keep_ghost, verus_spec(eligible =>
     ensures
-        eligible == (has_epoch && !needed_armings && reaction_keys_empty),
+        eligible == (has_epoch && !needed_armings && wakeup_keys_empty),
 ))]
 pub fn prefetch_preresolved_eligible(
     has_epoch: bool,
     needed_armings: bool,
-    reaction_keys_empty: bool,
+    wakeup_keys_empty: bool,
 ) -> bool {
-    has_epoch && !needed_armings && reaction_keys_empty
+    has_epoch && !needed_armings && wakeup_keys_empty
 }
 
 /// Whether `DeadlineReader::armings` must inspect unsettled armings (restored or forked head).
@@ -70,17 +70,17 @@ pub fn deadline_reader_has_ancestors(has_restore_marker: bool, ancestors_empty: 
     has_restore_marker || !ancestors_empty
 }
 
-/// Whether `DeadlineReader::needed` / `settle` has reaction keys or unsettled armings to settle.
+/// Whether `DeadlineReader::needed` / `settle` has wakeup keys or unsettled armings to settle.
 #[cfg_attr(verus_keep_ghost, verus_spec(needed =>
     ensures
-        needed == ((!placed && needs_reactions) || !armings_empty),
+        needed == ((!placed && needs_wakeups) || !armings_empty),
 ))]
 pub fn deadline_reader_settle_needed(
     placed: bool,
-    needs_reactions: bool,
+    needs_wakeups: bool,
     armings_empty: bool,
 ) -> bool {
-    (!placed && needs_reactions) || !armings_empty
+    (!placed && needs_wakeups) || !armings_empty
 }
 
 /// Whether a reserved position strictly follows `decided_through`.

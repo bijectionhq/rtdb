@@ -1,6 +1,6 @@
 //! Pure verified decision steps for `changes/lanes.rs`.
 //!
-//! Covers reaction lane-count partition invariants, frontier validation, revision
+//! Covers wakeup lane-count partition invariants, frontier validation, revision
 //! override bounds, consumed-prefix checks, retirement guards, lane-work
 //! obligation checks, and non-keyed member progress transitions.
 //!

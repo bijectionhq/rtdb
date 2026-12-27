@@ -210,8 +210,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "find": "    reaction && home\n",
-          "replace": "    reaction\n"
+          "find": "    wakeup && home\n",
+          "replace": "    wakeup\n"
         }
       ],
       "expect": [

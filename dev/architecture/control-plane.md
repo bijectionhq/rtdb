@@ -826,7 +826,7 @@ A discard that wins the birth record before preparation can fence the unborn chi
 A filtered fork requires a filter on discard, but its contents may differ.
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
 An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
-A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
+A birth with one deadline source projects wakeup checkpoints at the version selected in its registered fold.
 If the parent's restorable floor has passed that version meanwhile, the checkpoint can be trimmed and the birth is refused with `CUT_RETIRED`.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
@@ -918,7 +918,7 @@ The source seals the database's Home head, fencing new writer work and stopping 
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
 An in-flight due keeps its claim until it returns or the claim expires.
-The destination first adopts the single Home head, and only then arms what that head and its catalog owe and records its pending fires: the set of the newest root, the row deadlines, the reaction conversions and the leases of staged indexes.
+The destination first adopts the single Home head, and only then arms what that head and its catalog owe and records its pending fires: the set of the newest root, the row deadlines, the wakeup conversions and the leases of staged indexes.
 It reads no queue of the source, because a node may list only its own pool's.
 The adoption arms before the route names the destination, so its reports do not go through the route: it writes no cover, and its exact report writes only the record of its own pool.
 A move that is given up before the adoption therefore leaves no deadline in the destination.
@@ -1350,7 +1350,7 @@ The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family 
 During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.
-A parked restore arms its timers, its reaction conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
+A parked restore arms its timers, its wakeup conversions and its first row expiry after its receipt is stored and before its head is public (`stage_restored_row_deadlines`).
 A declared loss gives up only a restore without a receipt, so none of them outlives a restore that was given up.
 Every repeat of a restore that was given up is refused `RestoreGivenUp` (`rtdb/restore-given-up`). The refusal is final for that retry key: the restore undid nothing, and only an order under a new key can restore the database.
 A restore under a suspension that is refused for good is given up in the same way: its target lies past the head or is the head that it would stamp, the history has no such cut, or its hold decision is about another database (`restore_step::refused_for_good`).
@@ -1489,7 +1489,7 @@ An inverted comparable span or a nested continuation used as the ceiling is refu
 The retained path uses the bounded coordinate read and returns no acceptance-time watermark from the live tail.
 It completes only when each range reaches the sampled cursor, and reports a scoped gap where it cannot prove the selected historical transition or a range rollover.
 The sampled topology is Logkeeper's control-stream topology.
-Keyed row feeds open the database's reaction layout independently and a replaced layout generation gives `LayoutGenerationStale` so the consumer can re-sample.
+Keyed row feeds open the database's wakeup layout independently and a replaced layout generation gives `LayoutGenerationStale` so the consumer can re-sample.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
 The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
 A selection is complete through the minimum of the certified timestamps across its intersecting ranges.
@@ -1498,17 +1498,17 @@ A pending successor has no timestamp until the reader drains its intersecting pr
 A page split at the protocol byte limit carries the old position until all changes for the new position are delivered.
 An idle subscription can publish a new watermark without any head change.
 
-### Reaction slot transitions (R73)
+### Wakeup slot transitions (R73)
 
 The slot tree indexes each enrollment by id and by source table.
 The authenticated enroller spends one stock entry until withdrawal, with separate bounds of 32 per principal and 256 per database.
 The ordered enrollment stages both keys and both stock counts in the same root.
 An idempotent retry leaves the original selection, stock charge and start version in place.
-A reaction extends the R63 slot with the greatest matching commit position observed while its wake is owed.
+A wakeup extends the R63 slot with the greatest matching commit position observed while its wake is owed.
 Later matching commits raise that position without replacing the armed or fired event.
 A cursor advance consumes the exact pending generation and schedules a fresh, immediately eligible event if any observed change remains past the cursor.
 The row-deadline index projects the firing to the pool from the database root.
-The owner's `ReactionDecision` gives the deadline append at most one observation and one guarded cursor advance per custody key at its deciding frame.
+The owner's `WakeupDecision` gives the deadline append at most one observation and one guarded cursor advance per custody key at its deciding frame.
 When both occur, staging includes the frame's changes before consuming the old firing.
 The writer reserves the resulting roots against the same keeper group that ordered the changes or cursor.
 The owner's passive matcher groups the decided typed row effects by table and logical place.
@@ -1518,7 +1518,7 @@ The embedded owner uses the same enrollment decision, matching index and slot tr
 The embedded database publishes its enrollment view and slots in the same versioned snapshot as its rows.
 Its forks share the parent's lineage IID key and use child-scoped firing generations.
 Retry answers never reach that path.
-Reaction edits belong to the successful branch of an ordered transaction under the authenticated principal.
+Wakeup edits belong to the successful branch of an ordered transaction under the authenticated principal.
 The owner applies the selected enrollments and withdrawals to its matching view before considering that frame's resolved row effects.
 An enrollment observes changes at its applied version and later matching commits.
 A withdrawal ends its pending or armed slots and returns its stock in the same root.
@@ -1532,7 +1532,7 @@ The embedded writer applies the same lane decision to the passive transaction sn
 Embedded cursors resolve the original receipt to its ordinal, and a fork opens the inherited lanes under its birth version. A lane with a pending wake keeps its cursor, and any other starts at the birth.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
 The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
-Under `typed.reaction-member-start` the same call takes the cursor of a host whose reaction has no key and says where that host can start to read.
+Under `typed.reaction-member-start` the same call takes the cursor of a host whose wakeup has no key and says where that host can start to read.
 The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
 `LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
@@ -1544,7 +1544,7 @@ The read takes one count lookup and at most one first-due seek.
 The hosted reply carries the holder's cut and slot-tree root, so a firing or conversion can change the observed debt at the same holder cut.
 Zero counts certify that the tuple has no slots at the observed root.
 Terminal fired-only reads cannot certify this projection.
-A legacy root with an active enrollment but no projection refuses the read until the writer stages the projection during writer open or a reaction slot transition.
+A legacy root with an active enrollment but no projection refuses the read until the writer stages the projection during writer open or a wakeup slot transition.
 
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
 It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.
@@ -1553,9 +1553,9 @@ Registration checks the exact range and selector, and registration and lane edit
 An R60 restore reopens the partition and its constituent cursors from the checkpoint at the cap in the same reservation as the rewound slots.
 The marker gives the reopened guards fresh revisions.
 A fork preserves the selected count, seeds keyed cursors at the child's birth, and scopes inherited ordinary wakes to the child.
-Both forms of reaction due use the `reaction` purpose.
-The keyed due's row address contains the `0xfffd` prefix, the reaction id, the eight-byte big-endian layout generation, the four-byte big-endian lane start and the member place.
-The unkeyed due retains the `0xffff` prefix followed by the reaction id and member place.
+Both forms of wakeup due use the `wakeup-lane` purpose.
+The keyed due's row address contains the `0xfffd` prefix, the wakeup id, the eight-byte big-endian layout generation, the four-byte big-endian lane start and the member place.
+The unkeyed due retains the `0xffff` prefix followed by the wakeup id and member place.
 A standalone declared-key interest can start at a retained cursor covered by an active enrollment of that table's key.
 The serving path checks that original lower cut before and after each page and lapses the interest if coverage ends.
 The selected Publish or PublishPages arm orders a lane count change by Repartition.
@@ -1573,7 +1573,7 @@ An active declared-column enrollment supplies its bound column through the order
 The typed judge compares each put with every predecessor valid-time slice and remembers the first accepted key in the arm.
 An earlier delete in that arm cannot bypass the check.
 The lineage coordinate uses the canonical typed value with separate table and column domains.
-HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
+HotKeySerialHandlerBound is one committing handler per wakeup, logical place and key, because one key always lies wholly in one lane.
 The ordered enrollment's key selector and explicit lane count survive canonical request replay and the deadline checkpoint.
 Hosted Submit admits a keyed enrollment under the signed receipt history and the keeper deadline register.
 The selected arm's enrollment binds the key in time to sign its own row receipts and contribute its first lane due.
@@ -1582,18 +1582,18 @@ The authenticated deadline read derives the initial lane's cursor from the commi
 The hosted serving attachment opens one guard under the active writer's keeper deadline root, using the authenticated enroller.
 A generation change makes predecessor guards stale even when the new layout retains a lane's hash start.
 Lane edits reopen the same binding and pass its selector into the successor receipt seek.
-The embedded ordered predecessor binds distinct declared columns from its active reaction registry and the table declaration at that cut.
+The embedded ordered predecessor binds distinct declared columns from its active wakeup registry and the table declaration at that cut.
 The hosted writer captures the same protected column set from the committed deadline root and supplies it to the typed predecessor.
 Enrollment decisions are append barriers, so ordinary speculative writes use the captured registry until the predecessor advances.
 The last withdrawal for a column releases its guard for later submissions.
 There is no handler order across lanes.
-A reaction decision records its immutable slot root at its exact version as part of the same append reservation.
+A wakeup decision records its immutable slot root at its exact version as part of the same append reservation.
 Pool moves carry the roots those checkpoints name, copying shared pages once.
-Restore seeks the last reaction checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.
+Restore seeks the last wakeup checkpoint through the selected version and reinstalls its enrollments, stock and outstanding wakes.
 A firing that survives the target cut stays pending, and a wake undone above the cut is eligible again under the restore-derived event id.
 A retained terminal head keeps the inactive slot-root reference for forks.
 A fork opens the last parent checkpoint through the inherited version of its registered birth.
-Its projection carries the registry, the ordinary wakes, and the keyed wakes with the start of each lane of their places, checks that each projected slot contains only the reaction purpose and targets an empty slot, and records one child checkpoint.
+Its projection carries the registry, the ordinary wakes, and the keyed wakes with the start of each lane of their places, checks that each projected slot contains only the wakeup purpose and targets an empty slot, and records one child checkpoint.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
 
 An enrolled member selector uses explicit places or a place family.

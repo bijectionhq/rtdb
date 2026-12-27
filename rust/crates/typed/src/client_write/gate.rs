@@ -33,7 +33,7 @@ pub enum Owner {
     Bounds,
     /// The bindings of erasure units.
     Bindings,
-    /// The copies that legal holds keep.
+    /// The copies that retention holds keep.
     Hold,
     /// The typed tables of an application.
     Typed,

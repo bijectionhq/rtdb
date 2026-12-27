@@ -7,7 +7,7 @@
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/cell/src/lifecycle/seats/wake.rs",
     "rust/crates/database/src/attached.rs",
-    "rust/crates/adapter-server/src/data/service/reaction_lanes.rs"
+    "rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"
   ],
   "flags": [
     "--edition",
@@ -79,12 +79,12 @@
   },
   "controls": {
     "w18_c09_keyed_wakes_whole": {
-      "defect": "Asks for the whole wake of a reaction inside a lane.",
+      "defect": "Asks for the whole wake of an interest inside a lane.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    reaction && !in_lane\n",
-          "replace": "    reaction\n"
+          "find": "    wakeup && !in_lane\n",
+          "replace": "    wakeup\n"
         }
       ],
       "expect": [
@@ -113,12 +113,12 @@
       ]
     },
     "w18_c09_keyed_is_unbound": {
-      "defect": "Drops a lane that is stated without its reaction.",
+      "defect": "Drops a lane that is stated without its wakeup.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    no_reaction && no_lane\n",
-          "replace": "    no_reaction || no_lane\n"
+          "find": "    no_wakeup && no_lane\n",
+          "replace": "    no_wakeup || no_lane\n"
         }
       ],
       "expect": [

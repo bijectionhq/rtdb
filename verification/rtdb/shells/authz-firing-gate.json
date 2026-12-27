@@ -5,8 +5,8 @@
         "rust/crates/writer/src/pipeline/writer/member_start.rs"
       ],
       "require": {
-        "only the requested wake names the predecessor checkpoint": "let armed = \\|at: &Version\\| address\\.wake_event\\(\\*at\\) == event;\\s*let series = head\\.instant_series\\(\\);\\s*let at = if series\\.is_instant_series_table\\(table\\) \\{\\s*series_commits\\(series, keys, table, place, range, after, through\\)\\.map\\(\\|\\(at, _\\)\\| at\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\} else \\{\\s*place_commits\\(head\\.index\\(\\), table, keys\\.change_place\\(table, place\\), range, after, through\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\};\\s*let Some\\(quiet_through\\) = at\\.and_then\\(Version::previous\\) else \\{ return Ok\\(None\\); \\};\\s*let Some\\(\\(_, before\\)\\) = index\\.reaction_cut\\(roots, quiet_through\\)\\.await\\? else \\{ return Ok\\(None\\); \\};",
-        "member progress comes from the same root whose reaction slot was quiet": "let occupied = index\\.slots\\(before, address\\.row\\(\\)\\)\\.await\\.map\\(\\|slots\\| slots\\.get\\(REACTION_PURPOSE\\)\\.is_some\\(\\)\\);\\s*let Some\\(quiet\\) = start_step::quiet_checkpoint\\(before, occupied\\)\\? else \\{ return Ok\\(None\\); \\};\\s*let consumed = start_step::prior_progress\\(\\s*index\\.member_progress\\(quiet, address\\)\\.await, MemberProgress::existing\\(entry\\.enrolled_at, Version\\(0\\)\\),\\s*\\)\\?;\\s*Ok\\(Some\\(Woken \\{ quiet_through, consumed: consumed\\.after\\(\\) \\}\\)\\)"
+        "only the requested wake names the predecessor checkpoint": "let armed = \\|at: &Version\\| address\\.wake_event\\(\\*at\\) == event;\\s*let series = head\\.instant_series\\(\\);\\s*let at = if series\\.is_instant_series_table\\(table\\) \\{\\s*series_commits\\(series, keys, table, place, range, after, through\\)\\.map\\(\\|\\(at, _\\)\\| at\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\} else \\{\\s*place_commits\\(head\\.index\\(\\), table, keys\\.change_place\\(table, place\\), range, after, through\\)\\.take\\(CANDIDATES\\)\\.find\\(armed\\)\\s*\\};\\s*let Some\\(quiet_through\\) = at\\.and_then\\(Version::previous\\) else \\{ return Ok\\(None\\); \\};\\s*let Some\\(\\(_, before\\)\\) = index\\.wakeup_cut\\(roots, quiet_through\\)\\.await\\? else \\{ return Ok\\(None\\); \\};",
+        "member progress comes from the same root whose wakeup slot was quiet": "let occupied = index\\.slots\\(before, address\\.row\\(\\)\\)\\.await\\.map\\(\\|slots\\| slots\\.get\\(WAKEUP_PURPOSE\\)\\.is_some\\(\\)\\);\\s*let Some\\(quiet\\) = start_step::quiet_checkpoint\\(before, occupied\\)\\? else \\{ return Ok\\(None\\); \\};\\s*let consumed = start_step::prior_progress\\(\\s*index\\.member_progress\\(quiet, address\\)\\.await, MemberProgress::existing\\(entry\\.enrolled_at, Version\\(0\\)\\),\\s*\\)\\?;\\s*Ok\\(Some\\(Woken \\{ quiet_through, consumed: consumed\\.after\\(\\) \\}\\)\\)"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
       ],
       "require": {
-        "no reaction fires for a row whose erase left its rows in the ledger": "let whole = if head\\.tables_left_since\\(source\\.version\\)\\.contains\\(&source\\.table\\) \\{\\s*asked\\.of\\(&head, &source\\.table, &self\\.options\\.memory\\)\\.await\\?\\s*\\} else \\{\\s*None\\s*\\};\\s*let head = whole\\.as_deref\\(\\)\\.unwrap_or\\(&head\\);\\s*let masks = rtdb_fold_persisted::read::masks\\(head\\);\\s*let evidence = self\\.source_evidence\\(head, &masks, &source, request\\.looked_up\\(\\)\\.map\\(AsRef::as_ref\\)\\)"
+        "no wakeup fires for a row whose erase left its rows in the ledger": "let whole = if head\\.tables_left_since\\(source\\.version\\)\\.contains\\(&source\\.table\\) \\{\\s*asked\\.of\\(&head, &source\\.table, &self\\.options\\.memory\\)\\.await\\?\\s*\\} else \\{\\s*None\\s*\\};\\s*let head = whole\\.as_deref\\(\\)\\.unwrap_or\\(&head\\);\\s*let masks = rtdb_fold_persisted::read::masks\\(head\\);\\s*let evidence = self\\.source_evidence\\(head, &masks, &source, request\\.looked_up\\(\\)\\.map\\(AsRef::as_ref\\)\\)"
       }
     },
     {
@@ -39,7 +39,7 @@
       ],
       "require": {
         "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if !receipt_step::comparable\\(receipt\\.adapter\\.is_some\\(\\), receipt\\.sources_retired\\(\\)\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
-        "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Reaction\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
+        "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Wakeup\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
       },
       "forbid": {}
     },
@@ -104,7 +104,7 @@
       ],
       "require": {
         "a commit that changes a row and signs no address of it is refused": "if owes_an_address\\(effect\\) && keyed_rows\\.len\\(\\) == signed \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*row_slots\\.push\\([^;]*;\\s*\\} else if address_admitted && owes_an_address\\(effect\\) \\{\\s*return Err\\(crate::errors::invalid_record\\(\\)\\);\\s*\\}",
-        "an address is owed for every row change that a reaction is matched with": "effect\\.row_change\\(\\)\\.zip\\(effect\\.changed_row\\(\\)\\)\\.is_some_and\\(\\|\\(change, \\(table, key\\)\\)\\|\\s*change\\.owes_an_address\\(typed_data_table\\(table\\), rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)\\)",
+        "an address is owed for every row change that a wakeup is matched with": "effect\\.row_change\\(\\)\\.zip\\(effect\\.changed_row\\(\\)\\)\\.is_some_and\\(\\|\\(change, \\(table, key\\)\\)\\|\\s*change\\.owes_an_address\\(typed_data_table\\(table\\), rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)\\)",
         "an exact erase that reached a version signs its ledger entry": "if versions\\.is_empty\\(\\) \\{ continue; \\}[\\s\\S]*?if let Some\\(&held\\) = seen\\.get\\(&\\(table, \\*iid\\)\\) \\{\\s*if let Some\\(\\(_, _, taken, _\\)\\) = addresses\\.get_mut\\(held\\) \\{ taken\\.extend\\(versions\\); \\}\\s*continue;\\s*\\}[\\s\\S]*?addresses\\.push\\(\\(table, key\\.as_slice\\(\\), versions\\.clone\\(\\), \\[ledger, repair\\]\\)\\);"
       },
       "forbid": {}
@@ -124,7 +124,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "an erase that takes a sample wakes the reactions of its place": "reactions::observe\\(interests, tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), decision\\)\\?;\\s*interests\\.observe_places\\(decision, erased_series\\.iter\\(\\)"
+        "an erase that takes a sample wakes the wakeups of its place": "wakeups::observe\\(interests, tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), decision\\)\\?;\\s*interests\\.observe_places\\(decision, erased_series\\.iter\\(\\)"
       },
       "forbid": {}
     },
@@ -139,10 +139,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups.rs"
       ],
       "require": {
-        "a reaction observes the series edits of a commit beside its row effects": "let series = owner\\.metadata\\(\\)\\.instant_edits\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|edit\\| \\(edit\\.table\\.table_ref\\(\\), edit\\.row_key\\(\\)\\)\\)\\.collect::<Vec<_>>\\(\\);\\s*let changed = owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(Effect::changed_row\\)\\.chain\\(series\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\)\\);\\s*index\\.observe\\(decision, changed,"
+        "a wakeup observes the series edits of a commit beside its row effects": "let series = owner\\.metadata\\(\\)\\.instant_edits\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|edit\\| \\(edit\\.table\\.table_ref\\(\\), edit\\.row_key\\(\\)\\)\\)\\.collect::<Vec<_>>\\(\\);\\s*let changed = owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(Effect::changed_row\\)\\.chain\\(series\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\)\\);\\s*index\\.observe\\(decision, changed,"
       },
       "forbid": {}
     },
@@ -161,7 +161,7 @@
         "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
       ],
       "require": {
-        "L13 the structural lane check refuses a stale arm before the gate": "(?s)let gated = index\\.gated_reaction_lane\\(roots, mutation\\.reaction, &mutation\\.place, \\*principal, at, mutation\\.commit\\)\\.await\\?;.*?let submit_admission = request\\.write_admission\\.as_ref\\(\\)\\.ok_or_else\\(unadmitted\\)\\?;",
+        "L13 the structural lane check refuses a stale arm before the gate": "(?s)let gated = index\\.gated_wakeup_lane\\(roots, mutation\\.wakeup, &mutation\\.place, \\*principal, at, mutation\\.commit\\)\\.await\\?;.*?let submit_admission = request\\.write_admission\\.as_ref\\(\\)\\.ok_or_else\\(unadmitted\\)\\?;",
         "a writer without the cell's authority fails closed": "let authority = self\\.options\\.firing_authority\\.clone\\(\\)\\.ok_or_else\\(authority_unavailable\\)\\?;",
         "L6 a non-keyed prefix is found by the postings of its place, one seek for each commit": "(?s)fn within<T>.*?let taken = commits\\.by_ref\\(\\)\\.take\\(limit\\)\\.collect\\(\\);\\s*if commits\\.next\\(\\)\\.is_some\\(\\) \\{ return Err\\(over_budget\\(\\)\\); \\}.*?within\\(place_commits\\(receipts, table, place, range, after, through\\), limit\\).*?let mut last = after;\\s*std::iter::from_fn\\(move \\|\\| \\{\\s*last = receipts\\.keyed_row_addresses\\(\\s*table, place, range, &KeySelector::RowId, Bound::Excluded\\(\\(last, \\[u8::MAX; 32\\]\\)\\), through,\\s*\\)\\.next\\(\\)\\?\\.0;\\s*Some\\(last\\)\\s*\\}\\)",
         "L6 a non-keyed range is judged only over a signed line": "require_signed\\(&head\\.meta, WriterChangeCursor::commit\\(after\\)\\)\\?;\\s*let digest = keys\\.change_place\\(&table, place\\);\\s*let left = limit\\.saturating_sub\\(prefix\\.len\\(\\)\\.saturating_add\\(unnamed\\.len\\(\\)\\)\\);\\s*let commits = if of_series \\{\\s*changed_series\\(series, keys, &table, place, entry\\.interest\\.range, after, through, left\\)\\?\\s*\\} else \\{\\s*changed_commits\\(&receipts, &table, digest, entry\\.interest\\.range, after, through, left\\)\\?\\s*\\.into_iter\\(\\)\\.map\\(\\|version\\| \\(version, Names::Place\\)\\)\\.collect\\(\\)\\s*\\};\\s*for \\(version, names\\) in commits \\{\\s*let Some\\(transactions\\) = self\\.retained_transactions\\(version\\)\\.await\\? else \\{\\s*if !firing_sources_step::may_count_as_erased\\(names\\) \\{ return Err\\(authority_unavailable\\(\\)\\); \\}\\s*(?://[^\\n]*\\n\\s*)*unnamed\\.push\\(GatedSource \\{[^}]*evidence: SourceEvidence::Masked,\\s*\\}\\);\\s*continue;\\s*\\};",
@@ -172,10 +172,10 @@
         "L6 a keyed range without a source needs a complete cut over a signed line": "if prefix\\.len\\(\\) == earlier \\{\\s*(?://[^\\n]*\\s*)*if through\\.receipt\\(\\)\\.is_some\\(\\) \\|\\| matches!\\(mutation\\.commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*return Err\\(unbound\\(\\)\\);\\s*\\}\\s*if !all_lost \\{ require_signed\\(&head\\.meta, judged\\)\\?; \\}",
         "lost history is passed only by the exact statement of its caller": "match line\\.judged\\(after, through, stated\\) \\{\\s*Ok\\(judged\\) => Ok\\(judged\\),\\s*Err\\(Misstated::NothingLost\\) =>\\s*Err\\(Anomaly::from_code\\(crate::errors::NOTHING_LOST, \"[^\"]*\"\\)\\),\\s*Err\\(Misstated::Owed\\(lost\\)\\) => \\{\\s*head\\.check_retained_version\\(after\\.first_version\\(\\)\\)\\.map_err\\(\\|refusal\\| lost\\.named_in\\(refusal\\)\\)\\?;\\s*Err\\(lost\\.named_in\\(unsigned\\(\\)\\)\\)",
         "both consumes start their judged part after the stated loss": "(?s)let judged = judged_after\\(&head\\.meta, head\\.meta\\.named_line\\(\\), gated\\.lane\\.retained_after\\(\\), through\\.version\\(\\), mutation\\.commit\\.lost\\(\\)\\)\\?;\\s*let all_lost = mutation\\.commit\\.lost\\(\\)\\.is_some_and\\(\\|lost\\| lost\\.through == through\\.version\\(\\)\\);.*?\\(range, after\\.max\\(judged\\)\\.unconsumed\\(\\)\\).*?let of_series = series\\.is_instant_series_table\\(&table\\);\\s*let line = if of_series \\{ head\\.meta\\.series_line\\(\\) \\} else \\{ head\\.meta\\.named_line\\(\\) \\};\\s*(?://[^\\n]*\\n\\s*)*let quiet = if lost\\.is_none\\(\\) && line\\.lost\\(WriterChangeCursor::commit\\(after\\), through\\)\\.is_some\\(\\) \\{\\s*woken\\(&index, roots, &head\\.meta, keys, &address, &entry, progress, \\*event\\)\\.await\\?\\s*\\} else \\{ None \\};\\s*let after = quiet\\.map_or\\(after, \\|woken\\| woken\\.quiet_through\\.clamp\\(after, through\\)\\);\\s*let after = judged_after\\(&head\\.meta, line, WriterChangeCursor::commit\\(after\\), through, \\*lost\\)\\?\\.version\\(\\);\\s*if after == through \\{ continue; \\}",
-        "a withdrawal that gives nothing up is refused before its append while work is owed": "(?s)OwedWork::Refuse\\.admit\\(!index\\.reaction_slots\\(roots, &enrollment\\)\\.await\\?\\.is_empty\\(\\)\\)\\?;.*?self\\.refuse_owed_withdrawals\\(\\*principal, submit\\)\\.await\\?;\\s*let edits = gated_edits\\(submit\\)\\?;",
+        "a withdrawal that gives nothing up is refused before its append while work is owed": "(?s)OwedWork::Refuse\\.admit\\(!index\\.wakeup_slots\\(roots, &enrollment\\)\\.await\\?\\.is_empty\\(\\)\\)\\?;.*?self\\.refuse_owed_withdrawals\\(\\*principal, submit\\)\\.await\\?;\\s*let edits = gated_edits\\(submit\\)\\?;",
         "a loss is stated only where the gate judges it": "any\\(\\|ops\\| states_loss\\(ops\\) && gated_consumes\\(ops\\)\\.is_none\\(\\)\\) \\{\\s*return Err\\(",
         "missing history is refused and never reads as an empty range": "head\\.check_retained_version\\(first\\)\\?;\\s*if head\\.index\\(\\)\\.address_coverage\\(first\\) != AddressCoverage::Missing \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(unsigned\\(\\)\\)\\s*\\}\\s*fn unsigned\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::CHANGES_UNSIGNED,",
-        "no reaction of a placed database is judged from the home's line alone": "if head\\.meta\\.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE,[^;]*;\\s*\\}\\s*for \\(edit, consume\\) in edits\\.iter\\(\\)\\.enumerate\\(\\)",
+        "no wakeup of a placed database is judged from the home's line alone": "if head\\.meta\\.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE,[^;]*;\\s*\\}\\s*for \\(edit, consume\\) in edits\\.iter\\(\\)\\.enumerate\\(\\)",
         "L6 the sealed prefix skips retired sources": "if gated\\.lane\\.is_retired\\(cursor\\) \\{ continue; \\}",
         "L15 a member checks each matching transaction for masked events before authority": "(?s)for \\(transaction, tx\\) in transactions\\.iter\\(\\)\\.enumerate\\(\\).*?SourceEvent::Member \\{ transaction, \\.\\. \\} => transactions\\.get\\(\\*transaction\\).*?if masks\\.slot\\(table, row\\.iid, tx\\.receipt\\(\\)\\.system_time, source\\.version\\.0, ordinal\\)\\.is_some\\(\\) \\{\\s*return Ok\\(SourceEvidence::Masked\\);.*?if let Some\\(order\\) = owner_order\\(tx\\)\\?",
         "L15 a masked source is decided from its mask fact before its admission": "(?s)masks\\.slot\\(&source\\.table, event\\.iid, tx\\.receipt\\(\\)\\.system_time, source\\.version\\.0, ordinal\\)\\.is_some\\(\\)\\s*\\{\\s*return Ok\\(SourceEvidence::Masked\\);\\s*\\}\\s*if let Some\\(order\\) = owner_order\\(tx\\)\\? \\{",
@@ -190,8 +190,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the gate's refusal is a frameless entry with no metadata and no effect": "(?s)receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\),.*?adapter_frame: None, write_admission: None,\\s*reaction_retirements: firing\\.retirements\\.clone\\(\\)",
-        "a clock refusal leaves the sources and retry slot untouched": "(?s)fn sources_retired<'v>\\(.*?let fingerprint = match crate::adapter::ordered_fingerprint.*?let time = match GrantedTime::at_head\\(view\\.cut, now, time\\) \\{\\s*Ok\\(assigned\\) => assigned,\\s*Err\\(Ungranted::Uncovered\\) => return Err\\(invalid_record\\(\\)\\),\\s*Err\\(Ungranted::Refused\\(refusal\\)\\) => return Ok\\(Decision::Answer\\(answer\\(\\s*&request\\.key, view\\.cut, Evidence::Unrecorded\\(Refusal::from\\(refusal\\)\\),\\s*\\)\\)\\),\\s*\\};\\s*let floor = view\\.meta\\(\\)\\.census_fold\\(\\)\\.moment_time\\(\\);\\s*let \\(cut, census_moment\\) = time\\.retirement\\(view\\.cut, position, floor, census_moment\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let receipt = Receipt \\{\\s*key: request\\.key\\.clone\\(\\), basis: cut\\.basis, system_time: cut\\.system_time, replayed: false,\\s*outcome: Outcome::Refused \\{ error: crate::transact::firing_sources_retired\\(\\) \\},.*?Ok\\(Decision::Append \\{.*?fingerprint,\\s*receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\), receipt_namespace: None, admitted_at: now,\\s*census_moment,.*?reaction_retirements: firing\\.retirements\\.clone\\(\\),"
+        "the gate's refusal is a frameless entry with no metadata and no effect": "(?s)receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\),.*?adapter_frame: None, write_admission: None,\\s*wakeup_retirements: firing\\.retirements\\.clone\\(\\)",
+        "a clock refusal leaves the sources and retry slot untouched": "(?s)fn sources_retired<'v>\\(.*?let fingerprint = match crate::adapter::ordered_fingerprint.*?let time = match GrantedTime::at_head\\(view\\.cut, now, time\\) \\{\\s*Ok\\(assigned\\) => assigned,\\s*Err\\(Ungranted::Uncovered\\) => return Err\\(invalid_record\\(\\)\\),\\s*Err\\(Ungranted::Refused\\(refusal\\)\\) => return Ok\\(Decision::Answer\\(answer\\(\\s*&request\\.key, view\\.cut, Evidence::Unrecorded\\(Refusal::from\\(refusal\\)\\),\\s*\\)\\)\\),\\s*\\};\\s*let floor = view\\.meta\\(\\)\\.census_fold\\(\\)\\.moment_time\\(\\);\\s*let \\(cut, census_moment\\) = time\\.retirement\\(view\\.cut, position, floor, census_moment\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let receipt = Receipt \\{\\s*key: request\\.key\\.clone\\(\\), basis: cut\\.basis, system_time: cut\\.system_time, replayed: false,\\s*outcome: Outcome::Refused \\{ error: crate::transact::firing_sources_retired\\(\\) \\},.*?Ok\\(Decision::Append \\{.*?fingerprint,\\s*receipt, metadata: Metadata::default\\(\\), effects: Vec::new\\(\\), receipt_namespace: None, admitted_at: now,\\s*census_moment,.*?wakeup_retirements: firing\\.retirements\\.clone\\(\\),"
       },
       "forbid": {}
     },
@@ -219,17 +219,17 @@
       ],
       "require": {
         "L16 every consume passes member progress in its own commit": "\\(Some\\(\\(_, through\\)\\), Some\\(stored\\)\\) => Some\\(stored\\.consume\\(through\\)\\),",
-        "the append ends no owed work that its withdrawal did not give up": "let slots = index\\.reaction_slots\\(roots, &withdrawn\\)\\.await\\?;\\s*owed\\.admit\\(!slots\\.is_empty\\(\\)\\)\\?;\\s*for \\(address, slot\\) in slots \\{",
-        "L16 a fresh slot starts member progress at the commit that created it": "\\(None, None\\) if vacant && edit\\.observed\\(\\) => Some\\(MemberProgress::fresh\\(reactions\\.version\\(\\)\\)\\),"
+        "the append ends no owed work that its withdrawal did not give up": "let slots = index\\.wakeup_slots\\(roots, &withdrawn\\)\\.await\\?;\\s*owed\\.admit\\(!slots\\.is_empty\\(\\)\\)\\?;\\s*for \\(address, slot\\) in slots \\{",
+        "L16 a fresh slot starts member progress at the commit that created it": "\\(None, None\\) if vacant && edit\\.observed\\(\\) => Some\\(MemberProgress::fresh\\(wakeups\\.version\\(\\)\\)\\),"
       },
       "forbid": {}
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
       ],
       "require": {
-        "L16 a restore takes member progress from the selected reaction cut": "self\\.edit_member_progress_rewind\\(roots, historical, edits\\)\\.await\\?;"
+        "L16 a restore takes member progress from the selected wakeup cut": "self\\.edit_member_progress_rewind\\(roots, historical, edits\\)\\.await\\?;"
       },
       "forbid": {}
     },
@@ -260,8 +260,8 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
-        "a restore asks for the rows and the series that the reactions of its cut followed": "let Some\\(\\(_, historical\\)\\) = index\\.reaction_cut\\(roots, position\\)\\.await\\?[\\s\\S]*?head\\.rows_consumed_at\\(&self\\.buffers, &self\\.options\\.memory, &followed, cut\\)\\.await\\?;[\\s\\S]*?followed\\.contains\\(&key\\.table\\)\\s*&& samples\\.erased_at\\(&key\\.table\\)\\.is_some_and\\(\\|erased\\| step::erased_after\\(erased\\.0, position\\.0\\)\\)",
-        "the mask of an inherited erase carries what it takes from the places that reactions follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?let \\(_, lost\\) = head\\.meta\\.instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?;\\s*let series = lost\\.places\\.into_iter\\(\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series, unnamed: BTreeSet::new\\(\\) \\}\\)",
+        "a restore asks for the rows and the series that the wakeups of its cut followed": "let Some\\(\\(_, historical\\)\\) = index\\.wakeup_cut\\(roots, position\\)\\.await\\?[\\s\\S]*?head\\.rows_consumed_at\\(&self\\.buffers, &self\\.options\\.memory, &followed, cut\\)\\.await\\?;[\\s\\S]*?followed\\.contains\\(&key\\.table\\)\\s*&& samples\\.erased_at\\(&key\\.table\\)\\.is_some_and\\(\\|erased\\| step::erased_after\\(erased\\.0, position\\.0\\)\\)",
+        "the mask of an inherited erase carries what it takes from the places that wakeups follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?let \\(_, lost\\) = head\\.meta\\.instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?;\\s*let series = lost\\.places\\.into_iter\\(\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series, unnamed: BTreeSet::new\\(\\) \\}\\)",
         "a restore tells every enrollment where a retired erase names no row": "let forgotten = head\\.unnamed_erase_after\\(position\\)\\.is_some\\(\\);\\s*followed\\.into_iter\\(\\)\\s*\\.filter\\(\\|table\\| step::warn_table\\(forgotten, samples\\.erased_at\\(table\\)\\.map\\(\\|at\\| at\\.0\\), position\\.0\\)\\)\\s*\\.collect\\(\\)"
       },
       "forbid": {}
@@ -290,7 +290,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the append of a mask reads the enrollments that it wakes": "wakes_reactions \\|= !write\\.masked\\.is_empty\\(\\);[\\s\\S]*?if \\(application_batch \\|\\| wakes_reactions\\) && self\\.owner_reactions\\.is_none\\(\\) \\{"
+        "the append of a mask reads the enrollments that it wakes": "wakes_interests \\|= !write\\.masked\\.is_empty\\(\\);[\\s\\S]*?if \\(application_batch \\|\\| wakes_interests\\) && self\\.owner_wakeups\\.is_none\\(\\) \\{"
       },
       "forbid": {}
     },
@@ -299,7 +299,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a mask wakes the reactions of its places in its own append": "Some\\(owner\\) if rewind\\.is_none\\(\\) && !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?, owner\\)\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_reactions\\(control, decision\\), keyed, owner\\)\\);"
+        "a mask wakes the wakeups of its places in its own append": "Some\\(owner\\) if rewind\\.is_none\\(\\) && !write\\.masked\\.is_empty\\(\\) =>\\s*Some\\(\\(write\\.masked\\.decide\\(&owner\\.registry, write\\.version, owner\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\)\\?, owner\\)\\),[\\s\\S]*?return Ok\\(Self::with_keyed\\(Self::with_wakeups\\(control, decision\\), keyed, owner\\)\\);"
       },
       "forbid": {}
     },
@@ -308,13 +308,13 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a firing can consume each record that is applied before it, with or without a batch": "let head = self\\.applied_head\\(\\)\\?;\\s*Ok\\(ReactionHead \\{ log, index: self\\.reaction_index\\(log, observed\\.version, &head\\)\\?, roots, at: last_record\\(&head\\) \\}\\)[\\s\\S]*?fn last_record\\(head: &rtdb_tx::transact::HeadState\\) -> Version \\{ head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\}"
+        "a firing can consume each record that is applied before it, with or without a batch": "let head = self\\.applied_head\\(\\)\\?;\\s*Ok\\(WakeupHead \\{ log, index: self\\.wakeup_index\\(log, observed\\.version, &head\\)\\?, roots, at: last_record\\(&head\\) \\}\\)[\\s\\S]*?fn last_record\\(head: &rtdb_tx::transact::HeadState\\) -> Version \\{ head\\.cut\\(\\)\\.frontier\\(head\\.applied_version\\(\\)\\) \\}"
       },
       "forbid": {}
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups.rs"
       ],
       "require": {
         "a row that a mask takes wakes every lane of its place, since no address names its lane": "places\\.insert\\(address\\.clone\\(\\), KeyedPlace \\{ address, principal: entry\\.principal, hashes: None \\}\\);[\\s\\S]*?None => for lane in layout\\.count\\.ranges\\(\\) \\{\\s*decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, lane\\.start\\(\\)\\)\\);"
@@ -336,7 +336,7 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "a mask ends no arming of a reaction slot": "if matches!\\(transition, DeadlineTransition::LineageMask\\)\\s*&& rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\s*\\{"
+        "a mask ends no arming of a wakeup slot": "if matches!\\(transition, DeadlineTransition::LineageMask\\)\\s*&& rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\s*\\{"
       },
       "forbid": {}
     }

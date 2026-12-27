@@ -840,12 +840,12 @@
       ]
     },
     "w13_c06_predicate_allowed": {
-      "defect": "Break the predicate allowed rule by returning all_times && membership && !legal_hold.",
+      "defect": "Break the predicate allowed rule by returning all_times && membership && !retention_hold.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/ranked_state/ranked_seed_step.rs",
-          "find": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, legal_hold: bool) -> bool {\n    all_times && !membership && !legal_hold\n}",
-          "replace": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, legal_hold: bool) -> bool {\n    all_times && membership && !legal_hold\n}"
+          "find": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && !membership && !retention_hold\n}",
+          "replace": "pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {\n    all_times && membership && !retention_hold\n}"
         }
       ],
       "expect": [

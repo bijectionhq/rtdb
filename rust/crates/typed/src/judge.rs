@@ -14,7 +14,7 @@ use crate::submit::{edit_time::written, sorts::Ask};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
-use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, legal_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, hold_unit, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::{place::{row_key, split_key, with_row_key}, key_id::{GenerationUnit, is_held_preparation, is_held_source, is_held_unit}};
 use sha2::{Digest as _, Sha256};
 
@@ -1033,24 +1033,24 @@ struct Overlay<'v, V> {
     /// Tables this batch put a row version of.
     put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
-    reaction_keys: BTreeMap<(TableName, Vec<u8>), Vec<Vec<u8>>>,
+    wakeup_keys: BTreeMap<(TableName, Vec<u8>), Vec<Vec<u8>>>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
     fn new(view: &'v AtCommit<'v, V>) -> Self {
         Self { view, defs: BTreeMap::new(), staged: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
-            rows: BTreeMap::new(), reaction_keys: BTreeMap::new() }
+            rows: BTreeMap::new(), wakeup_keys: BTreeMap::new() }
     }
 
-    fn guard_reaction_keys(&mut self, write: &Write) -> Result<(), Refusal> {
+    fn guard_wakeup_keys(&mut self, write: &Write) -> Result<(), Refusal> {
         let Write::Put { table, row } = write else { return Ok(()); };
-        let keys = self.view.view.declared_reaction_keys(table);
+        let keys = self.view.view.declared_wakeup_keys(table);
         if keys.is_empty() { return Ok(()); }
         let label_column = self.label_column(table);
         self.view.require_label(label_column, row)?;
-        let refused = |error| Refusal::Reaction(Box::new(error));
+        let refused = |error| Refusal::Wakeup(Box::new(error));
         let row_key = row.key();
-        if let Some(first) = self.reaction_keys.get(&(table.clone(), row_key.clone())) {
+        if let Some(first) = self.wakeup_keys.get(&(table.clone(), row_key.clone())) {
             for (key, original) in keys.iter().zip(first) {
                 if key.encode_row(row).map_err(refused)? != *original {
                     return Err(refused(key.changed()));
@@ -1063,7 +1063,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             }
             let values = keys.iter().map(|key| key.guard_put(previous.iter(), row)).collect::<rtdb_value::error::Result<_>>()
                 .map_err(refused)?;
-            self.reaction_keys.insert((table.clone(), row_key), values);
+            self.wakeup_keys.insert((table.clone(), row_key), values);
         }
         Ok(())
     }
@@ -1457,7 +1457,7 @@ impl Ended {
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
-    overlay.guard_reaction_keys(&write)?;
+    overlay.guard_wakeup_keys(&write)?;
     overlay.record(&write)?;
     writes.push(write);
     Ok(())
@@ -1550,7 +1550,7 @@ fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeS
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
-    let admitted = if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) };
+    let admitted = if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) };
     if !admitted { return Err(Refusal::InvalidMutation { mutation }); }
     unclosed(view, closing, &row.units, mutation)
 }
@@ -1588,7 +1588,7 @@ fn reach(op: &Mutation, tables: &BTreeSet<&TableName>) -> Reach {
         Mutation::Delta(d) => &d.table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RequireUnique(_) => return Reach::Any,
-        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Reaction(_)
+        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Wakeup(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
         | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => return Reach::None,
     };
@@ -1948,7 +1948,7 @@ fn materialize<'v, V: Predecessor>(
     let mut cancellations = Cancellations::at(identity.time.0);
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        if let Write::Put { table, row } = &write && !table.is_legal_hold() {
+        if let Write::Put { table, row } = &write && !table.is_retention_hold() {
             raised.require(predecessor_floor, judged.generations, &row.units, mutation).map_err(|refusal| {
                 if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
             })?;
@@ -2015,9 +2015,9 @@ fn materialize<'v, V: Predecessor>(
                 {
                     return Err(invalid());
                 }
-                for key in view.declared_reaction_keys(&def.table) {
-                    if !crate::changes::DeclaredReactionKey::bind(def, key.column()).is_ok_and(|bound| bound == *key) {
-                        return Err(Refusal::Reaction(Box::new(key.changed())));
+                for key in view.declared_wakeup_keys(&def.table) {
+                    if !crate::changes::DeclaredWakeupKey::bind(def, key.column()).is_ok_and(|bound| bound == *key) {
+                        return Err(Refusal::Wakeup(Box::new(key.changed())));
                     }
                 }
                 // The only earlier schema operation on this table can be a drop.
@@ -2114,8 +2114,8 @@ fn materialize<'v, V: Predecessor>(
             Mutation::DropTable { table, .. } => {
                 if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 judged.require_change(Written::EveryRow)?;
-                if let Some(key) = view.declared_reaction_keys(table).first() {
-                    return Err(Refusal::Reaction(Box::new(key.changed())));
+                if let Some(key) = view.declared_wakeup_keys(table).first() {
+                    return Err(Refusal::Wakeup(Box::new(key.changed())));
                 }
                 // The new generation begins at this position, so a row put before the drop would be a row of the next table.
                 if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
@@ -2261,14 +2261,14 @@ fn materialize<'v, V: Predecessor>(
                 // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
                 for source in erased.carrying(view, &erase.units)? {
                     // A hold copies images, and a delete has none.
-                    if erase.hold.is_some() && let Some(image) = &source.row && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
+                    if erase.hold.is_some() && let Some(image) = &source.row && !source.table.is_retention_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, image)?;
                         if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
                             closed.push(ClosedVersion { source, image, database: None, ahead: false });
                         }
                     }
                     // A lift ends its own hold's copies, which is no loss of the hold.
-                    if source.table.is_legal_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
+                    if source.table.is_retention_hold() && let Some(Value::Id(hold)) = source.row.as_ref().and_then(|copy| copy.columns.get(HOLD_ID))
                         && !closing.contains(&hold_unit(hold))
                         && overlay.stored(&source.table, &source.key)?.is_some_and(|standing| !standing.units.is_disjoint(&erase.units))
                     {
@@ -2313,7 +2313,7 @@ fn materialize<'v, V: Predecessor>(
                         .collect::<Result<Vec<Row>, _>>()?;
                     if !copies.is_empty() {
                         view.require_hold_destinations(copies.iter().map(Row::key).collect())?;
-                        let table = legal_hold_definition().table;
+                        let table = retention_hold_definition().table;
                         emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));
                     }
                 }
@@ -2335,19 +2335,19 @@ fn materialize<'v, V: Predecessor>(
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
-            Mutation::Reaction(reaction) => {
-                reaction.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                if let crate::submit::reaction::ReactionMutation::Enroll(interest) = reaction
+            Mutation::Wakeup(wakeup) => {
+                wakeup.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
+                if let crate::submit::wakeup_lane::WakeupMutation::Enroll(interest) = wakeup
                     && let Some(keyed) = interest.keyed()
                 {
                     let definition = overlay.defined(&interest.table)?;
                     if definition.instant_series() {
-                        return Err(Refusal::Reaction(Box::new(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                            "A keyed reaction cannot follow an instant series, whose edits have no row address"))));
+                        return Err(Refusal::Wakeup(Box::new(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                            "A keyed wakeup cannot follow an instant series, whose edits have no row address"))));
                     }
                     if let crate::changes::KeySelector::DeclaredColumn(column) = keyed.key() {
-                        crate::changes::DeclaredReactionKey::bind(&definition, column)
-                            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+                        crate::changes::DeclaredWakeupKey::bind(&definition, column)
+                            .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
                     }
                 }
             }
@@ -2389,7 +2389,7 @@ fn materialize<'v, V: Predecessor>(
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
-            if let Write::Put { table, row } = &write && !table.is_legal_hold() {
+            if let Write::Put { table, row } = &write && !table.is_retention_hold() {
                 raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;

@@ -1033,7 +1033,7 @@ theorem in_flight :
     ⟨90, ⟨3,17,HistoryA.votes,90,.writer⟩, List.mem_cons_self, rfl,rfl,rfl,rfl⟩⟩
 
 /-- Sufficient dispatch conditions for the two ordinary application
-groups here. No expiry, cancellation, reaction, erase, throttle, outstanding
+groups here. No expiry, cancellation, wakeup, erase, throttle, outstanding
 barrier or other seat user. Encoded byte sizes are caller evidence.
 An oversized group that needs a split cannot use this single-claim law. -/
 def ordinaryPacket (fs : List Frame) (bytes : Nat) : Prop :=

@@ -143,14 +143,14 @@ pub const ROW_DEADLINE_EDIT: Code =
 pub const ROW_DEADLINE_LIMIT: Code =
     Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)));
 pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
-/// A keyed page or a reaction firing would start at a version whose commit signed no row addresses: one below the cut a
+/// A keyed page or a wakeup firing would start at a version whose commit signed no row addresses: one below the cut a
 /// fork inherits, or from before the schema was admitted. No later version adds them, so the reader starts again from a new
 /// read.
 pub const CHANGES_UNSIGNED: Code = Code::new("rtdb/changes-unsigned", Kind::NotFound(NotFoundKind::IncompleteHistory));
-/// A reaction firing gives up history, and the writer can name every change of its range. Nothing is lost there, so the caller
+/// A wakeup firing gives up history, and the writer can name every change of its range. Nothing is lost there, so the caller
 /// consumes the range.
 pub const NOTHING_LOST: Code = Code::new("rtdb.adapter/nothing-lost", Kind::Incorrect(IncorrectKind::Invalid));
-/// The writer has no grant-root observation for its firing gate: every gated reaction arm withholds (fails closed).
+/// The writer has no grant-root observation for its firing gate: every gated wakeup arm withholds (fails closed).
 pub const FIRING_AUTHORITY: Code = Code::new("rtdb.writer/firing-authority", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The keepers have forgotten the segment that a `Hot` head names, so no quorum can fence it and no seal can land. The head is

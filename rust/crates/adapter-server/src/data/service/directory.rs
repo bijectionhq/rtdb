@@ -6,7 +6,7 @@ use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
-    CensusBatch, DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedReactionDebt,
+    CensusBatch, DecodedCensusRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedWakeupDebt,
 }};
 use crate::verbs::directory;
 
@@ -23,20 +23,20 @@ impl DataService {
         }).await
     }
 
-    pub(super) async fn reaction_debt(&self, request: Request<proto::ReactionDebtRequest>) -> Result<Response<proto::ReactionDebtReply>, Status> {
+    pub(super) async fn wakeup_debt(&self, request: Request<proto::ReactionDebtRequest>) -> Result<Response<proto::ReactionDebtReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         read_right(&request.admitted)?;
         let bytes = request.body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(request.admitted.memory(), bytes, 2)?;
-        self.unary_directory(Verb::ReactionDebt, request, None, |heads, body, _| async move {
+        self.unary_directory(Verb::WakeupDebt, request, None, |heads, body, _| async move {
             use proto::reaction_debt_reply::Outcome;
 
-            let decoded = DecodedReactionDebt::try_from(body)?;
-            let answer = UnaryAnswer::from_read(heads.reaction_debt(decoded).await, |result| {
+            let decoded = DecodedWakeupDebt::try_from(body)?;
+            let answer = UnaryAnswer::from_read(heads.wakeup_debt(decoded).await, |result| {
                 let outcome = match result {
                     Ok(observation) => Outcome::Observation(observation),
-                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReactionDebt, reason, true)),
+                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::WakeupDebt, reason, true)),
                 };
                 proto::ReactionDebtReply { outcome: Some(outcome) }
             });

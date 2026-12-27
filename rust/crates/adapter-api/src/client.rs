@@ -306,9 +306,9 @@ where
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
     unary!(watch_index_coverage, data_paths::WATCH_INDEX_COVERAGE, data::WatchIndexCoverageRequest, data::WatchIndexCoverageReply);
-    unary!(lookup_reaction_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
-    unary!(reaction_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
-    unary!(lookup_reaction_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
+    unary!(lookup_wakeup_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
+    unary!(wakeup_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
+    unary!(lookup_wakeup_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
     unary!(owner_counter_page, data_paths::OWNER_COUNTER_PAGE, data::OwnerCounterPageRequest, data::OwnerCounterPage);
     unary!(observe_transitions, data_paths::OBSERVE_TRANSITIONS, data::ObserveTransitionsRequest, data::ObserveTransitionsReply);
     unary!(read_global_generations, data_paths::READ_GLOBAL_GENERATIONS, data::ReadGlobalGenerationsRequest, data::ReadGlobalGenerationsReply);
@@ -551,7 +551,7 @@ mod tests {
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
         client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
-        client.reaction_debt(data::ReactionDebtRequest::default()).await.unwrap_err();
+        client.wakeup_debt(data::ReactionDebtRequest::default()).await.unwrap_err();
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
         client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.read_pin_register(data::ReadPinRegisterRequest::default()).await.unwrap_err();

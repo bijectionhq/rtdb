@@ -118,7 +118,7 @@ impl Footprint {
             Mutation::DropTable { table, .. } => self.table(table.table_ref()),
             Mutation::RequireUnique(condition) => self.table(condition.table.table_ref()),
             Mutation::Observe(guard) => self.guard(guard),
-            Mutation::Erase(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+            Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
             | Mutation::ExpireIndexStage(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
             | Mutation::SettleOwnerCounter(_) => self.barrier(),
         }

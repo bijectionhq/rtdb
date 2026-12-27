@@ -121,7 +121,7 @@ pub(super) fn addressed(keyed: bool, contained: bool, placed: bool) -> Addressed
     }
 }
 
-/// Whether the ids of a table's rows follow from their keys. Those of a table without types and of the legal holds do not.
+/// Whether the ids of a table's rows follow from their keys. Those of a table without types and of the retention holds do not.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!typed || holds)))]
 pub(super) fn ids_follow_keys(typed: bool, holds: bool) -> bool {
     typed && !holds

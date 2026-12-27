@@ -1554,9 +1554,9 @@ entity SealedSnapshotRead {
 -- Unrestricted visibility requires no label or declaration check. A due need not include its row image.
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
--- ReactionDebt uses the same database and visibility admission and refuses a restricted scope before opening the slot root.
+-- WakeupDebt uses the same database and visibility admission and refuses a restricted scope before opening the slot root.
 -- It rechecks visibility and deadline custody before returning the selected holder's cut and slot root.
--- Hosted and embedded debt observations classify the same exact-place reaction slots from their captured deadline state.
+-- Hosted and embedded debt observations classify the same exact-place wakeup slots from their captured deadline state.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- QueryWork.exact_fallback names why a ranking that allowed approximation was answered exactly: the reader's labels filter versions inside a place, or no admitted place has an active router.
 -- It is unset when the request required an exact ranking, when the answer is approximate and when no place was admitted.
@@ -1661,7 +1661,7 @@ entity EmbeddedKeyedFeedPage {
     -- The embedded index retains declared-column coordinates on original feed positions independently of row images.
     -- A declared-column read requires an active enrollment whose coverage starts no later than its exclusive cursor.
     -- An exact erasure routes its ledger marker at the erasing version and delivers the repair only if the ordinary point projection finds a readable surviving slice.
-    -- The range uses the same lineage-keyed coordinate as a row-id reaction wake.
+    -- The range uses the same lineage-keyed coordinate as a row-id interest wake.
     -- The owner seeks the matching postings after the exclusive cursor and merges them by the original event receipts.
     -- Postings carry no row values and survive masking while their receipts remain retained.
     -- Reading the images of a matching receipt uses the same visibility and erasure checks as an unkeyed feed.
@@ -1674,7 +1674,7 @@ entity EmbeddedKeyedFeedPage {
     page: EmbeddedTypedFeedPage
 }
 
-entity KeyedReactionLayout {
+entity KeyedWakeupLayout {
     -- R74. One keyed enrollment owns one authenticated layout and charges one stock entry.
     -- The count is a power of two from one through 256.
     -- A lane owns one half-open range of width 2^32 divided by the count.
@@ -1689,7 +1689,7 @@ entity KeyedReactionLayout {
     count: Integer
 }
 
-entity KeyedReactionFiring {
+entity KeyedWakeupFiring {
     -- A keyed address binds table, enrollment, generation, canonical lane start and exact place within its database.
     -- Exact lookup authenticates one pending UUID and the current layout and progress at the same deadline root.
     -- An old address cannot open a current firing even while the old event remains physically pending.
@@ -1704,7 +1704,7 @@ entity KeyedReactionFiring {
     -- Restore moves only canonical lane addresses of the selected checkpoint layout to the marker generation.
     -- Superseded checkpoint wakes retain their original generation and address until conversion.
     -- Every owed receipt has a current wake or a durable older wake that owes conversion at its place.
-    layout: KeyedReactionLayout
+    layout: KeyedWakeupLayout
     start_hash: Integer
     revised_at: Integer
 }
@@ -1750,7 +1750,7 @@ entity TypedFeedPage {
     -- A hosted lane cursor orders a whole commit after every signed receipt in that commit.
     -- The owner stops at the last examined receipt when a further matching receipt would exceed its page allowance.
     -- An exhausted lane page can advance through the certified frontier even when no image is visible.
-    -- The public keyed interest names one exact place, its key selector and hash range, and optionally the durable reaction lane guard.
+    -- The public keyed interest names one exact place, its key selector and hash range, and optionally the durable wakeup lane guard.
     -- If the host cannot certify the keyed route, it refuses the interest and leaves other interests live.
     -- A bound live registration returns the current lane cursor and requires a transport start at or before its oldest constituent frontier.
     -- Each live keyed projection feeds only the interest that selected its range.
@@ -2380,7 +2380,7 @@ entity FollowedRead {
     -- A native page takes its release only while the attachment it was read from is still served here and no erase that followed the read reaches it, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
     -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
     -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
-    -- Pending row dues, including restore results, reaction debt and pending owner counter wakes spend the caller's current database release.
+    -- Pending row dues, including restore results, wakeup debt and pending owner counter wakes spend the caller's current database release.
     -- An enrollment page includes database disposal status and consumes a release for the revalidated actor that owns the requested lineage.
     -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
     -- Feed positions, pool polls and head replay require current Read over the selected intervals.
@@ -2473,7 +2473,7 @@ entity FollowedRead {
 
 -- Independent embedded snapshot comparison (RTDB.Read.FrozenHistory).
 -- Compare export to reclaim(head) on the same captured roots, with one live independent member and settled erasures.
--- The floor is the greater of the old floor and the minimum of head, stored pin after positions and reaction history frontier.
+-- The floor is the greater of the old floor and the minimum of head, stored pin after positions and wakeup history frontier.
 -- Reclaim at an unchanged floor returns that floor's original timed cut and preserves the retained history and answer records.
 -- Advancing the floor keeps every held answer at or above the new floor, including all observations at the boundary cut.
 -- A retained state can still name a row written below that floor.

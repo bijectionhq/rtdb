@@ -95,7 +95,7 @@ pub(super) struct Asked {
     pub(super) in_key_order: bool,
     /// It is a total whose valid instant moves with the clock.
     pub(super) moving: bool,
-    pub(super) legal_hold: bool,
+    pub(super) retention_hold: bool,
     pub(super) temporal: bool,
     pub(super) expires: bool,
     pub(super) series: bool,
@@ -158,7 +158,7 @@ pub(super) open spec fn selects_what_it_reads(asked: Asked) -> bool {
     match asked.kind {
         Kind::Describe => asked.every_place && asked.filtered is No && asked.times is All,
         // It reads the table by its cells.
-        Kind::StrictScan => asked.every_place && asked.filtered is No && !asked.legal_hold,
+        Kind::StrictScan => asked.every_place && asked.filtered is No && !asked.retention_hold,
         // It seeks the entries of one place, which say nothing of time.
         Kind::EmptyRange => asked.one_place && asked.filtered is No && asked.times is All && !asked.temporal && !asked.expires,
         // It reads the index of expiries, which holds no other column. No expiry says when the present moves on.
@@ -219,7 +219,7 @@ pub(super) fn refused(asked: Asked) -> Option<Refusal> {
         Kind::Describe => if asked.every_place && unfiltered && all_times && !asked.staged { None } else { Some(Refusal::Describe) },
         Kind::PrimaryRows => if asked.staged { Some(Refusal::PrimaryRows) } else { None },
         Kind::UnitRows => if !asked.names_unit { Some(Refusal::UnitUnnamed) } else if asked.staged { Some(Refusal::UnitRows) } else { None },
-        Kind::StrictScan => if asked.every_place && unfiltered && !asked.staged && !asked.legal_hold { None } else { Some(Refusal::StrictScan) },
+        Kind::StrictScan => if asked.every_place && unfiltered && !asked.staged && !asked.retention_hold { None } else { Some(Refusal::StrictScan) },
         Kind::CompleteCount => if asked.staged { Some(Refusal::CompleteCount) } else { None },
         Kind::CountContributors => Some(Refusal::CountContributors),
         Kind::CompleteGroups => if asked.staged || asked.every_place { Some(Refusal::CompleteGroups) } else { None },

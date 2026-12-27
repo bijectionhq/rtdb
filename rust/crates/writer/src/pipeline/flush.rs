@@ -704,7 +704,7 @@ impl RetentionPlan {
         })
     }
 
-    /// The version after which the reactions of this database still hold its history.
+    /// The version after which the wakeups of this database still hold its history.
     async fn held_after(
         &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, slots: Option<logkeeper_contract::Digest32>,
     ) -> Result<Option<Version>> {
@@ -712,10 +712,10 @@ impl RetentionPlan {
         let searched = turn_step::reads_held_history(index.is_some(), slots.is_some(), head.meta.placed());
         let Some(index) = index.filter(|_| searched) else { return Ok(None) };
         let roots = RowDeadlineRoots { slots, fired: None };
-        index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
+        index.wakeup_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
     }
 
-    /// The change that takes the reaction checkpoints below the retained cut out of the directory, if there are any.
+    /// The change that takes the wakeup checkpoints below the retained cut out of the directory, if there are any.
     async fn trimmed(
         &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
         in_force: &RestorableFloor,
@@ -725,7 +725,7 @@ impl RetentionPlan {
         let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
         if !plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) { return Ok(None); }
         let from = annex.row_deadlines;
-        let to = index.trim_reaction_cuts_below(from, retained).await?;
+        let to = index.trim_wakeup_cuts_below(from, retained).await?;
         Ok((from != to).then_some(DeadlineTrim { over: self.observed.version, to: to.slots }))
     }
 }

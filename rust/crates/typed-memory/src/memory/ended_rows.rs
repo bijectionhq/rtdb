@@ -184,7 +184,7 @@ impl MemoryDatabase {
         let floor = self.retention.floor;
         let should_end = retention_step::should_end_floor_commit(
             family.names_keys_at(own, Version(floor)),
-            self.retention.tells_no_more(floor, self.state.reaction_frontier()),
+            self.retention.tells_no_more(floor, self.state.wakeup_frontier()),
         );
         if should_end {
             let told = ended.end_floor_commit(&mut self.history);

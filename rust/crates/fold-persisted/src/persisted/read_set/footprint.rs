@@ -686,20 +686,20 @@ impl ReadSet {
         if self.cut != at {
             self.coverages.clear();
             self.settled_deadlines.clear();
-            self.reaction_keys = None;
-            self.reaction_layouts.clear();
+            self.wakeup_keys = None;
+            self.wakeup_layouts.clear();
         }
         self.cut = at;
         self.merge(fresh)?;
         Ok(self)
     }
 
-    /// Rebase within a single speculative generation where no reaction enrollment changed.
-    pub fn rebase_same_reactions(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {
-        let reactions = self.reaction_keys.take();
+    /// Rebase within a single speculative generation where no wakeup enrollment changed.
+    pub fn rebase_same_wakeups(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {
+        let wakeups = self.wakeup_keys.take();
         let mut rebased = self.rebase(at, fresh)?;
-        if rebased.reaction_keys.is_none() {
-            rebased.reaction_keys = reactions;
+        if rebased.wakeup_keys.is_none() {
+            rebased.wakeup_keys = wakeups;
         }
         Ok(rebased)
     }

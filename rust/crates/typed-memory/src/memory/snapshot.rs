@@ -702,12 +702,12 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut impl std::io::Write, mode: Sn
 fn encode_state(state: &State, out: &mut impl std::io::Write) -> Result<()> {
     let catalog = Catalog {
         definitions: state.tables.values().map(|table| table.def.clone()).collect(),
-        enrollments: state.reactions.enrollments().cloned().collect(),
-        progress: state.reaction_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
+        enrollments: state.wakeups.enrollments().cloned().collect(),
+        progress: state.wakeup_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
     };
     let dropped: Vec<_> = state.dropped.iter().map(|(table, info)| (table, &info.visibility, info.placed)).collect();
     snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, state.ancestry.0, state.time, state.incarnation, state.custody_edep,
-        state.generation_floors.entries(), &state.named_globals, state.reaction_lane_origin, &*state.deadlines, &state.expiries,
+        state.generation_floors.entries(), &state.named_globals, state.wakeup_lane_origin, &*state.deadlines, &state.expiries,
         dropped));
     Ok(())
 }
@@ -824,7 +824,7 @@ fn decode_entry_with_mode(
     state.carries = Arc::new(decode_carries(input, epoch)?);
     decode_instant_series(input, &mut state, at, closed)?;
     for def in definitions { decode_defined(input, &mut state, def, at, closed, mode)?; }
-    for builtin in std::iter::once(legal_hold_definition()).chain(rtdb_typed::bound::ledger_tables()) {
+    for builtin in std::iter::once(retention_hold_definition()).chain(rtdb_typed::bound::ledger_tables()) {
         if !state.tables.contains_key(&builtin.table) { return Err(invalid()); }
     }
     if state.named_globals.values().any(|version| !snapshot_step::known_at(version.0, at)) { return Err(invalid()); }
@@ -834,7 +834,7 @@ fn decode_entry_with_mode(
 
 /// The state that a cut opens with, and the definitions whose tables follow it.
 fn decode_state(input: &mut &[u8], at: u64) -> Result<(State, Vec<Defined>)> {
-    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, reaction_lane_origin, deadlines, expiries, dropped):
+    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, wakeup_lane_origin, deadlines, expiries, dropped):
         (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<ScopeTagColumn>, bool)>) =
         snapshot_read!(input);
     let dropped: imbl::OrdMap<TableName, Dropped> = dropped
@@ -844,9 +844,9 @@ fn decode_state(input: &mut &[u8], at: u64) -> Result<(State, Vec<Defined>)> {
     if !snapshot_step::timed_soundly(time.is_some(), at) { return Err(invalid()); }
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let mut state = State {
-        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, reaction_lane_origin, expiries, dropped,
-        reactions: Arc::new(ReactionRegistry::from_enrollments(catalog.enrollments)?),
-        reaction_progress: catalog.progress.into_iter().collect(), ..State::default()
+        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, wakeup_lane_origin, expiries, dropped,
+        wakeups: Arc::new(WakeupRegistry::from_enrollments(catalog.enrollments)?),
+        wakeup_progress: catalog.progress.into_iter().collect(), ..State::default()
     };
     raise_addresses(&mut state, floors, deadlines);
     Ok((state, catalog.definitions))

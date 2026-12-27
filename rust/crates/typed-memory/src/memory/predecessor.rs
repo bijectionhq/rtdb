@@ -4,9 +4,9 @@ use super::predecessor_step;
 use super::*;
 use std::borrow::Cow;
 use rtdb_typed::{
-    changes::DeclaredReactionKey,
+    changes::DeclaredWakeupKey,
     erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
-    submit::{VersionAt, WitnessError, reaction::{DeclaredReactionKeys, LayoutToken, LayoutWitness}},
+    submit::{VersionAt, WitnessError, wakeup_lane::{DeclaredWakeupKeys, LayoutToken, LayoutWitness}},
 };
 
 /// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
@@ -62,7 +62,7 @@ pub(super) struct PredecessorView<'a> {
     observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
     binding_time: BindingTime,
-    reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
+    wakeup_keys: BTreeMap<TableName, Vec<DeclaredWakeupKey>>,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
     read_units: std::cell::RefCell<BTreeSet<KeyId>>,
@@ -198,14 +198,14 @@ impl<'a> PredecessorView<'a> {
         binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
         let units = Self::collect_erased_unit_versions(db, &submit.erased_units(), erased);
-        let enrolled_keys = DeclaredReactionKeys::from_interests(db.state.reactions.enrollments().map(|entry| &entry.interest));
-        let reaction_keys = enrolled_keys.bind(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
-            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        let enrolled_keys = DeclaredWakeupKeys::from_interests(db.state.wakeups.enrollments().map(|entry| &entry.interest));
+        let wakeup_keys = enrolled_keys.bind(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
+            .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
         let adoption = Self::collect_adoption_evidence(db, submit, family, visibility);
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), folded: Default::default(),
+            units, observed_arm: None, adoption, wakeup_keys, binding_time, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -344,7 +344,7 @@ impl<'a> PredecessorView<'a> {
             let scan = predecessor_step::guard_table_needs_unit_scan(
                 data.unit_keys.is_empty(),
                 rtdb_typed::bound::is_bound_table(&predicate.table),
-                predicate.table.is_legal_hold(),
+                predicate.table.is_retention_hold(),
             );
             if !scan { noted_all_tables.insert(&predicate.table); continue; }
             self.note_one_guard_predicate(predicate, data, &mut noted_all_tables, &mut noted_places, &mut noted_keys, &mut scratch);
@@ -611,8 +611,8 @@ impl Predecessor for PredecessorView<'_> {
         Ok(None)
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
-    fn declared_reaction_keys(&self, table: &TableName) -> &[DeclaredReactionKey] {
-        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
+    fn declared_wakeup_keys(&self, table: &TableName) -> &[DeclaredWakeupKey] {
+        self.wakeup_keys.get(table).map_or(&[], Vec::as_slice)
     }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
@@ -827,7 +827,7 @@ impl PredecessorView<'_> {
         if !valid { return Err(WitnessError::Invalid); }
         let unchanged = predecessor_step::layout_witness_unchanged(
             self.db.state.incarnation == witness.incarnation,
-            self.db.reaction_layout(witness.id) == Some((witness.principal, witness.layout)),
+            self.db.wakeup_layout(witness.id) == Some((witness.principal, witness.layout)),
         );
         Ok((!unchanged).then_some(at))
     }

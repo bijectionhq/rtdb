@@ -269,7 +269,7 @@ impl MemoryDatabase {
     fn due_visible(
         &self, scope: PendingScope<'_>, row: &RowAddress, role: &str, erased: &BTreeSet<KeyId>,
     ) -> bool {
-        match scope.reaction(row, role) {
+        match scope.wakeup(row, role) {
             Some(admits) => admits && scope.admits_coordinate(0),
             None => self.row_visible(scope, row, erased),
         }

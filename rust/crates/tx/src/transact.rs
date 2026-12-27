@@ -179,7 +179,7 @@ async fn open_adapter_guards(
                 let opened = match tokens::open_derived_witness(database, keys, sealed).await {
                     Ok(witness) => Ok(OpenedWitness::Derived(witness)),
                     Err(error) if error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
-                        open_layout_witness(database, keys, sealed).await.map(OpenedWitness::ReactionLayout),
+                        open_layout_witness(database, keys, sealed).await.map(OpenedWitness::WakeupLayout),
                     Err(error) => Err(error),
                 };
                 if let Some(work) = &adapter.work { work.witness_checked(); }
@@ -397,7 +397,7 @@ pub struct ResolvedTransact {
     write_admission: Option<rtdb_format::event::EventAdmission>,
     /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it
     /// refused with `ReactionSourcesRetired`.
-    reaction_retirements: Option<rtdb_fold_persisted::history::ReactionRetirements>,
+    wakeup_retirements: Option<rtdb_fold_persisted::history::WakeupRetirements>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
@@ -438,7 +438,7 @@ impl ResolvedTransact {
             && step::records_rows_only(step::RecordParts {
                 metadata: !self.metadata.is_empty(),
                 dated: !self.dated_units.is_empty(),
-                retires: self.reaction_retirements.is_some(),
+                retires: self.wakeup_retirements.is_some(),
                 framed: self.adapter_frame.is_some(),
                 appended: self.appended.is_some(),
             })
@@ -560,8 +560,8 @@ impl ResolvedTransact {
     pub fn effects(&self) -> &[Effect] { &self.effects }
 
     /// The firing gate's keyed source retirements this refused record carries.
-    pub fn reaction_retirements(&self) -> Option<&rtdb_fold_persisted::history::ReactionRetirements> {
-        self.reaction_retirements.as_ref()
+    pub fn wakeup_retirements(&self) -> Option<&rtdb_fold_persisted::history::WakeupRetirements> {
+        self.wakeup_retirements.as_ref()
     }
 
     /// The write admission committed with this record's application events, if it carries any.

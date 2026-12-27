@@ -617,14 +617,14 @@ impl Writes<'_> {
         self.database.require_fresh_premises(premises)?;
         closure?;
         let mut admission = self.database.write_view().admit(request)?;
-        let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
-        if reaction_edits {
+        let wakeup_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_wakeup_edits());
+        if wakeup_edits {
             if !decisions_w30_step::may_store_deadlines(
                 self.database.options.row_deadline_store.is_some(), self.database.db_log.seat().is_some(),
             ) {
-                return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+                return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Wakeup edits require a durable deadline index"));
             }
-            rtdb_typed::submit::reaction::require_read_scope(request.read_scope())?;
+            rtdb_typed::submit::wakeup_lane::require_read_scope(request.read_scope())?;
         }
 
         let buffers = Arc::clone(&self.database.buffers);
@@ -720,9 +720,9 @@ impl Writes<'_> {
         }
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
-            write.reaction_edits = reaction_edits;
-            if reaction_edits {
-                write.reaction_receipts = Some(Arc::clone(writer.pipeline.meta().index()));
+            write.wakeup_edits = wakeup_edits;
+            if wakeup_edits {
+                write.wakeup_receipts = Some(Arc::clone(writer.pipeline.meta().index()));
             }
         }
         if let Planned::Append(write) = &mut planned
@@ -1357,7 +1357,7 @@ async fn resolve_reads(
         let deadlines = pipeline.deadline_reader();
         if reads.cut() != cut && missing.is_empty() && replay.is_none() {
             reads = if same_generation {
-                reads.rebase_same_reactions(cut, ReadSet::empty(cut))?
+                reads.rebase_same_wakeups(cut, ReadSet::empty(cut))?
             } else {
                 reads.rebase(cut, ReadSet::empty(cut))?
             };
@@ -1703,7 +1703,7 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         require_write_basis(request, premises)?;
-        // G1 steps 3 and 4: every gated reaction arm is re-authorized against one observation before any arm is judged.
+        // G1 steps 3 and 4: every gated wakeup arm is re-authorized against one observation before any arm is judged.
         let gated = self.gate_firing(request).await?;
         if let super::firing_sources::Gated::Refuse(firing) = &gated {
             // The recorded refusal commits no effect, so it holds nothing.
@@ -1881,7 +1881,7 @@ impl WriterCore {
         if erases && let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
-        if decisions_w29_step::opens_generation(erases, write.reaction_edits) {
+        if decisions_w29_step::opens_generation(erases, write.wakeup_edits) {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;

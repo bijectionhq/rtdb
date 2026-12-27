@@ -335,7 +335,7 @@ pub enum ConflictKind {
     FenceLineageSuperseded,
     GlobalChanged,
     ReactionFiringNotPending,
-    /// The owner retired refused sources from a firing. The reaction must re-evaluate its effects.
+    /// The owner retired refused sources from a firing. The wakeup must re-evaluate its effects.
     ReactionSourcesRetired,
     LayoutGenerationStale,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
@@ -361,7 +361,7 @@ pub enum BusyKind {
     ErasureBehind,
     /// Staging or its payload key custody still holds the purge receipt. Retry the receipt read.
     EraseStagingHeld,
-    /// An open family legal-hold fence prevents the operation from committing.
+    /// An open family retention-hold fence prevents the operation from committing.
     ErasureFenced,
     /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
     FlushPressure,

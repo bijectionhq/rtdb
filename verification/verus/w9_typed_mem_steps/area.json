@@ -878,12 +878,12 @@
         }
       ]
     },
-    "w9_rec_count_erasure_allows_legal_hold": {
+    "w9_rec_count_erasure_allows_retention_hold": {
       "defect": "Reuses count erasure even on legal-hold tables.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
-          "find": "    is_count_shape\n        && has_closed_places\n        && !is_legal_hold\n        && staged_empty",
+          "find": "    is_count_shape\n        && has_closed_places\n        && !is_retention_hold\n        && staged_empty",
           "replace": "    is_count_shape\n        && has_closed_places\n        && staged_empty"
         }
       ],
@@ -1371,12 +1371,12 @@
         }
       ]
     },
-    "w9_prim_columnar_allows_legal_hold": {
+    "w9_prim_columnar_allows_retention_hold": {
       "defect": "Admits columnar fast path on legal-hold tables.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    staged_empty && !has_membership && !is_legal_hold\n}",
+          "find": ") -> bool {\n    staged_empty && !has_membership && !is_retention_hold\n}",
           "replace": ") -> bool {\n    staged_empty && !has_membership\n}"
         }
       ],
@@ -1524,12 +1524,12 @@
         }
       ]
     },
-    "w9_prim_vec_contains_allows_legal_hold": {
+    "w9_prim_vec_contains_allows_retention_hold": {
       "defect": "Admits vectorized Contains on legal-hold tables.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/primary/primary_step.rs",
-          "find": ") -> bool {\n    is_units_col && value_is_binary && !is_legal_hold\n}",
+          "find": ") -> bool {\n    is_units_col && value_is_binary && !is_retention_hold\n}",
           "replace": ") -> bool {\n    is_units_col && value_is_binary\n}"
         }
       ],

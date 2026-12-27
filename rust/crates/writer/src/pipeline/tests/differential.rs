@@ -31,7 +31,7 @@
 //! restore.
 //! No workload writes yet: a row that expires with its sweep and its carried totals, a fence, an owner counter, a census, a
 //! label, a hold or its copies, an instant series, a text index with its samples and corrections, a staged payload, a
-//! reaction, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
+//! wakeup, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
 
 use rtdb_fold_persisted::sections::FOLD_ENCODER;
 use rtdb_keys::StorageDomain;

@@ -165,7 +165,7 @@
     },
     "memory_epoch_binding_creation_gates": {
       "defect": "A live binding creation advances erasure while its deletion leaves erasure unchanged.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "legal_hold || matches!(live_binding, Some(false))", "replace": "legal_hold || matches!(live_binding, Some(true))"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "retention_hold || matches!(live_binding, Some(false))", "replace": "retention_hold || matches!(live_binding, Some(true))"}],
       "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "epoch_gates_erasure", "category": "postcondition not satisfied"}]
     },
     "census_admission_table_admitted": {
@@ -899,12 +899,12 @@
         }
       ]
     },
-    "read_point_key_allows_legal_hold": {
+    "read_point_key_allows_retention_hold": {
       "defect": "A legal-hold table passes point-key admission.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/read_step.rs",
-          "find": ") -> bool {\n    placed && !is_legal_hold && has_closed_places && is_row_shape\n}",
+          "find": ") -> bool {\n    placed && !is_retention_hold && has_closed_places && is_row_shape\n}",
           "replace": ") -> bool {\n    placed && has_closed_places && is_row_shape\n}"
         }
       ],
@@ -1453,7 +1453,7 @@
       ]
     },
     "memory_lane_within_selection_ignores_end": {
-      "defect": "A reaction lane extending past selection end is accepted.",
+      "defect": "A wakeup lane extending past selection end is accepted.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",

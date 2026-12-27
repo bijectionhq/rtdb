@@ -22,12 +22,12 @@ pub(crate) struct Append {
     /// What the restore this record decides returns the row deadlines to, reserved with the record.
     pub(super) rewind: Option<Arc<rtdb_row_deadlines::RestoredDeadlines>>,
     pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
-    pub(super) reaction_edits: bool,
-    pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
+    pub(super) wakeup_edits: bool,
+    pub(super) wakeup_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// The places of instant series that lost a sample to this transaction's erase. Its effects name none of them.
     pub(super) erased_series: std::collections::BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
-    /// What the lineage mask of this record takes from the places that reactions follow.
-    pub(super) masked: super::row_deadlines::reactions::MaskedPlaces,
+    /// What the lineage mask of this record takes from the places that wakeups follow.
+    pub(super) masked: super::row_deadlines::wakeups::MaskedPlaces,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::pipeline) admit_before: Option<Timestamp>,
@@ -36,8 +36,8 @@ pub(crate) struct Append {
     /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
     pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
     /// True when the staged transaction is a plain SQL put with no removals, adapter frame,
-    /// automatic expiries, or reaction retirements, allowing `DeadlineBatch::from_writes` to skip
-    /// re-decoding `TxBatch` when no reaction enrollments are active.
+    /// automatic expiries, or wakeup retirements, allowing `DeadlineBatch::from_writes` to skip
+    /// re-decoding `TxBatch` when no wakeup enrollments are active.
     pub(super) skip_deadline_decode: bool,
     /// The transaction this append records, with its body until the frame takes it. `entry.sections` is empty until then.
     pub(in crate::pipeline) decision: Option<crate::speculation::HeadDecision>,

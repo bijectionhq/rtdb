@@ -15,7 +15,7 @@ use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, reaction::{MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup}},
+    submit::{HistoryWindow, wakeup_lane::{MemberStart, MemberWake, WakeupLaneAddress, WakeupFiring, WakeupLaneLookup}},
 };
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
@@ -78,15 +78,15 @@ pub(super) enum WriterControl {
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
-    OpenReactionLane {
-        address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
+    OpenWakeupLane {
+        address: WakeupLaneAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
         reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
     },
-    LookupReactionLayout { id: uuid::Uuid, principal: [u8; 32], reply: Reply<rtdb_tx::transact::LayoutRead> },
-    ReactionLaneForFiring {
-        firing: ReactionFiring,
+    LookupWakeupLayout { id: uuid::Uuid, principal: [u8; 32], reply: Reply<rtdb_tx::transact::LayoutRead> },
+    WakeupLaneForFiring {
+        firing: WakeupFiring,
         principal: rtdb_value::hash::Digest,
-        reply: Reply<ReactionLaneLookup<WriterChangeCursor>>,
+        reply: Reply<WakeupLaneLookup<WriterChangeCursor>>,
     },
     MemberStart { wake: MemberWake, principal: rtdb_value::hash::Digest, reply: Reply<MemberStart> },
     RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
@@ -279,7 +279,7 @@ impl WriterControl {
     async fn execute_group_2(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         let ctrl = self.exec_adapter_seals(db, status).await?;
         let ctrl = ctrl.exec_cut_openings_and_pins(db, status).await?;
-        let ctrl = ctrl.exec_reactions(db, status).await?;
+        let ctrl = ctrl.exec_wakeups(db, status).await?;
         ctrl.exec_erasure_and_seat_ops(db, status).await
     }
 
@@ -504,16 +504,16 @@ impl WriterControl {
         None
     }
 
-    async fn exec_reactions(self, db: &mut WriterCore, _status: &Observations) -> Option<Self> {
+    async fn exec_wakeups(self, db: &mut WriterCore, _status: &Observations) -> Option<Self> {
         match self {
-            Self::OpenReactionLane { address, principal, guard, reply } => {
-                send_reply(reply, db.open_reaction_lane(&address, principal, guard).await);
+            Self::OpenWakeupLane { address, principal, guard, reply } => {
+                send_reply(reply, db.open_wakeup_lane(&address, principal, guard).await);
             }
-            Self::LookupReactionLayout { id, principal, reply } => {
-                send_reply(reply, db.lookup_reaction_layout(id, principal).await);
+            Self::LookupWakeupLayout { id, principal, reply } => {
+                send_reply(reply, db.lookup_wakeup_layout(id, principal).await);
             }
-            Self::ReactionLaneForFiring { firing, principal, reply } => {
-                send_reply(reply, db.reaction_lane_for_firing(&firing, principal).await);
+            Self::WakeupLaneForFiring { firing, principal, reply } => {
+                send_reply(reply, db.wakeup_lane_for_firing(&firing, principal).await);
             }
             Self::MemberStart { wake, principal, reply } => {
                 send_reply(reply, db.member_start(&wake, principal).await);
@@ -1151,21 +1151,21 @@ impl WriterHandle {
     }
 
     /// Opens a durable keyed lane under the writer's applied predecessor and keeper deadline head.
-    pub async fn open_reaction_lane(
-        &self, address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
+    pub async fn open_wakeup_lane(
+        &self, address: WakeupLaneAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
-        self.call_control(|reply| WriterControl::OpenReactionLane { address, principal, guard, reply }).await
+        self.call_control(|reply| WriterControl::OpenWakeupLane { address, principal, guard, reply }).await
     }
 
-    pub async fn lookup_reaction_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        self.call_control(|reply| WriterControl::LookupReactionLayout { id, principal, reply }).await
+    pub async fn lookup_wakeup_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
+        self.call_control(|reply| WriterControl::LookupWakeupLayout { id, principal, reply }).await
     }
 
     /// Reads the current lane from an exact, pending firing of this database.
-    pub async fn reaction_lane_for_firing(
-        &self, firing: ReactionFiring, principal: rtdb_value::hash::Digest,
-    ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
-        self.call_control(|reply| WriterControl::ReactionLaneForFiring { firing, principal, reply }).await
+    pub async fn wakeup_lane_for_firing(
+        &self, firing: WakeupFiring, principal: rtdb_value::hash::Digest,
+    ) -> Result<WakeupLaneLookup<WriterChangeCursor>> {
+        self.call_control(|reply| WriterControl::WakeupLaneForFiring { firing, principal, reply }).await
     }
 
     /// Where the host of a pending unkeyed wake of this database can start to read.

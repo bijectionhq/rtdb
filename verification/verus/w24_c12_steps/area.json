@@ -504,7 +504,7 @@
       ]
     },
     "w24_c12_deadlines_needs_keys": {
-      "defect": "Reloads only a populated reaction registry.",
+      "defect": "Reloads only a populated wakeup registry.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",

@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether an edit of a reaction can be stored: its deadline needs an index, and that index a seat.
+/// Whether an edit of a wakeup can be stored: its deadline needs an index, and that index a seat.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> store && seat))]
 pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {
     store && seat

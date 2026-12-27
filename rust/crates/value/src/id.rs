@@ -45,12 +45,12 @@ mod row_address;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table;
-pub use table::{TableRef, matches_legal_hold_table, survives_restore};
+pub use table::{TableRef, matches_retention_hold_table, survives_restore};
 
 /// The table of the retry receipts. It has no index table.
 pub const RECEIPTS_TABLE: (&str, &str) = (table::RECEIPTS_SCHEMA, table::RECEIPTS_NAME);
-/// The table of the copies under a legal hold.
-pub const LEGAL_HOLD_TABLE: (&str, &str) = (table::LEGAL_HOLD_SCHEMA, table::LEGAL_HOLD_NAME);
+/// The table of the copies under a retention hold.
+pub const RETENTION_HOLD_TABLE: (&str, &str) = (table::RETENTION_HOLD_SCHEMA, table::RETENTION_HOLD_NAME);
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.

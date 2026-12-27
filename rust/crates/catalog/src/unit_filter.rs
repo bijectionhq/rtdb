@@ -47,7 +47,7 @@ impl Default for SegmentUnits {
 
 impl SegmentUnits {
     pub fn for_table(table: &TableRef) -> Self {
-        Self { columns: unit_columns(table), held: unit_filter_step::needs_tag(table.is_legal_hold(), is_held_units(table)), ..Self::default() }
+        Self { columns: unit_columns(table), held: unit_filter_step::needs_tag(table.is_retention_hold(), is_held_units(table)), ..Self::default() }
     }
 
     /// Records the units of each row of a page, and answers the rows whose units cannot be read. The evidence of a segment with
@@ -191,7 +191,7 @@ fn read_put_column(
 /// `source_*` columns name, which locate the copy at its source row's cell. `None` for a put of any other table, an event that is
 /// no put, and a put whose source columns are absent or malformed.
 pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<Option<(TableRef, Vec<u8>)>> {
-    if !unit_filter_step::read_source(table.is_legal_hold(), event.header().op == EventOp::Put) { return Ok(None); }
+    if !unit_filter_step::read_source(table.is_retention_hold(), event.header().op == EventOp::Put) { return Ok(None); }
     let bytes = |read: Option<(Value, Arc<MemoryReservation>)>| match read {
         Some((Value::Binary(bytes) | Value::FixedSizeBinary(bytes), _)) => Some(bytes),
         _ => None,
@@ -204,13 +204,13 @@ pub fn held_copy_source(table: &TableRef, event: &impl EncodedEvent, memory: &Ar
 }
 
 /// Refuses [`PRE_CUTOVER_HELD`](crate::errors::PRE_CUTOVER_HELD) a put of a held copy or a held posting that predates its hold's
-/// unit (legal-hold contract, SHARD-v2 R75): no state is read through a shim, and there is no backfill (hard cutover). A held
+/// unit (retention-hold contract, SHARD-v2 R75): no state is read through a shim, and there is no backfill (hard cutover). A held
 /// copy is current when its stored attachments (`_units`) name its hold's unit; a posting is current when its
 /// `erasure_unit_digests` cell names any unit, since every current posting names at least its hold's. Every other put, and every
 /// event that is no put, passes.
 pub fn require_hold_selected(table: &TableRef, event: &impl EncodedEvent, memory: &Arc<MemoryBudget>) -> Result<()> {
     if event.header().op != EventOp::Put { return Ok(()); }
-    let current = if table.is_legal_hold() {
+    let current = if table.is_retention_hold() {
         let hold = match read_put_column(event, HOLD_ID, memory)? {
             Some((Value::Binary(hold) | Value::FixedSizeBinary(hold), _)) => hold,
             _ => return Err(pre_cutover("A held copy names no hold")),
@@ -295,7 +295,7 @@ fn decoded_filter(stored: &[u8]) -> Option<BloomFilter> {
 }
 
 impl publication::File {
-    /// Requires a current attachment filter for a legal-hold file.
+    /// Requires a current attachment filter for a retention-hold file.
     pub fn require_held_unit_evidence(&self, table: &TableRef) -> Result<()> {
         require_held_unit_evidence(table, self.unit_filter.as_deref())
     }
@@ -307,9 +307,9 @@ impl publication::File {
 }
 
 pub(super) fn require_held_unit_evidence(table: &TableRef, filter: Option<&[u8]>) -> Result<()> {
-    if unit_filter_step::needs_tag(table.is_legal_hold(), is_held_units(table)) {
+    if unit_filter_step::needs_tag(table.is_retention_hold(), is_held_units(table)) {
         let bits = filter.and_then(|filter| filter.strip_prefix(HELD_EVIDENCE))
-            .ok_or_else(|| pre_cutover("A legal-hold file lacks its current attachment evidence"))?;
+            .ok_or_else(|| pre_cutover("A retention-hold file lacks its current attachment evidence"))?;
         BloomFilter::from_bytes(bits)?;
     }
     Ok(())

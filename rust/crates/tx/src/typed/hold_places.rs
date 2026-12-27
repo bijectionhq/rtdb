@@ -1,4 +1,4 @@
-//! Logical placement of a legal-hold copy and its source.
+//! Logical placement of a retention-hold copy and its source.
 
 use rtdb_typed::model::TableName;
 use rtdb_value::{id::TableRef, value::Value};

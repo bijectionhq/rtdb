@@ -1150,23 +1150,23 @@ impl rtdb_row_deadlines::LaneHistory for OwesEachLane {
 }
 
 #[tokio::test]
-async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
+async fn wakeup_debt_observes_the_armed_successor_at_the_conversion_root() {
     use std::collections::BTreeMap;
 
     use proto::reaction_debt_reply::Outcome;
     use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex};
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowAddress, Slots};
     use rtdb_log::deadline::RowDeadlineRoots;
     use rtdb_typed::{
         changes::{KeySelector, WriterChangeCursor, lanes::LaneCount},
-        submit::reaction::{ReactionAddress, ReactionFiring, ReactionInterest},
+        submit::wakeup_lane::{WakeupLaneAddress, WakeupFiring, WakeupInterest},
     };
     use rtdb_value::coord::Version;
 
     async fn observe(
         client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>, request: &proto::ReactionDebtRequest,
     ) -> proto::ReactionDebtObservation {
-        let reply = client.reaction_debt(directory_request("full", request.clone())).await.unwrap().into_inner();
+        let reply = client.wakeup_debt(directory_request("full", request.clone())).await.unwrap().into_inner();
         let Some(Outcome::Observation(observation)) = reply.outcome else { panic!("{reply:?}"); };
         observation
     }
@@ -1195,12 +1195,12 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         .with_lineage(&rtdb_keys::memory::lineage_keys());
     let id = Uuid::from_u128(u128::MAX);
     let table = table();
-    let address = ReactionAddress::new(table.table_ref(), PLACE, id).unwrap();
-    let neighbor = ReactionAddress::new(table.table_ref(), b"home-neighbor", id).unwrap().lane(Version(1), 0);
-    let interest = ReactionInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::ONE).unwrap();
-    let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), [4; 32], interest, Version(1)).await.unwrap();
+    let address = WakeupLaneAddress::new(table.table_ref(), PLACE, id).unwrap();
+    let neighbor = WakeupLaneAddress::new(table.table_ref(), b"home-neighbor", id).unwrap().lane(Version(1), 0);
+    let interest = WakeupInterest::new_keyed(id, table, None, KeySelector::RowId, LaneCount::ONE).unwrap();
+    let roots = index.stage_wakeup_enroll(RowDeadlineRoots::default(), [4; 32], interest, Version(1)).await.unwrap();
     let mut slots = Slots::default();
-    slots.observe_reaction(1, || Uuid::from_u128(1)).unwrap();
+    slots.observe_wakeup(1, || Uuid::from_u128(1)).unwrap();
     let roots = index.stage_rows(roots, BTreeMap::from([(neighbor.row().clone(), slots)])).await.unwrap();
     let observed = log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
 
@@ -1230,25 +1230,25 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
         Reason::Forbidden(Empty {}), proto::RefusalEffect::NotApplied,
     )));
     for user in ["public", "label-only"] {
-        let refused = client.reaction_debt(directory_request(user, request.clone())).await.unwrap().into_inner();
+        let refused = client.wakeup_debt(directory_request(user, request.clone())).await.unwrap().into_inner();
         assert_eq!(refused.outcome, restricted);
     }
 
-    let (roots, _) = index.stage_reaction_observation(roots, &address, [4; 32], Version(1)).await.unwrap();
+    let (roots, _) = index.stage_wakeup_observation(roots, &address, [4; 32], Version(1)).await.unwrap();
     let old = address.lane(Version(1), 0);
     let event = Uuid::from_u128(2);
     let mut slots = Slots::default();
-    slots.observe_reaction(1, || event).unwrap();
+    slots.observe_wakeup(1, || event).unwrap();
     let roots = index.stage_rows(roots, BTreeMap::from([(old.row().clone(), slots)])).await.unwrap();
-    let (roots, _) = index.stage_fire(roots, old.row().clone(), REACTION_PURPOSE, event, 100).await.unwrap().unwrap();
+    let (roots, _) = index.stage_fire(roots, old.row().clone(), WAKEUP_PURPOSE, event, 100).await.unwrap().unwrap();
     let roots = index.stage_repartition(roots, [4; 32], id, Version(1), LaneCount::try_from(2).unwrap(), Version(2)).await.unwrap();
     let observed = log.compare_row_deadline_roots(observed, roots).await.unwrap();
     let pending = observe(&mut client, &request).await;
     assert_eq!((pending.armed, pending.fired, pending.earliest_armed_at_micros), (Some(0), Some(1), None));
     assert_eq!(pending.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
 
-    let firing = ReactionFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
-    let converted = index.stage_reaction_conversion(roots, &firing, Version(2), DueTarget::Unsharded, &OwesEachLane).await.unwrap().unwrap();
+    let firing = WakeupFiring::new(old.row().table.clone(), &old.row().row_key, event).unwrap();
+    let converted = index.stage_wakeup_conversion(roots, &firing, Version(2), DueTarget::Unsharded, &OwesEachLane).await.unwrap().unwrap();
     assert!(converted.roots.fired.is_none());
     let observed = log.compare_row_deadline_roots(observed, converted.roots).await.unwrap();
     let successor = observe(&mut client, &request).await;
@@ -1258,7 +1258,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     assert_ne!(successor.slots_root, pending.slots_root);
     let timer = &converted.armed[0];
     let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-    let (mixed, _) = index.stage_fire(converted.roots, row, REACTION_PURPOSE, timer.event_id, 100)
+    let (mixed, _) = index.stage_fire(converted.roots, row, WAKEUP_PURPOSE, timer.event_id, 100)
         .await.unwrap().unwrap();
     log.compare_row_deadline_roots(observed, mixed).await.unwrap();
     let mixed = observe(&mut client, &request).await;

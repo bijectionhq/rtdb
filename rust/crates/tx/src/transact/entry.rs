@@ -18,7 +18,7 @@ use rtdb_typed::instant::Edit;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::held_copies_step::HeldCopiesStep,
-    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, ReactionRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, WakeupRetirements, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
@@ -524,7 +524,7 @@ impl ResolvedTransact {
         }
         self.check_write_admission()?;
         if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }
-        self.check_reaction_retirements()
+        self.check_wakeup_retirements()
     }
 
     /// The commitment this decision's frame header signs, so that a reply can prove the outcome it states
@@ -551,10 +551,10 @@ impl ResolvedTransact {
         }
     }
 
-    /// A reaction retirement rides only in the frameless refused entry of the firing the gate refused: no frame, no
+    /// A wakeup retirement rides only in the frameless refused entry of the firing the gate refused: no frame, no
     /// metadata, no effect and the recorded `ReactionSourcesRetired` refusal.
-    fn check_reaction_retirements(&self) -> Result<()> {
-        if self.reaction_retirements.is_none() {
+    fn check_wakeup_retirements(&self) -> Result<()> {
+        if self.wakeup_retirements.is_none() {
             return Ok(());
         }
         let retired = matches!(&self.receipt.outcome, super::Outcome::Refused { error }
@@ -685,7 +685,7 @@ impl TransactionRecord {
         if let Some(binding) = record.receipt.decision.take() {
             sections.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
         }
-        if let Some(retirements) = record.reaction_retirements.take() {
+        if let Some(retirements) = record.wakeup_retirements.take() {
             sections.push(Framed::encode(&retirements)?);
         }
         let payload = Self::Tx(record).encode()?;
@@ -705,7 +705,7 @@ impl TransactionRecord {
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
-        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
+        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;
         if let Some(section) = carried.sections.iter().find(|section| {
             !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
         }) {
@@ -739,7 +739,7 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     if let Some(binding) = tx.receipt.decision {
         entry.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
     }
-    if let Some(retirements) = &tx.reaction_retirements {
+    if let Some(retirements) = &tx.wakeup_retirements {
         entry.push(Framed::encode(retirements)?);
     }
     let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
@@ -776,7 +776,7 @@ impl EntryBatch {
             entry.section(OwnerCounterEdit::NAME).is_some(),
             entry.section(EventAdmission::NAME).is_some(),
             entry.section(DecisionBinding::NAME).is_some(),
-            entry.section(ReactionRetirements::NAME).is_some(),
+            entry.section(WakeupRetirements::NAME).is_some(),
         );
         if orphan {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
@@ -797,7 +797,7 @@ impl EntryBatch {
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
-        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;
+        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;
         tx.check_owner_sections()?;
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;

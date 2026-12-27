@@ -92,8 +92,8 @@ struct RecordedBodyRef<'a> {
 }
 
 fn witness_reads_held_images(witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> bool {
-    witness.selection().table.is_legal_hold()
-        || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
+    witness.selection().table.is_retention_hold()
+        || witness.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
 }
 
 impl RecordedBody {
@@ -396,7 +396,7 @@ impl RecordedAnswer {
         let reuse = recorded_answer_step::can_reuse_count_erasure(
             matches!(query.shape, Shape::Count | Shape::CompleteCount),
             query.predicate.closed_places().is_some(),
-            query.predicate.table.is_legal_hold(),
+            query.predicate.table.is_retention_hold(),
             query.staged.is_empty(),
             query.section_after.is_none(),
             answer.row_erasure.is_some(),
@@ -644,7 +644,7 @@ impl RecordedAnswer {
             let places = self.selected_places(source, budget).await?;
             return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
         };
-        if predicate.table.is_legal_hold() {
+        if predicate.table.is_retention_hold() {
             return Ok(self.admitted_data_rows(source, defined, budget).await?.into_iter()
                 .map(|(version, (row, _))| RowUnits { version, valid: row.valid, units: row.units }).collect());
         }
@@ -1311,7 +1311,7 @@ mod tests {
     fn pre_cutover_held_image_answers_require_a_new_read() {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selective = WitnessSelection {
-            table: crate::model::legal_hold_definition().table, places: [b"one".to_vec()].into(),
+            table: crate::model::retention_hold_definition().table, places: [b"one".to_vec()].into(),
             families: BTreeSet::new(), valid: ValidSelect::All,
         };
         let unit = KeyId::of(b"image-unit");

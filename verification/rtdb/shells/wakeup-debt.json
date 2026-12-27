@@ -1,0 +1,75 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/wakeup_lane.rs"
+      ],
+      "require": {
+        "every wakeup-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses": "(?s)fn at\\(slots: &Slots\\).*?match slots\\.get\\(WAKEUP_PURPOSE\\)\\?.*?Slot::Armed\\(armed\\) => Some\\(Self::Armed\\(armed\\.at_micros\\)\\),\\s*Slot::FiredPending\\(_\\) => Some\\(Self::Fired\\).*?pub fn between\\(row: &RowAddress, before: &Slots, after: &Slots\\).*?WakeupLaneAddress::parts\\(&row\\.row_key\\)\\?;\\s*let place = WakeupDebtSelection::new\\(row\\.table\\.clone\\(\\), place, id\\)\\?;\\s*let address = match WakeupLaneAddress::lane_parts\\(&row\\.row_key\\) \\{\\s*Some\\(\\(_, _, generation, start\\)\\) => WakeupDebtAddress::Keyed\\(generation, start\\),\\s*None => WakeupDebtAddress::Ordinary"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "a restore routes the rewound slots through the debt-maintaining fold": "(?s)pub async fn stage_rewind\\(.*?changes\\.extend\\(restored\\.clone\\(\\)\\);\\s*self\\.edit_rows\\(base\\.as_ref\\(\\), changes, DeadlineTransition::Transaction, checkpoint\\.is_some\\(\\), &mut edits\\)\\.await\\?;",
+        "the persisted fold applies debt edits to the same slot root as the slot replacements": "(?s)pub async fn stage_rows_ending\\(.*?self\\.edit_rows\\(base\\.as_ref\\(\\), changes, transition, false, &mut edits\\)\\.await\\?;\\s*let next = self\\.commit_deadline_edits\\(roots, base\\.as_ref\\(\\), edits\\.slots, edits\\.fired, None\\)\\.await\\?;.*?async fn edit_rows\\(.*?debt_changes\\.extend\\(WakeupDebtChange::between\\(&row, &before, &next\\)\\);.*?edits\\.slots\\.insert\\(key, slots\\);\\s*\\}\\s*self\\.edit_wakeup_debt\\(base, debt_changes, upgrade_debt, &mut edits\\.slots\\)\\.await.*?async fn commit_deadline_edits\\(.*?self\\.apply_slots\\(roots\\.slots, base, slot_edits, rewind_cut\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lanes.rs"
+      ],
+      "require": {
+        "conversion retires the superseded slot and stages its successor rows in one fold": "(?s)let mut rows = BTreeMap::from\\(\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\]\\);.*?rows\\.insert\\(wake\\.row, slots\\);\\s*\\}\\s*let roots = self\\.stage_rows\\(roots, rows\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
+      ],
+      "require": {
+        "a fork routes the resulting slots through the debt-maintaining fold": "(?s)pub async fn stage_fork_wakeups\\(.*?let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/wakeup_debt.rs"
+      ],
+      "require": {
+        "hosted reads the exact count and at most one first due at the same slot root through the shared observation": "(?s)pub async fn wakeup_debt\\([^\\n]*\\n(?!(?:(?!\\n    \\}).)*(?:read_slots|all_slots|wakeup_slots|\\.lanes\\(|rtdb_cow_tree::(?:scan|visit)))[ \\t]*let Some\\(root\\) = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\? else \\{ return Ok\\(WakeupDebt::default\\(\\)\\); \\};\\s*let counts = self\\.debt_counts\\(&root, place\\)\\.await\\?;(?:(?!\\n    \\}).)*?let earliest = if counts\\.has_armed\\(\\) \\{ self\\.first_armed_due\\(&root, place\\)\\.await\\? \\} else \\{ None \\};\\s*counts\\.observation\\(earliest\\)",
+        "retiring the minimum clears its due entry and equal dues keep separate slot addresses": "(?s)if let Some\\(at\\) = change\\.before_due\\(\\) \\{\\s*edits\\.insert\\(due_key\\(change, at\\), None\\);\\s*\\}\\s*if let Some\\(at\\) = change\\.after_due\\(\\) \\{\\s*edits\\.insert\\(due_key\\(change, at\\), Some\\(Vec::new\\(\\)\\)\\);.*?fn due_key\\(.*?ordered_instant\\(at\\).*?match change\\.address \\{\\s*WakeupDebtAddress::Ordinary => key\\.push\\(0\\),\\s*WakeupDebtAddress::Keyed\\(generation, start\\) => \\{\\s*key\\.push\\(1\\);\\s*key\\.extend_from_slice\\(&generation\\.0\\.to_be_bytes\\(\\)\\);\\s*key\\.extend_from_slice\\(&start\\.to_be_bytes\\(\\)\\);",
+        "the due seek takes the first entry within the exact place prefix": "(?s)async fn first_armed_due\\(.*?let prefix = due_prefix\\(place\\);\\s*let mut first = None;\\s*rtdb_cow_tree::visit_prefix\\(&self\\.pages, root, prefix\\.clone\\(\\),.*?let \\(at, _\\) = row\\.key\\.get\\(prefix\\.len\\(\\)\\.\\.\\)\\.and_then\\(split_instant\\).*?first = Some\\(at\\);\\s*Ok\\(false\\)",
+        "no missing counter certifies zero for an uncovered legacy enrollment": "(?s)if counts\\.is_none\\(\\) && !self\\.debt_covered\\(&root\\)\\.await\\?\\s*&& self\\.enrollment_at\\(Some\\(&root\\), place\\.enrollment\\(\\)\\)\\.await\\?\\s*\\.is_some_and\\(\\|entry\\| entry\\.interest\\.table\\.table_ref\\(\\) == place\\.ordinary\\(\\)\\.table\\).*?Kind::Unavailable\\(UnavailableKind::Unavailable\\).*?let counts = counts\\.unwrap_or_default\\(\\);",
+        "legacy coverage is built from the same authoritative slot projection before count edits": "(?s)async fn backfill_debt\\(.*?rtdb_cow_tree::visit\\(&self\\.pages, root, slots,.*?let\\s*\\(address,\\s*state\\):\\s*\\(RowAddress,\\s*Slots\\)\\s*=\\s*decode_value\\(ROW_DEADLINE_SLOT_FORMAT, &row\\.value\\)\\?;.*?WakeupDebtChange::between\\(&address, &Slots::default\\(\\), &state\\).*?apply_change\\(counts\\.entry\\(change\\.place\\.clone\\(\\)\\)\\.or_default\\(\\), &change, edits\\)\\?;.*?mark_debt_covered\\(edits\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed-memory/src/memory/deadlines.rs"
+      ],
+      "require": {
+        "embedded admits unrestricted visibility and uses the same bounded exact-place observation": "(?s)fn wakeup_debt\\(&self, place: &WakeupDebtSelection\\) -> WakeupDebt \\{\\s*let counts = self\\.counts\\.get\\(place\\)\\.copied\\(\\)\\.unwrap_or_default\\(\\);\\s*let earliest = if counts\\.has_armed\\(\\) \\{\\s*let\\s*found\\s*=\\s*self\\.armed\\.range\\(\\(place\\.clone\\(\\), i64::MIN, WakeupDebtAddress::Ordinary\\)\\.\\.\\)\\s*\\.next\\(\\)\\.filter\\(\\|\\(selected, _, _\\)\\| selected == place\\)\\.map\\(\\|\\(_, at, _\\)\\| \\*at\\);\\s*if\\s*rtdb_effects::buggify!\\(\"typed_memory\\.deadlines\\.reverify_debt_index\",\\s*150_000\\)\\s*\\{\\s*let\\s*scanned\\s*=\\s*self\\.armed\\.iter\\(\\)\\s*\\.filter\\(\\|\\(selected,\\s*_,\\s*_\\)\\|\\s*selected\\s*==\\s*place\\)\\s*\\.map\\(\\|\\(_,\\s*at,\\s*_\\)\\|\\s*\\*at\\)\\s*\\.min\\(\\);\\s*debug_assert_eq!\\(found,\\s*scanned\\);\\s*\\}\\s*found\\s*\\} else \\{\\s*None\\s*\\};\\s*counts\\.observation\\(earliest\\).*?pub fn wakeup_debt\\([^\\{]*\\{\\s*rtdb_typed::submit::wakeup_lane::require_read_scope\\(Some\\(scope\\)\\)\\?;\\s*self\\.require_live\\(\\)\\?;\\s*Ok\\(self\\.state\\.deadlines\\.wakeup_debt\\(place\\)\\)",
+        "embedded slot replacement and retention update the captured projection and restore rebuilds it": "(?s)pub\\(super\\) fn replace\\(.*?WakeupDebtChange::between\\(&row, before, &next\\).*?Self::maintain_debt\\(&mut self\\.counts, &mut self\\.armed, change\\);.*?pub\\(super\\) fn retain\\(.*?WakeupDebtChange::between\\(row, &before, next\\).*?Self::maintain_debt\\(&mut self\\.counts, &mut self\\.armed, change\\);.*?fn from_rows\\(.*?WakeupDebtChange::between\\(row, &Slots::default\\(\\), slots\\).*?Self::maintain_debt\\(&mut state\\.counts, &mut state\\.armed, change\\);.*?state\\.deadlines = DeadlineSlots::from_rows\\(restored\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn wakeup_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::wakeup_lane::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.wakeup_debt\\(reader, &pool, admitted, &request\\.place\\)\\.await.*?self\\.confirm_reader\\(database, admitted, &pool, &scope\\)\\.await\\?;",
+        "the wire cut uses the database identity and cut of the selected holder": "let \\(read, closure\\) = read\\.split\\(\\);\\s*let cut = read\\.through;\\s*let release = self\\.sealed_read_release\\(database\\)\\.await\\?;\\s*Ok\\(\\(closure\\.over\\(proto::ReactionDebtObservation \\{\\s*through: Some\\(proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(read\\.holder\\.0\\.as_bytes\\(\\)\\), position: Some\\(cut\\.basis\\.position\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.wakeup_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*let debt = WakeupDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\};\\s*Ok\\(read\\.view\\.handle\\(\\)\\.clear_family\\(&InflightBasis::of\\(&head\\), None, debt\\)\\.await\\?\\)"
+      }
+    }
+  ]
+}

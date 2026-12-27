@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit/reaction/layout.rs"
+        "rust/crates/typed/src/submit/wakeup_lane/layout.rs"
       ],
       "require": {
         "the layout image binds the read cut and owner to the named generation and count": "fn encode\\(&self\\) -> Vec<u8> \\{\\s*image\\(&stored::Witness \\{\\s*incarnation: self\\.incarnation,\\s*observed: self\\.observed\\.0,\\s*principal: self\\.principal,\\s*id: self\\.id\\.into_bytes\\(\\),\\s*generation: self\\.layout\\.generation\\.0,\\s*count: self\\.layout\\.count\\.get\\(\\),\\s*\\}\\)\\s*\\}",
@@ -23,7 +23,7 @@
         "rust/crates/adapter-api/src/status/anomaly.rs"
       ],
       "require": {
-        "retired reaction sources have a distinct typed refusal": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\) => Reason::ReactionSourcesRetired\\(Empty \\{\\}\\)"
+        "retired wakeup sources have a distinct typed refusal": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\) => Reason::ReactionSourcesRetired\\(Empty \\{\\}\\)"
       }
     },
     {
@@ -57,7 +57,7 @@
       ],
       "require": {
         "embedded firing requires an owed retained posting through its exact bound": "(?s)fn require_firing_cursor.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?if through\\.ordinal\\(\\)\\.is_some\\(\\) \\{ Bound::Included\\(last\\) \\}.*?if !postings\\.read_windows\\(windows, last\\)\\.any\\(\\|\\(version, _\\)\\| self\\.retained\\(version\\)\\.is_ok\\(\\)\\).*?LaneCommit::CheckFiring \\{ \\.\\. \\} => db\\.require_firing_cursor\\(address, key, lane, through\\)",
-        "an embedded birth keeps the wake and the start of each keyed lane that owes a change": "let progress = self\\.reaction_progress\\(&place, enrollment\\)\\.taken_over\\(layout, &lanes, at\\);[\\s\\S]*?self\\.reaction_progress = started\\.into_iter\\(\\)\\.collect\\(\\);[\\s\\S]*?slots\\.extend\\(woken\\);"
+        "an embedded birth keeps the wake and the start of each keyed lane that owes a change": "let progress = self\\.wakeup_progress\\(&place, enrollment\\)\\.taken_over\\(layout, &lanes, at\\);[\\s\\S]*?self\\.wakeup_progress = started\\.into_iter\\(\\)\\.collect\\(\\);[\\s\\S]*?slots\\.extend\\(woken\\);"
       }
     },
     {
@@ -81,7 +81,7 @@
         "rust/crates/typed/src/changes/lanes.rs"
       ],
       "require": {
-        "CheckFiring validates the retained prefix under the exact pending guard": "(?s)let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(REACTION_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);\\s*if matches!\\(commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*LaneProgress::require_consumed_prefix\\(&lane, through, at\\)\\?;\\s*return Ok\\(\\(lane, None\\)\\);.*?pub fn stage\\(.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;",
+        "CheckFiring validates the retained prefix under the exact pending guard": "(?s)let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(WAKEUP_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);\\s*if matches!\\(commit, LaneCommit::CheckFiring \\{ \\.\\. \\}\\) \\{\\s*LaneProgress::require_consumed_prefix\\(&lane, through, at\\)\\?;\\s*return Ok\\(\\(lane, None\\)\\);.*?pub fn stage\\(.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;",
         "a lane passes the birth only by the proved step": "let \\(Some\\(through\\), Some\\(lane\\)\\) = \\(passed_at_birth\\(waits, birth\\.0\\), taken\\.lane\\(layout, range\\.start\\(\\)\\)\\) else \\{ continue; \\};"
       }
     },
@@ -91,7 +91,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "the hosted predecessor binds declared keys from the captured deadline register (R74)": "(?s)predecessor\\.definitions = definitions_arc\\(view\\)\\?;.*?if let Some\\(keys\\) = view\\.reads\\.reaction_keys\\(\\) \\{\\s*predecessor\\.reaction_keys = keys\\.bind\\(\\|table\\| predecessor\\.definitions\\.get\\(table\\)\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\?;.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?read_pieces::listed\\(&self\\.reaction_keys, table\\)"
+        "the hosted predecessor binds declared keys from the captured deadline register (R74)": "(?s)predecessor\\.definitions = definitions_arc\\(view\\)\\?;.*?if let Some\\(keys\\) = view\\.reads\\.wakeup_keys\\(\\) \\{\\s*predecessor\\.wakeup_keys = keys\\.bind\\(\\|table\\| predecessor\\.definitions\\.get\\(table\\)\\.map\\(\\|defined\\| &defined\\.def\\)\\)\\?;.*?fn declared_wakeup_keys\\(&self, table: &TableName\\).*?read_pieces::listed\\(&self\\.wakeup_keys, table\\)"
       }
     },
     {
@@ -100,7 +100,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
-        "a changed read cut discards the earlier captured reaction keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.settled_deadlines\\.clear\\(\\);\\s*self\\.reaction_keys = None;\\s*self\\.reaction_layouts\\.clear\\(\\);"
+        "a changed read cut discards the earlier captured wakeup keys (R74)": "(?s)pub fn rebase\\(.*?if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*self\\.settled_deadlines\\.clear\\(\\);\\s*self\\.wakeup_keys = None;\\s*self\\.wakeup_layouts\\.clear\\(\\);"
       }
     },
     {
@@ -108,7 +108,7 @@
         "rust/crates/typed-memory/src/memory/predecessor.rs"
       ],
       "require": {
-        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let enrolled_keys = DeclaredReactionKeys::from_interests\\(db\\.state\\.reactions\\.enrollments\\(\\)\\.map\\(\\|entry\\| &entry\\.interest\\)\\);\\s*let reaction_keys = enrolled_keys\\.bind\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, adoption, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
+        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let enrolled_keys = DeclaredWakeupKeys::from_interests\\(db\\.state\\.wakeups\\.enrollments\\(\\)\\.map\\(\\|entry\\| &entry\\.interest\\)\\);\\s*let wakeup_keys = enrolled_keys\\.bind\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, adoption, wakeup_keys,.*?fn declared_wakeup_keys\\(&self, table: &TableName\\).*?self\\.wakeup_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
       }
     },
     {
@@ -116,7 +116,7 @@
         "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
-        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)async fn initial_progress.*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?LaneProgress::new\\(WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\)\\).*?async fn keyed_at.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?entry\\.require_principal\\(principal\\)\\?;.*?entry\\.layout\\(\\).*?pub async fn stage_reaction_lane.*?self\\.keyed_at\\(roots, address, Some\\(principal\\), predecessor\\)\\.await\\?;.*?history\\.require_cursor\\(&key, &lane, commit\\.through\\(\\)\\)\\.await\\?;.*?history\\.newest_work\\(&key, moved\\.lane\\(\\), moved\\.observed\\(\\)\\)\\.await\\?"
+        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)async fn initial_progress.*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?LaneProgress::new\\(WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\)\\).*?async fn keyed_at.*?self\\.wakeup_enrollment\\(roots, id\\)\\.await\\?.*?entry\\.require_principal\\(principal\\)\\?;.*?entry\\.layout\\(\\).*?pub async fn stage_wakeup_lane.*?self\\.keyed_at\\(roots, address, Some\\(principal\\), predecessor\\)\\.await\\?;.*?history\\.require_cursor\\(&key, &lane, commit\\.through\\(\\)\\)\\.await\\?;.*?history\\.newest_work\\(&key, moved\\.lane\\(\\), moved\\.observed\\(\\)\\)\\.await\\?"
       }
     },
     {
@@ -161,7 +161,7 @@
         "rust/crates/row-deadlines/src/enrollments.rs"
       ],
       "require": {
-        "an active declared key covers Changes only since its enrollment (R74)": "(?s)pub async fn covers_declared_key.*?self\\.reaction_interests\\(roots, table\\)\\.await\\?\\.iter\\(\\)\\.any\\(\\|entry\\| \\{\\s*entry\\.enrolled_at\\.0\\.saturating_sub\\(1\\) <= predecessor\\.0\\s*&& entry\\.interest\\.keyed\\(\\)\\.is_some_and\\(\\|keyed\\| keyed\\.key\\(\\) == key\\)"
+        "an active declared key covers Changes only since its enrollment (R74)": "(?s)pub async fn covers_declared_key.*?self\\.wakeup_interests\\(roots, table\\)\\.await\\?\\.iter\\(\\)\\.any\\(\\|entry\\| \\{\\s*entry\\.enrolled_at\\.0\\.saturating_sub\\(1\\) <= predecessor\\.0\\s*&& entry\\.interest\\.keyed\\(\\)\\.is_some_and\\(\\|keyed\\| keyed\\.key\\(\\) == key\\)"
       }
     },
     {
@@ -177,10 +177,10 @@
         "rust/crates/typed-memory/src/memory/deadlines.rs"
       ],
       "require": {
-        "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(layout, &progress, commit, at, &pending,.*?db\\.newest_lane_work\\(address, key, lane, observed, at, feed\\).*?self\\.deadlines\\.replace\\(lane_address\\.row\\(\\)\\.clone\\(\\), staged\\.successor\\);.*?self\\.reaction_progress\\.insert\\(address\\.clone\\(\\), staged\\.progress\\);",
+        "the embedded decision replaces predecessor cursor and dues in one state (R74)": "(?s)let staged = LanePublication::stage\\(layout, &progress, commit, at, &pending,.*?db\\.newest_lane_work\\(address, key, lane, observed, at, feed\\).*?self\\.deadlines\\.replace\\(lane_address\\.row\\(\\)\\.clone\\(\\), staged\\.successor\\);.*?self\\.wakeup_progress\\.insert\\(address\\.clone\\(\\), staged\\.progress\\);",
         "embedded boundary postings use the shared exclusive lane frontier (R74)": "(?s)fn newest_lane_receipt\\(.*?let cursor = ChangeCursor::Event \\{ version: at, ordinal \\};\\s*if lane\\.owes_receipt\\(hash, cursor\\) \\{\\s*return Ok\\(Some\\(\\(hash, cursor\\)\\)\\);",
         "an embedded erase that names no lane wakes each lane of the place (R74)": "(?s)if hash\\.is_none\\(\\) && !matches!\\(event\\.change\\.action, ChangeAction::Erased\\) \\{ continue; \\}.*?None => for range in layout\\.count\\.ranges\\(\\) \\{ decision\\.observe\\(address\\.lane\\(layout\\.generation, range\\.start\\(\\)\\)\\); \\},",
-        "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_reaction_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?\\.guarded\\(layout, guard\\)\\?;\\s*if lane\\.range\\(\\) != selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
+        "embedded registration opens the current lane owned by the enroller (R74)": "(?s)pub fn open_wakeup_lane.*?enrollment\\.require_principal\\(principal\\)\\?;.*?keyed\\.key\\(\\) != selection\\.key\\(\\).*?\\.guarded\\(layout, guard\\)\\?;\\s*if lane\\.range\\(\\) != selection\\.range\\(\\).*?self\\.retained\\(lane\\.retained_after\\(\\)\\.version\\(\\)\\.0\\)\\?;"
       }
     },
     {
@@ -189,8 +189,8 @@
       ],
       "require": {
         "a lane guard compares the exact cursor revision before an ordered edit (R74)": "(?s)if guard\\.layout_generation != layout\\.generation \\{\\s*return Err\\(stale_layout\\(\\)\\);\\s*\\}\\s*self\\.lane\\(layout, guard\\.start\\)\\.filter\\(\\|lane\\| lane\\.guard\\(\\) == guard\\).*?if through\\.version\\(\\) >= at \\{.*?if lane\\.guard\\(\\)\\.revised_at >= at \\{",
-        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let lane = prior\\.guarded\\(layout, guard\\)\\?;\\s*if !slot\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(firing\\)\\).*?let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(REACTION_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);.*?return Ok\\(\\(lane, None\\)\\);\\s*\\}\\s*let progress = prior\\.advance\\(layout, &lane, through, at\\)\\?;.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;.*?Ok\\(LanePublication \\{ progress, successor \\}\\)",
-        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)let moved = progress\\.lane\\(layout, guard\\.start\\).*?observed: observed_through\\(pending\\), progress, lane: moved \\}.*?newest_unconsumed\\(moved\\.lane\\(\\), moved\\.observed\\(\\)\\)\\?;.*?if let Some\\(newest\\) = newest\\s*\\{\\s*if !newest\\.is_owed\\(&lane, at\\).*?successor\\.observe_reaction\\(newest\\.version\\(\\)\\.0, \\|\\| event\\)",
+        "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)": "(?s)let lane = prior\\.guarded\\(layout, guard\\)\\?;\\s*if !slot\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(firing\\)\\).*?let lane = Self::pending_lane\\(layout, prior, guard, firing, pending\\.get\\(WAKEUP_PURPOSE\\)\\)\\?;\\s*let through = commit\\.through\\(\\);.*?return Ok\\(\\(lane, None\\)\\);\\s*\\}\\s*let progress = prior\\.advance\\(layout, &lane, through, at\\)\\?;.*?validate_cursor\\(&lane, commit\\.through\\(\\)\\)\\?;.*?Ok\\(LanePublication \\{ progress, successor \\}\\)",
+        "a replacement arms only successors with matching work after their own frontier (R74)": "(?s)let moved = progress\\.lane\\(layout, guard\\.start\\).*?observed: observed_through\\(pending\\), progress, lane: moved \\}.*?newest_unconsumed\\(moved\\.lane\\(\\), moved\\.observed\\(\\)\\)\\?;.*?if let Some\\(newest\\) = newest\\s*\\{\\s*if !newest\\.is_owed\\(&lane, at\\).*?successor\\.observe_wakeup\\(newest\\.version\\(\\)\\.0, \\|\\| event\\)",
         "a lane tests a receipt against its own exclusive hash window (R74)": "(?s)pub fn owes_receipt\\(&self, hash: u32, receipt: C\\) -> bool \\{\\s*self\\.windows\\(\\)\\.any\\(\\|\\(range, after\\)\\| range\\.contains\\(hash\\) && receipt > after\\) && !self\\.is_retired\\(receipt\\)\\s*\\}",
         "a lane owes an erase that names no lane until its frontier passes the commit (R74)": "(?s)pub fn is_owed\\(self, lane: &Lane<C>, at: Version\\) -> bool \\{\\s*self\\.version\\(\\) <= at && match self \\{\\s*Self::Change\\(hash, cursor\\) => lane\\.owes_receipt\\(hash, cursor\\),\\s*Self::Erase\\(version\\) => version > lane\\.retained_after\\(\\)\\.version\\(\\),",
         "canonical widths route each hash to exactly one derived lane (R74)": "(?s)const DOMAIN_END: u64 = 1 << 32;.*?fn width\\(self\\) -> u64 \\{ DOMAIN_END / u64::from\\(self\\.get\\(\\)\\) \\}.*?let start = u64::from\\(hash\\) / self\\.width\\(\\) \\* self\\.width\\(\\);\\s*KeyHashRange::new\\(start as u32, start \\+ self\\.width\\(\\)\\).*?count\\.is_power_of_two\\(\\) && count\\.get\\(\\) <= 256",
@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit/reaction.rs"
+        "rust/crates/typed/src/submit/wakeup_lane.rs"
       ],
       "require": {
         "firing lookup uses the shared exact pending-event test (R74)": "(?s)pub fn is_pending\\(&self, slot: Option<Slot>\\) -> bool \\{\\s*slot\\.is_some_and\\(\\|slot\\| slot\\.is_pending_event\\(self\\.event\\)\\)\\s*\\}\\s*pub fn require_pending\\(&self, slot: Option<Slot>\\) -> Result<\\(\\)> \\{\\s*self\\.is_pending\\(slot\\)\\.then_some\\(\\(\\)\\)\\.ok_or_else\\(firing_not_pending\\)\\s*\\}"
@@ -231,7 +231,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "an ordered put guards the declared key before changing the arm overlay (R74)": "(?s)let keys = self\\.view\\.view\\.declared_reaction_keys\\(table\\);.*?if let Some\\(first\\) = self\\.reaction_keys\\.get.*?key\\.encode_row\\(row\\)\\.map_err\\(refused\\)\\? != \\*original.*?let previous = self\\.view\\.view\\.versions\\(table, &row_key\\)\\?;.*?key\\.guard_put\\(previous\\.iter\\(\\), row\\).*?overlay\\.guard_reaction_keys\\(&write\\)\\?;\\s*overlay\\.record\\(&write\\)\\?;"
+        "an ordered put guards the declared key before changing the arm overlay (R74)": "(?s)let keys = self\\.view\\.view\\.declared_wakeup_keys\\(table\\);.*?if let Some\\(first\\) = self\\.wakeup_keys\\.get.*?key\\.encode_row\\(row\\)\\.map_err\\(refused\\)\\? != \\*original.*?let previous = self\\.view\\.view\\.versions\\(table, &row_key\\)\\?;.*?key\\.guard_put\\(previous\\.iter\\(\\), row\\).*?overlay\\.guard_wakeup_keys\\(&write\\)\\?;\\s*overlay\\.record\\(&write\\)\\?;"
       }
     },
     {
@@ -239,7 +239,7 @@
         "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
-        "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let \\(lane, moved\\) = LanePublication::judge\\(layout, &prior, commit, at, &pending\\)\\?;.*?let decision = moved\\.publish\\(newest\\)\\?;.*?let ended = slot\\.map\\(\\|slot\\| timer\\(target, lane_address\\.row\\(\\), slot\\)\\).*?let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(lane_address\\.row\\(\\)\\.clone\\(\\), decision\\.successor\\)\\]\\)\\)\\.await\\?;\\s*let roots = self\\.write_reaction_progress\\(roots, address, &decision\\.progress\\)\\.await\\?;\\s*let roots = self\\.record_reaction_cut\\(roots, at\\)\\.await\\?;\\s*Ok\\(StagedReactionLanes \\{ roots, armed, ended \\}\\)"
+        "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let \\(lane, moved\\) = LanePublication::judge\\(layout, &prior, commit, at, &pending\\)\\?;.*?let decision = moved\\.publish\\(newest\\)\\?;.*?let ended = slot\\.map\\(\\|slot\\| timer\\(target, lane_address\\.row\\(\\), slot\\)\\).*?let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(lane_address\\.row\\(\\)\\.clone\\(\\), decision\\.successor\\)\\]\\)\\)\\.await\\?;\\s*let roots = self\\.write_wakeup_progress\\(roots, address, &decision\\.progress\\)\\.await\\?;\\s*let roots = self\\.record_wakeup_cut\\(roots, at\\)\\.await\\?;\\s*Ok\\(StagedWakeupLanes \\{ roots, armed, ended \\}\\)"
       }
     },
     {
@@ -247,8 +247,8 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "selected Submit lane commands carry their decided receipt index into the reserved append (R74)": "(?s)for \\(address, principal, edit\\) in decision\\.lane_edits\\(\\).*?let receipts = write\\.reaction_receipts\\.as_ref\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;.*?application = Some\\(Self::with_reaction_lane\\(application, OwnerLaneEdit \\{.*?commit: edit\\.commit, at: decision\\.version\\(\\),.*?receipts: Arc::clone\\(receipts\\),",
-        "the append reserves the deadline roots produced by its lane edit (R74)": "(?s)for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut refired, &mut ended\\)\\.await.*?let append = bind\\(roots\\).*?reserve_row_deadline_append\\(observed, append\\)\\.await.*?let staged = index\\.stage_reaction_lane\\(next, &lane\\.address,.*?next = staged\\.roots;.*?Ok\\(next\\)"
+        "selected Submit lane commands carry their decided receipt index into the reserved append (R74)": "(?s)for \\(address, principal, edit\\) in decision\\.lane_edits\\(\\).*?let receipts = write\\.wakeup_receipts\\.as_ref\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;.*?application = Some\\(Self::with_wakeup_lane\\(application, OwnerLaneEdit \\{.*?commit: edit\\.commit, at: decision\\.version\\(\\),.*?receipts: Arc::clone\\(receipts\\),",
+        "the append reserves the deadline roots produced by its lane edit (R74)": "(?s)for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut refired, &mut ended\\)\\.await.*?let append = bind\\(roots\\).*?reserve_row_deadline_append\\(observed, append\\)\\.await.*?let staged = index\\.stage_wakeup_lane\\(next, &lane\\.address,.*?next = staged\\.roots;.*?Ok\\(next\\)"
       }
     },
     {
@@ -280,15 +280,15 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "only the commit that wakes an idle lane moves it up, in the reservation of its wake": "(?s)let vacant = slots\\.get\\(REACTION_PURPOSE\\)\\.is_none\\(\\);.*?\\} else if vacant && let Some\\(\\(place, id, _, start\\)\\) = ReactionAddress::lane_parts\\(&row\\.row_key\\) \\{.*?idle\\.entry\\(place\\)\\.or_default\\(\\)\\.insert\\(start\\);.*?roots = index\\.stage_idle_lanes\\(roots, place, starts, observations\\.at\\(\\),\\s*\\|after\\| head\\.idle_lane_goes_on_from\\(&place\\.row\\(\\)\\.table, after, observations\\.at\\(\\)\\)\\)\\.await\\?;.*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
+        "only the commit that wakes an idle lane moves it up, in the reservation of its wake": "(?s)let vacant = slots\\.get\\(WAKEUP_PURPOSE\\)\\.is_none\\(\\);.*?\\} else if vacant && let Some\\(\\(place, id, _, start\\)\\) = WakeupLaneAddress::lane_parts\\(&row\\.row_key\\) \\{.*?idle\\.entry\\(place\\)\\.or_default\\(\\)\\.insert\\(start\\);.*?roots = index\\.stage_idle_lanes\\(roots, place, starts, observations\\.at\\(\\),\\s*\\|after\\| head\\.idle_lane_goes_on_from\\(&place\\.row\\(\\)\\.table, after, observations\\.at\\(\\)\\)\\)\\.await\\?;.*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups.rs"
       ],
       "require": {
-        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?let erase = route\\.erases_in\\(table\\);\\s*for \\(entry, keyed\\) in selected\\.iter\\(\\)\\.filter\\(\\|\\(entry, _\\)\\| follows\\(entry, table, place\\)\\) \\{\\s*let Some\\(wake\\) = reactions_step::wake_for\\(route\\.coordinate\\(keyed\\.key\\(\\)\\), erase\\) else \\{ continue \\};\\s*Self::note\\(&mut observations, table, place, entry, wake\\);.*?hashes: Some\\(BTreeSet::new\\(\\)\\),\\s*\\}\\);\\s*observation\\.hashes = reactions_step::combine\\(observation\\.hashes\\.take\\(\\), wake\\)\\.map\\(\\|\\(mut hashes, hash\\)\\| \\{\\s*hashes\\.insert\\(hash\\);\\s*hashes\\s*\\}\\);.*?index\\.stage_reaction_observation\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;\\s*roots = next;.*?decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, layout\\.count\\.covering\\(hash\\)\\.start\\(\\)\\)\\);\\s*\\},\\s*None => for lane in layout\\.count\\.ranges\\(\\) \\{\\s*decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, lane\\.start\\(\\)\\)\\);"
+        "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?let erase = route\\.erases_in\\(table\\);\\s*for \\(entry, keyed\\) in selected\\.iter\\(\\)\\.filter\\(\\|\\(entry, _\\)\\| follows\\(entry, table, place\\)\\) \\{\\s*let Some\\(wake\\) = wakeups_step::wake_for\\(route\\.coordinate\\(keyed\\.key\\(\\)\\), erase\\) else \\{ continue \\};\\s*Self::note\\(&mut observations, table, place, entry, wake\\);.*?hashes: Some\\(BTreeSet::new\\(\\)\\),\\s*\\}\\);\\s*observation\\.hashes = wakeups_step::combine\\(observation\\.hashes\\.take\\(\\), wake\\)\\.map\\(\\|\\(mut hashes, hash\\)\\| \\{\\s*hashes\\.insert\\(hash\\);\\s*hashes\\s*\\}\\);.*?index\\.stage_wakeup_observation\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;\\s*roots = next;.*?decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, layout\\.count\\.covering\\(hash\\)\\.start\\(\\)\\)\\);\\s*\\},\\s*None => for lane in layout\\.count\\.ranges\\(\\) \\{\\s*decision\\.observe\\(place\\.address\\.lane\\(layout\\.generation, lane\\.start\\(\\)\\)\\);"
       }
     },
     {
@@ -296,7 +296,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "the selected keyed enrollment supplies same-arm receipt coordinates (R74)": "(?s)let mut keys = set\\.reaction_keys\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\);.*?&& let Some\\(branch\\) = typed\\.and_then\\(\\|typed\\| typed\\.selected\\)\\s*\\{\\s*let ops = submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*keys\\.extend\\(ops\\.iter\\(\\)\\.filter_map.*?ReactionMutation::Enroll\\(interest\\)\\) => Some\\(interest\\),.*?Some\\(ReceiptKeys::bind\\(&keys, definitions\\)\\?\\)"
+        "the selected keyed enrollment supplies same-arm receipt coordinates (R74)": "(?s)let mut keys = set\\.wakeup_keys\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\);.*?&& let Some\\(branch\\) = typed\\.and_then\\(\\|typed\\| typed\\.selected\\)\\s*\\{\\s*let ops = submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*keys\\.extend\\(ops\\.iter\\(\\)\\.filter_map.*?WakeupMutation::Enroll\\(interest\\)\\) => Some\\(interest\\),.*?Some\\(ReceiptKeys::bind\\(&keys, definitions\\)\\?\\)"
       }
     },
     {
@@ -304,7 +304,7 @@
         "rust/crates/row-deadlines/src/enrollments.rs"
       ],
       "require": {
-        "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*let mut edits = TreeEdits::new\\(\\);\\s*edit_reaction_layout\\(entry, &mut edits\\)\\?;\\s*let slots = self\\.apply_slots\\(roots\\.slots, root\\.as_ref\\(\\), edits, None\\)\\.await\\?;\\s*Ok\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}\\)\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_value\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
+        "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*let mut edits = TreeEdits::new\\(\\);\\s*edit_wakeup_layout\\(entry, &mut edits\\)\\?;\\s*let slots = self\\.apply_slots\\(roots\\.slots, root\\.as_ref\\(\\), edits, None\\)\\.await\\?;\\s*Ok\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}\\)\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_value\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
       }
     },
     {
@@ -312,7 +312,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "a sealed layout guard compares authenticated predecessor layout and authority (R74)": "(?s)OpenedWitness::ReactionLayout\\(witness\\).*?witness\\.principal != request\\.principal.*?ScopeFilter::Unrestricted.*?witness\\.observed > at.*?view\\.meta\\(\\)\\.incarnation_at\\(at\\.0\\) == witness\\.incarnation\\s*&& view\\.reads\\.reaction_layout\\(witness\\.id\\) == Some\\(\\(witness\\.principal, witness\\.layout\\)\\);\\s*WitnessCheck::Checked \\{ first: \\(!unchanged\\)\\.then_some\\(at\\), expiry: None \\}"
+        "a sealed layout guard compares authenticated predecessor layout and authority (R74)": "(?s)OpenedWitness::WakeupLayout\\(witness\\).*?witness\\.principal != request\\.principal.*?ScopeFilter::Unrestricted.*?witness\\.observed > at.*?view\\.meta\\(\\)\\.incarnation_at\\(at\\.0\\) == witness\\.incarnation\\s*&& view\\.reads\\.wakeup_layout\\(witness\\.id\\) == Some\\(\\(witness\\.principal, witness\\.layout\\)\\);\\s*WitnessCheck::Checked \\{ first: \\(!unchanged\\)\\.then_some\\(at\\), expiry: None \\}"
       }
     },
     {
@@ -320,9 +320,9 @@
         "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
-        "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?let pending = self\\.slots\\(roots, old_address\\.row\\(\\)\\)\\.await\\?;\\s*let Some\\(old\\) = firing\\.exact_slot\\(pending\\.get\\(REACTION_PURPOSE\\)\\).*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(None\\); \\}.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for lane in ReactionFiring::conversion_lanes\\(layout, &progress\\).*?history\\.newest_work\\(&key, &lane, observed_through\\(&pending\\)\\)\\.await\\?.*?firing\\.conversion_wake\\(layout, &lane, work, at\\)\\?;.*?let mut slots = self\\.slots\\(roots, &wake\\.row\\)\\.await\\?;.*?wake\\.observe\\(&mut slots\\)\\?.*?rows\\.insert\\(wake\\.row, slots\\);.*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
-        "fired conversion is supplied by a bounded old-generation durable range (R74)": "(?s)pub async fn superseded_reaction_firings.*?let start = ReactionAddress::lane_prefix\\(entry\\.interest\\.id\\);\\s*let end = ReactionAddress::layout_prefix\\(entry\\.interest\\.id, layout\\.generation\\);.*?self\\.visit_fired\\(roots\\.fired, RowRange \\{ table: Some\\(&table\\), start: &start, end: Some\\(&end\\) \\}, after,.*?found\\.len\\(\\) < limit\\.get\\(\\)",
-        "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn edit_reaction_lanes.*?self\\.rewind_range\\(roots, historical, range, edits, \\|value\\| \\{.*?if !progress\\.validates\\(marker\\) \\{ return Err\\(.*?entry\\.reopen\\(marker\\);.*?edit_reaction_layout\\(entry, edits\\)\\?;"
+        "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_wakeup_conversion.*?let pending = self\\.slots\\(roots, old_address\\.row\\(\\)\\)\\.await\\?;\\s*let Some\\(old\\) = firing\\.exact_slot\\(pending\\.get\\(WAKEUP_PURPOSE\\)\\).*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(None\\); \\}.*?stored_wakeup_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for lane in WakeupFiring::conversion_lanes\\(layout, &progress\\).*?history\\.newest_work\\(&key, &lane, observed_through\\(&pending\\)\\)\\.await\\?.*?firing\\.conversion_wake\\(layout, &lane, work, at\\)\\?;.*?let mut slots = self\\.slots\\(roots, &wake\\.row\\)\\.await\\?;.*?wake\\.observe\\(&mut slots\\)\\?.*?rows\\.insert\\(wake\\.row, slots\\);.*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
+        "fired conversion is supplied by a bounded old-generation durable range (R74)": "(?s)pub async fn superseded_wakeup_firings.*?let start = WakeupLaneAddress::lane_prefix\\(entry\\.interest\\.id\\);\\s*let end = WakeupLaneAddress::layout_prefix\\(entry\\.interest\\.id, layout\\.generation\\);.*?self\\.visit_fired\\(roots\\.fired, RowRange \\{ table: Some\\(&table\\), start: &start, end: Some\\(&end\\) \\}, after,.*?found\\.len\\(\\) < limit\\.get\\(\\)",
+        "restore preserves progress and changes the layout generation without reusing its guard (R74)": "(?s)pub\\(super\\) async fn edit_wakeup_lanes.*?self\\.rewind_range\\(roots, historical, range, edits, \\|value\\| \\{.*?if !progress\\.validates\\(marker\\) \\{ return Err\\(.*?entry\\.reopen\\(marker\\);.*?edit_wakeup_layout\\(entry, edits\\)\\?;"
       }
     },
     {
@@ -330,7 +330,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?&CapturedLanes \\{ head: &head, table: &named\\.row\\.table, place \\}.*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?publish_head_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.step\\(roots, converted\\.roots\\)\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
+        "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?&CapturedLanes \\{ head: &head, table: &named\\.row\\.table, place \\}.*?for successor in &converted\\.armed \\{\\s*arm\\(registers, &Cell::new\\(log\\.db\\.cell\\.as_str\\(\\)\\), pool, db, successor, \"keyed-wakeup-conversion\"\\)\\.await\\?;\\s*\\}.*?publish_head_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.step\\(roots, converted\\.roots\\)\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"
       }
     },
     {
@@ -338,28 +338,28 @@
         "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
-        "only a keyed lane with a pending wake holds history": "(?s)pub async fn reaction_history_after\\(.+?let Some\\(layout\\) = enrollment\\.layout\\(\\) else \\{ continue; \\};\\s*let mut after = None;\\s*while hold\\.above\\(\\) \\{\\s*let single = after\\.is_none\\(\\);\\s*let mut page = self\\.waiting_lanes\\(&root, &enrollment, layout, after\\.take\\(\\)\\)\\.await\\?;\\s*if page\\.waiting\\.is_empty\\(\\) \\{ break; \\}.+?self\\.hold_stored\\(&root, scan, layout, at, &mut page\\.waiting, &mut hold\\)\\.await\\?;.+?if lanes_step::search_on\\(hold\\.above\\(\\), page\\.waiting\\.len\\(\\)\\) \\{\\s*let initial = self\\.initial_progress\\(roots, &enrollment\\)\\.await\\?;\\s*hold\\.take_each\\(layout, &page\\.waiting, &initial\\)\\?;\\s*\\}\\s*let Some\\(next\\) = page\\.resume else \\{ break; \\};\\s*after = Some\\(next\\);.+?async fn waiting_lanes\\(.+?if let Some\\(after\\) = after \\{ keys\\.start = after; \\}.+?if slots\\.get\\(REACTION_PURPOSE\\)\\.is_none\\(\\) \\{ return Ok\\(true\\); \\}\\s*let \\(_, _, generation, start\\) = ReactionAddress::lane_parts\\(&row\\.row_key\\)\\s*\\.filter\\(\\|\\(_, id, \\.\\.\\)\\| \\*id == enrollment\\.interest\\.id\\).+?if count == WAKE_PAGE \\{\\s*resume = Some\\(strictly_after\\(entry\\.key\\)\\);\\s*return Ok\\(false\\);",
-        "an idle lane passes no wake of an older layout": "(?s)pub async fn stage_idle_lanes\\(.*?if progress == stored \\|\\| self\\.superseded_wake\\(roots, &entry, layout, address\\)\\.await\\? \\{ return Ok\\(roots\\); \\}\\s*self\\.write_reaction_progress\\(roots, address, &progress\\)\\.await",
-        "place progress materializes in the posting reservation and keeps its seed (R74)": "(?s)pub async fn stage_reaction_observation.*?stored_reaction_progress\\(roots, address, at\\).*?Some\\(_\\) => roots,\\s*None => self\\.write_reaction_progress\\(roots, address, &self\\.initial_progress\\(roots, &entry\\)\\.await\\?\\)\\.await\\?,"
+        "only a keyed lane with a pending wake holds history": "(?s)pub async fn wakeup_history_after\\(.+?let Some\\(layout\\) = enrollment\\.layout\\(\\) else \\{ continue; \\};\\s*let mut after = None;\\s*while hold\\.above\\(\\) \\{\\s*let single = after\\.is_none\\(\\);\\s*let mut page = self\\.waiting_lanes\\(&root, &enrollment, layout, after\\.take\\(\\)\\)\\.await\\?;\\s*if page\\.waiting\\.is_empty\\(\\) \\{ break; \\}.+?self\\.hold_stored\\(&root, scan, layout, at, &mut page\\.waiting, &mut hold\\)\\.await\\?;.+?if lanes_step::search_on\\(hold\\.above\\(\\), page\\.waiting\\.len\\(\\)\\) \\{\\s*let initial = self\\.initial_progress\\(roots, &enrollment\\)\\.await\\?;\\s*hold\\.take_each\\(layout, &page\\.waiting, &initial\\)\\?;\\s*\\}\\s*let Some\\(next\\) = page\\.resume else \\{ break; \\};\\s*after = Some\\(next\\);.+?async fn waiting_lanes\\(.+?if let Some\\(after\\) = after \\{ keys\\.start = after; \\}.+?if slots\\.get\\(WAKEUP_PURPOSE\\)\\.is_none\\(\\) \\{ return Ok\\(true\\); \\}\\s*let \\(_, _, generation, start\\) = WakeupLaneAddress::lane_parts\\(&row\\.row_key\\)\\s*\\.filter\\(\\|\\(_, id, \\.\\.\\)\\| \\*id == enrollment\\.interest\\.id\\).+?if count == WAKE_PAGE \\{\\s*resume = Some\\(strictly_after\\(entry\\.key\\)\\);\\s*return Ok\\(false\\);",
+        "an idle lane passes no wake of an older layout": "(?s)pub async fn stage_idle_lanes\\(.*?if progress == stored \\|\\| self\\.superseded_wake\\(roots, &entry, layout, address\\)\\.await\\? \\{ return Ok\\(roots\\); \\}\\s*self\\.write_wakeup_progress\\(roots, address, &progress\\)\\.await",
+        "place progress materializes in the posting reservation and keeps its seed (R74)": "(?s)pub async fn stage_wakeup_observation.*?stored_wakeup_progress\\(roots, address, at\\).*?Some\\(_\\) => roots,\\s*None => self\\.write_wakeup_progress\\(roots, address, &self\\.initial_progress\\(roots, &entry\\)\\.await\\?\\)\\.await\\?,"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit/reaction.rs"
+        "rust/crates/typed/src/submit/wakeup_lane.rs"
       ],
       "require": {
-        "only the exact event of an older reaction generation converts (R74)": "(?s)pub fn exact_slot[^\\{]*\\{\\s*slot\\.filter\\(\\|slot\\| slot\\.schedule\\(\\)\\.event_id == self\\.event\\(\\)\\)\\s*\\}.*?pub fn is_superseded_by[^\\{]*\\{ self\\.generation\\(\\) < layout\\.generation \\}",
-        "conversion coalesces only owed receipts in canonical successor lanes (R74)": "(?s)impl ReactionWake \\{.*?deterministic_reaction_event_id\\([^;]*self\\.observed_at, &self\\.row, [^;]*;\\s*slots\\.observe_reaction\\(self\\.observed_at\\.0, \\|\\| event\\).*?pub fn conversion_wakes.*?newest\\(&lane\\).*?pub fn conversion_lanes.*?layout\\.count\\.ranges\\(\\)\\.map\\(move \\|range\\| progress\\.lane\\(layout, range\\.start\\(\\)\\).*?if !work\\.is_owed\\(lane, at\\) \\{.*?self\\.address\\.lane\\(layout\\.generation, lane\\.range\\(\\)\\.start\\(\\)\\).*?observed_at: work\\.version\\(\\)",
+        "only the exact event of an older wakeup generation converts (R74)": "(?s)pub fn exact_slot[^\\{]*\\{\\s*slot\\.filter\\(\\|slot\\| slot\\.schedule\\(\\)\\.event_id == self\\.event\\(\\)\\)\\s*\\}.*?pub fn is_superseded_by[^\\{]*\\{ self\\.generation\\(\\) < layout\\.generation \\}",
+        "conversion coalesces only owed receipts in canonical successor lanes (R74)": "(?s)impl OwedWakeup \\{.*?deterministic_wakeup_event_id\\([^;]*self\\.observed_at, &self\\.row, [^;]*;\\s*slots\\.observe_wakeup\\(self\\.observed_at\\.0, \\|\\| event\\).*?pub fn conversion_wakes.*?newest\\(&lane\\).*?pub fn conversion_lanes.*?layout\\.count\\.ranges\\(\\)\\.map\\(move \\|range\\| progress\\.lane\\(layout, range\\.start\\(\\)\\).*?if !work\\.is_owed\\(lane, at\\) \\{.*?self\\.address\\.lane\\(layout\\.generation, lane\\.range\\(\\)\\.start\\(\\)\\).*?observed_at: work\\.version\\(\\)",
         "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)": "(?s)pub fn reopened_lane[^\\{]*\\{\\s*let layout = layout\\?;\\s*let \\(place, id, generation, start\\) = Self::lane_parts\\(&row\\.row_key\\)\\?;\\s*if generation != layout\\.generation \\|\\| layout\\.count\\.range\\(start\\)\\.is_none\\(\\) \\{\\s*return None;\\s*\\}\\s*Some\\(Self::new\\(row\\.table\\.clone\\(\\), place, id\\)\\?\\.lane\\(marker, start\\)\\.0\\)",
-        "inline and staged admission validate every decoded reaction edit and order Repartition through Publish (R74)": "(?s)pub fn require_admission.*?for op in ops.*?edit\\.check\\(\\)\\?;\\s*if !publication && matches!\\(edit, ReactionMutation::Repartition"
+        "inline and staged admission validate every decoded wakeup edit and order Repartition through Publish (R74)": "(?s)pub fn require_admission.*?for op in ops.*?edit\\.check\\(\\)\\?;\\s*if !publication && matches!\\(edit, WakeupMutation::Repartition"
       }
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
       ],
       "require": {
-        "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub\\(super\\) async fn reaction_rewind.*?self\\.reaction_enrollments\\(historical\\).*?self\\.reaction_slots\\(historical, &entry\\).*?ReactionAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"
+        "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub\\(super\\) async fn wakeup_rewind.*?self\\.wakeup_enrollments\\(historical\\).*?self\\.wakeup_slots\\(historical, &entry\\).*?WakeupLaneAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"
       }
     },
     {
@@ -367,8 +367,8 @@
         "rust/crates/typed-memory/src/memory/deadlines.rs"
       ],
       "require": {
-        "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)": "(?s)pub fn fire_due_deadlines.*?if self\\.stage_due_reaction_conversion\\(row, slots, now, &mut changes\\)\\? \\{ continue; \\}\\s*for \\(role, armed\\) in slots\\.armed\\(\\).*?Arc::make_mut\\(&mut self\\.state\\).*?fn stage_due_reaction_conversion[^\\{]*\\{\\s*let Some\\(slot\\) = slots\\.get\\(REACTION_PURPOSE\\) else \\{ return Ok\\(false\\); \\};\\s*if matches!\\(slot, Slot::Armed\\(armed\\) if armed\\.at_micros > now\\) \\{ return Ok\\(false\\); \\}.*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(false\\); \\}.*?self\\.state\\.reaction_progress\\.get\\(firing\\.address\\(\\)\\).*?changes\\.insert\\(row\\.clone\\(\\), Slots::default\\(\\)\\);.*?firing\\.conversion_wakes\\(layout, progress, at,\\s*\\|lane\\| self\\.newest_lane_work\\(firing\\.address\\(\\), key, lane, observed_through\\(slots\\), at, &\\[\\]\\)\\).*?changes\\.entry\\(wake\\.row\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| self\\.state\\.deadlines\\.get\\(&wake\\.row\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\).*?wake\\.observe\\(slots\\)\\?",
-        "embedded rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)fn restore_deadlines.*?for \\(row, slots\\) in state\\.deadlines\\.iter\\(\\).*?let layout = state\\.reactions\\.enrollment\\(id\\)\\.and_then\\(AdmittedInterest::layout\\);\\s*let restored = ReactionAddress::reopened_lane\\(row, layout, revision\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);\\s*reactions\\.insert\\(restored, reconciled\\);.*?entry\\.reopen\\(revision\\);"
+        "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)": "(?s)pub fn fire_due_deadlines.*?if self\\.stage_due_wakeup_conversion\\(row, slots, now, &mut changes\\)\\? \\{ continue; \\}\\s*for \\(role, armed\\) in slots\\.armed\\(\\).*?Arc::make_mut\\(&mut self\\.state\\).*?fn stage_due_wakeup_conversion[^\\{]*\\{\\s*let Some\\(slot\\) = slots\\.get\\(WAKEUP_PURPOSE\\) else \\{ return Ok\\(false\\); \\};\\s*if matches!\\(slot, Slot::Armed\\(armed\\) if armed\\.at_micros > now\\) \\{ return Ok\\(false\\); \\}.*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(false\\); \\}.*?self\\.state\\.wakeup_progress\\.get\\(firing\\.address\\(\\)\\).*?changes\\.insert\\(row\\.clone\\(\\), Slots::default\\(\\)\\);.*?firing\\.conversion_wakes\\(layout, progress, at,\\s*\\|lane\\| self\\.newest_lane_work\\(firing\\.address\\(\\), key, lane, observed_through\\(slots\\), at, &\\[\\]\\)\\).*?changes\\.entry\\(wake\\.row\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| self\\.state\\.deadlines\\.get\\(&wake\\.row\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\).*?wake\\.observe\\(slots\\)\\?",
+        "embedded rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)fn restore_deadlines.*?for \\(row, slots\\) in state\\.deadlines\\.iter\\(\\).*?let layout = state\\.wakeups\\.enrollment\\(id\\)\\.and_then\\(AdmittedInterest::layout\\);\\s*let restored = WakeupLaneAddress::reopened_lane\\(row, layout, revision\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);\\s*wakeups\\.insert\\(restored, reconciled\\);.*?entry\\.reopen\\(revision\\);"
       }
     },
     {
@@ -383,10 +383,10 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
       ],
       "require": {
-        "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens": "let slots = self\\.reaction_slots\\(source, &enrollment\\)\\.await\\?;\\s*let places = self\\.inherited_places\\(source, &enrollment, &slots, position\\)\\.await\\?;[\\s\\S]*?entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_reaction\\(child, entry\\)\\.await\\?;\\s*child = self\\.stage_inherited_places\\(child, places, position\\)\\.await\\?;[\\s\\S]*?let row = &ReactionAddress::reopened_lane\\(row, enrollment\\.layout\\(\\), position\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);"
+        "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens": "let slots = self\\.wakeup_slots\\(source, &enrollment\\)\\.await\\?;\\s*let places = self\\.inherited_places\\(source, &enrollment, &slots, position\\)\\.await\\?;[\\s\\S]*?entry\\.reopen\\(position\\);\\s*child = self\\.stage_admitted_wakeup\\(child, entry\\)\\.await\\?;\\s*child = self\\.stage_inherited_places\\(child, places, position\\)\\.await\\?;[\\s\\S]*?let row = &WakeupLaneAddress::reopened_lane\\(row, enrollment\\.layout\\(\\), position\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);"
       }
     }
   ]

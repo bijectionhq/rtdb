@@ -117,7 +117,7 @@ pub fn copy_presence_promoted(copied: bool) -> bool {
     copied
 }
 
-/// Whether any guard, answer, or witness of a guarded write reads the legal-hold table.
+/// Whether any guard, answer, or witness of a guarded write reads the retention-hold table.
 #[cfg_attr(verus_keep_ghost, verus_spec(reads_hold =>
     ensures
         reads_hold == (has_adapter && (guard_reads_hold || answer_reads_hold || witness_reads_hold)),

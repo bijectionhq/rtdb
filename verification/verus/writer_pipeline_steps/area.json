@@ -184,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "    facts.no_expiries\n        && facts.no_head_removals\n        && facts.no_reaction_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}",
-          "replace": "    facts.no_expiries\n        && facts.no_reaction_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}"
+          "find": "    facts.no_expiries\n        && facts.no_head_removals\n        && facts.no_wakeup_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}",
+          "replace": "    facts.no_expiries\n        && facts.no_wakeup_edits\n        && facts.no_retirement_section\n        && facts.has_decision\n        && (facts.plain_sql || facts.plain_adapter)\n}"
         }
       ],
       "expect": [
@@ -724,7 +724,7 @@
       ]
     },
     "deadline_trim_runs_while_pending_append": {
-      "defect": "Reaction cuts are trimmed while a row deadline append is pending.",
+      "defect": "Wakeup cuts are trimmed while a row deadline append is pending.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/plan_step.rs",

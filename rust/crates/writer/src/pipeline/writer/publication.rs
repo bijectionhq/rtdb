@@ -229,10 +229,10 @@ pub(super) enum StagingRootInstall<'a> {
 }
 
 impl WriterCore {
-    /// Reaction edits require a durable deadline index.
-    pub(super) fn require_reaction_index(&self) -> Result<()> {
-        if !publication_flow_step::reaction_index_present(self.options.row_deadline_store.is_some()) {
-            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+    /// Wakeup edits require a durable deadline index.
+    pub(super) fn require_wakeup_index(&self) -> Result<()> {
+        if !publication_flow_step::wakeup_index_present(self.options.row_deadline_store.is_some()) {
+            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Wakeup edits require a durable deadline index"));
         }
         Ok(())
     }
@@ -303,7 +303,7 @@ impl WriterCore {
         let Some(StageLease::Requested { until } | StageLease::Admitted { until, .. }) = body.stage_lease() else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A staged part must have a lease"));
         };
-        body.part().require_reaction_admission()?;
+        body.part().require_wakeup_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;

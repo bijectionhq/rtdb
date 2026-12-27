@@ -5,7 +5,7 @@ use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms,
 use rtdb_history::row_deadline::Edit;
 use rtdb_typed::submit::{
     AdmittedBoundFit, Alternative, Blinding, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, Condition, HistoryWindow, Key,
-    RowDeadlineAddress, RowDeadlineEdit, reaction::{ReactionInterest, ReactionMutation}, receipt_key,
+    RowDeadlineAddress, RowDeadlineEdit, wakeup_lane::{WakeupInterest, WakeupMutation}, receipt_key,
 };
 
 const PRINCIPAL: Digest = [4; 32];
@@ -86,9 +86,9 @@ fn arms_a_deadline() -> Submit {
     })])
 }
 
-fn enrolls_a_reaction() -> Submit {
-    let interest = ReactionInterest::new(uuid::Uuid::from_u128(73), table(), None, None).unwrap();
-    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Reaction(ReactionMutation::Enroll(interest))])
+fn enrolls_a_wakeup() -> Submit {
+    let interest = WakeupInterest::new(uuid::Uuid::from_u128(73), table(), None, None).unwrap();
+    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Wakeup(WakeupMutation::Enroll(interest))])
 }
 
 fn closes_a_generation() -> Submit { submission(vec![erase_unit(&GenerationUnit { protection: [8; 32], generation: 4 }.to_unit())]) }
@@ -107,7 +107,7 @@ fn decisions() -> Vec<(&'static str, Submit)> {
             Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
         ])),
         ("deadline", arms_a_deadline()),
-        ("reaction", enrolls_a_reaction()),
+        ("wakeup", enrolls_a_wakeup()),
         ("definition", submission(vec![other])),
         ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),
         ("fit denied", denied_by_fit()),
@@ -252,7 +252,7 @@ fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
     type Omission = fn(&mut DecidedSubmit);
     let omissions: [(&str, Submit, Omission); 8] = [
         ("the edits of deadlines", arms_a_deadline(), |decided| decided.arm.deadlines.clear()),
-        ("the edits of reactions", enrolls_a_reaction(), |decided| decided.arm.reactions.clear()),
+        ("the edits of wakeups", enrolls_a_wakeup(), |decided| decided.arm.wakeups.clear()),
         ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
         ("the raised floors", closes_a_generation(), |decided| decided.arm.floors.clear()),
         ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
@@ -361,7 +361,7 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
 #[test]
 fn a_record_that_ends_a_firing_this_engine_never_made_is_refused_as_an_older_journal() {
     use rtdb_history::row_deadline::Slots;
-    use rtdb_typed::{changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit}, submit::reaction::ReactionLaneMutation};
+    use rtdb_typed::{changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit}, submit::wakeup_lane::WakeupLaneMutation};
 
     let mut rows = TwoValues::new();
     let erased = rows.erase(b"fixture/a");
@@ -370,15 +370,15 @@ fn a_record_that_ends_a_firing_this_engine_never_made_is_refused_as_an_older_jou
         lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(erased)),
         lost: Some(LostHistory { through: Version(erased), reason: LossReason::BelowFloor }),
     };
-    let edit = ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit };
-    let request = Submit { retry_key: perpetual_key(99), ..submission(vec![Mutation::Reaction(ReactionMutation::Lane(edit))]) };
+    let edit = WakeupLaneMutation { wakeup: rows.wakeup, place: b"one".to_vec(), commit };
+    let request = Submit { retry_key: perpetual_key(99), ..submission(vec![Mutation::Wakeup(WakeupMutation::Lane(edit))]) };
     let time = rows.db.cut().system_time.0 + 1;
     let decided = decide_at(&mut rows.db.fork_snapshot(), &request, time).1.expect("a decision that takes a position");
 
     let mut older = rows.db.fork_snapshot();
     let wakes: Vec<_> = older.state.deadlines.keys().cloned().collect();
     for wake in wakes { Arc::make_mut(&mut older.state).deadlines.replace(wake, Slots::default()); }
-    let Err(Refusal::Reaction(refused)) = older.install_decided(&decided) else { panic!("the record ends no firing of this engine"); };
+    let Err(Refusal::Wakeup(refused)) = older.install_decided(&decided) else { panic!("the record ends no firing of this engine"); };
     assert_eq!(refused.code, rtdb_typed::errors::EMBEDDED_FORMAT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("older build") && message.contains("checkpoint")));
     rows.db.install_decided(&decided).unwrap();

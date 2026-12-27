@@ -21,7 +21,7 @@
     "proof::laws::a_deadline_fires_only_after_its_time": "verification/verus/due_row/laws.rs",
     "proof::laws::no_timer_ends_before_the_route_follows": "verification/verus/due_row/laws.rs",
     "proof::laws::a_wake_is_converted_only_forward": "verification/verus/due_row/laws.rs",
-    "proof::laws::an_unnamed_reaction_moves_the_head": "verification/verus/due_row/laws.rs",
+    "proof::laws::an_unnamed_wakeup_moves_the_head": "verification/verus/due_row/laws.rs",
     "proof::laws::a_live_database_is_cleared_behind_a_moved_head": "verification/verus/due_row/laws.rs",
     "proof::laws::a_late_stager_leaves_nothing": "verification/verus/due_row/laws.rs",
     "proof::laws::a_full_page_is_not_the_end": "verification/verus/due_row/laws.rs"
@@ -32,8 +32,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
-          "find": "{ readable && !reaction && !named }",
-          "replace": "{ readable && !reaction }"
+          "find": "{ readable && !wakeup && !named }",
+          "replace": "{ readable && !wakeup }"
         }
       ],
       "expect": [
@@ -44,12 +44,12 @@
         }
       ]
     },
-    "the_timer_of_a_reaction_goes": {
+    "the_timer_of_a_wakeup_goes": {
       "defect": "A review clears the timer that a conversion armed before its head.",
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
-          "find": "{ readable && !reaction && !named }",
+          "find": "{ readable && !wakeup && !named }",
           "replace": "{ readable && !named }"
         }
       ],
@@ -129,12 +129,12 @@
         }
       ]
     },
-    "a_reaction_ends_quietly": {
-      "defect": "The timer of a reaction ends while the conversion that armed it is on its way.",
+    "a_wakeup_ends_quietly": {
+      "defect": "The timer of a wakeup ends while the conversion that armed it is on its way.",
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/due_runner/row_step.rs",
-          "find": "{ reaction && !named }",
+          "find": "{ wakeup && !named }",
           "replace": "{ false }"
         }
       ],

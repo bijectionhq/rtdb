@@ -42,14 +42,14 @@ struct History { superseded: RowDeadlineRoots, live: RowDeadlineRoots }
 async fn history(index: &RowDeadlineIndex<'_>) -> History {
     let set = |event| BTreeMap::from([(row(b"a"), armed(event))]);
     let first = index.stage_rows(RowDeadlineRoots::default(), set(1)).await.unwrap();
-    let checkpointed = index.record_reaction_cut(first, Version(3)).await.unwrap();
+    let checkpointed = index.record_wakeup_cut(first, Version(3)).await.unwrap();
     let superseded = index.stage_rows(checkpointed, set(2)).await.unwrap();
     let live = index.stage_rows(superseded, set(3)).await.unwrap();
     History { superseded, live }
 }
 
 async fn checkpoint(index: &RowDeadlineIndex<'_>, live: RowDeadlineRoots) -> Result<Slots> {
-    let (at, roots) = index.reaction_cut(live, Version(9)).await?.unwrap();
+    let (at, roots) = index.wakeup_cut(live, Version(9)).await?.unwrap();
     assert_eq!(at, Version(3));
     index.slots(roots, &row(b"a")).await
 }

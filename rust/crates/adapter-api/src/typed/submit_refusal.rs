@@ -179,7 +179,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ReservationDeferred { .. } => unresolved(Gap::DeferredReservation),
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
-        tx::Refusal::Reaction(ref error) => crate::status::reason_for_anomaly(error),
+        tx::Refusal::Wakeup(ref error) => crate::status::reason_for_anomaly(error),
         tx::Refusal::Fence(cause) => fence_refusal(cause),
         tx::Refusal::GlobalChanged => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: None }),
         tx::Refusal::GlobalChangedAt { guard } => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: index(guard) }),
@@ -405,7 +405,7 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
         Reason::ReactionSourcesRetired(_) | Reason::ReactionAuthorityRevoked(_) => {
-            tx::Refusal::Reaction(Box::new(crate::status::anomaly_of_reason(reason)))
+            tx::Refusal::Wakeup(Box::new(crate::status::anomaly_of_reason(reason)))
         }
         Reason::Fenced(cause) => return fence_received(cause),
         Reason::FencesUnconfirmed(cause) => {
@@ -465,7 +465,7 @@ mod tests {
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
             Refusal::Fence(FenceRefusal::Fenced { fence, current: None }), Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }),
-            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Reaction(retired.into()),
+            Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }), Refusal::Wakeup(retired.into()),
         ] {
             let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));

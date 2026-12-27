@@ -63,12 +63,12 @@ proof fn dense_ordinals_rise_and_never_fall(ordinals: Seq<u32>)
     }
 }
 
-/// A frame with an effect gives no other reason for its place, and a denial is never ordered as a reaction.
+/// A frame with an effect gives no other reason for its place, and a denial is never ordered as a wakeup.
 proof fn a_frame_gives_one_reason(denial: bool, bare: bool, reacts: bool)
     ensures
         bare ==> frame_step::founded(denial, bare, false, reacts) is ByEffect,
         frame_step::founded(true, bare, true, reacts) is ProcedureDenial <==> bare,
-        !(frame_step::founded(true, bare, true, reacts) is Reaction),
+        !(frame_step::founded(true, bare, true, reacts) is Wakeup),
 {
 }
 

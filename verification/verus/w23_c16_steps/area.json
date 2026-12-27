@@ -268,11 +268,11 @@
       ]
     },
     "w23_c16_state_deadline_stays": {
-      "defect": "Drops reaction deadlines outside the fork filter.",
+      "defect": "Drops wakeup deadlines outside the fork filter.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    included || reaction\n",
+          "find": "    included || wakeup\n",
           "replace": "    included\n"
         }
       ],

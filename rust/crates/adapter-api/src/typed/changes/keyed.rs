@@ -4,7 +4,7 @@ use rtdb_typed::{
     changes::{KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneGuard}},
     interest::{ChangeProjection, Selection},
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::{EnrollmentFiring, MemberStart, MemberWake, ReactionAddress, ReactionFiring, ReactionLaneLookup, ReactionLaneMutation, reaction_id},
+    submit::wakeup_lane::{EnrollmentFiring, MemberStart, MemberWake, WakeupLaneAddress, WakeupFiring, WakeupLaneLookup, WakeupLaneMutation, wakeup_id},
 };
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{coord::Version};
@@ -25,15 +25,15 @@ pub const FIRING_LOOKUP_FEATURE: &str = "typed.reaction-lane-lookup";
 pub const MEMBER_START_FEATURE: &str = "typed.reaction-member-start";
 pub const DEBT_FEATURE: &str = "typed.reaction-debt";
 
-pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<ReactionFiring, Status> {
-    let invalid_firing = || invalid("The lookup requires an exact keyed reaction firing");
+pub fn wakeup_firing(wire: &proto::LookupReactionLaneRequest) -> Result<WakeupFiring, Status> {
+    let invalid_firing = || invalid("The lookup requires an exact keyed wakeup firing");
     let address = wire.address.as_ref().ok_or_else(invalid_firing)?;
     let table = super::super::table(address.table.as_ref())?;
-    if address.purpose != rtdb_history::row_deadline::REACTION_PURPOSE {
+    if address.purpose != rtdb_history::row_deadline::WAKEUP_PURPOSE {
         return Err(invalid_firing());
     }
-    let event = reaction_id(&wire.event_id).ok_or_else(invalid_firing)?;
-    ReactionFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
+    let event = wakeup_id(&wire.event_id).ok_or_else(invalid_firing)?;
+    WakeupFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
 }
 
 /// A whole enrollment uses the member lookup with an empty host cursor.
@@ -46,7 +46,7 @@ pub fn enrollment_loss_request(database_id: bytes::Bytes, firing: &EnrollmentFir
         address: Some(proto::RowDeadlineAddress {
             table: Some(proto::Table { schema: row.table.schema.clone(), name: row.table.table.clone() }),
             row_key: row.row_key.clone().into(),
-            purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+            purpose: rtdb_history::row_deadline::WAKEUP_PURPOSE.into(),
         }),
         event_id: bytes::Bytes::copy_from_slice(firing.event().as_bytes()),
         host: Some(proto::ChangeCursor { position, event }),
@@ -60,17 +60,17 @@ pub fn enrollment_loss_through(lost: LostHistory) -> Result<Version, Status> {
         .map(Version).ok_or_else(|| invalid("An enrollment firing names a nonzero erased version"))
 }
 
-/// The pending wake of an unkeyed reaction, or of a whole enrollment, where the lookup names the cursor of its host.
+/// The pending wake of an unkeyed wakeup, or of a whole enrollment, where the lookup names the cursor of its host.
 pub fn member_wake(wire: &proto::LookupReactionLaneRequest) -> Result<Option<MemberWake>, Status> {
     let Some(host) = &wire.host else { return Ok(None); };
-    let invalid_wake = || invalid("A lookup with the cursor of the host requires an exact firing of a reaction without a key");
+    let invalid_wake = || invalid("A lookup with the cursor of the host requires an exact firing of a wakeup without a key");
     let address = wire.address.as_ref().ok_or_else(invalid_wake)?;
-    let reaction = address.purpose == rtdb_history::row_deadline::REACTION_PURPOSE;
-    if !keyed_step::wakes_whole(reaction, ReactionAddress::lane_parts(&address.row_key).is_some()) { return Err(invalid_wake()); }
+    let wakeup = address.purpose == rtdb_history::row_deadline::WAKEUP_PURPOSE;
+    if !keyed_step::wakes_whole(wakeup, WakeupLaneAddress::lane_parts(&address.row_key).is_some()) { return Err(invalid_wake()); }
     let row = RowAddress { table: super::super::table(address.table.as_ref())?.table_ref(), row_key: address.row_key.to_vec() };
     Ok(Some(MemberWake {
-        address: ReactionAddress::try_from(row).map_err(|_| invalid_wake())?,
-        event: reaction_id(&wire.event_id).ok_or_else(invalid_wake)?,
+        address: WakeupLaneAddress::try_from(row).map_err(|_| invalid_wake())?,
+        event: wakeup_id(&wire.event_id).ok_or_else(invalid_wake)?,
         host: change_cursor(Some(host))?,
     }))
 }
@@ -82,7 +82,7 @@ pub fn lane_guard_to_wire(guard: LaneGuard) -> proto::ReactionLaneGuard {
 }
 
 pub fn lane_count(count: Option<u32>) -> Result<LaneCount, Status> {
-    let count = count.ok_or_else(|| invalid("A keyed reaction requires an explicit lane count"))?;
+    let count = count.ok_or_else(|| invalid("A keyed wakeup requires an explicit lane count"))?;
     LaneCount::try_from(count).map_err(|error| invalid(error.to_string()))
 }
 
@@ -105,7 +105,7 @@ pub(crate) fn key_selector_to_wire(key: &KeySelector) -> proto::ChangeKeySelecto
 }
 
 pub fn hash_range(wire: Option<&proto::CoordinateRange>) -> Result<KeyHashRange, Status> {
-    let empty = || invalid("A reaction lane requires a nonempty hash range");
+    let empty = || invalid("A wakeup lane requires a nonempty hash range");
     let range = wire.ok_or_else(empty)?;
     let start = present("reaction_lane.range.start", range.start).map_err(field_refused)?;
     KeyHashRange::new(start, range.end).ok_or_else(empty)
@@ -128,10 +128,10 @@ pub fn keyed_rows(wire: &proto::interest::KeyedRows) -> Result<KeyedRows, Status
     Ok(KeyedRows { selection, lane_range: range, key, binding: binding(wire, range)? })
 }
 
-/// The reaction and the guard of the lane that an interest in `range` is bound to, if to any.
+/// The wakeup and the guard of the lane that an interest in `range` is bound to, if to any.
 fn binding(wire: &proto::interest::KeyedRows, range: KeyHashRange) -> Result<Option<(Uuid, LaneGuard)>, Status> {
     if keyed_step::is_unbound(wire.reaction.is_empty(), wire.lane.is_none()) { return Ok(None); }
-    let id = reaction_id(&wire.reaction).ok_or_else(|| invalid("A bound lane requires its reaction id"))?;
+    let id = wakeup_id(&wire.reaction).ok_or_else(|| invalid("A bound lane requires its wakeup id"))?;
     let guard = lane_guard(wire.lane.as_ref())?;
     if !keyed_step::starts_range(guard.start, range.start()) { return Err(invalid("The lane guard must start at the requested range")); }
     Ok(Some((id, guard)))
@@ -195,27 +195,27 @@ pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
     proto::LostHistory { through: Some(lost.through.0), reason: reason.into() }
 }
 
-pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation, Status> {
+pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<WakeupLaneMutation, Status> {
     use proto::reaction_lane_edit::Edit;
-    let reaction = reaction_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its reaction id"))?;
+    let wakeup = wakeup_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its wakeup id"))?;
     if !keyed_step::place_stands(wire.place.len(), MAX_KEY_BYTES) { return Err(invalid("A lane edit requires an exact typed place")); }
     let commit = match wire.edit.as_ref().ok_or_else(|| invalid("Missing lane edit"))? {
         Edit::Advance(advance) => LaneCommit::Advance {
             lane: lane_guard(advance.lane.as_ref())?,
-            firing: reaction_id(&advance.event_id).ok_or_else(|| invalid("A lane advance requires the pending firing"))?,
+            firing: wakeup_id(&advance.event_id).ok_or_else(|| invalid("A lane advance requires the pending firing"))?,
             through: change_cursor(advance.through.as_ref())?,
             lost: advance.lost.as_ref().map(lost_history).transpose()?,
         },
         Edit::CheckFiring(check) => LaneCommit::CheckFiring {
             lane: lane_guard(check.lane.as_ref())?,
-            firing: reaction_id(&check.event_id).ok_or_else(|| invalid("A firing check requires the pending firing"))?,
+            firing: wakeup_id(&check.event_id).ok_or_else(|| invalid("A firing check requires the pending firing"))?,
             through: change_cursor(check.through.as_ref())?,
         },
     };
-    Ok(ReactionLaneMutation { reaction, place: wire.place.to_vec(), commit })
+    Ok(WakeupLaneMutation { wakeup, place: wire.place.to_vec(), commit })
 }
 
-pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit {
+pub fn lane_edit_to_wire(edit: &WakeupLaneMutation) -> proto::ReactionLaneEdit {
     use proto::reaction_lane_edit::{Advance, CheckFiring, Edit};
     let guard = |lane| Some(lane_guard_to_wire(lane));
     let encoded = match edit.commit {
@@ -228,7 +228,7 @@ pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit
             through: Some(change_cursor_to_wire(through, 0)),
         }),
     };
-    proto::ReactionLaneEdit { reaction: edit.reaction.as_bytes().to_vec().into(), place: edit.place.clone().into(), edit: Some(encoded) }
+    proto::ReactionLaneEdit { reaction: edit.wakeup.as_bytes().to_vec().into(), place: edit.place.clone().into(), edit: Some(encoded) }
 }
 
 pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> proto::ReactionLaneCursor {
@@ -243,7 +243,7 @@ pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> pr
     }
 }
 
-pub fn reaction_lane_lookup_to_wire(lookup: &ReactionLaneLookup<WriterChangeCursor>) -> proto::LookupReactionLaneReply {
+pub fn wakeup_lane_lookup_to_wire(lookup: &WakeupLaneLookup<WriterChangeCursor>) -> proto::LookupReactionLaneReply {
     let proto::ReactionLaneCursor { guard, lane_range, windows } = lane_cursor_to_wire(&lookup.lane, 0);
     proto::LookupReactionLaneReply { guard, lane_range, windows, key: Some(key_selector_to_wire(&lookup.key)), member: None }
 }
@@ -273,7 +273,7 @@ mod tests {
         assert_eq!(wake.host, WriterChangeCursor::commit(Version(0)));
         assert_eq!(&wake.address, firing.address());
         assert_eq!(wake.event, firing.event());
-        assert!(reaction_firing(&request).is_err());
+        assert!(wakeup_firing(&request).is_err());
         let lost = |at, reason| enrollment_loss_through(LostHistory { through: Version(at), reason });
         assert_eq!(lost(9, LossReason::Erased).unwrap(), Version(9));
         assert!(lost(0, LossReason::Erased).is_err());
@@ -284,15 +284,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lookup_with_the_cursor_of_the_host_asks_where_an_unkeyed_reaction_starts() {
+    fn only_a_lookup_with_the_cursor_of_the_host_asks_where_an_unkeyed_wakeup_starts() {
         use proto::reaction_member_start::Start;
 
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
-        let address = ReactionAddress::new(table.table_ref(), b"queue", Uuid::from_u128(1)).unwrap();
-        let request = |address: &ReactionAddress, host| proto::LookupReactionLaneRequest {
+        let address = WakeupLaneAddress::new(table.table_ref(), b"queue", Uuid::from_u128(1)).unwrap();
+        let request = |address: &WakeupLaneAddress, host| proto::LookupReactionLaneRequest {
             address: Some(proto::RowDeadlineAddress {
                 table: Some(super::super::super::table_to_wire(&table)), row_key: address.row().row_key.clone().into(),
-                purpose: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+                purpose: rtdb_history::row_deadline::WAKEUP_PURPOSE.into(),
             }),
             event_id: Uuid::from_u128(2).as_bytes().to_vec().into(), host, ..Default::default()
         };
@@ -301,7 +301,7 @@ mod tests {
             address: address.clone(), event: Uuid::from_u128(2), host: WriterChangeCursor::commit(Version(7)),
         }));
         assert_eq!(member_wake(&request(&address, None)).unwrap(), None);
-        assert!(reaction_firing(&request(&address, None)).is_err(), "an unkeyed reaction has no lane");
+        assert!(wakeup_firing(&request(&address, None)).is_err(), "an unkeyed wakeup has no lane");
         assert!(member_wake(&request(&address.lane(Version(3), 0), host())).is_err(), "a lane holds its own frontier");
 
         for (start, wire) in [
@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn reaction_lane_lookup_encodes_current_range_and_receipt_windows() {
+    fn wakeup_lane_lookup_encodes_current_range_and_receipt_windows() {
         use rtdb_typed::changes::lanes::{LaneProgress, Layout};
 
         let end = 1u64 << 32;
@@ -329,8 +329,8 @@ mod tests {
         let lane = progress.lane(two, 0).unwrap();
         let progress = progress.advance(two, &lane, through, Version(5)).unwrap();
         let key = KeySelector::DeclaredColumn("tenant".into());
-        let lookup = ReactionLaneLookup { key: key.clone(), lane: progress.lane(one, 0).unwrap() };
-        let encoded = reaction_lane_lookup_to_wire(&lookup).encode_to_vec();
+        let lookup = WakeupLaneLookup { key: key.clone(), lane: progress.lane(one, 0).unwrap() };
+        let encoded = wakeup_lane_lookup_to_wire(&lookup).encode_to_vec();
         let reply = proto::LookupReactionLaneReply::decode(encoded.as_slice()).unwrap();
         assert_eq!(reply.guard, Some(proto::ReactionLaneGuard {
             start: Some(0), layout_generation: Some(6), revised_at: Some(6),

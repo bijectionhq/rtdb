@@ -213,7 +213,7 @@ It says what was found when the store opened, not what somebody changed later, a
 `rtdb_adapter_api::evidence::purge::verify` refuses every other kind and a receipt that states none. `verify_accepting` with `AcceptedKeyHomes::Any` is for development over local files.
 The field is a section of its own in the sealed content, written only where the kind is stated. So an older receipt keeps its digest, and a verifier that does not know the field refuses a receipt that states it.
 
-Beside a pending erase the status names what can hold it (`EraseStatusReply.holds`, `rtdb-database::standing_holds`), so an app whose reaction always fails hears of it at its first question and not from an alert near the deadline.
+Beside a pending erase the status names what can hold it (`EraseStatusReply.holds`, `rtdb-database::standing_holds`), so an app whose wakeup always fails hears of it at its first question and not from an alert near the deadline.
 It is a bounded look at the head of the issuer: a wake on an erased place, by its enrollment, and a census counter or group that names an erased row or place without a live row.
 **No signature covers it.** The signed pending statement is a message of its own, and a new field in it would break older clients.
 It says what stands now and can hold the erase. What does hold it, the review of the images decides later, once every kept root reflects the erase. So an empty list never says that nothing holds the erase.
@@ -453,7 +453,7 @@ The other way was to answer purged at once and to put a stand-in without the key
 - Each `Unchanged` guard of the table from before the erase would be refused once.
 - The digests need a new form of the snapshot.
 
-The price of the floor is time: a fork, a pin or a reaction lane with a pending wake that stays below the erase delays the purge until it moves on or ends.
+The price of the floor is time: a fork, a pin or a wakeup lane with a pending wake that stays below the erase delays the purge until it moves on or ends.
 Bijection's embedded store reclaims to its head at each checkpoint, and an erase asks for a checkpoint, so its long history window does not count there.
 
 ## What an address still tells
@@ -692,7 +692,7 @@ The members are woken for the erase as before, within 13 hours.
 The writerless boundary root does not wait for a family erase to be resolved, because it has no writer to resolve it.
 Its files keep the database's own versions that carry such a unit (`LineageErasures::before_resolution`), and every reader hides them by the family mask.
 Whoever writes next resolves the erase and names them: the database's own writer if the loss is refused, the successor's writer if it is declared.
-A feed that resumes on either learns of the erase from that resolution, and so does a reaction lane that passes the successor's birth.
+A feed that resumes on either learns of the erase from that resolution, and so does a wakeup lane that passes the successor's birth.
 The issuer's erase job waits for the resolution, as it does for any fork that sleeps (`ImagesHeld::Root`).
 A writer records an inherited mask only after the resolution, so a mask in the root's fold never comes before it (`apply_lineage_masks`).
 An erase committed at or below the sealed end whose masking mark never rose is finished by the recovery itself (`finish_sealed_erasure`).
@@ -1583,7 +1583,7 @@ A mark and the retained edits leave as the read floor rises, with an ordered `Ra
 The newest commit before the floor that edited a series becomes the floor of the series, and every edit and mark before it goes. That commit keeps its edits until a later one passes the floor.
 So the edits of a sample that no erase reached also stay no longer than the history window and that one commit.
 Every cut and cursor before it is retired already, because its time lies below the read floor. The feed also refuses a cursor below the floor of the series itself, and the firing gate names such a range as lost (`DbHead::series_line`).
-The places that lost a sample go to the reactions in the fold of the erase itself (`LostSamples`) and are not stored.
+The places that lost a sample go to the wakeups in the fold of the erase itself (`LostSamples`) and are not stored.
 A replacement's point retraction belongs to the older block and survives removal of the replacement.
 The rewrite projects both the floor bitmap and each later bitmap through the surviving slots in order.
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.

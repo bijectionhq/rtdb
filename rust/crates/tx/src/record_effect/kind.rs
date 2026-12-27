@@ -264,7 +264,7 @@ impl RowChange {
     }
 
     /// Whether a record may not change a row this way, where the table is `typed`: nothing would name the change to a
-    /// reaction, which is judged from the signed addresses alone.
+    /// wakeup, which is judged from the signed addresses alone.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unsigned(self, typed)))]
     pub fn is_unsigned(self, typed: bool) -> bool {
         match self {

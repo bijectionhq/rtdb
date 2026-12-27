@@ -49,7 +49,7 @@ use vstd::prelude::*;
 /// Encoder 19 left out of a grouped expiry its generation, its time and its live erase where they were zero, and the version zero
 /// of a custody dependency.
 /// Encoder 20 left out each number, flag and empty value that was zero in the series, the structural epochs, the owner counters, a
-/// reaction's retirement, a text record, a decimal and a kept refusal, and the scope of a derived file.
+/// wakeup's retirement, a text record, a decimal and a kept refusal, and the scope of a derived file.
 /// Encoder 21 stored a column of a page of puts by what the query declared for it, unless the page held only plain columns of
 /// which none began with a null. The column beside it could so make the type of a column of nulls. It also named a file without its
 /// ordinal, so one date of one merge had one file, whatever its size.

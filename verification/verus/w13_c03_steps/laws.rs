@@ -16,9 +16,9 @@ proof fn inherited_input_uses_file_frontier(
         publish_step::cap(true, admission, frontier) == admission,
 {}
 
-proof fn held_postings_need_tag_and_skip_key(legal_hold: bool, units: bool, put: bool)
+proof fn held_postings_need_tag_and_skip_key(retention_hold: bool, units: bool, put: bool)
     ensures
-        unit_filter_step::tagged(legal_hold, true),
+        unit_filter_step::tagged(retention_hold, true),
         !unit_filter_step::ordinary(units, true, put),
 {}
 

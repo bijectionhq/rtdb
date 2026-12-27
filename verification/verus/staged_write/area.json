@@ -94,7 +94,7 @@
       ]
     },
     "a_rebind_drops_the_erased_series": {
-      "defect": "A write moves and the reactions never hear which series lost a sample.",
+      "defect": "A write moves and the wakeups never hear which series lost a sample.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",

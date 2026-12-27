@@ -1,5 +1,5 @@
 {
-  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. frees_position says whether the reservation is cancelled, which it is only where no keeper holds the group. after_compare says how each try to replace the row deadlines of the head ends: the settlement of a reservation, the trim of old reaction cuts and the upgrade of the reaction debt. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
+  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. frees_position says whether the reservation is cancelled, which it is only where no keeper holds the group. after_compare says how each try to replace the row deadlines of the head ends: the settlement of a reservation, the trim of old wakeup cuts and the upgrade of the wakeup debt. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],

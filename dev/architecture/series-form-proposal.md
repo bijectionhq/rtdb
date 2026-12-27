@@ -28,7 +28,7 @@ The head keeps each sample twice: in a block, and as an edit with its version an
 
 - a page of a change feed,
 - a guard that compares with an older basis (`witness.rs`),
-- the wake of a reaction (`firing_sources.rs`).
+- the wake of an interest (`firing_sources.rs`).
 
 A read at an older time and an erase work on the blocks. So an edit repeats what its block says, except for removals and for the order of the commit.
 

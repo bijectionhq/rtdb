@@ -12,7 +12,7 @@ pub(super) enum Ordered {
     /// It has an effect, so it says nothing.
     ByEffect,
     ProcedureDenial,
-    Reaction,
+    Wakeup,
     /// Nothing gives it a place in the order.
     Unfounded,
 }
@@ -44,7 +44,7 @@ pub(super) open spec fn founded(denial: bool, bare: bool, needs: bool, reacts: b
     } else if denial {
         Ordered::ProcedureDenial
     } else if reacts {
-        Ordered::Reaction
+        Ordered::Wakeup
     } else {
         Ordered::Unfounded
     }
@@ -161,7 +161,7 @@ pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool, fenc
     effectless && !manifest && !metadata && !fences
 }
 
-/// Why a frame is ordered, where `denial` says that its alternative denies a procedure and `reacts` that it edits a reaction.
+/// Why a frame is ordered, where `denial` says that its alternative denies a procedure and `reacts` that it edits a wakeup.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == founded(denial, ops == 0 && writes == 0, needs, reacts),
 ))]
@@ -175,7 +175,7 @@ pub(super) fn order_of(denial: bool, ops: usize, writes: usize, needs: bool, rea
     if denial {
         Ordered::ProcedureDenial
     } else if reacts {
-        Ordered::Reaction
+        Ordered::Wakeup
     } else {
         Ordered::Unfounded
     }

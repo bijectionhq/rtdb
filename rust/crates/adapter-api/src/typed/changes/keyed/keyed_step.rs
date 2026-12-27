@@ -56,12 +56,12 @@ pub(super) open spec fn form_of(position: u64, receipt: Option<usize>) -> Cursor
 
 }
 
-/// Whether a lookup names the wake of a reaction that has no lane of its own.
+/// Whether a lookup names the wake of an interest that has no lane of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (reaction && !in_lane),
+    ensures out <==> (wakeup && !in_lane),
 ))]
-pub(super) fn wakes_whole(reaction: bool, in_lane: bool) -> bool {
-    reaction && !in_lane
+pub(super) fn wakes_whole(wakeup: bool, in_lane: bool) -> bool {
+    wakeup && !in_lane
 }
 
 /// An enrollment asks as a member at the empty commit, without an event receipt.
@@ -88,12 +88,12 @@ pub(super) fn place_stands(length: usize, most: usize) -> bool {
     length != 0 && length <= most
 }
 
-/// Whether an interest is bound to no reaction. One that states a part of a binding has to state all of it.
+/// Whether an interest is bound to no wakeup. One that states a part of a binding has to state all of it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!no_reaction || !no_lane),
+    ensures !out <==> (!no_wakeup || !no_lane),
 ))]
-pub(super) fn is_unbound(no_reaction: bool, no_lane: bool) -> bool {
-    no_reaction && no_lane
+pub(super) fn is_unbound(no_wakeup: bool, no_lane: bool) -> bool {
+    no_wakeup && no_lane
 }
 
 /// Whether the guard of a lane is that of the range which the interest asks for.

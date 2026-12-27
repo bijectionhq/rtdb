@@ -23,10 +23,10 @@ pub fn epoch_arrival(expires: Option<i64>, start: i64) -> bool {
 verus! {
 
 // lean-link: memory_epoch = RTDB.Read.EpochSlice.gatesErasure
-pub open spec fn epoch_gates_erasure_spec(legal_hold: bool, live_binding: Option<bool>) -> bool {
+pub open spec fn epoch_gates_erasure_spec(retention_hold: bool, live_binding: Option<bool>) -> bool {
     match live_binding {
-        Some(live) => legal_hold || !live,
-        None => legal_hold,
+        Some(live) => retention_hold || !live,
+        None => retention_hold,
     }
 }
 
@@ -34,11 +34,11 @@ pub open spec fn epoch_gates_erasure_spec(legal_hold: bool, live_binding: Option
 
 /// Only binding tables supply a flag. Creating a live binding leaves erasure unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (legal_hold || live_binding == Some(false)),
-        out == epoch_gates_erasure_spec(legal_hold, live_binding),
+    ensures out == (retention_hold || live_binding == Some(false)),
+        out == epoch_gates_erasure_spec(retention_hold, live_binding),
 ))]
-pub fn epoch_gates_erasure(legal_hold: bool, live_binding: Option<bool>) -> bool {
-    legal_hold || matches!(live_binding, Some(false))
+pub fn epoch_gates_erasure(retention_hold: bool, live_binding: Option<bool>) -> bool {
+    retention_hold || matches!(live_binding, Some(false))
 }
 
 /// The high half of the hash range is opened one bucket at a time.
@@ -494,7 +494,7 @@ pub fn should_build_points_index(has_points: bool, len: usize, threshold: usize)
     !has_points && len >= threshold
 }
 
-/// Whether a reaction lane's key hash range lies inside the keyed selection range.
+/// Whether a wakeup lane's key hash range lies inside the keyed selection range.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (lane_start >= sel_start && lane_end <= sel_end),
 ))]

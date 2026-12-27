@@ -7,7 +7,7 @@ An erase by unit is issued in one database and also ends the rows with its units
 fork records the versions in its own resolution. A resolution leaves out what an entry of its chain hides already, so a row
 that a fork inherited from another fork is often named by that one alone.
 
-A review compares a reaction's wake and a census group with the rows that were ended. `Collector::naming_entries` gives it
+A review compares an interest's wake and a census group with the rows that were ended. `Collector::naming_entries` gives it
 the issuer's entry, the resolution of the member and the resolution of every ancestor that has one. A database resolves an
 erase once, and a journal below is any order of resolutions. `between` is that an ancestor lies on the member's chain.
 

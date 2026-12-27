@@ -52,8 +52,8 @@ pub open spec fn owned(owner: Option<u32>, home: u32) -> bool {
     match owner { Some(owner) => owner == home, None => true }
 }
 
-pub open spec fn slot(addressed: bool, for_reaction: bool, unrestricted: bool) -> Option<bool> {
-    if addressed { Some(for_reaction && unrestricted) } else { None }
+pub open spec fn slot(addressed: bool, for_wakeup: bool, unrestricted: bool) -> Option<bool> {
+    if addressed { Some(for_wakeup && unrestricted) } else { None }
 }
 
 }
@@ -113,8 +113,8 @@ pub(crate) fn admits_place(within: Option<bool>) -> bool {
     }
 }
 
-/// Whether a reader sees the slot of a reaction. `None` says that the row is no address of a reaction.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == slot(addressed, for_reaction, unrestricted)))]
-pub(crate) fn reaction_slot(addressed: bool, for_reaction: bool, unrestricted: bool) -> Option<bool> {
-    if addressed { Some(for_reaction && unrestricted) } else { None }
+/// Whether a reader sees the slot of a wakeup. `None` says that the row is no address of a wakeup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == slot(addressed, for_wakeup, unrestricted)))]
+pub(crate) fn wakeup_slot(addressed: bool, for_wakeup: bool, unrestricted: bool) -> Option<bool> {
+    if addressed { Some(for_wakeup && unrestricted) } else { None }
 }

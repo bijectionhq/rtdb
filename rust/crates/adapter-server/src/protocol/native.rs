@@ -810,7 +810,7 @@ fn lower_mutations(
                 }))
             }
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
-            Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
+            Some(Op::Reaction(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
             Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
             Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
@@ -927,8 +927,8 @@ mod tests {
     }
 
     #[test]
-    fn public_reaction_edits_round_trip_through_submit_admission() {
-        use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
+    fn public_wakeup_edits_round_trip_through_submit_admission() {
+        use rtdb_typed::submit::wakeup_lane::{WakeupInterest, WakeupMutation};
         use rtdb_value::{coord::Version, place::Selector};
         use rtdb_domain::{cell::KeyHashRange};
         use uuid::Uuid;
@@ -937,12 +937,12 @@ mod tests {
         let id = Uuid::from_u128(73);
         let event = Uuid::from_u128(74);
         let table = TableName::new("app", "jobs").unwrap();
-        let enroll = ReactionInterest::new(id, table,
+        let enroll = WakeupInterest::new(id, table,
             Some(Selector::Places([b"member".to_vec()].into())), KeyHashRange::new(0, 1 << 32)).unwrap();
         let ops = vec![
-            tx::Mutation::Reaction(ReactionMutation::Enroll(enroll)),
-            tx::Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9), lost: None }),
-            tx::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp }),
+            tx::Mutation::Wakeup(WakeupMutation::Enroll(enroll)),
+            tx::Mutation::Wakeup(WakeupMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9), lost: None }),
+            tx::Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp }),
         ];
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
@@ -951,7 +951,7 @@ mod tests {
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().0, ops);
-        let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a reaction mutation"); };
+        let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a wakeup mutation"); };
         let Some(proto::reaction_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
         advance.through = None;
         assert!(matches!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::Malformed(_))));

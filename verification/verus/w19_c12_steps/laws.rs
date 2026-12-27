@@ -1,6 +1,6 @@
 //! Consequences of the contracts used by the production encoders and readers.
 
-use crate::{decoded_schema_step, fetch_step, layout_step, operand_step, reaction_cuts_step, retired_wire_step};
+use crate::{decoded_schema_step, fetch_step, layout_step, operand_step, wakeup_cuts_step, retired_wire_step};
 use vstd::prelude::*;
 
 verus! {
@@ -65,17 +65,17 @@ fn an_unread_reply_never_proves_nonexecution(mode: retired_wire_step::Check) {
 
 proof fn checkpoint_order_and_rewind(version: u64, marker: u64)
     ensures
-        reaction_cuts_step::reversed(reaction_cuts_step::reversed(version)) == version,
-        reaction_cuts_step::debt(Some(version), marker)
-            <==> reaction_cuts_step::reversed(marker) < reaction_cuts_step::reversed(version),
-        reaction_cuts_step::eligible(version, marker)
-            <==> reaction_cuts_step::reversed(marker) <= reaction_cuts_step::reversed(version),
+        wakeup_cuts_step::reversed(wakeup_cuts_step::reversed(version)) == version,
+        wakeup_cuts_step::debt(Some(version), marker)
+            <==> wakeup_cuts_step::reversed(marker) < wakeup_cuts_step::reversed(version),
+        wakeup_cuts_step::eligible(version, marker)
+            <==> wakeup_cuts_step::reversed(marker) <= wakeup_cuts_step::reversed(version),
 {
 }
 
 proof fn a_full_nonempty_batch_continues(limit: usize)
     requires limit > 0,
-    ensures reaction_cuts_step::batch(limit, limit) == Some(false),
+    ensures wakeup_cuts_step::batch(limit, limit) == Some(false),
 {
 }
 

@@ -7,8 +7,8 @@ use vstd::prelude::*;
 verus! {
 
 /// Whatever else is known of them, the timer and the fired entry of a deadline that the head names stay.
-fn what_the_head_names_stays(readable: bool, reaction: bool, armed: bool) {
-    let timer = timer_goes(readable, reaction, true);
+fn what_the_head_names_stays(readable: bool, wakeup: bool, armed: bool) {
+    let timer = timer_goes(readable, wakeup, true);
     let pending = entry_goes(true, armed);
     let fired_before_its_head = entry_goes(armed, true);
     assert(!timer && !pending && !fired_before_its_head);
@@ -37,8 +37,8 @@ fn a_wake_is_converted_only_forward(current: u64, held: u64) {
     assert(!again);
 }
 
-/// The timer of a reaction that no head names yet ends only after the head moved, so the conversion that armed it notices.
-fn an_unnamed_reaction_moves_the_head() {
+/// The timer of a wakeup that no head names yet ends only after the head moved, so the conversion that armed it notices.
+fn an_unnamed_wakeup_moves_the_head() {
     let moves = moves_the_head_first(false, true);
     assert(moves);
 }

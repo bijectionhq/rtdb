@@ -2620,7 +2620,7 @@ fn is_root_object(key: &rtdb_blob::key::ObjectKey) -> bool {
 }
 
 /// A file is damaged before its first shipment, so no later recovery point is complete. What the older point names can be the
-/// last readable copy of rows under a legal hold, so an erase waits for the repair past its deadline, and is told as late.
+/// last readable copy of rows under a retention hold, so an erase waits for the repair past its deadline, and is told as late.
 #[tokio::test]
 async fn a_damaged_file_holds_an_erase_past_its_deadline_until_the_file_is_repaired() {
     use rtdb_erasure::{ImageStanding, ImagesHeld, errors::RECOVERY_POINT_INCOMPLETE};
@@ -4422,7 +4422,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     assert_eq!(OwedErase::of(store, DATABASE).await.unwrap(), None);
 
     let order = DropOrder { owed: &publisher, destroyed: &EveryStoreDestroyed, ..DropOrder::unknown() };
-    // The order says nothing about legal holds, so the disposal goes no further than the mark.
+    // The order says nothing about retention holds, so the disposal goes no further than the mark.
     let _uncertified = collector.dispose_ordered(&cell.key_retirement, &log, ended, order).await;
     let owed = OwedErase::of(store, DATABASE).await.unwrap().expect("the erase can never be published");
     assert_eq!(OwedErase::flagged(store, CHILD).await.unwrap(), std::slice::from_ref(&owed));
@@ -4717,7 +4717,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
     }
 }
 
-/// The same gap in a database without relatives. An unknown order counts as a legal hold and keeps it. An order with a hold
+/// The same gap in a database without relatives. An unknown order counts as a retention hold and keeps it. An order with a hold
 /// decision destroys it, and the incident that names the lost range outlives it.
 #[tokio::test]
 async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_leaves_its_incident() {
@@ -4752,7 +4752,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     let log = cell.logs.observer(DATABASE);
     let kept = collector.dispose_ordered(&cell.key_retirement, &log, ended, DropOrder::unknown()).await.unwrap_err();
     assert_eq!(kept.code.name, "rtdb.reclaim/uncertified-coverage");
-    assert!(kept.message.as_deref().is_some_and(|message| message.contains("legal holds")), "the wait names its cause: {kept:?}");
+    assert!(kept.message.as_deref().is_some_and(|message| message.contains("retention holds")), "the wait names its cause: {kept:?}");
     assert_eq!(DisposedUnread::of(store, DATABASE).await.unwrap(), None);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
@@ -4779,7 +4779,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_hold_decision_and_lea
     );
 }
 
-/// Unrun. A database is dropped with a gap in its log while an instance of a legal hold of it stands in the slot. Part of its
+/// Unrun. A database is dropped with a gap in its log while an instance of a retention hold of it stands in the slot. Part of its
 /// tail is lost for good, so the hold may have been told. It leaves the slot and stays on record through every pass
 /// without a ruling, and nothing is destroyed. The ruling releases it and lets the disposal go on.
 #[tokio::test]
@@ -5701,7 +5701,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
-    // Nobody decided about legal holds yet, so the payload key and the erase wait.
+    // Nobody decided about retention holds yet, so the payload key and the erase wait.
     Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert_eq!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();

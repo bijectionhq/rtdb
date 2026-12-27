@@ -8,10 +8,10 @@ use vstd::prelude::*;
 
 /// Whether a timer is a keyed wake that a conversion may take up. A target other than home belongs to an extension.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> reaction && home,
+    ensures out <==> wakeup && home,
 ))]
-pub(super) fn is_keyed_wake(reaction: bool, home: bool) -> bool {
-    reaction && home
+pub(super) fn is_keyed_wake(wakeup: bool, home: bool) -> bool {
+    wakeup && home
 }
 
 /// Whether the event of a firing is over. `same` says whether the slot that the firing names still holds the event, if there is a slot.

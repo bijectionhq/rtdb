@@ -69,7 +69,7 @@ impl TransactionRecord {
             held_losses,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
-            reaction_retirements: None,
+            wakeup_retirements: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
@@ -228,7 +228,7 @@ impl ResolvedTransact {
 }
 
 /// Encodes `tx` for an entry's `TxBatch` payload without cloning `tx` or `tx.receipt`:
-/// owner sections carry metadata, write admission, and reaction retirements outside the batch.
+/// owner sections carry metadata, write admission, and wakeup retirements outside the batch.
 pub(super) fn encode_for_entry(tx: &ResolvedTransact) -> Result<Vec<u8>> {
     encode_tx(tx, false)
 }
@@ -1085,7 +1085,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, write_admission: None, reaction_retirements: None, opened: Default::default(), appended: None,
+            request: Some(request), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
         }
     }
 

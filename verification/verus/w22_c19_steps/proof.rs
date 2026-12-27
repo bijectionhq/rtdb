@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/submit/reaction/edits.rs"]
+#[path = "../../../rust/crates/typed/src/submit/wakeup_lane/edits.rs"]
 mod edits;
 #[path = "../../../rust/crates/value/src/time_step.rs"]
 mod time_step;

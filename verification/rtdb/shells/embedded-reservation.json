@@ -131,7 +131,7 @@
           },
           "rust/crates/typed/src/submit/recorded.rs": {
             "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest , alternative : Option < Digest > }",
-            "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) reactions : Vec < ReactionMutation > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > , schemas : BTreeSet < TableName > }"
+            "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) wakeups : Vec < WakeupMutation > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > , schemas : BTreeSet < TableName > }"
           },
           "rust/crates/value/src/id/table.rs": {
             "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"
@@ -153,7 +153,7 @@
           "Infallible",
           "Lineage",
           "Offset",
-          "ReactionMutation",
+          "WakeupMutation",
           "TableDef",
           "Uuid"
         ]

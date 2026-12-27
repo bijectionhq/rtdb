@@ -38,7 +38,7 @@
     "proof::row_deadline_step::lane_cursor_needs_retained_check": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::rewind_applicable": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::reserve_missing_reporter": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::reaction_layout_valid": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::wakeup_layout_valid": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::head_epoch_matches": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::keyed_custody_admitted": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::edits_require_deadline_store": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
@@ -312,12 +312,12 @@
         }
       ]
     },
-    "w10_row_deadline_step_can_skip_deadline_decode_ignores_reaction_edits": {
-      "defect": "can_skip_deadline_decode skips decoding when reaction edits are present.",
+    "w10_row_deadline_step_can_skip_deadline_decode_ignores_wakeup_edits": {
+      "defect": "can_skip_deadline_decode skips decoding when wakeup edits are present.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    skip_decode && !reaction_edits && auto_empty && removals_empty && registry_empty\n}",
+          "find": "    skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty\n}",
           "replace": "    skip_decode && auto_empty && removals_empty && registry_empty\n}"
         }
       ],
@@ -449,7 +449,7 @@
       ]
     },
     "w10_row_deadline_step_reserve_missing_reporter_ignores_conversions": {
-      "defect": "reserve_missing_reporter ignores pending reaction conversions without a reporter.",
+      "defect": "reserve_missing_reporter ignores pending wakeup conversions without a reporter.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
@@ -465,19 +465,19 @@
         }
       ]
     },
-    "w10_row_deadline_step_reaction_layout_valid_strict_inequality": {
-      "defect": "reaction_layout_valid rejects a layout whose generation equals the head version.",
+    "w10_row_deadline_step_wakeup_layout_valid_strict_inequality": {
+      "defect": "wakeup_layout_valid rejects a layout whose generation equals the head version.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn reaction_layout_valid(generation: u64, at: u64) -> bool {\n    generation <= at\n}",
-          "replace": "pub fn reaction_layout_valid(generation: u64, at: u64) -> bool {\n    generation < at\n}"
+          "find": "pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {\n    generation <= at\n}",
+          "replace": "pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {\n    generation < at\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "reaction_layout_valid",
+          "function": "wakeup_layout_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -517,12 +517,12 @@
       ]
     },
     "w10_row_deadline_step_edits_require_deadline_store_ignores_lanes": {
-      "defect": "edits_require_deadline_store ignores reaction lane edits.",
+      "defect": "edits_require_deadline_store ignores wakeup lane edits.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !edits_empty || !auto_entries_empty || has_reactions || has_keyed || !lanes_empty\n}",
-          "replace": "    !edits_empty || !auto_entries_empty || has_reactions || has_keyed\n}"
+          "find": "    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty\n}",
+          "replace": "    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed\n}"
         }
       ],
       "expect": [
@@ -1248,7 +1248,7 @@
       ]
     },
     "w10_entry_step_orphan_qualifier_without_batch_ignores_retirements": {
-      "defect": "orphan_qualifier_without_batch ignores orphaned reaction retirements.",
+      "defect": "orphan_qualifier_without_batch ignores orphaned wakeup retirements.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",

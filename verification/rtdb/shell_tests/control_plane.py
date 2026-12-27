@@ -190,10 +190,10 @@ class ControlPlaneShellTests(ShellCase):
             ("let log = self.logs.of(pool).await?.database(due.db.0);",
              "let log = self.logs.of(pool).await?.database(other.0);"),
             ("let holder = Db(database.uuid());", "let holder = Db(other);"),
-            ("let debt = index.reaction_debt(roots, place).await?;", "let debt = default_debt();"),
+            ("let debt = index.wakeup_debt(roots, place).await?;", "let debt = default_debt();"),
         ):
             self.check_rejected_replacements(
-                "shard-due-route", "fired and reaction-debt reads use the selected database's own slots", original, (mutant,),
+                "shard-due-route", "fired and wakeup-debt reads use the selected database's own slots", original, (mutant,),
             )
 
     def test_only_a_lookup_answers_for_a_key(self):
@@ -2654,7 +2654,7 @@ class ControlPlaneShellTests(ShellCase):
             "if !named.contains(event) { timers.clear_listed(listed).await?; }", ("timers.clear_listed(listed).await?;",),
         )
         for original, replacement in (
-            ("for (enrollment, generation) in index.reaction_conversions_due(next).await? {", "for (enrollment, generation) in index.reaction_conversions_due(pre_roots).await? {"),
+            ("for (enrollment, generation) in index.wakeup_conversions_due(next).await? {", "for (enrollment, generation) in index.wakeup_conversions_due(pre_roots).await? {"),
             ("if let Some(at_micros) = index.next_automatic_expiry(next).await? {", "if let Some(at_micros) = index.next_automatic_expiry(pre_roots).await? {"),
             ("reporter.arm_row_expiry(self.database.options.database, at_micros).await?;", "let _ = at_micros;"),
         ):
@@ -4463,7 +4463,7 @@ class ControlPlaneShellTests(ShellCase):
             ("only collect and maintenance pay all owed timers",
              "Self::Collect | Self::Maintenance => true,", "Self::Collect | Self::Maintenance | Self::RowExpiry => true,"),
             ("an arm finds its item under any generation's key and never indexes it twice",
-             "DueKind::ReactionConversion | DueKind::RowExpiry);", "DueKind::ReactionConversion);"),
+             "DueKind::WakeupConversion | DueKind::RowExpiry);", "DueKind::WakeupConversion);"),
             ("an arm finds its item under any generation's key and never indexes it twice",
              "(marker.at == 0 || body.waits.is_some()) && marker.kind.pays_all_owed(), armed.id != armed.subject(),",
              "marker.at == 0 && marker.kind.pays_all_owed(), armed.id != armed.subject(),"),
@@ -4485,7 +4485,7 @@ class ControlPlaneShellTests(ShellCase):
             ("an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it",
              "if clearing == Clearing::Settle && entry.body.claim", "if false && entry.body.claim"),
             ("a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for",
-             "reaction, desired.contains(&(listed.marker.id.clone(), listed.deadline))", "reaction, desired.contains(&(listed.marker.id.clone(), listed.marker.at))"),
+             "wakeup, desired.contains(&(listed.marker.id.clone(), listed.deadline))", "wakeup, desired.contains(&(listed.marker.id.clone(), listed.marker.at))"),
             ("the due runner rejects zero backoff or escalation durations",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
             ("the due runner rejects zero backoff or escalation durations",
@@ -5450,9 +5450,9 @@ class ControlPlaneShellTests(ShellCase):
              "follow_ups.arm_rewrite(RewriteCondemned { issuer, position, reader: member.database, due }).await?;",
              ("",)),
             ("arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)",
-             "DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion | DueKind::RowExpiry);",
-             ("DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion | DueKind::RowExpiry);",
-              "DueKind::AfterErase | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion | DueKind::RowExpiry);",
+             "DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::WakeupConversion | DueKind::RowExpiry);",
+             ("DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::WakeupConversion | DueKind::RowExpiry);",
+              "DueKind::AfterErase | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::WakeupConversion | DueKind::RowExpiry);",
               "DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::RowExpiry);")),
             ("arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)",
              "named && armed.id == marker.id, untokened,", ("named, untokened,",)),
@@ -5512,11 +5512,11 @@ class ControlPlaneShellTests(ShellCase):
             ("a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
              "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,",
              "pub target: DueTarget,"),
-            ("The runner fires against the database's own slots and retries a competing reaction conversion",
+            ("The runner fires against the database's own slots and retries a competing wakeup conversion",
              "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?",
              "row_deadlines::fire_due(&self.registers, &self.log, &self.pool, other, due, &self.memory).await?"),
-            ("The runner fires against the database's own slots and retries a competing reaction conversion",
-             "if !fired && !self.work.convert_reaction_due(db, due).await? {", "if !fired {"),
+            ("The runner fires against the database's own slots and retries a competing wakeup conversion",
+             "if !fired && !self.work.convert_wakeup_due(db, due).await? {", "if !fired {"),
             ("Home matches the deadline event and records the fire before the head CAS",
              "index.stage_fire(roots, named.row.clone(), &named.role, named.slot.schedule().event_id, now)",
              "index.stage_fire(roots, named.row.clone(), &named.role, Uuid::nil(), now)"),
@@ -6061,17 +6061,17 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
-    def test_single_stream_birth_reactions_use_the_logical_cut(self):
+    def test_single_stream_birth_wakeups_use_the_logical_cut(self):
         for law, original, mutant in (
-            ("single stream fork reactions select the inherited version of the registered image",
+            ("single stream fork wakeups select the inherited version of the registered image",
              "let position = folded.inherited_birth_version().ok_or_else(|| {",
              "let position = folded.birth_root_lsn().map(|lsn| Version(lsn.0)).ok_or_else(|| {"),
-            ("cell reads the fold of the same registered fork before staging its reactions",
+            ("cell reads the fold of the same registered fork before staging its wakeups",
              "folded_fork_birth(registered).await", "folded_fork_birth(&another).await"),
             ("writer checks the registered fork image through cold admission",
              "&ColdRoot::Fork(birth.fork().clone())", "&ColdRoot::Fork(other.fork().clone())"),
         ):
-            self.check_rejected_replacements("fork-reaction-version", law, original, (mutant,))
+            self.check_rejected_replacements("fork-wakeup-version", law, original, (mutant,))
 
     def test_unsigned_discard_uses_the_checked_birth_version(self):
         law = "unsigned discard opens the inherited version of the checked registered birth"

@@ -185,7 +185,7 @@ impl IndexHead {
     ///
     /// Every row rewinds under the lineage's cap except those of the tables that survive a restore
     /// ([`rtdb_value::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
-    /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a legal hold is all that is
+    /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a retention hold is all that is
     /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
     /// (`spec/history.allium` `RecordInPlaceRestore`, M30): its consumer rebuilds from the cap and re-enrolls under the same name.
@@ -836,9 +836,9 @@ mod tests {
     #[test]
     fn a_restore_caps_no_file_of_a_table_that_survives_it_and_a_fork_still_does() -> Result<()> {
         use rtdb_fold_core::temporal::time_map::receipts_table;
-        use rtdb_typed::{model::legal_hold_definition, seek::Index};
+        use rtdb_typed::{model::retention_hold_definition, seek::Index};
 
-        let held = legal_hold_definition().table;
+        let held = retention_hold_definition().table;
         let surviving: Vec<TableRef> = [receipts_table(), held.table_ref()].into_iter().chain(Index::ALL.map(|index| index.of(&held))).collect();
         let restored = at(9, 900).restored(restore(300))?;
         for docs in [TableRef::new("public", "docs"), TableRef::new("public", "held"), TableRef::new("sys", "held_back")] {

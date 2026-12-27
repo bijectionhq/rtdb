@@ -1,5 +1,5 @@
 //! The cell node's firing authority: the one grant-root observation a writer's firing gate re-authorizes every recorded
-//! source of a gated reaction arm against (G2). One call takes one observation; every recorded source of the call is
+//! source of a gated wakeup arm against (G2). One call takes one observation; every recorded source of the call is
 //! decided by `authorize_recorded_write` under it.
 
 #[path = "firing_authority_step.rs"]

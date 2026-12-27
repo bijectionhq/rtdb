@@ -152,18 +152,18 @@ pub fn adapter_tx_write_rebind_eligible(
     tx_plain && other_sections_default && write_plain
 }
 
-/// Checks that a typed submit carries no fence lineage, erasure, reaction, global, or sweep operations.
+/// Checks that a typed submit carries no fence lineage, erasure, wakeup, global, or sweep operations.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_fence_lineage && no_erases_or_reactions && no_fence_or_global && no_sweeps_or_reclaims),
+        out == (no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims),
 ))]
 pub fn adapter_submit_rebind_eligible(
     no_fence_lineage: bool,
-    no_erases_or_reactions: bool,
+    no_erases_or_wakeups: bool,
     no_fence_or_global: bool,
     no_sweeps_or_reclaims: bool,
 ) -> bool {
-    no_fence_lineage && no_erases_or_reactions && no_fence_or_global && no_sweeps_or_reclaims
+    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims
 }
 
 /// Checks that a typed table definition is non-temporal, non-expiring, unplaced, unstaged, and unread-written.
@@ -343,7 +343,7 @@ pub fn erase_taint_already_folded(has_last_erase: bool, last_erase: u64, at: u64
     has_last_erase && last_erase >= at
 }
 
-/// Whether `prepare` must bind reaction receipt keys for an unplaced typed write.
+/// Whether `prepare` must bind wakeup receipt keys for an unplaced typed write.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (!meta_placed && !keys_empty && writes_typed),

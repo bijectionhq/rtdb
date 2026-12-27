@@ -2,7 +2,7 @@ import Std
 
 set_option autoImplicit false
 
-/-! A keyed reaction observes signed rows at their coordinates.
+/-! A keyed wakeup observes signed rows at their coordinates.
 An erase with no single coordinate ends each lane's feed (transaction.allium).
 The writer combines all observations of a place before asking for its lane layout. -/
 

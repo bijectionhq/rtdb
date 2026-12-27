@@ -24,7 +24,7 @@ pub mod parts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_w29_step;
 
-const IMAGE_ENCODING: &[u8] = b"rtdb.legal-hold.row\x01";
+const IMAGE_ENCODING: &[u8] = b"rtdb.retention-hold.row\x01";
 
 pub const HELD_IMAGE: &str = "image";
 pub const HOLD_ID: &str = "hold";
@@ -39,7 +39,7 @@ pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
 /// Every copy under a hold has the same independently erasable attachment.
 pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
     use sha2::Digest as _;
-    let digest = sha2::Sha256::new_with_prefix(b"rtdb.legal-hold.unit/v1\0").chain_update(hold).finalize();
+    let digest = sha2::Sha256::new_with_prefix(b"rtdb.retention-hold.unit/v1\0").chain_update(hold).finalize();
     [b"hold:".as_slice(), digest.as_slice()].concat()
 }
 
@@ -51,7 +51,7 @@ pub(crate) fn is_shown_on_a_copy(unit: &[u8]) -> bool {
 /// The public unit membership of a row. A held copy belongs to its hold and to the record that it is a copy of. What closes a
 /// copy, and what an answer about it depends on, is every unit it stores.
 pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
-    if !table.is_legal_hold() { return Cow::Borrowed(&row.units); }
+    if !table.is_retention_hold() { return Cow::Borrowed(&row.units); }
     let Some(Value::Id(hold)) = row.columns.get(HOLD_ID) else { return Cow::Owned(BTreeSet::new()) };
     let source = match row.columns.get(SOURCE_ID) { Some(Value::Id(source)) => Some(held_source(source)), _ => None };
     Cow::Owned(source.into_iter().chain([hold_unit(hold)]).collect())
@@ -115,7 +115,7 @@ pub(crate) fn names_what_it_is_on(hold: &crate::submit::Hold) -> bool {
             is_held_unit(unit), is_held_preparation(unit), is_shown_on_a_copy(unit), GenerationUnit::from_unit(unit).is_some(),
         )
     }) && hold.rows.iter().all(|(table, id)| {
-        hold_cover::hold_record(id.len(), MAX_KEY_BYTES, table.is_legal_hold(), binding::is_system_table(table))
+        hold_cover::hold_record(id.len(), MAX_KEY_BYTES, table.is_retention_hold(), binding::is_system_table(table))
     })
 }
 
@@ -135,7 +135,7 @@ pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIter
     })
 }
 
-/// Encodes the exact typed source row version retained as a legal-hold image.
+/// Encodes the exact typed source row version retained as a retention-hold image.
 #[allow(clippy::expect_used, reason = "A row encodes into memory without failing, and a hold must never keep a part of an image.")]
 pub fn held_image(row: &Row) -> Vec<u8> {
     let mut image = IMAGE_ENCODING.to_vec();
@@ -143,9 +143,9 @@ pub fn held_image(row: &Row) -> Vec<u8> {
     image
 }
 
-/// Validates and opens a current legal-hold image without the source table's present definition.
+/// Validates and opens a current retention-hold image without the source table's present definition.
 pub fn decode_held_image(image: &[u8]) -> Result<Row> {
-    let invalid = || Anomaly::from_code(crate::errors::INVALID_HELD_IMAGE, "Invalid legal-hold row image");
+    let invalid = || Anomaly::from_code(crate::errors::INVALID_HELD_IMAGE, "Invalid retention-hold row image");
     let body = image.strip_prefix(IMAGE_ENCODING).ok_or_else(invalid)?;
     let row: Row = image_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| invalid())?;
     let key = |bytes: &[u8]| hold_cover::image_key(bytes.len(), MAX_KEY_BYTES);

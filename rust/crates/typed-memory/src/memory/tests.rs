@@ -2158,7 +2158,7 @@ fn the_native_feed_catalog_names_retained_drops_and_excludes_private_ledgers() {
         assert!(matches!(db.feed_span(Version(1), None, None, &scope).unwrap(), FeedSpan::Expired(_)));
         let FeedSpan::Covered(catalog) = db.feed_span(Version(2), None, None, &scope).unwrap() else { panic!("catalog") };
         assert_eq!(catalog.through(), db.cut());
-        assert_eq!(catalog.tables(&mut Work::default()).unwrap(), [table(), legal_hold_definition().table].into());
+        assert_eq!(catalog.tables(&mut Work::default()).unwrap(), [table(), retention_hold_definition().table].into());
         let mut exhausted = Work::default();
         exhausted.charge(0, ASSEMBLY_ITEMS).unwrap();
         assert_eq!(catalog.tables(&mut exhausted), Err(Refused::Items));
@@ -2688,7 +2688,7 @@ fn embedded_place_census_authenticates_the_cursor_and_binds_the_read_scope() {
     assert!(census_page(&db, Start::Resume(tampered), 1).is_err());
 
     let governed = complete(db.place_census(Request {
-        table: legal_hold_definition().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
+        table: retention_hold_definition().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
     }, &ScopeFilter::PublicOnly));
     assert_eq!(governed.err().unwrap().reason.kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 }
@@ -2911,14 +2911,14 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     apply(&mut child, 5, vec![put(3, "unrelated", b"unrelated")]);
     let count_held = |db: &MemoryDatabase| {
         let mut query = Query { shape: Shape::Count, ..text() };
-        query.predicate.table = legal_hold_definition().table;
+        query.predicate.table = retention_hold_definition().table;
         complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None))
             .unwrap().result.answers.remove(0).answer
     };
     assert_eq!(count_held(&child), Answer::Count(2));
     let observe = |hold: &[u8]| {
         let mut query = Query { shape: Shape::Count, ..text() };
-        query.predicate.table = legal_hold_definition().table;
+        query.predicate.table = retention_hold_definition().table;
         query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(hold)) });
         let mut read = complete(child.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, child.cut().system_time, None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(1));
@@ -2940,7 +2940,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     child.restore(inherited, Timestamp(6)).unwrap();
     assert_eq!(count_held(&child), Answer::Count(1));
     child.purge(Timestamp(7)).unwrap();
-    let held = &child.state.tables[&legal_hold_definition().table];
+    let held = &child.state.tables[&retention_hold_definition().table];
     let remaining: Vec<_> = held.rows.values().flatten().filter_map(Event::row).collect();
     assert_eq!(remaining.len(), 1);
     assert!(remaining[0].units.contains(&next.to_unit()));
@@ -3060,7 +3060,7 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
 fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
     use rtdb_typed::filter::{Column, Filter};
     let mut query = Query { shape: Shape::Count, ..text() };
-    query.predicate.table = legal_hold_definition().table;
+    query.predicate.table = retention_hold_definition().table;
     query.predicate.filter = Some(Filter::Contains {
         column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"legal")),
     });
@@ -3107,7 +3107,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
 
     let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
     let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
-    held.predicate.table = legal_hold_definition().table;
+    held.predicate.table = retention_hold_definition().table;
     held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
     let read = |scope: &ScopeFilter| {
         let answer = complete(issuer.read(std::slice::from_ref(&held), None, scope, 1 << 20, Timestamp(6), None))
@@ -3158,7 +3158,7 @@ fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     let erase = |unit: &[u8], hold| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold, requested_at: None });
     let hold = Hold { id: b"legal".to_vec(), at: HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     apply(&mut db, 3, vec![erase(b"unit/subject", Some(hold))]);
-    let held = legal_hold_definition().table;
+    let held = retention_hold_definition().table;
     let sections = |db: &MemoryDatabase| db.state.sections.iter().filter(|(key, _)| key.table == held.table_ref())
         .map(|(key, section)| (key.clone(), section.clone())).collect::<BTreeMap<_, _>>();
     let before = sections(&db);
@@ -3251,9 +3251,9 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
         requested_at: None,
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
-    let held = &db.state.tables[&legal_hold_definition().table];
+    let held = &db.state.tables[&retention_hold_definition().table];
     let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
-    let explicit = Mutation::Put { table: legal_hold_definition().table, row: PutRow {
+    let explicit = Mutation::Put { table: retention_hold_definition().table, row: PutRow {
         bound_debits: Default::default(),
         id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
         columns: stored.columns.into_iter().map(|(column, value)| (column, Term::Value(value))).collect(),
@@ -3297,7 +3297,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     assert_eq!(held_count(&db), Answer::Count(0));
     assert_eq!(held_count(&child), Answer::Count(0));
     child.purge(Timestamp(6)).unwrap();
-    assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row().is_none()));
+    assert!(child.state.tables[&retention_hold_definition().table].rows.values().flatten().all(|event| event.row().is_none()));
 }
 
 /// The unit of a record finds its copies under every hold and at every place, page by page, and no copy of another record.
@@ -3317,7 +3317,7 @@ fn the_copies_of_one_record_are_found_at_every_place_and_under_every_hold() {
 
     let copies = |db: &MemoryDatabase, id: u8| {
         let mut query = Query { shape: Shape::UnitRows { project: Projection::All, limit: 1, after: None }, ..text() };
-        query.predicate.table = legal_hold_definition().table;
+        query.predicate.table = retention_hold_definition().table;
         query.predicate.places = Default::default();
         query.predicate.filter = Some(Filter::Contains {
             column: Column::Units, value: Value::Binary(rtdb_value::key_id::held_source(&[id])),
@@ -3423,7 +3423,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
 
     let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
     let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
-    held.predicate.table = legal_hold_definition().table;
+    held.predicate.table = retention_hold_definition().table;
     held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
     let read = |db: &MemoryDatabase, query: &Query, scope: &ScopeFilter, at| {
         complete(db.read(std::slice::from_ref(query), at, scope, 1 << 20, db.cut().system_time, None))
@@ -4192,16 +4192,16 @@ fn arm_observations_follow_the_late_unique_selection() {
 }
 
 #[test]
-fn late_unique_selection_records_only_the_winning_reaction() {
-    use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition, reaction::{ReactionInterest, ReactionMutation}};
+fn late_unique_selection_records_only_the_winning_wakeup() {
+    use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition, wakeup_lane::{WakeupInterest, WakeupMutation}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
-    let interest = ReactionInterest::new(uuid::Uuid::from_u128(17), table(), None, None).unwrap();
-    let enroll = Mutation::Reaction(ReactionMutation::Enroll(interest));
+    let interest = WakeupInterest::new(uuid::Uuid::from_u128(17), table(), None, None).unwrap();
+    let enroll = Mutation::Wakeup(WakeupMutation::Enroll(interest));
     let mut request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId([1; 16])).bytes(),
@@ -4219,7 +4219,7 @@ fn late_unique_selection_records_only_the_winning_reaction() {
     assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(3)),
         Ok(Evidence::Validated { branch: Branch::Alternative, .. })));
     assert_eq!(db.cut().basis.position(), 2);
-    assert!(db.state.reactions.is_empty());
+    assert!(db.state.wakeups.is_empty());
 
     request.ops.pop();
     let fallback = &mut request.alternative.as_mut().unwrap().on_false;
@@ -4228,12 +4228,12 @@ fn late_unique_selection_records_only_the_winning_reaction() {
     assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(4)),
         Err(Refusal::AssertFailed { guard: 0, .. })));
     assert_eq!(db.cut().basis.position(), 2);
-    assert!(db.state.reactions.is_empty());
+    assert!(db.state.wakeups.is_empty());
 
     request.alternative.as_mut().unwrap().on_false.pop();
     let receipt = db.submit(&request, [4; 32], &scope, Timestamp(5)).unwrap();
     assert!(matches!(&receipt, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. } if condition_adds.is_empty()));
-    assert!(!db.state.reactions.is_empty());
+    assert!(!db.state.wakeups.is_empty());
     assert_eq!(db.submit(&request, [4; 32], &scope, Timestamp(6)), Ok(receipt));
     assert_eq!(db.cut().basis.position(), 3);
 }
@@ -8157,18 +8157,18 @@ fn a_put_over_a_slice_that_an_erase_took_ends_the_embedded_deadline() {
 }
 
 #[test]
-fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};
+fn an_embedded_declared_wakeup_key_comes_from_the_ordered_enrollment() {
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{AdmittedInterest, WakeupInterest, WakeupMutation}};
     use rtdb_value::error::IncorrectKind;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "east", b"fixture/u")]);
     let id = uuid::Uuid::from_u128(74);
-    let interest = ReactionInterest::new_keyed(id, table(), None, KeySelector::DeclaredColumn("body".into()),
+    let interest = WakeupInterest::new_keyed(id, table(), None, KeySelector::DeclaredColumn("body".into()),
         LaneCount::ONE).unwrap();
     let admitted = AdmittedInterest::new([4; 32], interest, Version(1));
-    let registry = ReactionRegistry::from_enrollments([admitted]).unwrap();
-    Arc::make_mut(&mut db.state).reactions = Arc::new(registry);
+    let registry = WakeupRegistry::from_enrollments([admitted]).unwrap();
+    Arc::make_mut(&mut db.state).wakeups = Arc::new(registry);
 
     apply(&mut db, 2, vec![put(1, "east", b"fixture/u")]);
     let before = db.cut();
@@ -8178,23 +8178,23 @@ fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "west", b"fixture/u")],
     };
     assert!(matches!(db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(3)),
-        Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::KeyColumnChanged))));
+        Err(Refusal::Wakeup(error)) if error.is(&Kind::Incorrect(IncorrectKind::KeyColumnChanged))));
     assert_eq!(db.cut(), before);
 
-    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
+    apply(&mut db, 3, vec![Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp })]);
     assert!(matches!(apply(&mut db, 4, vec![put(1, "west", b"fixture/u")]), Evidence::Applied { .. }));
 }
 
 #[test]
 fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_the_column() {
     use rtdb_domain::cell::KeyHashRange;
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let column = KeySelector::DeclaredColumn("body".into());
-    let enrolled = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, column.clone(), LaneCount::ONE).unwrap();
+    let enrolled = WakeupInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, column.clone(), LaneCount::ONE).unwrap();
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+    apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(enrolled))]);
     apply(&mut db, 3, vec![put(1, "east", b"fixture/a")]);
     let coordinate = |db: &MemoryDatabase, at: u64| db.history[&at].feed[0].column_coordinates["body"];
     let east = coordinate(&db, 3);
@@ -8222,13 +8222,13 @@ fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_t
 
 /// Two values of the column `body` whose coordinates lie in the lower and in the upper half of the hash range.
 fn split_bodies() -> [String; 2] {
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let key = KeySelector::DeclaredColumn("body".into());
-    let enrolled = ReactionInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, key, LaneCount::ONE).unwrap();
+    let enrolled = WakeupInterest::new_keyed(uuid::Uuid::from_u128(74), table(), None, key, LaneCount::ONE).unwrap();
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+    apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(enrolled))]);
     let bodies: Vec<_> = (1..=64).map(|id| format!("body {id}")).collect();
     apply(&mut db, 3, (1..).zip(&bodies).map(|(id, body)| put(id, body, b"fixture/a")).collect());
     [false, true].map(|upper| db.history[&3].feed.iter().find_map(|event| {
@@ -8238,8 +8238,8 @@ fn split_bodies() -> [String; 2] {
     }).expect("a body in each half"))
 }
 
-/// A reaction over two lanes of the column `body` whose row had a value of the lower lane, was deleted and has one of the upper.
-struct TwoValues { db: MemoryDatabase, reaction: uuid::Uuid }
+/// A wakeup over two lanes of the column `body` whose row had a value of the lower lane, was deleted and has one of the upper.
+struct TwoValues { db: MemoryDatabase, wakeup: uuid::Uuid }
 
 #[test]
 fn keyed_enrollment_needs_more_than_a_continuation_birth() {
@@ -8258,19 +8258,19 @@ fn keyed_enrollment_needs_more_than_a_continuation_birth() {
 
 impl TwoValues {
     fn new() -> Self {
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
         let [lower, upper] = split_bodies();
-        let reaction = uuid::Uuid::from_u128(74);
+        let wakeup = uuid::Uuid::from_u128(74);
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let key = KeySelector::DeclaredColumn("body".into());
-        let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key, LaneCount::try_from(2).unwrap()).unwrap();
+        let enrolled = WakeupInterest::new_keyed(wakeup, table(), None, key, LaneCount::try_from(2).unwrap()).unwrap();
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]);
+        apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(enrolled))]);
         apply(&mut db, 3, vec![put(1, &lower, b"fixture/a")]);
         apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: BTreeSet::new() }]);
         apply(&mut db, 5, vec![put(1, &upper, b"fixture/b")]);
-        Self { db, reaction }
+        Self { db, wakeup }
     }
 
     /// The lanes with a pending wake, by the start of their range, and whether the page of each ends.
@@ -8280,14 +8280,14 @@ impl TwoValues {
 
     fn firings(&mut self) -> Vec<(uuid::Uuid, Lane<ChangeCursor>)> {
         use rtdb_history::row_deadline::RowRange;
-        use rtdb_typed::submit::reaction::ReactionFiring;
+        use rtdb_typed::submit::wakeup_lane::WakeupFiring;
 
         self.db.fire_due_deadlines(self.db.cut().system_time).unwrap();
         let fired = self.db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 8).unwrap();
         fired.into_iter().map(|fired| {
             let event = fired.slot.armed.event_id;
-            let firing = ReactionFiring::new(fired.row.table, &fired.row.row_key, event).unwrap();
-            (event, self.db.reaction_lane_for_firing(&firing, [4; 32], &ScopeFilter::Unrestricted).unwrap().lane)
+            let firing = WakeupFiring::new(fired.row.table, &fired.row.row_key, event).unwrap();
+            (event, self.db.wakeup_lane_for_firing(&firing, [4; 32], &ScopeFilter::Unrestricted).unwrap().lane)
         }).collect()
     }
 
@@ -8305,7 +8305,7 @@ impl TwoValues {
     fn advance(&mut self, start: u32, through: u64, gives_up: bool) {
         use rtdb_typed::{
             changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit},
-            submit::reaction::{ReactionLaneMutation, ReactionMutation},
+            submit::wakeup_lane::{WakeupLaneMutation, WakeupMutation},
         };
 
         let (firing, lane) = self.firings().into_iter().find(|(_, lane)| lane.guard().start == start).expect("a pending wake");
@@ -8315,8 +8315,8 @@ impl TwoValues {
             lost: gives_up.then_some(LostHistory { through, reason: LossReason::BelowFloor }),
         };
         let time = u8::try_from(self.db.cut().system_time.0 + 1).unwrap();
-        let edit = ReactionLaneMutation { reaction: self.reaction, place: b"one".to_vec(), commit };
-        assert!(matches!(apply(&mut self.db, time, vec![Mutation::Reaction(ReactionMutation::Lane(edit))]), Evidence::Applied { .. }));
+        let edit = WakeupLaneMutation { wakeup: self.wakeup, place: b"one".to_vec(), commit };
+        assert!(matches!(apply(&mut self.db, time, vec![Mutation::Wakeup(WakeupMutation::Lane(edit))]), Evidence::Applied { .. }));
     }
 
     fn erase(&mut self, unit: &[u8]) -> u64 { self.commit(erase_unit(unit)) }
@@ -8367,7 +8367,7 @@ fn a_quiet_lane_goes_on_past_the_floor_and_is_told_only_the_change_that_wakes_it
     assert_eq!(lane.guard().revised_at, Version(6), "no host edited the lane since it consumed its first wake");
 
     let mut reopened = TwoValues {
-        db: MemoryDatabase::from_full_snapshot_bytes([9; 32], &rows.db.export_full_snapshot_bytes().unwrap()).unwrap(), reaction: rows.reaction,
+        db: MemoryDatabase::from_full_snapshot_bytes([9; 32], &rows.db.export_full_snapshot_bytes().unwrap()).unwrap(), wakeup: rows.wakeup,
     };
     for rows in [&mut rows, &mut reopened] {
         rows.advance(0, woke, false);
@@ -8381,7 +8381,7 @@ fn a_quiet_lane_stops_at_a_definition_and_loses_nothing_that_is_retained() {
     let mut rows = TwoValues::consumed();
     rows.commit(widened_definition());
     let woke = rows.wake_lower();
-    assert_eq!(rows.db.state.reaction_history_after(), Some(Version(5)));
+    assert_eq!(rows.db.state.wakeup_history_after(), Some(Version(5)));
     assert_eq!(rows.woken(), [(0, false)]);
     rows.advance(0, woke, false);
     rows.forget_history();
@@ -8389,15 +8389,15 @@ fn a_quiet_lane_stops_at_a_definition_and_loses_nothing_that_is_retained() {
 
 /// The record of the consume of the lower lane, decided on `rows`.
 fn decided_consume(rows: &mut TwoValues, through: u64, lost: Option<rtdb_typed::changes::LostHistory>) -> DecidedSubmit {
-    use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
+    use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::wakeup_lane::{WakeupLaneMutation, WakeupMutation}};
 
     let (firing, lane) = rows.firings().remove(0);
     let commit = LaneCommit::Advance { lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(through)), lost };
-    let edit = ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit };
+    let edit = WakeupLaneMutation { wakeup: rows.wakeup, place: b"one".to_vec(), commit };
     let request = Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(rows.db.id)).bytes(), retry_key: perpetual_key(90),
-        guards: Vec::new(), alternative: None, within: None, ops: vec![Mutation::Reaction(ReactionMutation::Lane(edit))],
+        guards: Vec::new(), alternative: None, within: None, ops: vec![Mutation::Wakeup(WakeupMutation::Lane(edit))],
     };
     let time = Timestamp(rows.db.cut().system_time.0 + 1);
     let prepared = request.prepare_local(false, false).unwrap();
@@ -8411,7 +8411,7 @@ fn a_consume_installs_on_an_engine_with_a_higher_floor() {
     let mut live = TwoValues::consumed();
     live.commit(widened_definition());
     let db = MemoryDatabase::from_snapshot_bytes([9; 32], &live.db.export_snapshot_bytes().unwrap()).unwrap();
-    let mut reopened = TwoValues { db, reaction: live.reaction };
+    let mut reopened = TwoValues { db, wakeup: live.wakeup };
     assert!(reopened.db.retention.floor > live.db.retention.floor);
     let woke = live.wake_lower();
     assert_eq!(reopened.wake_lower(), woke);
@@ -8420,7 +8420,7 @@ fn a_consume_installs_on_an_engine_with_a_higher_floor() {
     reopened.woken();
     reopened.db.install_decided(&consumed).unwrap();
     for rows in [&mut live, &mut reopened] { assert!(rows.woken().is_empty()); }
-    assert!(live.db.state.reaction_progress.iter().eq(reopened.db.state.reaction_progress.iter()));
+    assert!(live.db.state.wakeup_progress.iter().eq(reopened.db.state.wakeup_progress.iter()));
 }
 
 #[test]
@@ -8439,7 +8439,7 @@ fn a_named_loss_installs_on_an_engine_with_a_lower_floor() {
     let gives_up = decided_consume(&mut live, floor, Some(LostHistory { through: Version(floor), reason: LossReason::BelowFloor }));
     behind.woken();
     behind.db.install_decided(&gives_up).unwrap();
-    assert!(live.db.state.reaction_progress.iter().eq(behind.db.state.reaction_progress.iter()));
+    assert!(live.db.state.wakeup_progress.iter().eq(behind.db.state.wakeup_progress.iter()));
     assert_eq!(live.woken(), [(0, false)], "the change is still owed");
     assert_eq!(behind.woken(), [(0, false)]);
 }
@@ -8468,15 +8468,15 @@ fn a_quiet_lane_states_the_loss_where_nothing_shows_that_it_is_owed_nothing() {
         let silent = rtdb_typed::changes::lanes::LaneCommit::Advance {
             lane: lane.guard(), firing, through: rtdb_typed::changes::WriterChangeCursor::commit(Version(woke)), lost: None,
         };
-        let edit = rtdb_typed::submit::reaction::ReactionLaneMutation { reaction: rows.reaction, place: b"one".to_vec(), commit: silent };
+        let edit = rtdb_typed::submit::wakeup_lane::WakeupLaneMutation { wakeup: rows.wakeup, place: b"one".to_vec(), commit: silent };
         let request = Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(DatabaseId(rows.db.id)).bytes(), retry_key: perpetual_key(90),
             guards: Vec::new(), alternative: None, within: None,
-            ops: vec![Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Lane(edit))],
+            ops: vec![Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Lane(edit))],
         };
         let time = Timestamp(rows.db.cut().system_time.0 + 1);
-        assert!(matches!(rows.db.submit(&request, [4; 32], &DecisionScope::unrestricted(), time), Err(Refusal::Reaction(_))),
+        assert!(matches!(rows.db.submit(&request, [4; 32], &DecisionScope::unrestricted(), time), Err(Refusal::Wakeup(_))),
             "a loss is not passed in silence");
         // An unchanged head is never a request to reopen lane history.
         if rows.db.head == woke { rows.erase(b"fixture/nobody-else"); }
@@ -8498,11 +8498,11 @@ fn a_wake_of_an_older_layout_keeps_the_frontier_of_its_whole_place() {
 
     let mut rows = TwoValues::new();
     rows.advance(0, 5, false);
-    let owed = rows.db.state.reaction_history_after();
-    let reaction = rows.reaction;
-    commit_embedded_repartition(&mut rows.db, reaction, Version(2), LaneCount::ONE);
+    let owed = rows.db.state.wakeup_history_after();
+    let wakeup = rows.wakeup;
+    commit_embedded_repartition(&mut rows.db, wakeup, Version(2), LaneCount::ONE);
     rows.wake_lower();
-    assert_eq!(rows.db.state.reaction_history_after(), owed);
+    assert_eq!(rows.db.state.wakeup_history_after(), owed);
 }
 
 const UPPER: u32 = 1 << 31;
@@ -8548,11 +8548,11 @@ fn a_repartition_keeps_the_wake_of_an_erase_without_a_lane() {
     let erased = rows.erase(b"fixture/a");
     rows.advance(0, 5, false);
     rows.advance(UPPER, 5, false);
-    let reaction = rows.reaction;
-    let one = commit_embedded_repartition(&mut rows.db, reaction, Version(2), LaneCount::ONE);
+    let wakeup = rows.wakeup;
+    let one = commit_embedded_repartition(&mut rows.db, wakeup, Version(2), LaneCount::ONE);
     assert_eq!(rows.woken(), [(0, true)]);
     rows.advance(0, erased, true);
-    commit_embedded_repartition(&mut rows.db, reaction, one, LaneCount::try_from(2).unwrap());
+    commit_embedded_repartition(&mut rows.db, wakeup, one, LaneCount::try_from(2).unwrap());
     assert!(rows.woken().is_empty());
 }
 
@@ -8560,7 +8560,7 @@ fn a_repartition_keeps_the_wake_of_an_erase_without_a_lane() {
 fn an_erase_that_a_fork_inherits_wakes_each_lane_of_a_row_that_had_two_key_values() {
     let mut parent = TwoValues::consumed();
     let db = parent.db.fork([2; 16], parent.db.head, [8; 32], ForkShare::Continue).unwrap();
-    let mut child = TwoValues { db, reaction: parent.reaction };
+    let mut child = TwoValues { db, wakeup: parent.wakeup };
     assert!(child.woken().is_empty());
     parent.erase(b"fixture/a");
     let observed = Timestamp(parent.db.cut().system_time.0 + 1);
@@ -8576,9 +8576,9 @@ fn a_fork_tells_each_lane_that_owes_a_change_of_its_loss_and_a_new_layout_keeps_
     parent.advance(0, 5, false);
     let birth = parent.db.head;
     let db = parent.db.fork([2; 16], birth, [8; 32], ForkShare::Continue).unwrap();
-    let mut child = TwoValues { db, reaction: parent.reaction };
+    let mut child = TwoValues { db, wakeup: parent.wakeup };
     assert_eq!(child.woken(), [(UPPER, true)], "the lower lane owes nothing");
-    commit_embedded_repartition(&mut child.db, child.reaction, Version(birth), LaneCount::try_from(4).unwrap());
+    commit_embedded_repartition(&mut child.db, child.wakeup, Version(birth), LaneCount::try_from(4).unwrap());
     assert_eq!(child.woken(), [(UPPER, true), (UPPER + (1 << 30), true)]);
     child.advance(UPPER, birth, true);
     child.advance(UPPER + (1 << 30), birth, true);
@@ -8600,18 +8600,18 @@ fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
 }
 
 #[test]
-fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+fn memory_wakeup_edits_share_the_decision_and_deadline_slots() {
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowRange};
     use rtdb_value::error::{ConflictKind, ForbiddenKind};
     use uuid::Uuid;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let id = Uuid::from_u128(73);
-    let interest = ReactionInterest::new(id, table(), None, None).unwrap();
+    let interest = WakeupInterest::new(id, table(), None, None).unwrap();
     let table = table().table_ref();
-    let prefix = ReactionAddress::prefix(id);
+    let prefix = WakeupLaneAddress::prefix(id);
     let rows = RowRange { table: Some(&table), start: &prefix, end: None };
     let request = |retry, ops| Submit {
         fence_lineage: None, blinding: None,
@@ -8620,10 +8620,10 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     };
     let visibility = DecisionScope::unrestricted();
     let enroll = request(2, vec![
-        put(1, "one", b"fixture/u"), put(2, "two", b"fixture/u"), Mutation::Reaction(ReactionMutation::Enroll(interest)),
+        put(1, "one", b"fixture/u"), put(2, "two", b"fixture/u"), Mutation::Wakeup(WakeupMutation::Enroll(interest)),
     ]);
     let restricted = db.submit(&enroll, [4; 32], &ScopeFilter::PublicOnly.for_decision(), Timestamp(2));
-    assert!(matches!(restricted, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
+    assert!(matches!(restricted, Err(Refusal::Wakeup(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
     let receipt = db.submit(&enroll, [4; 32], &visibility, Timestamp(2)).unwrap();
     assert!(matches!(&receipt, Evidence::Applied { .. }));
     assert_eq!(db.submit(&enroll, [4; 32], &visibility, Timestamp(2)).unwrap(), receipt);
@@ -8631,13 +8631,13 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     db.fire_due_deadlines(Timestamp(2)).unwrap();
     let fired = db.fired_deadlines(rows, None, 0).unwrap();
     assert_eq!(fired.len(), 1);
-    assert_eq!(fired[0].role, REACTION_PURPOSE);
+    assert_eq!(fired[0].role, WAKEUP_PURPOSE);
     let event = fired[0].slot.armed.event_id;
 
-    let advance = |event, through| Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event, through, lost: None });
+    let advance = |event, through| Mutation::Wakeup(WakeupMutation::Advance { interest: id, place: b"one".to_vec(), event, through, lost: None });
     let handler = request(3, vec![advance(event, first), put(3, "handler write", b"fixture/u")]);
     let foreign = db.submit(&handler, [5; 32], &visibility, Timestamp(3));
-    assert!(matches!(foreign, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
+    assert!(matches!(foreign, Err(Refusal::Wakeup(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
     assert!(matches!(db.submit(&handler, [4; 32], &visibility, Timestamp(3)).unwrap(), Evidence::Applied { .. }));
     assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
     db.fire_due_deadlines(Timestamp(3)).unwrap();
@@ -8648,17 +8648,17 @@ fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     let before = db.cut();
     let stale = request(4, vec![advance(event, before.basis.version()), put(4, "unapplied", b"fixture/u")]);
     let refused = db.submit(&stale, [4; 32], &visibility, Timestamp(4));
-    assert!(matches!(refused, Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
+    assert!(matches!(refused, Err(Refusal::Wakeup(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
     assert_eq!(db.cut(), before);
     assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
 
     let owed = request(40, vec![put(5, "unapplied", b"fixture/u"),
-        Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::Refuse })]);
+        Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse })]);
     let refused = db.submit(&owed, [4; 32], &visibility, Timestamp(5));
-    assert!(matches!(refused, Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
+    assert!(matches!(refused, Err(Refusal::Wakeup(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
     assert_eq!((db.cut(), db.fired_deadlines(rows, None, 0).unwrap()), (before, fired.clone()));
 
-    apply(&mut db, 5, vec![put(5, "withdrawal write", b"fixture/u"), Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
+    apply(&mut db, 5, vec![put(5, "withdrawal write", b"fixture/u"), Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp })]);
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
     db.restore(before.basis.position(), Timestamp(6)).unwrap();
@@ -9156,35 +9156,35 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 
 #[test]
 fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generation() {
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowRange};
     use rtdb_typed::{
         changes::lanes::{LaneCommit, LaneCount, LaneGuard},
-        submit::reaction::{ReactionFiring, ReactionInterest, ReactionLaneMutation, ReactionMutation},
+        submit::wakeup_lane::{WakeupFiring, WakeupInterest, WakeupLaneMutation, WakeupMutation},
     };
     use rtdb_value::error::{ConflictKind, ForbiddenKind, IncorrectKind, Kind};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let reaction = uuid::Uuid::from_u128(74);
+    let wakeup = uuid::Uuid::from_u128(74);
     let key = KeySelector::DeclaredColumn("body".into());
     let count = LaneCount::try_from(2).unwrap();
-    let enrolled = ReactionInterest::new_keyed(reaction, table(), None, key.clone(), count).unwrap();
-    assert!(matches!(apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrolled))]), Evidence::Applied { .. }));
+    let enrolled = WakeupInterest::new_keyed(wakeup, table(), None, key.clone(), count).unwrap();
+    assert!(matches!(apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(enrolled))]), Evidence::Applied { .. }));
     assert!(matches!(apply(&mut db, 3, vec![put(1, "same", b"fixture/a")]), Evidence::Applied { .. }));
     let scope = ScopeFilter::Unrestricted;
-    let edit = |commit| Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation { reaction, place: b"one".to_vec(), commit }));
+    let edit = |commit| Mutation::Wakeup(WakeupMutation::Lane(WakeupLaneMutation { wakeup, place: b"one".to_vec(), commit }));
     let dues = |db: &MemoryDatabase| db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
     db.fire_due_deadlines(Timestamp(3)).unwrap();
     let fired = dues(&db);
     assert_eq!(fired.len(), 1);
-    assert_eq!(fired[0].role, REACTION_PURPOSE);
+    assert_eq!(fired[0].role, WAKEUP_PURPOSE);
     let event = fired[0].slot.armed.event_id;
-    let firing = ReactionFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, event).unwrap();
-    let lookup = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap();
+    let firing = WakeupFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, event).unwrap();
+    let lookup = db.wakeup_lane_for_firing(&firing, [4; 32], &scope).unwrap();
     let guard = lookup.lane.guard();
     assert_eq!(guard.layout_generation, Version(2));
     assert_eq!(lookup.lane.range(), count.range(guard.start).unwrap());
-    assert_eq!(db.reaction_lane_for_firing(&firing, [5; 32], &scope).unwrap_err().kind,
+    assert_eq!(db.wakeup_lane_for_firing(&firing, [5; 32], &scope).unwrap_err().kind,
         Kind::Forbidden(ForbiddenKind::PermissionDenied));
     let selection = KeyedSelection::new(table(), b"one".to_vec(), lookup.lane.range(), key, false).unwrap();
     let Changes::Page { groups, .. } = db.keyed_lane_changes(
@@ -9207,20 +9207,20 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
         guards: Vec::new(), alternative: None, within: None,
         ops: vec![put(2, "unapplied", b"fixture/a"), edit(LaneCommit::CheckFiring { lane: guard, firing: event, through: empty_prefix })],
     };
-    assert!(matches!(db.submit(&empty, [4; 32], &DecisionScope::unrestricted(), Timestamp(4)), Err(Refusal::Reaction(_))));
+    assert!(matches!(db.submit(&empty, [4; 32], &DecisionScope::unrestricted(), Timestamp(4)), Err(Refusal::Wakeup(_))));
     assert_eq!(db.head, before_firing);
 
     assert!(matches!(apply(&mut db, 4, vec![edit(LaneCommit::CheckFiring { lane: guard, firing: event, through })]), Evidence::Applied { .. }));
     assert_eq!(dues(&db)[0].slot.armed.event_id, event);
-    assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, guard).unwrap(), lookup.lane);
+    assert_eq!(db.open_wakeup_lane([4; 32], wakeup, &selection, guard).unwrap(), lookup.lane);
     assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through, lost: None })]), Evidence::Applied { .. }));
-    assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
+    assert_eq!(db.wakeup_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(dues(&db).is_empty());
 
     let child = db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();
     let child_guard = LaneGuard { layout_generation: Version(5), revised_at: Version(5), ..guard };
-    assert_eq!(child.open_reaction_lane([4; 32], reaction, &selection, child_guard).unwrap().retained_after(),
+    assert_eq!(child.open_wakeup_lane([4; 32], wakeup, &selection, child_guard).unwrap().retained_after(),
         ChangeCursor::Commit(Version(5)));
     assert!(dues(&child).is_empty());
     // At the cut below, the lane still waited. Its child cannot name what it owed, and says so.
@@ -9229,50 +9229,50 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     let owed = dues(&child);
     assert_eq!(owed.len(), 1);
     assert_ne!(owed[0].slot.armed.event_id, event);
-    let owed = ReactionFiring::new(owed[0].row.table.clone(), &owed[0].row.row_key, owed[0].slot.armed.event_id).unwrap();
-    let inherited = child.reaction_lane_for_firing(&owed, [4; 32], &scope).unwrap().lane;
+    let owed = WakeupFiring::new(owed[0].row.table.clone(), &owed[0].row.row_key, owed[0].slot.armed.event_id).unwrap();
+    let inherited = child.wakeup_lane_for_firing(&owed, [4; 32], &scope).unwrap().lane;
     assert_eq!(inherited.guard(), LaneGuard { layout_generation: Version(4), revised_at: Version(4), ..guard });
     assert_eq!(inherited.retained_after(), lookup.lane.retained_after());
     assert!(matches!(child.keyed_lane_changes(&inherited, None, ChangeLimits::default(), &selection, &scope).unwrap(), Changes::Expired(_)));
 
     let restored = db.restore(4, Timestamp(6)).unwrap().basis.version();
     let reopened = LaneGuard { layout_generation: restored, revised_at: restored, ..guard };
-    assert_eq!(db.open_reaction_lane([4; 32], reaction, &selection, reopened).unwrap().windows().collect::<Vec<_>>(),
+    assert_eq!(db.open_wakeup_lane([4; 32], wakeup, &selection, reopened).unwrap().windows().collect::<Vec<_>>(),
         lookup.lane.windows().collect::<Vec<_>>());
-    assert!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).is_err());
+    assert!(db.wakeup_lane_for_firing(&firing, [4; 32], &scope).is_err());
     let request = |op| Submit {
         fence_lineage: None, blinding: None,
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(6),
         guards: Vec::new(), alternative: None, within: None, ops: vec![op],
     };
     let stale = request(edit(LaneCommit::CheckFiring { lane: guard, firing: event, through }));
-    let repartition = request(Mutation::Reaction(ReactionMutation::Repartition {
-        id: reaction, expected_generation: restored, lane_count: LaneCount::ONE,
+    let repartition = request(Mutation::Wakeup(WakeupMutation::Repartition {
+        id: wakeup, expected_generation: restored, lane_count: LaneCount::ONE,
     }));
     assert!(matches!(db.submit(&stale, [4; 32], &DecisionScope::unrestricted(), Timestamp(7)),
-        Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
+        Err(Refusal::Wakeup(error)) if error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale))));
     assert!(matches!(db.submit(&repartition, [4; 32], &DecisionScope::unrestricted(), Timestamp(7)),
-        Err(Refusal::Reaction(error)) if error.is(&Kind::Incorrect(IncorrectKind::Invalid))));
+        Err(Refusal::Wakeup(error)) if error.is(&Kind::Incorrect(IncorrectKind::Invalid))));
 }
 
 #[test]
 fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
-    use rtdb_typed::{changes::lanes::{LaneCommit, LaneCount}, submit::reaction::{ReactionFiring, ReactionLaneMutation, ReactionMutation}};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowRange};
+    use rtdb_typed::{changes::lanes::{LaneCommit, LaneCount}, submit::wakeup_lane::{WakeupFiring, WakeupLaneMutation, WakeupMutation}};
 
-    let reaction = uuid::Uuid::from_u128(76);
+    let wakeup = uuid::Uuid::from_u128(76);
     let count = LaneCount::try_from(2).unwrap();
     let rows = RowRange { table: None, start: &[], end: None };
     let scope = ScopeFilter::Unrestricted;
     for already_fired in [false, true] {
-        let (mut db, address, left, right) = embedded_fanout_fixture(reaction, LaneCount::ONE);
+        let (mut db, address, left, right) = embedded_fanout_fixture(wakeup, LaneCount::ONE);
         let old = address.lane(Version(2), 0);
-        let event = db.state.deadlines[old.row()].get(REACTION_PURPOSE).unwrap().schedule().event_id;
+        let event = db.state.deadlines[old.row()].get(WAKEUP_PURPOSE).unwrap().schedule().event_id;
         if already_fired {
             db.fire_due_deadlines(Timestamp(2)).unwrap();
             assert_eq!(db.fired_deadlines(rows, None, 4).unwrap()[0].slot.armed.event_id, event);
         }
-        let generation = commit_embedded_repartition(&mut db, reaction, Version(2), count);
+        let generation = commit_embedded_repartition(&mut db, wakeup, Version(2), count);
         db.fire_due_deadlines(Timestamp(3)).unwrap();
         assert_eq!(db.cut().basis.version(), generation);
         assert!(!db.state.deadlines.contains_key(old.row()));
@@ -9282,8 +9282,8 @@ fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
         for (fired, (id, time)) in fired.into_iter().zip([(left, 4), (right, 5)]) {
             let successor = fired.slot.armed.event_id;
             assert_ne!(successor, event);
-            let firing = ReactionFiring::new(fired.row.table, &fired.row.row_key, successor).unwrap();
-            let lane = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
+            let firing = WakeupFiring::new(fired.row.table, &fired.row.row_key, successor).unwrap();
+            let lane = db.wakeup_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
             assert_eq!(lane.guard().layout_generation, generation);
             let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();
             let Changes::Page { groups, .. } = db.keyed_lane_changes(&lane, None, ChangeLimits::default(), &selection, &scope)
@@ -9293,9 +9293,9 @@ fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
             assert_eq!(group.at, Version(2));
             assert_eq!(posting.change.id, [id]);
             let through = db.writer_change_cursor(posting.receipt.cursor()).unwrap();
-            let advance = ReactionLaneMutation { reaction, place: b"one".to_vec(),
+            let advance = WakeupLaneMutation { wakeup, place: b"one".to_vec(),
                 commit: LaneCommit::Advance { lane: lane.guard(), firing: successor, through, lost: None } };
-            assert!(matches!(apply(&mut db, time, vec![Mutation::Reaction(ReactionMutation::Lane(advance))]), Evidence::Applied { .. }));
+            assert!(matches!(apply(&mut db, time, vec![Mutation::Wakeup(WakeupMutation::Lane(advance))]), Evidence::Applied { .. }));
         }
         db.fire_due_deadlines(Timestamp(6)).unwrap();
         assert!(db.fired_deadlines(rows, None, 4).unwrap().is_empty());
@@ -9303,50 +9303,50 @@ fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
 }
 
 #[test]
-fn embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot() {
-    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionDebt, ReactionDebtSelection}};
+fn embedded_wakeup_debt_counts_only_the_exact_place_at_each_snapshot() {
+    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::{WakeupDebt, WakeupDebtSelection}};
     use rtdb_value::error::{ForbiddenKind, Kind};
 
     let id = uuid::Uuid::from_u128(77);
     let (mut db, _, _, _) = embedded_fanout_fixture(id, LaneCount::try_from(2).unwrap());
-    let selected = ReactionDebtSelection::new(table().table_ref(), b"one", id).unwrap();
-    let neighbor = ReactionDebtSelection::new(table().table_ref(), b"one-more", id).unwrap();
+    let selected = WakeupDebtSelection::new(table().table_ref(), b"one", id).unwrap();
+    let neighbor = WakeupDebtSelection::new(table().table_ref(), b"one-more", id).unwrap();
     let scope = ScopeFilter::Unrestricted;
-    assert_eq!(db.reaction_debt(&neighbor, &scope).unwrap(), ReactionDebt::default());
-    let armed = db.reaction_debt(&selected, &scope).unwrap();
+    assert_eq!(db.wakeup_debt(&neighbor, &scope).unwrap(), WakeupDebt::default());
+    let armed = db.wakeup_debt(&selected, &scope).unwrap();
     assert_eq!((armed.armed(), armed.fired(), armed.earliest_armed_at_micros()), (2, 0, Some(0)));
 
     let cut = db.cut();
     db.fire_due_deadlines(Timestamp(3)).unwrap();
     assert_eq!(db.cut(), cut);
-    let fired = db.reaction_debt(&selected, &scope).unwrap();
+    let fired = db.wakeup_debt(&selected, &scope).unwrap();
     assert_eq!((fired.armed(), fired.fired(), fired.earliest_armed_at_micros()), (0, 2, None));
-    let error = db.reaction_debt(&selected, &ScopeFilter::PublicOnly).unwrap_err();
+    let error = db.wakeup_debt(&selected, &ScopeFilter::PublicOnly).unwrap_err();
     assert_eq!(error.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied));
 }
 
 #[test]
 fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
-    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionDebtSelection, ReactionFiring}};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowRange};
+    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::{WakeupDebtSelection, WakeupFiring}};
 
-    let reaction = uuid::Uuid::from_u128(77);
+    let wakeup = uuid::Uuid::from_u128(77);
     let two = LaneCount::try_from(2).unwrap();
-    let (mut db, address, left, right) = embedded_fanout_fixture(reaction, two);
+    let (mut db, address, left, right) = embedded_fanout_fixture(wakeup, two);
     let obsolete = [address.lane(Version(2), 0), address.lane(Version(2), 1 << 31)];
-    let event_at = |db: &MemoryDatabase, row: &RowAddress| db.state.deadlines[row].get(REACTION_PURPOSE).unwrap().schedule().event_id;
+    let event_at = |db: &MemoryDatabase, row: &RowAddress| db.state.deadlines[row].get(WAKEUP_PURPOSE).unwrap().schedule().event_id;
     let prior_events = obsolete.each_ref().map(|lane| event_at(&db, lane.row()));
-    let generation = commit_embedded_repartition(&mut db, reaction, Version(2), LaneCount::ONE);
+    let generation = commit_embedded_repartition(&mut db, wakeup, Version(2), LaneCount::ONE);
     apply(&mut db, 4, vec![put(left, "checkpoint wake", b"fixture/a")]);
     let cap = db.cut().basis.position();
     let current = event_at(&db, address.lane(generation, 0).row());
-    commit_embedded_repartition(&mut db, reaction, generation, two);
+    commit_embedded_repartition(&mut db, wakeup, generation, two);
     let marker = db.restore(cap, Timestamp(6)).unwrap().basis.version();
     let reopened = address.lane(marker, 0);
 
     let scope = ScopeFilter::Unrestricted;
-    let place = ReactionDebtSelection::new(table().table_ref(), b"one", reaction).unwrap();
-    let debt = db.reaction_debt(&place, &scope).unwrap();
+    let place = WakeupDebtSelection::new(table().table_ref(), b"one", wakeup).unwrap();
+    let debt = db.wakeup_debt(&place, &scope).unwrap();
     assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (3, 0, Some(0)));
     assert_eq!(db.state.deadlines.len(), 3);
     for (old, event) in obsolete.iter().zip(prior_events) {
@@ -9361,10 +9361,10 @@ fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
     let [fired] = fired.as_slice() else { panic!("one coalesced wake"); };
     assert_eq!(&fired.row, reopened.row());
     assert_eq!(fired.slot.armed.event_id, current);
-    let debt = db.reaction_debt(&place, &scope).unwrap();
+    let debt = db.wakeup_debt(&place, &scope).unwrap();
     assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (0, 1, None));
-    let firing = ReactionFiring::new(fired.row.table.clone(), &fired.row.row_key, current).unwrap();
-    let lane = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
+    let firing = WakeupFiring::new(fired.row.table.clone(), &fired.row.row_key, current).unwrap();
+    let lane = db.wakeup_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
     let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();
     let Changes::Page { groups, .. } = db.keyed_lane_changes(&lane, Some(cap), ChangeLimits::default(), &selection, &scope)
         .unwrap() else { panic!("expected the surviving lane page"); };
@@ -9377,9 +9377,9 @@ fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
 }
 
 fn embedded_fanout_fixture(
-    reaction: uuid::Uuid, count: rtdb_typed::changes::lanes::LaneCount,
-) -> (MemoryDatabase, rtdb_typed::submit::reaction::ReactionAddress, u8, u8) {
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    wakeup: uuid::Uuid, count: rtdb_typed::changes::lanes::LaneCount,
+) -> (MemoryDatabase, rtdb_typed::submit::wakeup_lane::WakeupLaneAddress, u8, u8) {
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -9388,43 +9388,43 @@ fn embedded_fanout_fixture(
     let hash = |id| db.row_iids.row_coordinate(&table_ref, &rtdb_value::place::row_key(b"one", &[id]));
     let left = (1..=255).find(|&id| hash(id) < 1 << 31).unwrap();
     let right = (1..=255).find(|&id| hash(id) >= 1 << 31).unwrap();
-    let interest = ReactionInterest::new_keyed(reaction, table, None, KeySelector::RowId, count).unwrap();
-    assert!(matches!(apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(interest)),
+    let interest = WakeupInterest::new_keyed(wakeup, table, None, KeySelector::RowId, count).unwrap();
+    assert!(matches!(apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest)),
         put(left, "left", b"fixture/a"), put(right, "right", b"fixture/a")]), Evidence::Applied { .. }));
-    (db, ReactionAddress::new(table_ref, b"one", reaction).unwrap(), left, right)
+    (db, WakeupLaneAddress::new(table_ref, b"one", wakeup).unwrap(), left, right)
 }
 
 // Repartition is Publish-only. Start from the selected arm because MemoryDatabase exposes inline Submit.
 fn commit_embedded_repartition(
     db: &mut MemoryDatabase, id: uuid::Uuid, expected_generation: Version, lane_count: rtdb_typed::changes::lanes::LaneCount,
 ) -> Version {
-    use rtdb_typed::submit::reaction::ReactionMutation;
+    use rtdb_typed::submit::wakeup_lane::WakeupMutation;
 
     let time = Timestamp(db.cut().system_time.0 + 1);
     let version = Version(db.next_cut(time).unwrap());
     let mut state = db.state.as_ref().clone();
     state.time = Some(time);
     let mut effects = Effects::default();
-    let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
-    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), Taken::Own(&[]), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
+    let ops = [Mutation::Wakeup(WakeupMutation::Repartition { id, expected_generation, lane_count })];
+    state.apply_wakeups(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new(), Taken::Own(&[]), &ErasedAddresses::default(), &BTreeSet::new()).unwrap();
     db.publish(version.0, state, effects, &ancestry::Step::Control);
     version
 }
 
 #[test]
 fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
-    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let id = uuid::Uuid::from_u128(75);
-    let enrollment = ReactionInterest::new_keyed(id, table(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
-    apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(enrollment))]);
-    let layout = db.lookup_reaction_layout(id, [4; 32], &ScopeFilter::Unrestricted).unwrap();
+    let enrollment = WakeupInterest::new_keyed(id, table(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
+    apply(&mut db, 2, vec![Mutation::Wakeup(WakeupMutation::Enroll(enrollment))]);
+    let layout = db.lookup_wakeup_layout(id, [4; 32], &ScopeFilter::Unrestricted).unwrap();
     assert_eq!(layout.cut, db.cut());
     assert_eq!(layout.layout.count, LaneCount::ONE);
-    assert!(db.lookup_reaction_layout(id, [5; 32], &ScopeFilter::Unrestricted).is_err());
-    assert!(db.lookup_reaction_layout(id, [4; 32], &ScopeFilter::PublicOnly).is_err());
+    assert!(db.lookup_wakeup_layout(id, [5; 32], &ScopeFilter::Unrestricted).is_err());
+    assert!(db.lookup_wakeup_layout(id, [4; 32], &ScopeFilter::PublicOnly).is_err());
 
     let guarded = |retry| Submit {
         fence_lineage: None, blinding: None,
@@ -9435,7 +9435,7 @@ fn keyed_layout_witness_requires_the_enroller_and_the_current_layout() {
     let visibility = DecisionScope::unrestricted();
     assert!(matches!(db.submit(&guarded(3), [5; 32], &visibility, Timestamp(3)), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None })));
     assert!(matches!(db.submit(&guarded(3), [4; 32], &visibility, Timestamp(3)), Ok(Evidence::Applied { .. })));
-    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
+    apply(&mut db, 4, vec![Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp })]);
     assert!(matches!(db.submit(&guarded(5), [4; 32], &visibility, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0, .. })));
 }
 
@@ -9444,18 +9444,18 @@ fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{
         changes::{WriterChangeCursor, lanes::{LaneCommit, LaneCount, LaneGuard}},
-        submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
+        submit::wakeup_lane::{WakeupInterest, WakeupLaneMutation, WakeupMutation},
     };
     use rtdb_value::{error::{Kind, NotFoundKind}, place::Selector};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    let reaction = uuid::Uuid::from_u128(75);
+    let wakeup = uuid::Uuid::from_u128(75);
     let place = b"one".to_vec();
     let members = Some(Selector::Places(BTreeSet::from([place.clone()])));
-    let enrollment = ReactionInterest::new_keyed(reaction, table(), members, KeySelector::RowId, LaneCount::ONE).unwrap();
+    let enrollment = WakeupInterest::new_keyed(wakeup, table(), members, KeySelector::RowId, LaneCount::ONE).unwrap();
     apply(&mut db, 2, vec![
-        put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrollment)),
+        put(1, "same", b"fixture/a"), Mutation::Wakeup(WakeupMutation::Enroll(enrollment)),
     ]);
     assert_eq!(db.reclaim(Version(2)).unwrap().floor.basis.version(), Version(1));
 
@@ -9467,8 +9467,8 @@ fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
         through: WriterChangeCursor::commit(Version(2)),
         lost: None,
     };
-    assert!(matches!(apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
-        reaction, place, commit: advance,
+    assert!(matches!(apply(&mut db, 3, vec![Mutation::Wakeup(WakeupMutation::Lane(WakeupLaneMutation {
+        wakeup, place, commit: advance,
     }))]), Evidence::Applied { .. }));
     assert_eq!(db.reclaim(Version(3)).unwrap().floor.basis.version(), Version(3), "a lane that is owed nothing holds nothing");
     assert_eq!(db.restore(2, Timestamp(4)).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired));
@@ -9476,7 +9476,7 @@ fn a_keyed_wake_holds_reclaim_until_advance_or_withdrawal() {
 
     apply(&mut db, 4, vec![put(1, "again", b"fixture/a")]);
     assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(3));
-    apply(&mut db, 5, vec![Mutation::Reaction(ReactionMutation::Withdraw { id: reaction, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp })]);
+    apply(&mut db, 5, vec![Mutation::Wakeup(WakeupMutation::Withdraw { id: wakeup, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp })]);
     assert_eq!(db.reclaim(Version(5)).unwrap().floor.basis.version(), Version(5));
 }
 
@@ -11978,8 +11978,8 @@ fn retained_snapshots_share_untouched_rows_across_sequential_commits_and_erasure
     assert!(!seeded_table.rows[&modified_key].ptr_eq(&head_table.rows[&modified_key]));
     assert!(std::ptr::eq(&seeded_table.rows[&modified_key][0], &head_table.rows[&modified_key][0]));
     assert!(Arc::ptr_eq(
-        &seeded_state.tables[&legal_hold_definition().table],
-        &head_state.tables[&legal_hold_definition().table],
+        &seeded_state.tables[&retention_hold_definition().table],
+        &head_state.tables[&retention_hold_definition().table],
     ));
     let expected_places = [b"tenant\0a".as_slice(), b"tenant\0b".as_slice()];
     for retained in [seeded_table, head_table] {
@@ -12326,7 +12326,7 @@ mod structural_epochs {
             "creating a live sys.unit_bindings row via PutBound must not advance erasure");
         assert_eq!(observe(&db, None, &[("notes", None)]).domains[0], notes_before.map(|epoch| epoch + 1));
 
-        // Legal holds, non-live binding writes, and actual erasures still advance erasure immediately.
+        // Retention holds, non-live binding writes, and actual erasures still advance erasure immediately.
         let mask_for = |writes: Vec<Write>| db.state.structural_change(&writes, false).unwrap();
 
         let binding_ref = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
@@ -12348,7 +12348,7 @@ mod structural_epochs {
         }]).is_empty());
 
         assert_eq!(mask_for(vec![Write::Put {
-            table: rtdb_typed::model::legal_hold_definition().table,
+            table: rtdb_typed::model::retention_hold_definition().table,
             row: live_row,
         }]), rtdb_value::epochs::StructuralMask::ERASURE_ONLY);
 
@@ -13771,32 +13771,32 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
 }
 
 #[test]
-fn a_series_edit_wakes_the_reaction_on_its_table_and_no_keyed_reaction_follows_one() {
+fn a_series_edit_wakes_the_wakeup_on_its_table_and_no_keyed_wakeup_follows_one() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, instant::{Edit, Op}};
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use uuid::Uuid;
 
     let mut db = series_hold_database();
     let id = Uuid::from_u128(73);
-    let enroll = |interest| Mutation::Reaction(ReactionMutation::Enroll(interest));
+    let enroll = |interest| Mutation::Wakeup(WakeupMutation::Enroll(interest));
     for key in [KeySelector::RowId, KeySelector::DeclaredColumn("value".into())] {
         let keyed = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
             guards: Vec::new(), alternative: None, within: None,
-            ops: vec![enroll(ReactionInterest::new_keyed(id, table(), None, key, LaneCount::ONE).unwrap())],
+            ops: vec![enroll(WakeupInterest::new_keyed(id, table(), None, key, LaneCount::ONE).unwrap())],
         };
         let refused = db.submit(&keyed, [4; 32], &DecisionScope::unrestricted(), Timestamp(2));
-        assert!(matches!(&refused, Err(Refusal::Reaction(_)) | Ok(Evidence::Refused(Refusal::Reaction(_)))), "{refused:?}");
+        assert!(matches!(&refused, Err(Refusal::Wakeup(_)) | Ok(Evidence::Refused(Refusal::Wakeup(_)))), "{refused:?}");
     }
 
     let place = rtdb_value::place::Selector::Places([b"one".to_vec()].into());
-    apply(&mut db, 3, vec![enroll(ReactionInterest::new(id, table(), Some(place), None).unwrap())]);
+    apply(&mut db, 3, vec![enroll(WakeupInterest::new(id, table(), Some(place), None).unwrap())]);
     let edit = |place: &[u8]| Mutation::InstantSeries(Edit {
         table: table(), place: place.to_vec(), series_id: b"s".to_vec(), label: place.to_vec(), key_payload: vec![], op: Op::Point(4),
     });
     let source = table().table_ref();
-    let prefix = ReactionAddress::prefix(id);
+    let prefix = WakeupLaneAddress::prefix(id);
     let rows = RowRange { table: Some(&source), start: &prefix, end: None };
     apply(&mut db, 4, vec![edit(b"two")]);
     db.fire_due_deadlines(Timestamp(4)).unwrap();
@@ -13807,11 +13807,11 @@ fn a_series_edit_wakes_the_reaction_on_its_table_and_no_keyed_reaction_follows_o
 }
 
 #[test]
-fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
+fn an_erase_of_a_sample_wakes_the_wakeups_of_its_place() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_domain::cell::KeyHashRange;
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use uuid::Uuid;
 
     let mut db = series_hold_database();
@@ -13829,13 +13829,13 @@ fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
     let halves = [KeyHashRange::new(0, 1 << 31), KeyHashRange::new(1 << 31, 1 << 32)];
     apply(&mut db, 3, ids.into_iter().zip(halves).map(|(id, half)| {
         assert!(half.is_some());
-        Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), place(), half).unwrap()))
+        Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(id, table(), place(), half).unwrap()))
     }).collect());
     let source = table().table_ref();
     let fired = |db: &mut MemoryDatabase, at: i64| {
         db.fire_due_deadlines(Timestamp(at)).unwrap();
         ids.map(|id| {
-            let prefix = ReactionAddress::prefix(id);
+            let prefix = WakeupLaneAddress::prefix(id);
             db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len()
         })
     };
@@ -13843,14 +13843,14 @@ fn an_erase_of_a_sample_wakes_the_reactions_of_its_place() {
     assert_eq!(fired(&mut db, 4)[0], 0, "another place lost a sample");
     apply(&mut db, 5, vec![erase_unit(b"unit/one")]);
     let [first, all] = fired(&mut db, 5);
-    assert_eq!((first, all), (2, 1), "each reaction of the place is woken");
+    assert_eq!((first, all), (2, 1), "each wakeup of the place is woken");
 }
 
 #[test]
-fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
+fn a_restore_below_an_erase_wakes_the_wakeup_of_a_place_that_lost_a_sample() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
 
     let id = uuid::Uuid::from_u128(73);
     let mut db = series_hold_database();
@@ -13862,14 +13862,14 @@ fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
         }),
     });
     apply(&mut db, 2, vec![sample(b"s", b"unit/one"), sample(b"t", b"unit/two")]);
-    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), None, None).unwrap()))]);
+    apply(&mut db, 3, vec![Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(id, table(), None, None).unwrap()))]);
     let kept = db.head;
     apply(&mut db, 4, vec![erase_unit(b"unit/one")]);
     db.restore(kept, Timestamp(5)).unwrap();
     db.fire_due_deadlines(Timestamp(5)).unwrap();
-    let (source, prefix) = (table().table_ref(), ReactionAddress::prefix(id));
+    let (source, prefix) = (table().table_ref(), WakeupLaneAddress::prefix(id));
     let fired = db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap();
-    let places: Vec<_> = fired.iter().map(|fired| ReactionAddress::parts(&fired.row.row_key).unwrap().0).collect();
+    let places: Vec<_> = fired.iter().map(|fired| WakeupLaneAddress::parts(&fired.row.row_key).unwrap().0).collect();
     assert_eq!(places, [b"".as_slice(), b"one"], "the enrollment is told as well, since no state says which places lost a series");
 }
 
@@ -13879,7 +13879,7 @@ fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
 fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_sample() {
     use rtdb_history::row_deadline::{FiredRow, RowRange};
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::{changes::{LossReason, LostHistory}, submit::reaction::{EnrollmentFiring, ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{LossReason, LostHistory}, submit::wakeup_lane::{EnrollmentFiring, WakeupLaneAddress, WakeupInterest, WakeupMutation}};
 
     let id = uuid::Uuid::from_u128(73);
     let mut db = series_hold_database();
@@ -13890,19 +13890,19 @@ fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_samp
             accepted_micros: None, expires_micros: None, expires_after_micros: None,
         }),
     })]);
-    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), None, None).unwrap()))]);
+    apply(&mut db, 3, vec![Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(id, table(), None, None).unwrap()))]);
     let kept = db.head;
     apply(&mut db, 4, vec![erase_unit(b"unit/one")]);
     let source = table().table_ref();
     let fired = |db: &MemoryDatabase| -> Vec<FiredRow> {
-        db.fired_deadlines(RowRange { table: Some(&source), start: &ReactionAddress::prefix(id), end: None }, None, 0).unwrap()
+        db.fired_deadlines(RowRange { table: Some(&source), start: &WakeupLaneAddress::prefix(id), end: None }, None, 0).unwrap()
     };
     let submit = |db: &mut MemoryDatabase, time: u8, event, through| {
         let lost = Some(LostHistory { through, reason: LossReason::Erased });
         let request = Submit {
             fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
             guards: Vec::new(), alternative: None, within: None,
-            ops: vec![Mutation::Reaction(ReactionMutation::Advance { interest: id, place: Vec::new(), event, through, lost })],
+            ops: vec![Mutation::Wakeup(WakeupMutation::Advance { interest: id, place: Vec::new(), event, through, lost })],
         };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -13912,7 +13912,7 @@ fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_samp
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     let wakes = fired(&db);
     assert_eq!(wakes.len(), 1, "one wake for the enrollment, whatever it lost");
-    assert!(ReactionAddress::is_of_enrollment(&wakes[0].row.row_key));
+    assert!(WakeupLaneAddress::is_of_enrollment(&wakes[0].row.row_key));
     let event = wakes[0].slot.armed.event_id;
     let firing = EnrollmentFiring::new(source.clone(), id, event).unwrap();
     let loss = |db: &MemoryDatabase| db.enrollment_loss(&firing, [4; 32], &ScopeFilter::Unrestricted);
@@ -13930,16 +13930,16 @@ fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_samp
 }
 
 #[test]
-fn an_erase_of_the_parent_wakes_the_reactions_of_its_fork_for_a_row_and_for_a_sample() {
+fn an_erase_of_the_parent_wakes_the_wakeups_of_its_fork_for_a_row_and_for_a_sample() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::instant::{Edit, Op, Sample};
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use uuid::Uuid;
 
     let ids = [(73, b"one".to_vec()), (74, b"two".to_vec())].map(|(id, place)| (Uuid::from_u128(id), place));
     let enroll = || ids.iter().map(|(id, place)| {
         let place = rtdb_value::place::Selector::Places([place.clone()].into());
-        Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(*id, table(), Some(place), None).unwrap()))
+        Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(*id, table(), Some(place), None).unwrap()))
     }).collect::<Vec<_>>();
     let mut rows = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut rows, 1, vec![definition()]);
@@ -13962,7 +13962,7 @@ fn an_erase_of_the_parent_wakes_the_reactions_of_its_fork_for_a_row_and_for_a_sa
         child.fire_due_deadlines(Timestamp(5)).unwrap();
         let source = table().table_ref();
         let fired = ids.each_ref().map(|(id, _)| {
-            let prefix = ReactionAddress::prefix(*id);
+            let prefix = WakeupLaneAddress::prefix(*id);
             child.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len()
         });
         assert!(fired[0] > 0, "the erase took a version of this place");

@@ -1,7 +1,7 @@
 {
-  "summary": "Reaction enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input.",
+  "summary": "Wakeup enrollment, row ranks, patch endpoints, scan admission, terminal counters and client input.",
   "caller_sources": [
-    "rust/crates/typed/src/submit/reaction/edits.rs",
+    "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
     "rust/crates/value/src/time.rs",
     "rust/crates/plan/src/patch.rs",
     "rust/crates/query/src/scan_admission.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::edits::edits_step::advance_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::lanes_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::generation_valid": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::layout_allowed": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::later_generation": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::layout_moves": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::below_start": "rust/crates/typed/src/submit/reaction/edits_step.rs",
-    "proof::edits::edits_step::lower_bound": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+    "proof::edits::edits_step::advance_allowed": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::lanes_allowed": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::generation_valid": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::layout_allowed": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::later_generation": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::layout_moves": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::below_start": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
+    "proof::edits::edits_step::lower_bound": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
     "proof::time_step::read_pair": "rust/crates/value/src/time_step.rs",
     "proof::time_step::join_word": "rust/crates/value/src/time_step.rs",
     "proof::time_step::read_word": "rust/crates/value/src/time_step.rs",
@@ -62,15 +62,15 @@
     "proof::client_input_step::judged_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::unsigned_cell": "rust/crates/columnar/src/client_input_step.rs",
     "proof::client_input_step::with_cause": "rust/crates/columnar/src/client_input_step.rs",
-    "proof::edits::first_within": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::may_edit": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::lies_within": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::layout_fits": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::repartition": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::may_withdraw": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::has_room": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::may_give_up": "rust/crates/typed/src/submit/reaction/edits.rs",
-    "proof::edits::may_consume": "rust/crates/typed/src/submit/reaction/edits.rs"
+    "proof::edits::first_within": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::may_edit": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::lies_within": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::layout_fits": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::repartition": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::may_withdraw": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::has_room": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::may_give_up": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
+    "proof::edits::may_consume": "rust/crates/typed/src/submit/wakeup_lane/edits.rs"
   },
   "controls": {
     "w22_c19_patch_excludes_last_day": {
@@ -129,14 +129,14 @@
       "defect": "Advances a newly registered enrollment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    !registered\n",
           "replace": "    registered\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "advance_allowed",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Allows repeated lane edits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    advance_allowed(registered) && !again\n",
           "replace": "    advance_allowed(registered)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "lanes_allowed",
           "category": "postcondition not satisfied"
         }
@@ -163,31 +163,31 @@
       "defect": "Accepts a zero generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    generation != 0 && enrolled <= generation\n",
           "replace": "    enrolled <= generation\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "generation_valid",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "w22_c19_edits_layout_allowed": {
-      "defect": "Allows a layout for an unkeyed reaction.",
+      "defect": "Allows a layout for an unkeyed wakeup.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    keyed && generation_valid(generation, enrolled)\n",
           "replace": "    generation_valid(generation, enrolled)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "layout_allowed",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Reuses the standing generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    at > expected\n",
           "replace": "    at >= expected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "later_generation",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Moves a layout without changing the lane count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    !same_count && later_generation(expected, at)\n",
           "replace": "    later_generation(expected, at)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "layout_moves",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Skips the first included hash.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    hash < start\n",
           "replace": "    hash <= start\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "below_start",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Reports the original cursor after skipping smaller hashes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "find": "    at\n}",
           "replace": "    next\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits_step.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits_step.rs",
           "function": "lower_bound",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "A change past the range wakes its interest.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "    let met = at < hashes.len() && (hashes[at] as u64) < end;",
           "replace": "    let met = at < hashes.len();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "first_within",
           "category": "postcondition not satisfied"
         }
@@ -860,14 +860,14 @@
       "defect": "A commit registers an enrollment that it advanced.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered && !advanced,",
           "replace": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "may_edit",
           "category": "postcondition not satisfied"
         }
@@ -877,14 +877,14 @@
       "defect": "A cursor from before the enrollment is taken.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "    enrolled_at <= through && (whole || selected)\n",
           "replace": "    whole || selected\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "lies_within",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "A keyed enrollment has no layout.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "        None => !keyed,",
           "replace": "        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "layout_fits",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "A stale layout is repartitioned.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "        Some(generation) if generation == expected => {",
           "replace": "        Some(generation) if generation <= expected => {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "repartition",
           "category": "postcondition not satisfied"
         }
@@ -928,14 +928,14 @@
       "defect": "An enrollment that owes work ends unasked.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "{ !owes || gives_up }",
           "replace": "{ true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "may_withdraw",
           "category": "postcondition not satisfied"
         }
@@ -945,14 +945,14 @@
       "defect": "An owner enrolls past the quota.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "    owner < most_of_owner && database < most_of_database\n",
           "replace": "    owner <= most_of_owner && database < most_of_database\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -962,14 +962,14 @@
       "defect": "Part of the loss of an enrollment is settled.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "if given.whole { given.through == through } else { given.through <= through }",
           "replace": "given.through <= through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "may_give_up",
           "category": "postcondition not satisfied"
         }
@@ -979,14 +979,14 @@
       "defect": "Consumes an event from the current commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "find": "{ names_event && through < at }",
           "replace": "{ names_event && through <= at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/reaction/edits.rs",
+          "file": "rust/crates/typed/src/submit/wakeup_lane/edits.rs",
           "function": "may_consume",
           "category": "postcondition not satisfied"
         }

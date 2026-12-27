@@ -34,7 +34,7 @@ use rtdb_typed::{
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
+    model::{Defined, Row, TableName, ValidTime, Value, retention_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, AnswerWitness, ReadResult},
     reservation::{self, AfterConflict},
@@ -42,7 +42,7 @@ use rtdb_typed::{
         ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
         IndexedGuardSelection, Mutation, Predecessor, Recorded, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
-        reaction::{ReactionRegistry, require_read_scope},
+        wakeup_lane::{WakeupRegistry, require_read_scope},
     },
     recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
     total_basis::TotalBasis,
@@ -300,9 +300,9 @@ enum OrderedDecision {
 /// What a child takes from its parent. Only a child that takes the whole database can continue it.
 #[derive(Clone, Copy, Debug)]
 pub enum ForkShare<'a> {
-    /// The child continues the database: every row and every deadline and reaction live at the cut.
+    /// The child continues the database: every row and every deadline and wakeup live at the cut.
     Continue,
-    /// The child branches from the database: the rows the filter selects, or all, and no deadline or reaction.
+    /// The child branches from the database: the rows the filter selects, or all, and no deadline or wakeup.
     Branch(Option<&'a ForkScopeFilter>),
 }
 
@@ -455,9 +455,9 @@ struct State {
     definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
-    reactions: Arc<ReactionRegistry>,
-    reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
-    reaction_progress: imbl::OrdMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
+    wakeups: Arc<WakeupRegistry>,
+    wakeup_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
+    wakeup_progress: imbl::OrdMap<rtdb_typed::submit::wakeup_lane::WakeupLaneAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
     carries: Arc<CarryBook>,
@@ -1192,7 +1192,7 @@ struct KeyedHistory {
 
 impl KeyedHistory {
     fn capture(
-        feed: &mut [StoredChange], before: &State, after: &State, registry: &ReactionRegistry, keys: &RowIidKey,
+        feed: &mut [StoredChange], before: &State, after: &State, registry: &WakeupRegistry, keys: &RowIidKey,
         erased: &BTreeSet<KeyId>, taken: Taken<'_>,
     ) -> Result<()> {
         let declared = Self::declared_keys(before, after, registry)?;
@@ -1214,12 +1214,12 @@ impl KeyedHistory {
         Ok(())
     }
 
-    /// The columns that the reactions of either state, or of the submission, read a key from.
+    /// The columns that the wakeups of either state, or of the submission, read a key from.
     fn declared_keys(
-        before: &State, after: &State, registry: &ReactionRegistry,
-    ) -> Result<BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>> {
-        rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
-            before.reactions.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
+        before: &State, after: &State, registry: &WakeupRegistry,
+    ) -> Result<BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>> {
+        rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys::from_interests(
+            before.wakeups.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
         ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))
     }
 
@@ -1233,14 +1233,14 @@ impl KeyedHistory {
     }
 
     /// The value of the row that `event` put in `column`. An image that nobody can read has none.
-    fn value_of(event: &Event, def: &Defined, column: &rtdb_typed::changes::DeclaredReactionKey) -> Option<Vec<u8>> {
+    fn value_of(event: &Event, def: &Defined, column: &rtdb_typed::changes::DeclaredWakeupKey) -> Option<Vec<u8>> {
         event.read_row(def).and_then(|row| column.encode_row(&row).ok())
     }
 
     /// Whether every image that the erase `change` takes has the value `encoded` in `column`. A delete that it takes counts
     /// with the value of the put below it, and an image that nobody can read counts as another value.
     fn takes_only(
-        before: &State, change: &RowChange, taken: Taken<'_>, column: &rtdb_typed::changes::DeclaredReactionKey, encoded: &[u8],
+        before: &State, change: &RowChange, taken: Taken<'_>, column: &rtdb_typed::changes::DeclaredWakeupKey, encoded: &[u8],
     ) -> bool {
         let key = rtdb_value::place::row_key(&change.place, &change.id);
         let Some(table) = before.tables.get(&change.table) else { return false; };
@@ -1418,7 +1418,7 @@ fn erasure_fingerprint(erased: &BTreeSet<KeyId>) -> Digest {
 
 impl MemoryDatabase {
     pub fn create(id: [u8; 16], token_key: [u8; 32]) -> Self {
-        let held = legal_hold_definition();
+        let held = retention_hold_definition();
         let name = held.table.clone();
         let held_ref = name.table_ref();
         let mut state = State::default();
@@ -1739,11 +1739,11 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    /// Gives the deadlines and reactions of `state` to the child `id` that goes on with the database, and ends them in a branch.
+    /// Gives the deadlines and wakeups of `state` to the child `id` that goes on with the database, and ends them in a branch.
     fn pass_on_deadlines(&self, state: &mut State, id: [u8; 16], at: u64, share: ForkShare<'_>) -> Result<()> {
         use rtdb_history::succession::{Owed, Succession};
 
-        if state.reactions.is_empty() && state.deadlines.is_empty() { return Ok(()); }
+        if state.wakeups.is_empty() && state.deadlines.is_empty() { return Ok(()); }
         let succession = match share {
             ForkShare::Branch(_) => Succession::Branch,
             ForkShare::Continue => Succession::Continue,
@@ -1831,7 +1831,7 @@ impl MemoryDatabase {
         let selected = family::transition::FamilyCut { database: self.id, position: cap, time: retained.time };
         if !self.rewinds(selected)? { return self.stay_restored(keep); }
         // A lane that is pending at the cap would have to tell again what lies below the floor.
-        if let Some(after) = engine_step::lost_reaction(retained.reaction_history_after().map(|after| after.0), self.retention.floor) {
+        if let Some(after) = engine_step::lost_wakeup(retained.wakeup_history_after().map(|after| after.0), self.retention.floor) {
             self.retained(after)?;
         }
         let family = Arc::clone(&self.erasures);
@@ -1988,7 +1988,7 @@ impl MemoryDatabase {
             u64::from(lane.range().start()), lane.range().end(), u64::from(selection.range().start()), selection.range().end(),
         ) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The reaction lane is outside the keyed feed range"));
+                "The wakeup lane is outside the keyed feed range"));
         }
         self.require_keyed_coverage(selection, lane.retained_after())?;
         self.read_change_page(FeedOpening::Live { empty_at: None }, lane.retained_after(), through, limits,
@@ -1998,7 +1998,7 @@ impl MemoryDatabase {
     fn require_keyed_coverage(&self, selection: &KeyedSelection, after: ChangeCursor) -> Result<()> {
         self.require_ordinary_history()?;
         if let KeySelector::DeclaredColumn(_) = selection.key()
-            && !self.state.reactions.enrollments().any(|entry| {
+            && !self.state.wakeups.enrollments().any(|entry| {
                 entry.interest.table == selection.rows().table
                     && entry.interest.keyed().is_some_and(|keyed| keyed.key() == selection.key())
                     && ChangeCursor::Commit(entry.enrolled_at.previous_or_first()) <= after

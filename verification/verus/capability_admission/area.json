@@ -17,13 +17,13 @@
     "proof::laws::deny_rollback_even_during_an_unrelated_advance": "verification/verus/capability_admission/laws.rs",
     "proof::laws::changed_use_refuses_at_even_a_newer_position": "verification/verus/capability_admission/laws.rs",
     "proof::laws::unsigned_pool_refuses": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::reaction_refuses_each_terminal_tombstone_at_the_accepted_position": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::reaction_needs_the_same_exact_event_and_current_authority": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::wakeup_refuses_each_terminal_tombstone_at_the_accepted_position": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::wakeup_needs_the_same_exact_event_and_current_authority": "verification/verus/capability_admission/laws.rs",
     "proof::production::recorded_write_decision": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::a_definite_revocation_requires_the_current_matching_observation": "verification/verus/capability_admission/laws.rs",
     "proof::production::write_admission": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::reaction_waits_for_a_lagging_observation_and_fails_other_authority": "verification/verus/capability_admission/laws.rs",
+    "proof::laws::wakeup_waits_for_a_lagging_observation_and_fails_other_authority": "verification/verus/capability_admission/laws.rs",
     "proof::laws::a_recorded_withdrawal_revokes_a_configured_source": "verification/verus/capability_admission/laws.rs",
     "proof::production::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::valid_recorded_use": "rust/crates/trust/src/authorization/decision.rs",
@@ -457,8 +457,8 @@
         }
       ]
     },
-    "zero_transaction_reaction_admitted": {
-      "defect": "A reaction target with transaction id zero is accepted.",
+    "zero_transaction_wakeup_admitted": {
+      "defect": "A wakeup target with transaction id zero is accepted.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",

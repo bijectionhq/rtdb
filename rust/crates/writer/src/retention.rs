@@ -83,7 +83,7 @@ impl RetentionSnapshot {
         Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
     }
 
-    /// The lowest version that the reaction lane (`after`), the fence of a suspension, a linked fork child or a reader at the
+    /// The lowest version that the wakeup lane (`after`), the fence of a suspension, a linked fork child or a reader at the
     /// first moment of the window ([`Self::standing_at`]) still needs, for a floor through `through` under `window`. A child holds
     /// its birth cut while this database decided nothing after it ([`lowest_lane`]), which is what a split needs whose children are not all born: each of them forks the one closing cut,
     /// and the parent records only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or

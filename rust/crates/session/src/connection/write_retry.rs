@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_client_never_reads_that_a_legal_hold_refused_its_write() {
+    async fn a_client_never_reads_that_a_retention_hold_refused_its_write() {
         let hold = || Anomaly::from_code(Kind::Conflict(ConflictKind::HoldGated).code(), "A family legal-hold fence blocks the commit");
         let fence = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(), "A family legal-hold fence blocks the operation")
             .with_context("cause", "legal-hold".into());

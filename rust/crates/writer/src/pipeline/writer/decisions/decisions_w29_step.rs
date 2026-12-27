@@ -61,12 +61,12 @@ pub(super) fn erases_now(asked: bool, refused: bool) -> bool {
     asked && !refused
 }
 
-/// Reads that were resolved before an erase or a reaction edit may not decide anything after it.
+/// Reads that were resolved before an erase or a wakeup edit may not decide anything after it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (erases || reaction_edits),
+    ensures out == (erases || wakeup_edits),
 ))]
-pub(super) fn opens_generation(erases: bool, reaction_edits: bool) -> bool {
-    erases || reaction_edits
+pub(super) fn opens_generation(erases: bool, wakeup_edits: bool) -> bool {
+    erases || wakeup_edits
 }
 
 /// The lapse of a ticket is exclusive: at that moment it is over.

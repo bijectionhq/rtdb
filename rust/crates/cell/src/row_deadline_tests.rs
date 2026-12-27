@@ -731,7 +731,7 @@ async fn a_wake_holds_an_erase_until_a_bare_advance_consumes_it() { an_erase_set
 #[derive(Clone, Copy)]
 enum WakeEnd { Consumed, Withdrawn }
 
-/// A reaction's wake names the place of the row that an erase ended. The erase stays pending and names the enrollment,
+/// An interest's wake names the place of the row that an erase ended. The erase stays pending and names the enrollment,
 /// however often the images are reviewed. It settles once `end` ended the wake and a later root is published.
 async fn an_erase_settles_only_after(end: WakeEnd) {
     use std::sync::atomic::AtomicI64;
@@ -741,9 +741,9 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
     use rtdb_erasure::{Collector, ImageStanding, ImagesHeld, Reclamation};
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}},
+        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation}},
     };
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_value::timestamp::Timestamp;
 
     const DATABASE: Uuid = Uuid::from_u128(23);
@@ -782,15 +782,15 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
     };
 
     let table = TableName::new("app", "seats").unwrap();
-    let place = ReactionAddress::new(table.table_ref(), b"person", Uuid::from_u128(73)).unwrap().row().clone();
+    let place = WakeupLaneAddress::new(table.table_ref(), b"person", Uuid::from_u128(73)).unwrap().row().clone();
     let enrollment = Uuid::from_u128(73);
     submit(1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
     })]).await;
-    let interest = ReactionInterest::new(enrollment, table.clone(), None, None).unwrap();
-    submit(2, vec![Mutation::Reaction(ReactionMutation::Enroll(interest))]).await;
+    let interest = WakeupInterest::new(enrollment, table.clone(), None, None).unwrap();
+    submit(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]).await;
     submit(3, vec![Mutation::Put { table, row: PutRow {
         bound_debits: Default::default(), id: b"seat".to_vec(), place: b"person".to_vec(), units: [b"unit/person".to_vec()].into(),
         valid_from: None, valid_to: None, expires: None,
@@ -825,21 +825,21 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
     }
 
     let ended = match end {
-        WakeEnd::Withdrawn => ReactionMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp },
+        WakeEnd::Withdrawn => WakeupMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp },
         WakeEnd::Consumed => {
             let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, log.db.cell.as_str(), Db(DATABASE));
             let head = log.head().await.unwrap();
             let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head") };
-            let Some(Slot::Armed(armed)) = index.slots(roots, &place).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed wake") };
-            let (fired, _) = index.stage_fire(roots, place.clone(), REACTION_PURPOSE, armed.event_id, now.load(Ordering::SeqCst))
+            let Some(Slot::Armed(armed)) = index.slots(roots, &place).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wake") };
+            let (fired, _) = index.stage_fire(roots, place.clone(), WAKEUP_PURPOSE, armed.event_id, now.load(Ordering::SeqCst))
                 .await.unwrap().unwrap();
             log.publish_row_deadline_fire(head, fired).await.unwrap();
-            ReactionMutation::Advance {
+            WakeupMutation::Advance {
                 interest: enrollment, place: b"person".to_vec(), event: armed.event_id, through: erased, lost: None,
             }
         }
     };
-    submit(5, vec![Mutation::Reaction(ended)]).await;
+    submit(5, vec![Mutation::Wakeup(ended)]).await;
     writer.retained_root(None).await.unwrap();
     assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
 }

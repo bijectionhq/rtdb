@@ -269,7 +269,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         let copies = async |scope: &ScopeFilter, at: u64| {
             let query = Query {
                 predicate: Predicate {
-                    table: rtdb_typed::model::legal_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
+                    table: rtdb_typed::model::retention_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
                     valid: ValidSelect::All, filter: None,
                 },
                 shape: Shape::PrimaryRows {

@@ -128,7 +128,7 @@ pub(super) fn next_incarnation(held: u64) -> u64 {
         out is Some <==> (after matches Some(at) && at < floor),
         out matches Some(at) ==> after == Some(at),
 ))]
-pub(super) fn lost_reaction(after: Option<u64>, floor: u64) -> Option<u64> {
+pub(super) fn lost_wakeup(after: Option<u64>, floor: u64) -> Option<u64> {
     match after {
         Some(at) => if at < floor { Some(at) } else { None },
         None => None,

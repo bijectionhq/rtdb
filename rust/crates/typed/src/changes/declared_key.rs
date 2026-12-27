@@ -8,14 +8,14 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::model::{ColumnDef, Row, TableDef, TableName, Value};
 
-/// A column bound by a keyed reaction to the table declaration it reads.
+/// A column bound by a keyed wakeup to the table declaration it reads.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DeclaredReactionKey {
+pub struct DeclaredWakeupKey {
     table: TableName,
     column: ColumnDef,
 }
 
-impl DeclaredReactionKey {
+impl DeclaredWakeupKey {
     pub fn bind(definition: &TableDef, name: &str) -> Result<Self> {
         let (table, column) = step::binding(&definition.table, definition.column(name)).map_err(invalid)?;
         Ok(Self { table: table.clone(), column: column.clone() })
@@ -46,7 +46,7 @@ impl DeclaredReactionKey {
     }
 
     pub(crate) fn changed(&self) -> Anomaly {
-        Anomaly::from_code(Kind::Incorrect(IncorrectKind::KeyColumnChanged).code(), "An enrolled reaction key column is immutable")
+        Anomaly::from_code(Kind::Incorrect(IncorrectKind::KeyColumnChanged).code(), "An enrolled wakeup key column is immutable")
             .with_context("table", self.table.to_string().into())
             .with_context("column", self.column.name.clone().into())
     }
@@ -66,9 +66,9 @@ impl DeclaredReactionKey {
 fn invalid(why: step::Invalid) -> Anomaly {
     let message = step::message(
         why,
-        "The reaction key is not a declared column",
-        "The reaction key does not fit its declared column",
-        "The declared reaction key could not be encoded",
+        "The wakeup key is not a declared column",
+        "The wakeup key does not fit its declared column",
+        "The declared wakeup key could not be encoded",
     );
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
 }
@@ -81,14 +81,14 @@ mod tests {
     use crate::model::{ColumnType, ValidTime};
 
     #[test]
-    fn a_declared_reaction_key_compares_every_predecessor_slice_before_hashing() {
+    fn a_declared_wakeup_key_compares_every_predecessor_slice_before_hashing() {
         let table = TableName::new("app", "jobs").unwrap();
         let definition = TableDef {
             table, columns: vec![ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
             indexes: Vec::new(), valid_mode: true.into(), expires: false, place_by: None,
             domain: None,
         };
-        let key = DeclaredReactionKey::bind(&definition, "queue").unwrap();
+        let key = DeclaredWakeupKey::bind(&definition, "queue").unwrap();
         let row = |queue: &str, body: &str| Row {
             id: b"one".to_vec(), place: b"input".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("queue".into(), Value::Utf8(queue.into())), ("body".into(), Value::Utf8(body.into()))]),

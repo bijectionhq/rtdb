@@ -45,7 +45,7 @@ pub(crate) fn slot_map_action(is_empty: bool) -> SlotMapAction {
     }
 }
 
-/// Whether a keyed reaction enrollment matches the requested table and place membership.
+/// Whether a keyed wakeup enrollment matches the requested table and place membership.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures
         admitted <==> (table_matches && members_admit),
@@ -230,7 +230,7 @@ pub(crate) fn deadline_row_check_window(since: i64, now: i64) -> (i64, i64) {
     (since, end)
 }
 
-/// Whether a stored change event matches a keyed reaction's table, place, and non-schema action.
+/// Whether a stored change event matches a keyed wakeup's table, place, and non-schema action.
 #[cfg_attr(verus_keep_ghost, verus_spec(matches =>
     ensures
         matches <==> (table_matches && place_matches && !is_schema),

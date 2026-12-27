@@ -1472,8 +1472,8 @@ Repartition changes the layout generation and count in the same Publish decision
 A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
 LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
 LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
-For a reaction without a key it takes the cursor of the host and answers a `ReactionMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
-It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the reaction checkpoint before that commit.
+For a wakeup without a key it takes the cursor of the host and answers a `ReactionMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
+It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the wakeup checkpoint before that commit.
 The firing gate uses the same proof, so a firing after a long quiet time states no lost history.
 A sealed layout witness also guards an unchanged-count deployment.
 A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
@@ -1489,8 +1489,8 @@ The attachment derives the exact place coordinate locally and admits the signed 
 The owner's keyed read uses the same floor and restore window as ordinary Changes.
 Each constituent seek starts at its exclusive frontier or at the later transport resume, with the resume receipt included when a later interest can still need it.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
-`Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a reaction lane.
-`InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a reaction lane.
+`Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a wakeup lane.
+`InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a wakeup lane.
 The host admits the signed history and requires a bound interest's transport start to cover its oldest constituent frontier.
 The live projector reads keyed interests separately from the table's ordinary scans and sends each keyed receipt only to the requesting interest.
 A bound interest ends if the durable enrollment or lane guard is displaced before delivery.
@@ -1644,7 +1644,7 @@ This section records how release is gated, the endgame in which every release sp
   - `SealsAfter`, `RestoreChain`, `ServingScope` and each confirmed scope use `BoundHeads::directory_release` after the observation, including any recovery coverage.
     It confirms the pool and obtains the current database permit or whole configured grant.
     `ForkFilterOpening` rechecks the child's pool and takes the child's birth key only for a member that the audience of the child admits, or that of its parent before the attach.
-  - `ReactionDebt`, `PendingRowDues` (including restored and redacted results) and `PendingOwnerCounterWakes` consume `BoundHeads::sealed_read_release` after the read and its scope checks.
+  - `WakeupDebt`, `PendingRowDues` (including restored and redacted results) and `PendingOwnerCounterWakes` consume `BoundHeads::sealed_read_release` after the read and its scope checks.
     `ListFenceEnrollments` reports disposal observed at database heads, so it revalidates the principal and releases the listing under the same stable actor that selected the lineage.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.
     Even an empty page needs a directory release.
@@ -2426,8 +2426,8 @@ terminal can only report the frozen fired set. The host enforces the retention
 hold and supplies its writer identity and tickets.
 
 Both execution profiles use `rtdb_typed::pending::PendingScope`. Embedded has
-one owner, Home. Placed rows use their row coordinates and synthetic reaction
-addresses use coordinate zero. Only unrestricted readers can observe reaction
+one owner, Home. Placed rows use their row coordinates and synthetic wakeup
+addresses use coordinate zero. Only unrestricted readers can observe wakeup
 slots. Ordinary rows must have a live winning put admitted by the reader and
 the family mask. The same selection of visible rows governs `next_deadline_for`.
 A page discloses at most 128 events, defaults to 64 and checks one additional

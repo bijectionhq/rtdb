@@ -191,7 +191,7 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
 }
 
 fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<&Vec<u8>>> {
-    if !read_step::admits_point_key_query(placed, predicate.table.is_legal_hold(), predicate.closed_places().is_some(), rows) {
+    if !read_step::admits_point_key_query(placed, predicate.table.is_retention_hold(), predicate.closed_places().is_some(), rows) {
         return None;
     }
     point_ids(match predicate.row_filter()? {

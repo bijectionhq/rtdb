@@ -36,7 +36,7 @@ use rtdb_typed::{
     erase::binding::{SubjectPart, SubjectScan},
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
-    model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
+    model::{Defined, ID, Row, TableName, ValidTime, retention_hold_definition},
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
@@ -1612,7 +1612,7 @@ fn timeline_edit(header: EventHeader, shows: bool) -> Edit {
 async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let all = whole()?;
-    let mut definitions = BTreeMap::from([(legal_hold_definition().table, Defined::fresh(legal_hold_definition()))]);
+    let mut definitions = BTreeMap::from([(retention_hold_definition().table, Defined::fresh(retention_hold_definition()))]);
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.into_iter().next().unwrap_or_default() {
         let Some(version) = captured.visible(&registry, &events) else { continue };
@@ -3798,7 +3798,7 @@ async fn count_erasure(
     let meta = &source.head.fold().meta;
     let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
     if !adapter_read_w29_step::obliges_entries(
-        can_record, planned.indexed_visibility_column.is_some(), defined.def.table.is_legal_hold(), ancestry,
+        can_record, planned.indexed_visibility_column.is_some(), defined.def.table.is_retention_hold(), ancestry,
     ) || table_has_any_units(source.head, &defined.def.table)
     {
         return Ok(None);

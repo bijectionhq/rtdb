@@ -96,9 +96,9 @@ proof fn one_owner_never_stands_for_another(owner: u32, home: u32)
 {
 }
 
-/// A reader with limited labels sees no slot of a reaction.
-proof fn a_limited_reader_sees_no_reaction(addressed: bool, for_reaction: bool)
-    ensures pending::slot(addressed, for_reaction, false) != Some(true),
+/// A reader with limited labels sees no slot of a wakeup.
+proof fn a_limited_reader_sees_no_wakeup(addressed: bool, for_wakeup: bool)
+    ensures pending::slot(addressed, for_wakeup, false) != Some(true),
 {
 }
 

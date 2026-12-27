@@ -143,14 +143,14 @@ proof fn a_longer_window_ends_no_earlier(from: u128, short: u128, long: u128)
 
 
 
-/// The key of a member starts with the prefix of its reaction, so a scan of the prefix finds it.
-proof fn a_member_key_keeps_every_prefix(space: Seq<u8>, reaction: Seq<u8>, member: Seq<u8>)
-    requires member_step::starts_with(reaction, space), member_step::starts_with(member, reaction),
+/// The key of a member starts with the prefix of its wakeup, so a scan of the prefix finds it.
+proof fn a_member_key_keeps_every_prefix(space: Seq<u8>, wakeup: Seq<u8>, member: Seq<u8>)
+    requires member_step::starts_with(wakeup, space), member_step::starts_with(member, wakeup),
     ensures member_step::starts_with(member, space),
 {
     assert forall|j: int| 0 <= j < space.len() implies #[trigger] member[j] == space[j] by {
-        assert(member[j] == reaction[j]);
-        assert(reaction[j] == space[j]);
+        assert(member[j] == wakeup[j]);
+        assert(wakeup[j] == space[j]);
     }
 }
 

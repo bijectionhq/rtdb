@@ -669,7 +669,7 @@ pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<St
     Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
 }
 
-fn encode_reaction_enroll(interest: &rtdb_typed::submit::reaction::ReactionInterest) -> proto::reaction_edit::Edit {
+fn encode_wakeup_enroll(interest: &rtdb_typed::submit::wakeup_lane::WakeupInterest) -> proto::reaction_edit::Edit {
     use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange, Places, enroll::Members, enroll_keyed::By};
     use rtdb_typed::changes::KeySelector;
     use rtdb_value::place::Selector;
@@ -696,98 +696,98 @@ fn encode_reaction_enroll(interest: &rtdb_typed::submit::reaction::ReactionInter
     }
 }
 
-fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
+fn wakeup(edit: &rtdb_typed::submit::wakeup_lane::WakeupMutation) -> proto::ReactionEdit {
     use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw, withdraw::Owed};
-    use rtdb_typed::submit::reaction::{OwedWork, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupMutation};
 
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => encode_reaction_enroll(interest),
-        ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
+        WakeupMutation::Enroll(interest) => encode_wakeup_enroll(interest),
+        WakeupMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
             id: Some(id.as_bytes().to_vec()),
             owed: Some(match owed { OwedWork::Refuse => Owed::Refuse, OwedWork::GiveUp => Owed::GiveUp } as i32),
         }),
-        ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
+        WakeupMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
             event_id: Some(event.as_bytes().to_vec()), through: Some(through.0), lost: lost.map(lost_history),
         }),
-        ReactionMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
+        WakeupMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
             id: Some(id.as_bytes().to_vec()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
         }),
-        ReactionMutation::Lane(edit) => Edit::Lane(reaction_lane(edit)),
+        WakeupMutation::Lane(edit) => Edit::Lane(wakeup_lane(edit)),
     };
     proto::ReactionEdit { edit: Some(edit) }
 }
 
-fn reaction_uuid_of(bytes: Option<Vec<u8>>) -> Result<uuid::Uuid> {
-    Ok(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?))
+fn wakeup_uuid_of(bytes: Option<Vec<u8>>) -> Result<uuid::Uuid> {
+    Ok(uuid::Uuid::from_bytes(array(required(bytes, "wakeup id")?, "wakeup id")?))
 }
 
-fn reaction_members_of(members: Option<proto::reaction_edit::enroll::Members>) -> Result<Option<rtdb_value::place::Selector>> {
+fn wakeup_members_of(members: Option<proto::reaction_edit::enroll::Members>) -> Result<Option<rtdb_value::place::Selector>> {
     use proto::reaction_edit::enroll::Members;
     use rtdb_value::place::Selector;
-    match required(members, "a reaction's members")? {
-        Members::Places(places) => Ok(Some(Selector::Places(set_of(places.place, "reaction member places")?))),
+    match required(members, "a wakeup's members")? {
+        Members::Places(places) => Ok(Some(Selector::Places(set_of(places.place, "wakeup member places")?))),
         Members::Family(family) => Ok(Some(Selector::Family(family))),
         Members::EveryPlace(_) => Ok(None),
     }
 }
 
-fn reaction_hash_range_of(range: proto::reaction_edit::KeyHashRange) -> Result<rtdb_domain::cell::KeyHashRange> {
+fn wakeup_hash_range_of(range: proto::reaction_edit::KeyHashRange) -> Result<rtdb_domain::cell::KeyHashRange> {
     rtdb_domain::cell::KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
-        .ok_or_else(|| invalid("Invalid reaction hash range"))
+        .ok_or_else(|| invalid("Invalid wakeup hash range"))
 }
 
-fn reaction_enroll_keyed_of(enroll: proto::reaction_edit::EnrollKeyed) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+fn wakeup_enroll_keyed_of(enroll: proto::reaction_edit::EnrollKeyed) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
     use proto::reaction_edit::{Enroll, enroll_keyed::By};
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
-    let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed reaction enrollment")?;
-    if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary reaction range")); }
-    let key = match required(enroll.by, "a reaction key selector")? {
+    let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed wakeup enrollment")?;
+    if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary wakeup range")); }
+    let key = match required(enroll.by, "a wakeup key selector")? {
         By::RowId(_) => KeySelector::RowId,
         By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
     };
-    Ok(ReactionMutation::Enroll(ReactionInterest::new_keyed(
-        reaction_uuid_of(interest)?, table_name_of(table)?, reaction_members_of(places)?,
-        key, LaneCount::try_from(required(enroll.lane_count, "a keyed reaction lane count")?)?,
+    Ok(WakeupMutation::Enroll(WakeupInterest::new_keyed(
+        wakeup_uuid_of(interest)?, table_name_of(table)?, wakeup_members_of(places)?,
+        key, LaneCount::try_from(required(enroll.lane_count, "a keyed wakeup lane count")?)?,
     )?))
 }
 
-fn reaction_withdraw_of(withdraw: proto::reaction_edit::Withdraw) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+fn wakeup_withdraw_of(withdraw: proto::reaction_edit::Withdraw) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
     use proto::reaction_edit::withdraw::Owed;
-    use rtdb_typed::submit::reaction::{OwedWork, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupMutation};
 
     let owed = match Owed::try_from(required(withdraw.owed, "what happens to work still owed")?) {
         Ok(Owed::Refuse) => OwedWork::Refuse,
         Ok(Owed::GiveUp) => OwedWork::GiveUp,
         _ => return Err(invalid("A withdrawal states what happens to work still owed")),
     };
-    Ok(ReactionMutation::Withdraw { id: reaction_uuid_of(withdraw.id)?, owed })
+    Ok(WakeupMutation::Withdraw { id: wakeup_uuid_of(withdraw.id)?, owed })
 }
 
-fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+fn wakeup_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
     use proto::reaction_edit::Edit;
-    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
     use rtdb_value::coord::Version;
 
-    let edit = match required(wire.edit, "a reaction edit")? {
-        Edit::Enroll(enroll) => ReactionMutation::Enroll(ReactionInterest::new(
-            reaction_uuid_of(enroll.id)?, table_name_of(enroll.table)?,
-            reaction_members_of(enroll.members)?, enroll.range.map(reaction_hash_range_of).transpose()?,
+    let edit = match required(wire.edit, "a wakeup edit")? {
+        Edit::Enroll(enroll) => WakeupMutation::Enroll(WakeupInterest::new(
+            wakeup_uuid_of(enroll.id)?, table_name_of(enroll.table)?,
+            wakeup_members_of(enroll.members)?, enroll.range.map(wakeup_hash_range_of).transpose()?,
         )?),
-        Edit::EnrollKeyed(enroll) => reaction_enroll_keyed_of(enroll)?,
-        Edit::Withdraw(withdraw) => reaction_withdraw_of(withdraw)?,
-        Edit::Advance(advance) => ReactionMutation::Advance {
-            interest: reaction_uuid_of(advance.id)?, place: required(advance.place, "a reaction member place")?,
-            event: reaction_uuid_of(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
+        Edit::EnrollKeyed(enroll) => wakeup_enroll_keyed_of(enroll)?,
+        Edit::Withdraw(withdraw) => wakeup_withdraw_of(withdraw)?,
+        Edit::Advance(advance) => WakeupMutation::Advance {
+            interest: wakeup_uuid_of(advance.id)?, place: required(advance.place, "a wakeup member place")?,
+            event: wakeup_uuid_of(advance.event_id)?, through: Version(required(advance.through, "a wakeup cursor position")?),
             lost: advance.lost.map(lost_history_of).transpose()?,
         },
-        Edit::Repartition(repartition) => ReactionMutation::Repartition {
-            id: reaction_uuid_of(repartition.id)?,
+        Edit::Repartition(repartition) => WakeupMutation::Repartition {
+            id: wakeup_uuid_of(repartition.id)?,
             expected_generation: Version(required(repartition.expected_generation, "the expected layout generation")?),
-            lane_count: LaneCount::try_from(required(repartition.lane_count, "a keyed reaction lane count")?)?,
+            lane_count: LaneCount::try_from(required(repartition.lane_count, "a keyed wakeup lane count")?)?,
         },
-        Edit::Lane(lane) => ReactionMutation::Lane(reaction_lane_of(lane)?),
+        Edit::Lane(lane) => WakeupMutation::Lane(wakeup_lane_of(lane)?),
     };
     edit.check()?;
     Ok(edit)
@@ -804,7 +804,7 @@ fn lost_history_of(wire: proto::reaction_edit::LostHistory) -> Result<rtdb_typed
     })
 }
 
-fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> proto::reaction_edit::Lane {
+fn wakeup_lane(edit: &rtdb_typed::submit::wakeup_lane::WakeupLaneMutation) -> proto::reaction_edit::Lane {
     use proto::reaction_edit::{Lane, lane::{Advance, CheckFiring, Cursor, Edit, Guard}};
     use rtdb_typed::changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}};
 
@@ -823,15 +823,15 @@ fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> p
             lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
         }),
     };
-    Lane { reaction: Some(edit.reaction.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
+    Lane { reaction: Some(edit.wakeup.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
 }
 
-fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::submit::reaction::ReactionLaneMutation> {
+fn wakeup_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneMutation> {
     use proto::reaction_edit::lane::{Cursor, Edit, Guard};
-    use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}}, submit::reaction::ReactionLaneMutation};
+    use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}}, submit::wakeup_lane::WakeupLaneMutation};
     use rtdb_value::coord::Version;
 
-    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
+    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "wakeup id")?, "wakeup id")?));
     let guard = |wire: Option<Guard>| -> Result<LaneGuard> {
         let wire = required(wire, "lane guard")?;
         Ok(LaneGuard {
@@ -857,7 +857,7 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
             lane: guard(check.lane)?, firing: id(check.event_id)?, through: cursor(check.through)?,
         },
     };
-    Ok(ReactionLaneMutation { reaction: id(wire.reaction)?, place: required(wire.place, "lane member place")?, commit })
+    Ok(WakeupLaneMutation { wakeup: id(wire.reaction)?, place: required(wire.place, "lane member place")?, commit })
 }
 
 #[cfg(test)]
@@ -865,7 +865,7 @@ fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::subm
 fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
     use rtdb_typed::{
         changes::{LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
-        submit::reaction::{ReactionLaneMutation, ReactionMutation},
+        submit::wakeup_lane::{WakeupLaneMutation, WakeupMutation},
     };
     use rtdb_value::coord::Version;
 
@@ -876,10 +876,10 @@ fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
         LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::BelowFloor }) },
         LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::Inherited }) },
         LaneCommit::CheckFiring { lane, firing, through }] {
-        let edit = ReactionMutation::Lane(ReactionLaneMutation {
-            reaction: uuid::Uuid::from_u128(1), place: b"queue".to_vec(), commit,
+        let edit = WakeupMutation::Lane(WakeupLaneMutation {
+            wakeup: uuid::Uuid::from_u128(1), place: b"queue".to_vec(), commit,
         });
-        assert_eq!(reaction_of(reaction(&edit)).unwrap(), edit);
+        assert_eq!(wakeup_of(wakeup(&edit)).unwrap(), edit);
     }
 }
 
@@ -891,7 +891,7 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
-    use proto::legal_hold::At;
+    use proto::retention_hold::At;
     proto::EraseUnits {
         units: set(&erase.units),
         permit: Some(erase.permit.to_vec()),
@@ -900,8 +900,8 @@ fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
             Reach::To(hold) => Spared::Hold(proto::LegalHold {
                 id: Some(hold.id.clone()),
                 at: Some(match &hold.at { HoldAt::Place(place) => At::Place(place.clone()), HoldAt::Source => At::SourcePlace(proto::Empty {}) }),
-                on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
-                rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
+                on: hold.on.iter().map(|(unit, held)| proto::retention_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
+                rows: hold.rows.iter().map(|(named, id)| proto::retention_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
             }),
         }),
         requested_at: erase.requested_at.map(|at| at.0),
@@ -961,7 +961,7 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
-        Mutation::Reaction(edit) => Kind::Reaction(reaction(edit)),
+        Mutation::Wakeup(edit) => Kind::Reaction(wakeup(edit)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::Observe(observation) => Kind::Observe(guard(observation)),
         _ => return None,
@@ -1024,9 +1024,9 @@ fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result
     Ok(Mutation::PrepareIndex { def: table_def_of(Some(definition))?, lease: stage_lease_of(stage.lease)? })
 }
 
-fn decode_legal_hold(hold: proto::LegalHold) -> Result<Hold> {
-    use proto::legal_hold::At;
-    let at = match required(hold.at, "a legal hold's placement")? {
+fn decode_retention_hold(hold: proto::LegalHold) -> Result<Hold> {
+    use proto::retention_hold::At;
+    let at = match required(hold.at, "a retention hold's placement")? {
         At::Place(place) => HoldAt::Place(place),
         At::SourcePlace(_) => HoldAt::Source,
     };
@@ -1039,12 +1039,12 @@ fn decode_legal_hold(hold: proto::LegalHold) -> Result<Hold> {
         table_name_of(row.table)?, required(row.id, "a held row's id")?,
     ))).collect::<Result<Vec<_>>>()?;
     if !rows.is_sorted_by(|left, right| left < right) { return Err(invalid("A hold's rows are out of order")); }
-    Ok(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
+    Ok(Hold { id: required(hold.id, "a retention hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
 }
 
 fn decode_erase_mutation(erase: proto::EraseUnits) -> Result<Mutation> {
     let hold = limit_of("the hold of an erase", kept_fields::erase_hold(&erase))
-        .map_err(|refused| invalid(refused.to_string()))?.cloned().map(decode_legal_hold).transpose()?;
+        .map_err(|refused| invalid(refused.to_string()))?.cloned().map(decode_retention_hold).transpose()?;
     Ok(Mutation::Erase(EraseUnits {
         hold,
         units: set_of(erase.units, "an erase's units")?,
@@ -1098,7 +1098,7 @@ fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::Erase(erase) => decode_erase_mutation(erase)?,
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
-        Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
+        Kind::Reaction(edit) => Mutation::Wakeup(wakeup_of(edit)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
         other => decode_maintenance_mutation(other)?,
@@ -2027,10 +2027,10 @@ mod tests {
     }
 
     #[test]
-    fn frozen_reaction_withdrawal_bytes_require_an_interest_id_and_a_word_on_owed_work() {
+    fn frozen_wakeup_withdrawal_bytes_require_an_interest_id_and_a_word_on_owed_work() {
         let interest = uuid::Uuid::from_bytes([7; 16]);
-        let input = Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Withdraw {
-            id: interest, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp,
+        let input = Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Withdraw {
+            id: interest, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp,
         });
         let frozen = b"\x6a\x16\x12\x14\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x10\x02";
         assert_eq!(mutation(&input).encode_to_vec().as_slice(), frozen);
@@ -2044,31 +2044,31 @@ mod tests {
     }
 
     #[test]
-    fn reaction_mutations_round_trip_in_the_canonical_request() {
+    fn wakeup_mutations_round_trip_in_the_canonical_request() {
         use rtdb_domain::cell::KeyHashRange;
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{OwedWork, ReactionInterest, ReactionMutation}};
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{OwedWork, WakeupInterest, WakeupMutation}};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);
         let edits = [
-            ReactionMutation::Enroll(ReactionInterest::new(id, TableName::new("app", "jobs").unwrap(),
+            WakeupMutation::Enroll(WakeupInterest::new(id, TableName::new("app", "jobs").unwrap(),
                 Some(Selector::Family(b"orders".to_vec())), KeyHashRange::new(1, 1 << 32)).unwrap()),
-            ReactionMutation::Enroll(ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(),
+            WakeupMutation::Enroll(WakeupInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(),
                 Some(Selector::Family(b"orders".to_vec())), KeySelector::DeclaredColumn("tenant".into()),
                 LaneCount::try_from(16).unwrap()).unwrap()),
-            ReactionMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
-            ReactionMutation::Withdraw { id, owed: OwedWork::Refuse },
-            ReactionMutation::Withdraw { id, owed: OwedWork::GiveUp },
-            ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
+            WakeupMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
+            WakeupMutation::Withdraw { id, owed: OwedWork::Refuse },
+            WakeupMutation::Withdraw { id, owed: OwedWork::GiveUp },
+            WakeupMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
                 lost: Some(rtdb_typed::changes::LostHistory { through: Version(5), reason: rtdb_typed::changes::LossReason::Unsigned }) },
-            ReactionMutation::Advance { interest: id, place: Vec::new(), event: uuid::Uuid::from_u128(2), through: Version(8),
+            WakeupMutation::Advance { interest: id, place: Vec::new(), event: uuid::Uuid::from_u128(2), through: Version(8),
                 lost: Some(rtdb_typed::changes::LostHistory { through: Version(8), reason: rtdb_typed::changes::LossReason::Erased }) },
         ];
         for edit in edits {
-            let input = Mutation::Reaction(edit);
+            let input = Mutation::Wakeup(edit);
             assert_eq!(mutation_of(mutation(&input)).unwrap(), input);
         }
-        let everywhere = Mutation::Reaction(ReactionMutation::Enroll(
-            ReactionInterest::new(id, TableName::new("app", "jobs").unwrap(), None, None).unwrap()));
+        let everywhere = Mutation::Wakeup(WakeupMutation::Enroll(
+            WakeupInterest::new(id, TableName::new("app", "jobs").unwrap(), None, None).unwrap()));
         let mut stored = mutation(&everywhere);
         assert_eq!(mutation_of(stored.clone()).unwrap(), everywhere);
         let Some(proto::mutation::Kind::Reaction(proto::ReactionEdit { edit: Some(proto::reaction_edit::Edit::Enroll(enroll)) })) =
@@ -2222,11 +2222,11 @@ mod tests {
 mod definition_round_trip {
     use super::*;
     use prost::Message;
-    use rtdb_typed::model::legal_hold_definition;
+    use rtdb_typed::model::retention_hold_definition;
     #[test]
     fn committed_mode_requires_a_known_tag_and_its_physical_schema() {
         use rtdb_typed::model::ValidMode;
-        let mut def = legal_hold_definition();
+        let mut def = retention_hold_definition();
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into();
@@ -2256,7 +2256,7 @@ mod definition_round_trip {
 
     #[test]
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
-        let mut def = legal_hold_definition();
+        let mut def = retention_hold_definition();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
@@ -2284,7 +2284,7 @@ mod definition_round_trip {
 
     #[test]
     fn a_decimal_total_round_trips_through_the_family_message() {
-        let mut def = legal_hold_definition();
+        let mut def = retention_hold_definition();
         def.columns.push(ColumnDef {
             name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,
             backfill: Some(Value::Decimal { scale: 4, unscaled: -10i128.pow(37) }),

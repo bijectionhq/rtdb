@@ -237,7 +237,7 @@ impl Filter {
             Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
             Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(operand_step::id_prefix(prefix.len(), MAX_KEY_BYTES)), Column::Id),
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } =>
-                (Conjunct::Key(operand_step::unit_visible(held(unit), def.table.is_legal_hold(), crate::erase::is_shown_on_a_copy(unit))), Column::Units),
+                (Conjunct::Key(operand_step::unit_visible(held(unit), def.table.is_retention_hold(), crate::erase::is_shown_on_a_copy(unit))), Column::Units),
             _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
         }
     }
@@ -250,7 +250,7 @@ impl Predicate {
         let (asked, mut columns): (Vec<_>, Vec<_>) = conjuncts(filter).into_iter().map(|term| term.meetable(def)).unzip();
         let at = first_refused(&asked, operand_step::null_is_decisive(matches!(filter, Filter::And(_))))?;
         let column = columns.swap_remove(at);
-        let reason = operand_step::refusal(matches!(filter, Filter::IsNull(_)), matches!(column, Column::Units), def.table.is_legal_hold());
+        let reason = operand_step::refusal(matches!(filter, Filter::IsNull(_)), matches!(column, Column::Units), def.table.is_retention_hold());
         Some(match reason {
             operand_step::Refusal::Null => Unmet::Null(column),
             operand_step::Refusal::HeldUnit => Unmet::HeldUnit,
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn a_copy_under_a_hold_is_asked_for_no_unit_but_its_holds_and_its_records() {
-        let held = crate::model::legal_hold_definition();
+        let held = crate::model::retention_hold_definition();
         let unmet = |def: &TableDef, filter| Predicate {
             table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
         }.unmet(def);

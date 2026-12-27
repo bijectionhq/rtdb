@@ -1,11 +1,11 @@
 {
-  "summary": "Arrow slice bounds, filter operands, request admission, reaction checkpoints, ranked framing and parent root reads.",
+  "summary": "Arrow slice bounds, filter operands, request admission, wakeup checkpoints, ranked framing and parent root reads.",
   "caller_sources": [
     "rust/crates/format/src/ipc/decoded_schema.rs",
     "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/typed/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
-    "rust/crates/row-deadlines/src/reaction_cuts.rs",
+    "rust/crates/row-deadlines/src/wakeup_cuts.rs",
     "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
@@ -56,16 +56,16 @@
     "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::reaction_cuts_step::inline_visible": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::rewind_due": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::more_edits": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::trim_batch": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::directory_word": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::directory_version": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::inline_present": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::version_bytes": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
-    "proof::reaction_cuts_step::inline_root": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+    "proof::wakeup_cuts_step::inline_visible": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::rewind_due": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::more_edits": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::trim_batch": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::directory_word": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::directory_version": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::inline_present": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::version_bytes": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
+    "proof::wakeup_cuts_step::inline_root": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
     "proof::layout_step::bool_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::option_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
@@ -584,171 +584,171 @@
         }
       ]
     },
-    "w19_c12_reaction_cuts_inline_visible": {
+    "w19_c12_wakeup_cuts_inline_visible": {
       "defect": "Skips the exact checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    version <= at\n",
           "replace": "    version < at\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "inline_visible",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_rewind_due": {
+    "w19_c12_wakeup_cuts_rewind_due": {
       "defect": "Replays an applied marker.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    match latest { Some(version) => version < marker, None => false }\n",
           "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "rewind_due",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_more_edits": {
+    "w19_c12_wakeup_cuts_more_edits": {
       "defect": "Visits a row beyond a full batch.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    size < limit\n",
           "replace": "    size <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "more_edits",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_trim_batch": {
+    "w19_c12_wakeup_cuts_trim_batch": {
       "defect": "Stops trimming after a full batch.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
           "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "trim_batch",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_directory_word": {
+    "w19_c12_wakeup_cuts_directory_word": {
       "defect": "Orders checkpoint keys oldest first.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    u64::MAX - version\n",
           "replace": "    version\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "directory_word",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_directory_version": {
+    "w19_c12_wakeup_cuts_directory_version": {
       "defect": "Returns the complemented version.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    u64::MAX - word\n",
           "replace": "    word\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "directory_version",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_inline_present": {
+    "w19_c12_wakeup_cuts_inline_present": {
       "defect": "Treats an empty descriptor as a checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    bytes == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "inline_present",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_cut_namespace": {
+    "w19_c12_wakeup_cuts_cut_namespace": {
       "defect": "Accepts a foreign key prefix.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
           "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "cut_namespace",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_version_bytes": {
+    "w19_c12_wakeup_cuts_version_bytes": {
       "defect": "Rejects a complete checkpoint word.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    Some(word)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "version_bytes",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w19_c12_reaction_cuts_inline_root": {
+    "w19_c12_wakeup_cuts_inline_root": {
       "defect": "Keeps an uncheckpointed slot root.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "find": "    match version { Some(_) => slots, None => None }\n",
           "replace": "    slots\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/reaction_cuts_step.rs",
+          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
           "function": "inline_root",
           "category": "postcondition not satisfied"
         }

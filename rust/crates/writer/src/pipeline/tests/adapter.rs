@@ -6,7 +6,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
 use rtdb_value::census::COUNTER_FIELD;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, reaction::MemberStart};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, wakeup_lane::MemberStart};
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
@@ -9557,7 +9557,7 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
 }
 
 #[tokio::test]
-async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
+async fn a_retention_hold_captures_a_parked_forks_own_version_before_masking_it() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -9579,11 +9579,11 @@ async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
     assert_eq!(applied.basis, replayed.basis);
     assert_eq!(applied.adapter, replayed.adapter);
 
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
+async fn a_retention_hold_captures_an_awake_members_settled_prefix() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -9599,11 +9599,11 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     };
     let (receipt, ()) = bijection_effects::join2(submit(&mut root, epoch, erase), end_idle).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
+async fn a_retention_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_value::error::{BusyKind, Kind};
     use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
@@ -9626,7 +9626,7 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     lease.state = FenceLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
     assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
 /// §2.10-H.19 G6 (unrun; GUESSED fixture: an `Open` lease of the child's own epoch stands for a crashed writer, and the
@@ -9686,7 +9686,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     if outcome.is_ok() {
         assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"late"));
     }
-    let sources = if with_hold { legal_hold_sources(&root).await } else { Vec::new() };
+    let sources = if with_hold { retention_hold_sources(&root).await } else { Vec::new() };
     (outcome, sources)
 }
 
@@ -9706,7 +9706,7 @@ async fn a_descendant_append_checks_only_its_units_after_an_ordinary_root_erase(
 }
 
 #[tokio::test]
-async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
+async fn a_retention_hold_captures_a_retained_version_after_its_table_is_dropped() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, epoch) = writer_with_history(&cell).await;
@@ -9717,7 +9717,7 @@ async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
     assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
     let erase = submission(&cell, &root, 3, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"old-generation".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"old-generation".to_vec())]);
     let position = newest_erase(&root, DATABASE).await;
     assert_eq!(named_versions(&root, DATABASE, position).await.len(), 1, "the hold copies the version once, and the erase names it");
 }
@@ -10599,7 +10599,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
 }
 
 #[tokio::test]
-async fn a_legal_hold_captures_an_undone_descendant_version() {
+async fn a_retention_hold_captures_an_undone_descendant_version() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -10615,14 +10615,14 @@ async fn a_legal_hold_captures_an_undone_descendant_version() {
     end_idle_hold(&child).await;
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 
 /// §2.10-H.19 G10 (unrun; GUESSED fixture: the child's second restore after the hold's close reuses the first's cut): the
 /// held version a descendant's rewind undid before the fence is in the copies, and a later restore of the descendant
 /// takes nothing from them.
 #[tokio::test]
-async fn a_legal_hold_keeps_a_descendants_undone_version_through_a_later_restore() {
+async fn a_retention_hold_keeps_a_descendants_undone_version_through_a_later_restore() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -10638,13 +10638,13 @@ async fn a_legal_hold_keeps_a_descendants_undone_version_through_a_later_restore
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     child.forks().restore_to(kept.system_time).await.unwrap();
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 
 /// Unrun. The fold keeps only the newest restores whole, so nothing in the head names the root the oldest one went back over. A hold was
 /// refused until the floor passed that restore's marker. The root of the oldest restore the head keeps names it.
 #[tokio::test]
-async fn a_legal_hold_reads_what_every_restore_of_the_window_undid_whatever_their_number() {
+async fn a_retention_hold_reads_what_every_restore_of_the_window_undid_whatever_their_number() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, epoch) = writer_with_history(&cell).await;
@@ -10661,7 +10661,7 @@ async fn a_legal_hold_reads_what_every_restore_of_the_window_undid_whatever_thei
 
     let erase = submission(&cell, &root, 3, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
 }
 
 /// Unrun. A restore to a cut before an erase under a hold undoes no erase, so the copy, which is all that is left of the
@@ -10679,24 +10679,24 @@ async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let copy = [Value::Binary(b"source".to_vec())];
-    assert_eq!(legal_hold_sources(&root).await, copy);
+    assert_eq!(retention_hold_sources(&root).await, copy);
 
     cell.at(3_000_000);
     root.forks().restore_to(kept.system_time).await.unwrap();
     assert!(!adapter_rows(&root).await.iter().any(|(id, _)| id == b"source"), "the erase stays applied");
-    assert_eq!(legal_hold_sources(&root).await, copy);
+    assert_eq!(retention_hold_sources(&root).await, copy);
     let head = root.head();
     let recounted = rtdb_fold_persisted::persisted::rebuild_census(
         &head, &root.buffers, &root.options.memory, head.cut(), head.meta.census_register().clone(),
     ).await.unwrap();
     assert_eq!(head.meta.census_aggregate().ungrouped().values(), recounted.aggregate().ungrouped().values(), "the marker's census counts the copy");
     compact_all(&cell, DATABASE, &mut root).await;
-    assert_eq!(legal_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
+    assert_eq!(retention_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
 
     cell.at(4_000_000);
-    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_typed::erase::hold_unit(b"legal-hold"))]);
+    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_typed::erase::hold_unit(b"retention-hold"))]);
     assert!(matches!(submit(&mut root, epoch, release).await.adapter, Some(Evidence::Applied { .. })));
-    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
     assert!(stored_table_rows_at(&root, table.clone(), root.head().cut()).await.is_empty());
     cell.at(5_000_000);
     root.forks().restore_to(kept.system_time).await.unwrap();
@@ -10736,17 +10736,17 @@ async fn a_commit_that_erases_a_held_and_an_unheld_person_leaves_no_copy_of_thei
         assert_eq!(entry.held_losses.keys().copied().collect::<std::collections::BTreeSet<_>>(), entry.erase_ordinals);
         let lost: Vec<_> = entry.held_losses.values().flat_map(|losses| losses.lines()).map(|line| (line.kind, line.versions)).collect();
         assert_eq!(lost, if kept { Vec::new() } else { vec![(rtdb_typed::held_losses::LossKind::NotCopied, 1)] });
-        let sources = legal_hold_sources(&root).await;
+        let sources = retention_hold_sources(&root).await;
         assert!(sources.contains(&Value::Binary(b"own".to_vec())), "the held person's own row keeps its copy");
         assert_eq!(sources.contains(&Value::Binary(b"shared".to_vec())), kept);
     }
 }
 
-async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
+async fn retention_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
-    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
     let head = root.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let read = read_with_limit(&head, &root.buffers, &[range].into_iter().collect(), head.cut(), 1 << 20).await.unwrap();
@@ -10779,7 +10779,7 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(slot.instances.is_empty());
     assert_eq!(slot.gating_gen, before + 3, "hold added, replaced by its publication, publication removed (H.19 G4)");
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
 /// Unrun. The writer dies after its hold became the publication of the committed erase and before the entry of that erase is
@@ -10826,7 +10826,7 @@ async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_e
     let next = cell.writer(DATABASE, 2).await;
     assert_eq!(entries().await, [mark]);
     assert!(SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().instances.is_empty());
-    assert_eq!(legal_hold_sources(&next).await, [Value::Binary(b"before".to_vec())]);
+    assert_eq!(retention_hold_sources(&next).await, [Value::Binary(b"before".to_vec())]);
     tokio::time::sleep(child.options().hold_lease).await;
     assert!(put_refused(&cell, &mut child, child_epoch, 2, b"late", UNIT).await);
 }
@@ -10867,7 +10867,7 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let (mut grandchild, grandchild_epoch) = forked_writer(&cell, &mut child, OTHER, ForkFrom::Head).await;
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: child_epoch, h: 0 };
-    let fence = ForkFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
+    let fence = ForkFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"retention-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
     let HoldOpen::Opened(_) = fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap() else { panic!("the slot is empty") };
     tokio::time::sleep(child.options().hold_lease).await;
 
@@ -10883,14 +10883,14 @@ fn hold_unit_erase() -> adapter::Mutation {
     adapter::Mutation::Erase(adapter::EraseUnits {
         units: [UNIT.to_vec()].into(),
         permit: [1; 32],
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
+        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     })
 }
 
 /// What readers find in `sys.held`.
 async fn held_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
-    stored_table_rows_at(database, rtdb_typed::model::legal_hold_definition().table.table_ref(), database.head().cut()).await
+    stored_table_rows_at(database, rtdb_typed::model::retention_hold_definition().table.table_ref(), database.head().cut()).await
 }
 
 /// This many rows of one person have copies that one record does not carry.
@@ -10911,7 +10911,7 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
 
     let mark = held_preparation(&preparation);
     let unit = KeyId::of(&mark).0;
-    let hold = adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() };
+    let hold = adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() };
     for part in parts {
         let mut copies = Vec::new();
         for copy in 0..2u8 {
@@ -10948,7 +10948,7 @@ async fn copy_positions(writer: &WriterCore) -> Vec<u64> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
-    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
     let head = writer.durable_transactions().unwrap().head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let read = read_with_limit(head, &writer.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
@@ -11059,7 +11059,7 @@ async fn a_held_erase_that_guards_the_held_table_sends_no_copy_ahead() {
     put_held_rows(&cell, &mut writer, epoch).await;
     let head = writer.head().cut();
     let mut predicate = ids_between(b"", &[0xff]);
-    predicate.table = rtdb_typed::model::legal_hold_definition().table;
+    predicate.table = rtdb_typed::model::retention_hold_definition().table;
     let guard = Guard::Unchanged { predicate, since: head.basis.position() };
     let erase = submission(&cell, &writer, 20, vec![guard], vec![hold_unit_erase()]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()).await.unwrap_err();
@@ -11082,7 +11082,7 @@ async fn a_guard_from_between_two_parts_of_copies_conflicts_with_the_record_that
     for (retry, since, holds) in [(21, between, false), (22, shown, true)] {
         // No copy has an id below this one, so nothing but the record that showed them can conflict.
         let mut predicate = ids_between(b"", &[0]);
-        predicate.table = rtdb_typed::model::legal_hold_definition().table;
+        predicate.table = rtdb_typed::model::retention_hold_definition().table;
         let guarded = submission(&cell, &writer, retry, vec![Guard::Unchanged { predicate, since }], vec![put_unit(&[retry], b"row", OTHER_UNIT)]);
         let receipt = submit(&mut writer, epoch, guarded).await;
         assert_eq!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), holds, "{receipt:?}");
@@ -11211,7 +11211,7 @@ async fn no_client_names_the_mark_of_a_preparation() {
 
 /// Unrun. A writer that dies while its hold stands leaves a timer that wakes the issuer. Without the timer no hold is taken.
 #[tokio::test]
-async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
+async fn a_retention_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
     use crate::due::{DueKey, HoldFenceClose, ScopeJobDue};
     use rtdb_lineage::lineage::fork_fence::SlotRecord;
 
@@ -11228,7 +11228,7 @@ async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_store
     let family = writer.family_lineage();
     let hold = adapter::Mutation::Erase(adapter::EraseUnits {
         units: [UNIT.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
+        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
     });
     let hold = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![hold]));
 
@@ -11245,7 +11245,7 @@ async fn a_legal_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_store
 /// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its
 /// capture is never refused; the post-create scan or the birth's own ancestry covers it.
 #[tokio::test]
-async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
+async fn an_open_retention_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
     use rtdb_format::log_record::scope::{FreezeAttempt};
     use rtdb_lineage::lineage::fork_fence::ForkFence;
@@ -11258,7 +11258,7 @@ async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a
     let point = root.forks().fork_root(OTHER, ForkFrom::Head).await.unwrap();
     let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
-    let fence = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"legal-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
+    let fence = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"retention-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
     fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap();
 
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
@@ -11319,13 +11319,13 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
 }
 
 #[tokio::test]
-async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
+async fn the_ordered_owner_append_sets_one_wakeup_wake_for_matching_rows() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use rtdb_value::place::Selector;
 
     #[derive(Default)]
@@ -11359,22 +11359,22 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();
-    let interest = ReactionInterest::new(id, table.clone(),
+    let interest = WakeupInterest::new(id, table.clone(),
         Some(Selector::Places([ADAPTER_PLACE.to_vec()].into())), None).unwrap();
-    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let address = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
 
     let write = submission(&cell, &writer, 73, vec![], vec![
         put_value(b"a", b"first"), put_value(b"b", b"second"),
-        adapter::Mutation::Reaction(ReactionMutation::Enroll(interest)),
+        adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest)),
     ]);
     let first = submit(&mut writer, epoch, write.clone()).await;
     assert!(!first.replayed);
     let head = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
-    assert_eq!(index.reaction_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, first.basis.version());
+    assert_eq!(index.wakeup_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, first.basis.version());
     let slots = index.all_slots(roots).await.unwrap();
     assert_eq!(slots.len(), 1);
-    let Some(Slot::Armed(armed)) = slots[address.row()].get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+    let Some(Slot::Armed(armed)) = slots[address.row()].get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
 
     assert!(submit(&mut writer, epoch, write).await.replayed);
     let second = submission(&cell, &writer, 74, vec![], vec![put_value(b"c", b"third")]);
@@ -11386,12 +11386,12 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     }
 
     let withdraw = submission(&cell, &writer, 75, vec![], vec![
-        adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: rtdb_typed::submit::reaction::OwedWork::GiveUp }), put_value(b"d", b"fourth"),
+        adapter::Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp }), put_value(b"d", b"fourth"),
     ]);
     assert!(matches!(submit(&mut writer, epoch, withdraw).await.adapter, Some(Evidence::Applied { .. })));
     let after = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
-    assert!(index.reaction_enrollment(roots, id).await.unwrap().is_none());
+    assert!(index.wakeup_enrollment(roots, id).await.unwrap().is_none());
     assert!(index.all_slots(roots).await.unwrap().is_empty());
     assert_eq!(timers.0.lock().unwrap().len(), 1);
 }
@@ -11400,12 +11400,12 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
 async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_put() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
     use rtdb_typed::{
         changes::{KeySelector, lanes::{LaneCount, LaneGuard}},
-        submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation},
+        submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation},
     };
     use rtdb_value::error::IncorrectKind;
 
@@ -11442,9 +11442,9 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let key = KeySelector::DeclaredColumn("value".into());
     let count = LaneCount::ONE;
     let range = count.covering(0);
-    let interest = ReactionInterest::new_keyed(id, table.clone(), None, key.clone(), count).unwrap();
+    let interest = WakeupInterest::new_keyed(id, table.clone(), None, key.clone(), count).unwrap();
     let write = submission(&cell, &writer, 73, vec![], vec![
-        put_value(b"a", b"first"), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest)),
+        put_value(b"a", b"first"), adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest)),
     ]);
     let committed = submit(&mut writer, epoch, write).await;
     assert!(matches!(committed.adapter, Some(Evidence::Applied { .. })));
@@ -11467,26 +11467,26 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
         .map(|(at, _)| at).collect::<Vec<_>>(), [committed.basis.version()]);
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    let address = ReactionAddress::new(table, ADAPTER_PLACE, id).unwrap();
-    assert!(matches!(index.slots(roots, address.lane(committed.basis.version(), 0).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+    let address = WakeupLaneAddress::new(table, ADAPTER_PLACE, id).unwrap();
+    assert!(matches!(index.slots(roots, address.lane(committed.basis.version(), 0).row()).await.unwrap().get(WAKEUP_PURPOSE), Some(Slot::Armed(_))));
     let changed = submission(&cell, &writer, 74, vec![], vec![put_value(b"a", b"second")]);
     let refusal = submit(&mut writer, epoch, changed).await.adapter;
-    assert!(matches!(refusal, Some(Evidence::Unrecorded(Refusal::Reaction(error)) | Evidence::Refused(Refusal::Reaction(error)))
+    assert!(matches!(refusal, Some(Evidence::Unrecorded(Refusal::Wakeup(error)) | Evidence::Refused(Refusal::Wakeup(error)))
         if error.kind == Kind::Incorrect(IncorrectKind::KeyColumnChanged)));
 
     let generation = committed.basis.version();
     let guard = LaneGuard { start: 0, revised_at: generation, layout_generation: generation };
-    let (observed_key, lane) = index.open_reaction_lane(roots, &address, PRINCIPAL, generation, guard).await.unwrap();
+    let (observed_key, lane) = index.open_wakeup_lane(roots, &address, PRINCIPAL, generation, guard).await.unwrap();
     assert_eq!(observed_key, key);
     assert_eq!(lane.range(), range);
-    assert_eq!(index.reaction_layout(roots, id, PRINCIPAL).await.unwrap().count, count);
+    assert_eq!(index.wakeup_layout(roots, id, PRINCIPAL).await.unwrap().count, count);
 }
 
 /// The author names the key column of the put that the newest version hides. A reopen takes it from the entry.
 #[tokio::test]
 async fn a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standing_version() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
     struct Timers;
     impl DueReporter for Timers {
@@ -11512,10 +11512,10 @@ async fn a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standin
         cell.create(DATABASE).await;
         let (mut writer, epoch) = writer_with_history(&cell).await;
         writer.options.due_reporter = Some(Arc::new(Timers));
-        let interest = ReactionInterest::new_keyed(
+        let interest = WakeupInterest::new_keyed(
             Uuid::from_u128(74), adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::ONE,
         ).unwrap();
-        let first = vec![put_unit(b"a", b"first", UNIT), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))];
+        let first = vec![put_unit(b"a", b"first", UNIT), adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest))];
         for (retry, ops) in (73..).zip([first, vec![change], vec![last]]) {
             if retry == 75 { writer.flush_writer().flush().await.unwrap(); }
             let write = submission(&cell, &writer, retry, vec![], ops);
@@ -11531,14 +11531,14 @@ async fn a_writer_reopens_after_a_change_whose_coordinates_lie_below_the_standin
 }
 
 #[tokio::test]
-async fn staged_reaction_edits_settle_only_at_publish() {
+async fn staged_wakeup_edits_settle_only_at_publish() {
     use crate::{due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue}, publication::PublicationAdmission};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{reaction::{OwedWork, ReactionAddress, ReactionInterest, ReactionMutation}};
+    use rtdb_typed::submit::{wakeup_lane::{OwedWork, WakeupLaneAddress, WakeupInterest, WakeupMutation}};
 
     struct Timers;
     impl DueReporter for Timers {
@@ -11572,7 +11572,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     let admission = PublicationAdmission { writer: binding, grant: None, request: None };
     let stage = async |retry: u8, ops| {
         let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap() };
-        let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
+        let key = PartKey { cell: PartCell::HOME, name: b"wakeup".to_vec() };
         let part = Part::new(Vec::new(), ops, None).unwrap().with_stage_lease(Some(lease));
         let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part, DecisionScope::unrestricted()).await.unwrap();
         (publication, staged.manifest)
@@ -11591,20 +11591,20 @@ async fn staged_reaction_edits_settle_only_at_publish() {
 
     let id = Uuid::from_u128(73);
     let table = adapter_table();
-    let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
-    let row = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
-    let enrolled = stage(1, vec![put_value(b"first", b"value"), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]).await;
-    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_none());
+    let interest = WakeupInterest::new(id, table.clone(), None, None).unwrap();
+    let row = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
+    let enrolled = stage(1, vec![put_value(b"first", b"value"), adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest))]).await;
+    assert!(index.wakeup_enrollment(root().await.1, id).await.unwrap().is_none());
     cell.reach(100);
     let (receipt, _) = publish(enrolled.clone()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     assert!(publish(enrolled).await.unwrap().0.replayed);
     let (head, roots) = root().await;
-    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-    let (roots, _) = index.stage_fire(roots, row.clone(), REACTION_PURPOSE, armed.event_id, 100).await.unwrap().unwrap();
+    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
+    let (roots, _) = index.stage_fire(roots, row.clone(), WAKEUP_PURPOSE, armed.event_id, 100).await.unwrap().unwrap();
     log.publish_row_deadline_fire(head, roots).await.unwrap();
 
-    let advance = |event| adapter::Mutation::Reaction(ReactionMutation::Advance {
+    let advance = |event| adapter::Mutation::Wakeup(WakeupMutation::Advance {
         interest: id, place: ADAPTER_PLACE.to_vec(), event, through: receipt.basis.version(), lost: None,
     });
     let stale = stage(2, vec![put_value(b"refused", b"value"), advance(Uuid::from_u128(1))]).await;
@@ -11615,7 +11615,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     assert_eq!(writer.adapter_writer().await.unwrap().epoch, binding.epoch);
 
     // The fired wake is not consumed, so the enrollment stays.
-    let owed = stage(5, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
+    let owed = stage(5, vec![adapter::Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
     let error = publish(owed).await.unwrap_err();
     assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
     assert_eq!(root().await.1, roots);
@@ -11625,11 +11625,11 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     cell.reach(300);
     assert!(matches!(publish(cursor).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
     assert!(index.slots(root().await.1, &row).await.unwrap().is_empty());
-    let withdraw = stage(4, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
-    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_some());
+    let withdraw = stage(4, vec![adapter::Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: OwedWork::Refuse })]).await;
+    assert!(index.wakeup_enrollment(root().await.1, id).await.unwrap().is_some());
     cell.reach(400);
     assert!(matches!(publish(withdraw).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
-    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_none());
+    assert!(index.wakeup_enrollment(root().await.1, id).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -11638,12 +11638,12 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     use crate::writer::firing_gate::{SourceClass, test_support::Answering};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
     use rtdb_domain::{names::CellName, tenant::TenantSelector};
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
     use rtdb_tx::transaction_api::settlement::Outcome;
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 
     struct Timers;
@@ -11676,9 +11676,9 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
         .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(91);
     let table = adapter_table();
-    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let address = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
     let enroll = submission(&cell, &writer, 91, vec![], vec![
-        adapter::Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table.clone(), None, None).unwrap())),
+        adapter::Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(id, table.clone(), None, None).unwrap())),
     ]);
     assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
     // The source carries no recorded admission: legacy bytes, which the gate retires.
@@ -11687,11 +11687,11 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
 
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-    let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
+    let (roots, _) = index.stage_fire(roots, address.row().clone(), WAKEUP_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
 
-    let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
+    let advance = adapter::Mutation::Wakeup(WakeupMutation::Advance {
         interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first, lost: None,
     });
     let realm = CellName::try_from("cell".to_owned()).unwrap();
@@ -11715,7 +11715,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     assert_eq!(adapter_rows(&writer).await, [(b"a".to_vec(), b"source".to_vec())], "no effect derived from a refused source publishes");
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    assert!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(armed.event_id)),
+    assert!(index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE).is_some_and(|slot| slot.is_pending_event(armed.event_id)),
         "a non-keyed refusal leaves the wake pending");
 
     let replayed = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
@@ -11751,12 +11751,12 @@ async fn non_keyed_firing(erase_source: bool) {
     use crate::writer::firing_gate::{SourceClass, test_support::Answering};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
     use rtdb_domain::{names::CellName, tenant::TenantSelector};
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
     use rtdb_tx::transaction_api::settlement::Outcome;
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 
     struct Timers;
@@ -11789,7 +11789,7 @@ async fn non_keyed_firing(erase_source: bool) {
         .with_lineage(writer.head().snapshot().lineage_keys());
     let id = Uuid::from_u128(95);
     let table = adapter_table();
-    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
+    let address = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap();
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
@@ -11798,7 +11798,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionScope::unrestricted())
         .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
     let enroll = submission(&cell, &writer, 95, vec![], vec![
-        adapter::Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table.clone(), None, None).unwrap())),
+        adapter::Mutation::Wakeup(WakeupMutation::Enroll(WakeupInterest::new(id, table.clone(), None, None).unwrap())),
     ]);
     assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
     let source = admitted(submission(&cell, &writer, 96, vec![], vec![put_unit(b"a", b"source", UNIT)]));
@@ -11808,10 +11808,10 @@ async fn non_keyed_firing(erase_source: bool) {
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
     assert_eq!(index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after()), Some(Version(first.0 - 1)),
         "a slot created fresh starts its member progress at the commit that created it");
-    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-    let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
+    let (roots, _) = index.stage_fire(roots, address.row().clone(), WAKEUP_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
-    let advance = adapter::Mutation::Reaction(ReactionMutation::Advance {
+    let advance = adapter::Mutation::Wakeup(WakeupMutation::Advance {
         interest: id, place: ADAPTER_PLACE.to_vec(), event: armed.event_id, through: first, lost: None,
     });
 
@@ -11844,7 +11844,7 @@ async fn non_keyed_firing(erase_source: bool) {
         [(b"a".to_vec(), b"source".to_vec()), (b"derived".to_vec(), b"effect".to_vec())]);
 }
 
-/// A database whose place [`ADAPTER_PLACE`] one non-keyed reaction follows, with an authority that admits every source.
+/// A database whose place [`ADAPTER_PLACE`] one non-keyed wakeup follows, with an authority that admits every source.
 struct FollowedPlace {
     cell: Cell,
     writer: WriterCore,
@@ -11854,7 +11854,7 @@ struct FollowedPlace {
 }
 
 impl FollowedPlace {
-    const REACTION: Uuid = Uuid::from_u128(121);
+    const WAKEUP: Uuid = Uuid::from_u128(121);
 
     async fn open() -> Self { Self::open_on(adapter_table(), Vec::new()).await }
 
@@ -11871,7 +11871,7 @@ impl FollowedPlace {
         cell: Cell, mut writer: WriterCore, epoch: u64, table: rtdb_typed::model::TableName, definition: Vec<adapter::Mutation>,
     ) -> Self {
         use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-        use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
+        use rtdb_typed::submit::wakeup_lane::{WakeupInterest, WakeupMutation};
 
         struct Timers;
         impl DueReporter for Timers {
@@ -11897,8 +11897,8 @@ impl FollowedPlace {
             crate::writer::firing_gate::test_support::Answering(crate::writer::firing_gate::SourceClass::Live)));
         let mut followed = Self { cell, writer, epoch, commits: 1_000, table };
         if !definition.is_empty() { followed.write(definition).await.unwrap(); }
-        let enroll = ReactionMutation::Enroll(ReactionInterest::new(Self::REACTION, followed.table.clone(), None, None).unwrap());
-        followed.write(vec![adapter::Mutation::Reaction(enroll)]).await.unwrap();
+        let enroll = WakeupMutation::Enroll(WakeupInterest::new(Self::WAKEUP, followed.table.clone(), None, None).unwrap());
+        followed.write(vec![adapter::Mutation::Wakeup(enroll)]).await.unwrap();
         followed
     }
 
@@ -11940,18 +11940,18 @@ impl FollowedPlace {
 
     /// Fires the armed wake of the followed place, and answers its event and the consumed position of the place.
     async fn fire(&self) -> (Uuid, Option<Version>) {
-        use rtdb_typed::submit::reaction::ReactionAddress;
+        use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
 
-        self.fire_at(&ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap()).await
+        self.fire_at(&WakeupLaneAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::WAKEUP).unwrap()).await
     }
 
     /// As [`Self::fire`], for the wake at `address`. That of a whole enrollment has consumed no position.
-    async fn fire_at(&self, address: &rtdb_typed::submit::reaction::ReactionAddress) -> (Uuid, Option<Version>) {
-        use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    async fn fire_at(&self, address: &rtdb_typed::submit::wakeup_lane::WakeupLaneAddress) -> (Uuid, Option<Version>) {
+        use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_store::register::Db;
-        use rtdb_typed::submit::reaction::ReactionAddress;
+        use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
 
         let database = self.writer.options.database;
         let log = self.cell.logs.observer(database);
@@ -11960,20 +11960,20 @@ impl FollowedPlace {
             .with_lineage(self.writer.head().snapshot().lineage_keys());
         let observed = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-        let after = if ReactionAddress::is_of_enrollment(&address.row().row_key) { None } else {
+        let after = if WakeupLaneAddress::is_of_enrollment(&address.row().row_key) { None } else {
             index.member_progress(roots, address).await.unwrap().map(|progress| progress.after())
         };
-        let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-        let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 1 << 40).await.unwrap().unwrap();
+        let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
+        let (roots, _) = index.stage_fire(roots, address.row().clone(), WAKEUP_PURPOSE, armed.event_id, 1 << 40).await.unwrap().unwrap();
         log.publish_row_deadline_fire(observed, roots).await.unwrap();
         (armed.event_id, after)
     }
 
     /// Where the host of the pending `event` starts, if its cursor is complete through `host`.
     async fn start(&self, event: Uuid, host: Version) -> MemberStart {
-        use rtdb_typed::{changes::WriterChangeCursor, submit::reaction::{MemberWake, ReactionAddress}};
+        use rtdb_typed::{changes::WriterChangeCursor, submit::wakeup_lane::{MemberWake, WakeupLaneAddress}};
 
-        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
+        let address = WakeupLaneAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::WAKEUP).unwrap();
         self.writer.member_start(&MemberWake { address, event, host: WriterChangeCursor::commit(host) }, PRINCIPAL).await.unwrap()
     }
 
@@ -11982,30 +11982,30 @@ impl FollowedPlace {
         let mut effect = put_value(b"derived", b"effect");
         let adapter::Mutation::Put { row, .. } = &mut effect else { panic!("a put") };
         row.place = b"derived".to_vec();
-        let advance = rtdb_typed::submit::reaction::ReactionMutation::Advance {
-            interest: Self::REACTION, place: ADAPTER_PLACE.to_vec(), event, through, lost: None,
+        let advance = rtdb_typed::submit::wakeup_lane::WakeupMutation::Advance {
+            interest: Self::WAKEUP, place: ADAPTER_PLACE.to_vec(), event, through, lost: None,
         };
-        self.write(vec![effect, adapter::Mutation::Reaction(advance)]).await
+        self.write(vec![effect, adapter::Mutation::Wakeup(advance)]).await
     }
 }
 
-/// A keyed reaction over two lanes of the column `value`, whose row had a value of the lower lane, was deleted and has one of the
+/// A keyed wakeup over two lanes of the column `value`, whose row had a value of the lower lane, was deleted and has one of the
 /// upper lane.
 struct TwoValues(FollowedPlace);
 
 impl TwoValues {
-    const REACTION: Uuid = Uuid::from_u128(122);
+    const WAKEUP: Uuid = Uuid::from_u128(122);
     const UPPER: u32 = 1 << 31;
 
     async fn open() -> Self {
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
 
         let mut followed = FollowedPlace::open().await;
         let [lower, upper] = Self::values(&followed.writer);
-        let interest = ReactionInterest::new_keyed(
-            Self::REACTION, adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::try_from(2).unwrap(),
+        let interest = WakeupInterest::new_keyed(
+            Self::WAKEUP, adapter_table(), None, KeySelector::DeclaredColumn("value".into()), LaneCount::try_from(2).unwrap(),
         ).unwrap();
-        followed.write(vec![adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]).await.unwrap();
+        followed.write(vec![adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest))]).await.unwrap();
         followed.write(vec![put_unit(b"a", &lower, UNIT)]).await.unwrap();
         followed.write(vec![delete(b"a")]).await.unwrap();
         followed.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
@@ -12014,9 +12014,9 @@ impl TwoValues {
 
     /// A value of the column with a coordinate in the lower half of the hash range, and one with a coordinate in the upper half.
     fn values(writer: &WriterCore) -> [Vec<u8>; 2] {
-        use rtdb_typed::{changes::DeclaredReactionKey, model::{Row, ValidTime, Value as Cell}};
+        use rtdb_typed::{changes::DeclaredWakeupKey, model::{Row, ValidTime, Value as Cell}};
 
-        let key = DeclaredReactionKey::bind(&adapter_definition(), "value").unwrap();
+        let key = DeclaredWakeupKey::bind(&adapter_definition(), "value").unwrap();
         let head = writer.head();
         let coordinate = |value: &[u8]| {
             let row = Row {
@@ -12031,11 +12031,11 @@ impl TwoValues {
 
     /// Fires every armed wake, and gives the pending lanes by the start of their range, each with the version it stands at.
     async fn firings(&self) -> Vec<(rtdb_typed::changes::lanes::LaneGuard, Uuid, Version)> {
-        use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+        use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_store::register::Db;
-        use rtdb_typed::submit::reaction::ReactionFiring;
+        use rtdb_typed::submit::wakeup_lane::WakeupFiring;
 
         let writer = &self.0.writer;
         let database = writer.options.database;
@@ -12047,11 +12047,11 @@ impl TwoValues {
         let RowDeadlineHead::Open(before) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
         let (mut roots, mut pending) = (before, Vec::new());
         for (row, slots) in index.all_slots(roots).await.unwrap() {
-            let Some(slot) = slots.get(REACTION_PURPOSE) else { continue };
+            let Some(slot) = slots.get(WAKEUP_PURPOSE) else { continue };
             let event = slot.schedule().event_id;
-            let Some(firing) = ReactionFiring::new(row.table.clone(), &row.row_key, event) else { continue };
+            let Some(firing) = WakeupFiring::new(row.table.clone(), &row.row_key, event) else { continue };
             if matches!(slot, Slot::Armed(_)) {
-                roots = index.stage_fire(roots, row, REACTION_PURPOSE, event, 1 << 40).await.unwrap().unwrap().0;
+                roots = index.stage_fire(roots, row, WAKEUP_PURPOSE, event, 1 << 40).await.unwrap().unwrap().0;
             }
             pending.push(firing);
         }
@@ -12059,7 +12059,7 @@ impl TwoValues {
         let at = writer.head().cut().basis.version();
         let mut lanes = Vec::new();
         for firing in pending {
-            let lane = index.reaction_firing_lane(roots, &firing, PRINCIPAL, at).await.unwrap().lane;
+            let lane = index.wakeup_firing_lane(roots, &firing, PRINCIPAL, at).await.unwrap().lane;
             lanes.push((lane.guard(), firing.event(), lane.retained_after().version()));
         }
         lanes.sort_by_key(|(guard, ..)| guard.start);
@@ -12068,7 +12068,7 @@ impl TwoValues {
 
     async fn woken(&self) -> Vec<u32> { self.firings().await.into_iter().map(|(guard, ..)| guard.start).collect() }
 
-    /// A table that no reaction follows.
+    /// A table that no wakeup follows.
     fn quiet_table() -> rtdb_typed::model::TableName { rtdb_typed::model::TableName::new("app", "quiet").unwrap() }
 
     /// Both lanes with every change consumed, and the last version that they consumed.
@@ -12095,12 +12095,12 @@ impl TwoValues {
     }
 
     async fn advance(&mut self, start: u32, through: Version) {
-        use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{ReactionLaneMutation, ReactionMutation}};
+        use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::wakeup_lane::{WakeupLaneMutation, WakeupMutation}};
 
         let (lane, firing, _) = self.firings().await.into_iter().find(|(guard, ..)| guard.start == start).expect("a pending wake");
         let commit = LaneCommit::Advance { lane, firing, through: WriterChangeCursor::commit(through), lost: None };
-        self.0.write(vec![adapter::Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
-            reaction: Self::REACTION, place: ADAPTER_PLACE.to_vec(), commit,
+        self.0.write(vec![adapter::Mutation::Wakeup(WakeupMutation::Lane(WakeupLaneMutation {
+            wakeup: Self::WAKEUP, place: ADAPTER_PLACE.to_vec(), commit,
         }))]).await.unwrap();
     }
 }
@@ -12134,12 +12134,12 @@ async fn an_erase_of_a_row_that_kept_its_key_value_wakes_its_lane_alone() {
 
 /// An idle lane held the history from its last change on, so the floor of a busy database never passed it.
 #[tokio::test]
-async fn the_floor_passes_a_quiet_reaction_and_its_next_wake_sees_exactly_its_own_change() {
+async fn the_floor_passes_a_quiet_wakeup_and_its_next_wake_sees_exactly_its_own_change() {
     let (mut rows, written) = TwoValues::consumed().await;
     let quiet = rows.quiet(5).await;
     let raised = rows.0.writer.raise_floor(quiet.0).await.unwrap();
     assert!(quiet > written);
-    assert_eq!((raised.raised_to, raised.clamp), (quiet.0, None), "a reaction that is owed nothing holds nothing");
+    assert_eq!((raised.raised_to, raised.clamp), (quiet.0, None), "a wakeup that is owed nothing holds nothing");
 
     let [_, upper] = TwoValues::values(&rows.0.writer);
     let changed = rows.0.write(vec![put_unit(b"a", &upper, OTHER_UNIT)]).await.unwrap();
@@ -12202,14 +12202,14 @@ async fn a_restore_below_an_erase_wakes_each_lane_that_consumed_the_row() {
     }
 }
 
-/// The same for a reaction without a key, where the restore finds the database parked.
+/// The same for a wakeup without a key, where the restore finds the database parked.
 #[tokio::test]
-async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
-    use rtdb_history::{lineage::restore::RestoreScopeChange, row_deadline::{REACTION_PURPOSE, Slot}};
+async fn a_parked_restore_below_an_erase_wakes_the_wakeup_of_the_row() {
+    use rtdb_history::{lineage::restore::RestoreScopeChange, row_deadline::{WAKEUP_PURPOSE, Slot}};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
-    use rtdb_typed::submit::reaction::ReactionAddress;
+    use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();
@@ -12217,7 +12217,7 @@ async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let first = vec![adapter::Mutation::Define(adapter_definition()), put_unit(b"a", b"private", UNIT)];
-    // The reaction is enrolled after the row was written, so nothing is pending at the cut.
+    // The wakeup is enrolled after the row was written, so nothing is pending at the cut.
     let mut followed = FollowedPlace::follow(cell, writer, epoch, adapter_table(), first).await;
     let kept = followed.writer.head().cut();
     followed.write(vec![erase_unit(UNIT)]).await.unwrap();
@@ -12239,9 +12239,9 @@ async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
 
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&shown).await.unwrap() else { panic!("expected an open head"); };
     let index = RowDeadlineIndex::new(restorer.options.row_deadline_store.as_ref().unwrap(), &restorer.options.memory, log.db.cell.as_str(), Db(DATABASE));
-    let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::REACTION).unwrap();
+    let address = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::WAKEUP).unwrap();
     let slots = index.slots(roots, address.row()).await.unwrap();
-    assert!(matches!(slots.get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the reaction could see at the cut");
+    assert!(matches!(slots.get(WAKEUP_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the wakeup could see at the cut");
 }
 
 /// The place has no series left after the erase, so the restore cannot name it. It tells the enrollment, whose host learns the
@@ -12251,7 +12251,7 @@ async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_n
     use rtdb_typed::{
         changes::{LossReason, LostHistory, WriterChangeCursor}, instant::{Edit, Op, Sample},
         model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
-        submit::reaction::{MemberWake, ReactionAddress, ReactionMutation},
+        submit::wakeup_lane::{MemberWake, WakeupLaneAddress, WakeupMutation},
     };
 
     let samples = TableName::new("app", "samples").unwrap();
@@ -12276,14 +12276,14 @@ async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_n
     followed.cell.reach(time.0 + 10_000);
     followed.writer.forks().restore_to(time).await.unwrap();
 
-    let address = ReactionAddress::of_enrollment(samples.table_ref(), FollowedPlace::REACTION).unwrap();
+    let address = WakeupLaneAddress::of_enrollment(samples.table_ref(), FollowedPlace::WAKEUP).unwrap();
     let (event, _) = followed.fire_at(&address).await;
     let wake = MemberWake { address, event, host: WriterChangeCursor::commit(sample) };
     let refused = followed.writer.member_start(&wake, PRINCIPAL).await.unwrap_err();
     let owed = LostHistory::of_anomaly(&refused).expect("the lookup names the loss");
     assert_eq!(owed.reason, LossReason::Erased);
-    let settle = |through| vec![put_value(b"derived", b"rebuilt"), adapter::Mutation::Reaction(ReactionMutation::Advance {
-        interest: FollowedPlace::REACTION, place: Vec::new(), event, through,
+    let settle = |through| vec![put_value(b"derived", b"rebuilt"), adapter::Mutation::Wakeup(WakeupMutation::Advance {
+        interest: FollowedPlace::WAKEUP, place: Vec::new(), event, through,
         lost: Some(LostHistory { through, reason: LossReason::Erased }),
     })];
     let refused = followed.write(settle(Version(owed.through.0 - 1))).await.unwrap_err();
@@ -12333,9 +12333,9 @@ async fn a_firing_over_more_changes_than_the_limit_passes_in_parts() {
     followed.consume(event, last).await.unwrap();
 }
 
-/// No series edit is a row effect, so the reaction never woke, and the gate refused every firing over the table.
+/// No series edit is a row effect, so the wakeup never woke, and the gate refused every firing over the table.
 #[tokio::test]
-async fn a_reaction_on_an_instant_series_wakes_and_its_firing_passes_until_an_erase_takes_a_sample() {
+async fn a_wakeup_on_an_instant_series_wakes_and_its_firing_passes_until_an_erase_takes_a_sample() {
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
 
     let samples = TableName::new("app", "samples").unwrap();
@@ -12367,8 +12367,8 @@ async fn a_reaction_on_an_instant_series_wakes_and_its_firing_passes_until_an_er
     let head = followed.writer.head();
     let consume = submission(&followed.cell, &followed.writer, 1, vec![], vec![
         put_value(b"derived", b"late"),
-        adapter::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
-            interest: FollowedPlace::REACTION, place: ADAPTER_PLACE.to_vec(), event, through: next, lost: None,
+        adapter::Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Advance {
+            interest: FollowedPlace::WAKEUP, place: ADAPTER_PLACE.to_vec(), event, through: next, lost: None,
         }),
     ]);
     let receipt = followed.order(consume).await.unwrap();
@@ -12379,7 +12379,7 @@ async fn a_reaction_on_an_instant_series_wakes_and_its_firing_passes_until_an_er
 
 /// The erase edits no series, so the place slept until its next edit and kept what it had derived from the sample.
 #[tokio::test]
-async fn an_erase_of_a_consumed_sample_wakes_the_reaction_and_the_next_firing_passes() {
+async fn an_erase_of_a_consumed_sample_wakes_the_wakeup_and_the_next_firing_passes() {
     use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
 
     let samples = TableName::new("app", "samples").unwrap();
@@ -12434,11 +12434,11 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
     assert_eq!(batch_labels(&followed.writer).await[&erase.0], named_labels(&followed.writer, [b"left".to_vec(), b"right".to_vec()]));
 }
 
-/// A reaction of the fork copied a row that the fork inherits, and the parent erases it. No record of the fork names the
-/// row, so the mask of the erase wakes the reaction. The mask writes no batch, and the woken reaction still consumes it, on a
+/// A wakeup of the fork copied a row that the fork inherits, and the parent erases it. No record of the fork names the
+/// row, so the mask of the erase wakes the interest. The mask writes no batch, and the woken wakeup still consumes it, on a
 /// fork where nothing else happens.
 #[tokio::test(start_paused = true)]
-async fn an_erase_that_a_fork_inherits_wakes_its_reaction_and_the_next_firing_passes() {
+async fn an_erase_that_a_fork_inherits_wakes_its_wakeup_and_the_next_firing_passes() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     for changed in [false, true] {
@@ -12450,7 +12450,7 @@ async fn an_erase_that_a_fork_inherits_wakes_its_reaction_and_the_next_firing_pa
         let (fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
         let mut followed = FollowedPlace::follow(cell, fork, epoch, adapter_table(), Vec::new()).await;
         if changed {
-            // The erased version is no longer the visible one, and the reaction may still keep it.
+            // The erased version is no longer the visible one, and the wakeup may still keep it.
             let ended = followed.write(vec![delete(b"subject")]).await.unwrap();
             let (event, _) = followed.fire().await;
             followed.consume(event, ended).await.unwrap();
@@ -12733,7 +12733,7 @@ struct InheritedErase {
     /// The parent stays open.
     _root: WriterCore,
     fork: FollowedPlace,
-    /// A cut of the fork before it took the erase over. A reaction follows the table of the erased row there.
+    /// A cut of the fork before it took the erase over. A wakeup follows the table of the erased row there.
     kept: rtdb_value::coord::TimedCut,
     /// The position of the erase in the parent, and the version at which the fork took it over.
     position: u64,
@@ -12866,7 +12866,7 @@ async fn a_firing_over_an_unconsumed_change_below_the_raised_floor_is_refused() 
 }
 
 #[tokio::test]
-async fn a_quiet_reaction_passes_the_raised_floor_and_its_host_learns_where_to_start() {
+async fn a_quiet_wakeup_passes_the_raised_floor_and_its_host_learns_where_to_start() {
     let mut followed = FollowedPlace::open().await;
     let first = followed.change(ADAPTER_PLACE, 1).await;
     let (event, _) = followed.fire().await;
@@ -12887,7 +12887,7 @@ async fn a_quiet_reaction_passes_the_raised_floor_and_its_host_learns_where_to_s
 }
 
 #[tokio::test]
-async fn the_first_wake_of_a_reaction_names_its_start_too() {
+async fn the_first_wake_of_a_wakeup_names_its_start_too() {
     let mut followed = FollowedPlace::open().await;
     let enrolled = followed.writer.head().cut().basis.version();
     let quiet = followed.change(b"elsewhere", 3).await;
@@ -12910,8 +12910,8 @@ async fn a_change_whose_row_is_erased_and_an_erase_each_prove_the_wake_that_they
     let (event, _) = followed.fire().await;
     assert_eq!(followed.start(event, enrolled).await, MemberStart::After(Version(written.0 - 1)), "the change stays owed");
     // The erased change refuses every effect, so the host only settles it.
-    followed.write(vec![adapter::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance {
-        interest: FollowedPlace::REACTION, place: ADAPTER_PLACE.to_vec(), event, through: first, lost: None,
+    followed.write(vec![adapter::Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Advance {
+        interest: FollowedPlace::WAKEUP, place: ADAPTER_PLACE.to_vec(), event, through: first, lost: None,
     })]).await.unwrap();
 
     let kept = followed.write(vec![put_unit(b"subject", b"again", OTHER_UNIT)]).await.unwrap();
@@ -12945,13 +12945,13 @@ async fn a_wake_of_a_consume_in_parts_and_a_restore_leave_the_host_at_its_cursor
 }
 
 #[tokio::test]
-async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
+async fn a_wakeup_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_row_deadlines::RowDeadlineIndex;
-    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
-    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation};
     use rtdb_value::error::{ConflictKind, Kind};
 
     struct Timers;
@@ -12983,9 +12983,9 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
     let index = RowDeadlineIndex::new(&objects, &memory, log.db.cell.as_str(), Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();
-    let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
-    let row = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
-    let enroll = submission(&cell, &writer, 73, vec![], vec![adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]);
+    let interest = WakeupInterest::new(id, table.clone(), None, None).unwrap();
+    let row = WakeupLaneAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
+    let enroll = submission(&cell, &writer, 73, vec![], vec![adapter::Mutation::Wakeup(WakeupMutation::Enroll(interest))]);
     assert!(matches!(submit(&mut writer, epoch, enroll).await.adapter, Some(Evidence::Applied { .. })));
 
     let write = submission(&cell, &writer, 74, vec![], vec![put_value(b"a", b"first")]);
@@ -12995,11 +12995,11 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
 
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
-    let (roots, _) = index.stage_fire(roots, row.clone(), REACTION_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
+    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wakeup"); };
+    let (roots, _) = index.stage_fire(roots, row.clone(), WAKEUP_PURPOSE, armed.event_id, 10_000).await.unwrap().unwrap();
     log.publish_row_deadline_fire(observed, roots).await.unwrap();
 
-    let advance = |event, through| adapter::Mutation::Reaction(ReactionMutation::Advance {
+    let advance = |event, through| adapter::Mutation::Wakeup(WakeupMutation::Advance {
         interest: id, place: ADAPTER_PLACE.to_vec(), event, through, lost: None,
     });
     let cursor = submission(&cell, &writer, 76, vec![], vec![advance(armed.event_id, first)]);
@@ -13007,7 +13007,7 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
 
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-    let Some(Slot::Armed(rearmed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an immediately rearmed reaction"); };
+    let Some(Slot::Armed(rearmed)) = index.slots(roots, &row).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an immediately rearmed wakeup"); };
     assert_eq!(rearmed.at_micros, 0);
     assert_ne!(rearmed.event_id, armed.event_id);
     assert!(roots.fired.is_none());

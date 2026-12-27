@@ -17,7 +17,7 @@ extern crate self as rtdb_row_deadlines;
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 mod hash { pub type Digest = [u8; 32]; }
 mod id { pub type TableRef = crate::Payload<31>; }
-mod row_deadlines { pub mod reactions { pub type MaskedPlaces = crate::Payload<32>; } }
+mod row_deadlines { pub mod wakeups { pub type MaskedPlaces = crate::Payload<32>; } }
 mod fence { pub type FenceState = crate::Payload<0>; }
 mod event { pub type EventAdmission = crate::Payload<1>; }
 mod error { pub type Anomaly = crate::Payload<11>; }

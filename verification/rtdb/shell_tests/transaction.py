@@ -658,15 +658,15 @@ class TransactionShellTests(ShellCase):
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
             ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;\n        tx.check_owner_sections()?;",
-             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.reaction_retirements = entry.decode_section::<ReactionRetirements>()?;\n        tx.check_owner_sections()?;"),
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;\n        tx.check_owner_sections()?;",
+             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;\n        tx.check_owner_sections()?;"),
             ("fresh and reopened admissions select nonrefused instant edits or application rows",
              "if self.receipt.admission != self.write_admission { return Err(invalid_record()); }\n", ""),
             ("every owner-section check includes the write admission check",
              "        self.check_write_admission()?;\n", ""),
             ("every owner-section check includes the write admission check",
              "        if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }\n", ""),
-            ("a reaction retirement rides only the frameless sources-retired refusal",
+            ("a wakeup retirement rides only the frameless sources-retired refusal",
              "if !retired || self.adapter_frame.is_some() || !self.effects.is_empty() || !self.metadata.is_empty() {",
              "if !retired || self.adapter_frame.is_some() {"),
             ("stage stamps only application events and excludes engine bookkeeping",
@@ -715,25 +715,25 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
 
-    def test_reaction_debt_controls(self):
-        shell = "reaction-debt"
-        exact_place = "every reaction-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
+    def test_wakeup_debt_controls(self):
+        shell = "wakeup-debt"
+        exact_place = "every wakeup-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
         bounded = "hosted reads the exact count and at most one first due at the same slot root through the shared observation"
         custody = "hosted checks live custody and returns the same slot root and cut that supplied both states"
         hosted_scope = "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering"
         embedded = "embedded admits unrestricted visibility and uses the same bounded exact-place observation"
         reconstruction = "embedded slot replacement and retention update the captured projection and restore rebuilds it"
         for law, original, mutants in (
-            (exact_place, "None => ReactionDebtAddress::Ordinary,", ("None => return None,",)),
-            (exact_place, "Some((_, _, generation, start)) => ReactionDebtAddress::Keyed(generation, start),",
-             ("Some((_, _, generation, start)) if generation == current => ReactionDebtAddress::Keyed(generation, start),",)),
-            (exact_place, "ReactionDebtSelection::new(row.table.clone(), place, id)?",
-             ('ReactionDebtSelection::new(row.table.clone(), b"place", id)?',
-              "ReactionDebtSelection::new(table.clone(), place, id)?")),
-            (exact_place, "match slots.get(REACTION_PURPOSE)?", ('match slots.get("ordinary")?',)),
+            (exact_place, "None => WakeupDebtAddress::Ordinary,", ("None => return None,",)),
+            (exact_place, "Some((_, _, generation, start)) => WakeupDebtAddress::Keyed(generation, start),",
+             ("Some((_, _, generation, start)) if generation == current => WakeupDebtAddress::Keyed(generation, start),",)),
+            (exact_place, "WakeupDebtSelection::new(row.table.clone(), place, id)?",
+             ('WakeupDebtSelection::new(row.table.clone(), b"place", id)?',
+              "WakeupDebtSelection::new(table.clone(), place, id)?")),
+            (exact_place, "match slots.get(WAKEUP_PURPOSE)?", ('match slots.get("ordinary")?',)),
             ("the persisted fold applies debt edits to the same slot root as the slot replacements",
-             "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
-             ("", "self.edit_reaction_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
+             "self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
+             ("", "self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
             ("conversion retires the superseded slot and stages its successor rows in one fold",
              "rows.insert(wake.row, slots);", ("",)),
             ("conversion retires the superseded slot and stages its successor rows in one fold",
@@ -754,7 +754,7 @@ class TransactionShellTests(ShellCase):
             ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
              "key.extend_from_slice(&start.to_be_bytes());", ("",)),
             ("the due seek takes the first entry within the exact place prefix", "visit_prefix(&self.pages, root, prefix.clone(),",
-             ("visit_prefix(&self.pages, root, vec![REACTION_DEBT],",)),
+             ("visit_prefix(&self.pages, root, vec![WAKEUP_DEBT],",)),
             ("the due seek takes the first entry within the exact place prefix",
              "first = Some(at);\n            Ok(false)",
              ("first = Some(at);\n            Ok(true)",)),
@@ -762,13 +762,13 @@ class TransactionShellTests(ShellCase):
              "if counts.is_none() && !self.debt_covered(&root).await?", ("if false",)),
             ("legacy coverage is built from the same authoritative slot projection before count edits",
              "apply_change(counts.entry(change.place.clone()).or_default(), &change, edits)?;", ("",)),
-            (embedded, "self.counts.get(place).copied().unwrap_or_default()", ("self.rows.iter().fold(ReactionDebtCounts::default(), fold)",)),
+            (embedded, "self.counts.get(place).copied().unwrap_or_default()", ("self.rows.iter().fold(WakeupDebtCounts::default(), fold)",)),
             (embedded, ".next().filter(|(selected, _, _)| selected == place)", (".last().filter(|(selected, _, _)| selected == place)", ".next()")),
-            (embedded, "rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;\n        self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",
-             ("self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",)),
+            (embedded, "rtdb_typed::submit::wakeup_lane::require_read_scope(Some(scope))?;\n        self.require_live()?;\n        Ok(self.state.deadlines.wakeup_debt(place))",
+             ("self.require_live()?;\n        Ok(self.state.deadlines.wakeup_debt(place))",)),
             (reconstruction, "state.deadlines = DeadlineSlots::from_rows(restored);", ("",)),
-            (reconstruction, "ReactionDebtChange::between(row, &before, next)", ("None",)),
-            (hosted_scope, "rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
+            (reconstruction, "WakeupDebtChange::between(row, &before, next)", ("None",)),
+            (hosted_scope, "rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
             (hosted_scope, "self.confirm_reader(database, admitted, &pool, &scope).await?;", ("",)),
             (custody, "let roots = read.roots;", ("let roots = unverified_roots;",)),
             (custody, "through: head.cut(), slots_root: roots.slots", ("through: current_cut, slots_root: roots.slots",)),
@@ -873,16 +873,16 @@ class TransactionShellTests(ShellCase):
             ("the erase writes the original image before applying source masks",
              "Value::Binary(held_image(image))", "Value::Binary(Vec::new())"),
             ("the erase writes the original image before applying source masks",
-             "let table = legal_hold_definition().table;\n                        emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
+             "let table = retention_hold_definition().table;\n                        emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));",
              "emitted.extend(copies.into_iter().map(|row| Write::Put { table: source_table.clone(), row }));"),
             ("the erase writes the original image before applying source masks",
              "view.require_hold_destinations(copies.iter().map(Row::key).collect())?;", ""),
             ("held reads are governed by hold ID",
              'ScopeTagColumn { column: "hold".into() }', 'ScopeTagColumn { column: "_place".into() }'),
             ("held reads are governed by hold ID",
-             "table.is_legal_hold().then(|| &*HELD)", "Some(&*HELD)"),
+             "table.is_retention_hold().then(|| &*HELD)", "Some(&*HELD)"),
             ("held reads are governed by hold ID",
-             "table.is_legal_hold().then(|| &*HELD)", 'table.table.starts_with("held").then(|| &*HELD)'),
+             "table.is_retention_hold().then(|| &*HELD)", 'table.table.starts_with("held").then(|| &*HELD)'),
             ("generation selection binds both the protection and the exact generation",
              "let named = image(&self);",
              "let named = self.protection;"),
@@ -963,7 +963,7 @@ class TransactionShellTests(ShellCase):
             ("erased-units", "each digest checks its own carrier bit across both suffixes",
              "retire_numbered_posting(&left, *number)", ("retire_numbered_posting(&left, 0)", "true")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
-             "image_required(copies, name.is_legal_hold())", ("image_required(copies, false)", "image_required(false, name.is_legal_hold())")),
+             "image_required(copies, name.is_retention_hold())", ("image_required(copies, false)", "image_required(false, name.is_retention_hold())")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "row_complete(room, versions.len(), *beyond)", ("row_complete(room, versions.len(), 0)", "row_complete(room, room, *beyond)")),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
@@ -4177,22 +4177,22 @@ class TransactionShellTests(ShellCase):
         shell = "shard-holder-reads"
         for law, original, mutants in (
             ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             'pub const LEGAL_HOLD_SCHEMA: &str = "sys";',
-             ('pub const LEGAL_HOLD_SCHEMA: &str = "public";',)),
+             'pub const RETENTION_HOLD_SCHEMA: &str = "sys";',
+             ('pub const RETENTION_HOLD_SCHEMA: &str = "public";',)),
             ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             'pub const LEGAL_HOLD_NAME: &str = "held";',
-             ('pub const LEGAL_HOLD_NAME: &str = "other";',)),
+             'pub const RETENTION_HOLD_NAME: &str = "held";',
+             ('pub const RETENTION_HOLD_NAME: &str = "other";',)),
             ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             "schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME",
-             ("table == LEGAL_HOLD_NAME", "schema == LEGAL_HOLD_SCHEMA")),
+             "schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME",
+             ("table == RETENTION_HOLD_NAME", "schema == RETENTION_HOLD_SCHEMA")),
             ("held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             "matches_legal_hold_table(self.schema.as_str(), self.table.as_str())",
-             ("matches_legal_hold_table(self.schema.as_str(), self.table.split('$').next().unwrap())",)),
+             "matches_retention_hold_table(self.schema.as_str(), self.table.as_str())",
+             ("matches_retention_hold_table(self.schema.as_str(), self.table.split('$').next().unwrap())",)),
             ("the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             "rtdb_value::id::matches_legal_hold_table(&self.schema, &self.name)",
+             "rtdb_value::id::matches_retention_hold_table(&self.schema, &self.name)",
              ('self.name == "held"',)),
             ("the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75)",
-             "schema: rtdb_value::id::LEGAL_HOLD_TABLE.0.to_owned()",
+             "schema: rtdb_value::id::RETENTION_HOLD_TABLE.0.to_owned()",
              ('schema: "public".to_owned()',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -4970,11 +4970,11 @@ class TransactionShellTests(ShellCase):
             ("",),
         )
 
-    def test_a_reaction_slot_coalesces_changes_and_rearms_when_the_cursor_is_behind(self):
-        coalescing = "a matching commit coalesces into one reaction slot at its custody address (R73)"
+    def test_a_wakeup_slot_coalesces_changes_and_rearms_when_the_cursor_is_behind(self):
+        coalescing = "a matching commit coalesces into one wakeup slot at its custody address (R73)"
         rearm = "consuming the exact firing re-arms immediately if the cursor is behind (R73)"
         for law, original, mutants in (
-            (coalescing, "match self.0.entry(REACTION_PURPOSE.to_owned())",
+            (coalescing, "match self.0.entry(WAKEUP_PURPOSE.to_owned())",
              ("match self.0.entry(changed_at.to_string())",)),
             (coalescing, "*observed_through = (*observed_through).max(changed_at);",
              ("*observed_through = changed_at;", "")),
@@ -4985,31 +4985,31 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
-    def test_an_owner_cannot_defer_the_reaction_slot_outside_its_commit(self):
-        law = "the owner frame stages one reaction per custody key before the same append binds its roots (R73)"
+    def test_an_owner_cannot_defer_the_wakeup_slot_outside_its_commit(self):
+        law = "the owner frame stages one wakeup per custody key before the same append binds its roots (R73)"
         for original, mutants in (
             ("roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;",
              ("roots = before;",)),
             ("let append = bind(roots)", ("let append = bind(before)",)),
-            ("let armed = edit.apply(reactions.version(), slots)?;", ("let armed = None;",)),
+            ("let armed = edit.apply(wakeups.version(), slots)?;", ("let armed = None;",)),
             ("index.stage_rows_ending(roots, rows, self.transition)",
              ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-        transition = "both decisions observe their own rows before consuming the exact reaction firing (R73)"
+        transition = "both decisions observe their own rows before consuming the exact wakeup firing (R73)"
         for original, mutants in (
-            ("slots.observe_reaction(version.0, || self.next_event)",
-             ("Ok(None)", "slots.observe_reaction(0, || self.next_event)")),
-            ("slots.consume_reaction(event, through.0, || self.next_event)", ("Ok(None)",)),
+            ("slots.observe_wakeup(version.0, || self.next_event)",
+             ("Ok(None)", "slots.observe_wakeup(0, || self.next_event)")),
+            ("slots.consume_wakeup(event, through.0, || self.next_event)", ("Ok(None)",)),
         ):
             self.check_rejected_replacements("row-deadline-head", transition, original, mutants)
 
-    def test_a_reaction_is_decided_with_its_source_append(self):
+    def test_a_wakeup_is_decided_with_its_source_append(self):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
-            ("let decision = owner.decide(tx, write.reaction_edits, &write.erased_series)?;", ("let decision = ReactionDecision::new(write.version);",)),
-            ("reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
-            ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
+            ("let decision = owner.decide(tx, write.wakeup_edits, &write.erased_series)?;", ("let decision = WakeupDecision::new(write.version);",)),
+            ("wakeups::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
+            ("application = Self::with_wakeups(application, decision);", ("let _ = decision;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
@@ -5093,10 +5093,10 @@ class TransactionShellTests(ShellCase):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(
             shell, "every judged held put checks attachment membership before its unit closures",
-            "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) }",
-            ("true", "valid_held_attachments(row)", "if table.is_legal_hold() { valid_held_attachments(row) } else { true }",
-             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }",
-             "if table.is_legal_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }"),
+            "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) }",
+            ("true", "valid_held_attachments(row)", "if table.is_retention_hold() { valid_held_attachments(row) } else { true }",
+             "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit)) }",
+             "if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit)) }"),
         )
         law = "a held put carries the units of its hold and of its record and the held unit of every plain unit of its image, and nothing but the image's generations beside them"
         self.check_rejected_replacements(shell, law, "None => held_unit(unit),", ("None => unit.clone(),",))
@@ -5240,7 +5240,7 @@ class TransactionShellTests(ShellCase):
              " || self.rows.iter().any(|(named, id)| named == table && *id == image.id)", ("",)),
             ("a hold covers a version by the units of its image, or because it names the record in that table",
              "named == table && *id == image.id", ("*id == image.id", "named == table")),
-            ("the records that a hold names are of tables that an erase copies", "table.is_legal_hold(), binding::is_system_table(table)", ("false, false",)),
+            ("the records that a hold names are of tables that an erase copies", "table.is_retention_hold(), binding::is_system_table(table)", ("false, false",)),
             ("a hold is on ordinary units alone and on at least one", "MAX_KEY_BYTES, hold.on.len()", ("MAX_KEY_BYTES, 1",)),
             ("a hold is on ordinary units alone and on at least one", "is_shown_on_a_copy(unit), GenerationUnit::from_unit(unit).is_some()", ("is_shown_on_a_copy(unit), false",)),
             ("the copy membership rule sees the record tag and the exact hold suffix", 'unit.strip_prefix(b"hold:").map(<[u8]>::len)', ("Some(32)", "None")),
@@ -5335,7 +5335,7 @@ class TransactionShellTests(ShellCase):
             "if !untyped_may_write(table) {", ("if false {",),
         )
 
-    def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
+    def test_a_wakeup_matches_after_applying_its_enrollment_edits(self):
         law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"
         for original, mutants in (
             ("self.select_edits(principal, ops, &mut decision)?;", ("",)),
@@ -5346,26 +5346,26 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
-    def test_a_reaction_cursor_guard_binds_the_enroller_and_selected_frame(self):
+    def test_a_wakeup_cursor_guard_binds_the_enroller_and_selected_frame(self):
         law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
         self.check_rejected_replacements("row-deadline-head", law,
             "let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",
             ("let ops = submission.applied_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",))
-        guard = "the reaction advance uses the same enroller and slot guard in both decisions (R73)"
+        guard = "the wakeup advance uses the same enroller and slot guard in both decisions (R73)"
         for original, mutants in (
             ("entry.require_principal(principal)?;", ("",)),
             ("decision.consume(address, *event, *through)?;", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", guard, original, mutants)
-        self.check_rejected_replacements("row-deadline-head", "the owner principal must match the charged reaction enrollment (R73)",
+        self.check_rejected_replacements("row-deadline-head", "the owner principal must match the charged wakeup enrollment (R73)",
             "if enroller != principal {", ("if false {",))
 
-    def test_a_reaction_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
-        law = "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
+    def test_a_wakeup_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
+        law = "the wakeup checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
         for original, mutants in (
             ("index.stage_rewind(roots, rewind.clone()).await?",
              ("(roots, BTreeMap::new())",)),
-            ("index.record_reaction_cut(next, reactions.version()).await?", ("next",)),
+            ("index.record_wakeup_cut(next, wakeups.version()).await?", ("next",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
@@ -5378,15 +5378,15 @@ class TransactionShellTests(ShellCase):
              "let birth = Birth { image: ColdImage { root, cut, basis }, feed_key, annex: Bytes::new() };"),
         )
 
-    def test_a_reaction_has_one_public_submit_path(self):
+    def test_a_wakeup_has_one_public_submit_path(self):
         self.check_rejected_replacements(
-            "row-deadline-head", "public reaction edits lower into the selected Submit mutation (R73)",
-            "Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),",
+            "row-deadline-head", "public wakeup edits lower into the selected Submit mutation (R73)",
+            "Some(Op::Reaction(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),",
             ("Some(Op::Reaction(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
         )
 
-    def test_a_reaction_interest_matches_a_group_of_changes_once(self):
-        law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
+    def test_a_wakeup_interest_matches_a_group_of_changes_once(self):
+        law = "a wakeup interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (
             ("groups.entry((table, place))", ("groups.entry((table, key))",)),
             ("if interests.enrolled.precedes(&interest.id.into(), at) { continue; }", ("",)),
@@ -5397,14 +5397,14 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
-    def test_an_embedded_reaction_settles_with_its_rows_and_receipt(self):
+    def test_an_embedded_wakeup_settles_with_its_rows_and_receipt(self):
         shell = "row-deadline-head"
         self.check_rejected_replacements(shell,
-            "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
-            "state.apply_reactions(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),\n                &ErasedAddresses::default(), &lost)", ("Ok(())",))
-        law = "the embedded owner selects and applies through the shared reaction decision (R73)"
+            "the embedded decision validates the wakeup before publishing its rows and receipt (R73)",
+            "state.apply_wakeups(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),\n                &ErasedAddresses::default(), &lost)", ("Ok(())",))
+        law = "the embedded owner selects and applies through the shared wakeup decision (R73)"
         for original, mutant in (
-            ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
+            ("self.wakeups.decide(at, selected, |interests, decision|", "self.wakeups.decide(at, None, |interests, decision|"),
             ("edit.apply(observed.version(), &mut slots)?;", ""),
             ("self.deadlines.replace(row.clone(), slots);", ""),
         ):
@@ -6530,18 +6530,18 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 shell, "the selected arm checks new wrapping units before staging a put",
-                before + "if let Write::Put { table, row } = &write && !table.is_legal_hold() {",
+                before + "if let Write::Put { table, row } = &write && !table.is_retention_hold() {",
                 (before + "if let Write::Put { table, row } = &write {", before + "if let Write::Put { table, row } = &write && false {"),
             )
-        append = "an accepted selected reaction appends even without row writes or results"
+        append = "an accepted selected wakeup appends even without row writes or results"
         sorted_as = "every operation has the sort that tells whether a record must hold it"
-        for sort in ("Self::Reaction(_) => Sort::Reaction,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
+        for sort in ("Self::Wakeup(_) => Sort::Wakeup,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
                      "Self::SettleOwnerCounter(_) => Sort::SettleCounter,"):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(
             shell, append,
             "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
-            ("&& ! cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Reaction(_)))",
+            ("&& ! cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Wakeup(_)))",
              "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
         )
         self.check_rejected_replacements(
@@ -7051,7 +7051,7 @@ class TransactionShellTests(ShellCase):
              "                | SectionFamily::FenceEdits\n",
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::ReactionRetirements\n",
+             "                | SectionFamily::WakeupRetirements\n",
              ("",)),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)

@@ -2,7 +2,7 @@
 
 RTDB owns ordered, versioned, scope-isolated relational storage. Its callers own task scheduling, legal process, custody
 journals and installations (dev/architecture/bijection-boundary-endgame.md). In the crates under CORE this counts the lines
-of Rust below `src`, comments and tests too, that hold a TERMS pattern in any case. A crate may not hold more such lines
+of Rust below `src`, comments and tests too, that hold a TERMS pattern. A crate may not hold more such lines
 than `kernel-vocabulary.baseline` gives it, and a crate and term without a row there may hold none.
 
 The baseline only falls. A change that removes a term lowers its row in the same commit; one that has to raise a row
@@ -27,9 +27,9 @@ CORE = (
 )
 TERMS = {
     'installation': re.compile('installation', re.IGNORECASE),
-    'legal_hold': re.compile('legal_?hold', re.IGNORECASE),
+    'legal_hold': re.compile('legal[_ -]?hold', re.IGNORECASE),
     'custody': re.compile('custody', re.IGNORECASE),
-    'reaction': re.compile('reaction', re.IGNORECASE),
+    'reaction': re.compile('reaction|Reaction|REACTION'),
     'cell_account': re.compile('cell_?account', re.IGNORECASE),
 }
 
@@ -95,6 +95,8 @@ def selftest():
             ('a storage name passes', 'struct Wakeup;\n', '', 0),
             ('a new term fails', 'struct LegalHold;\n', '', 1),
             ('snake case fails too', 'fn cell_account() {}\n', '', 1),
+            ('prose fails too', '// a legal hold\n', '', 1),
+            ('a word that only spans the term passes', 'struct DeclareAction;\n', '', 0),
             ('a term within its baseline passes', '// reaction\n', 'rtdb-typed reaction 1\n', 0),
             ('one more line fails', '// reaction\n// reaction\n', 'rtdb-typed reaction 1\n', 1),
             ('another crate lends nothing', '// custody\n', 'rtdb-value custody 1\n', 1),

@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FENCE_FLOORS", "fence_floors.proto", "FenceFloors"),
         ("FENCE_EDITS", "fence_edits.proto", "FenceEdits"),
         ("FENCES_ENROLLED", "fences_enrolled.proto", "FencesEnrolled"),
-        ("REACTION_RETIREMENTS", "reaction_retirement.proto", "ReactionRetirements"),
+        ("WAKEUP_RETIREMENTS", "reaction_retirement.proto", "ReactionRetirements"),
         ("STRUCTURAL_EPOCHS", "structural_epochs.proto", "StructuralEpochHistory"),
         ("DECIDED_THROUGH", "decided_through.proto", "DecidedThrough"),
         ("INDEX_ROWS", "index_rows.proto", "IndexRows"),

@@ -34,10 +34,10 @@ use crate::{
     valid_time::ValidTime,
 };
 
-pub(crate) mod reaction_layout;
+pub(crate) mod wakeup_layout;
 
-pub use reaction_layout::{LayoutRead, seal_layout_read};
-pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
+pub use wakeup_layout::{LayoutRead, seal_layout_read};
+pub(crate) use wakeup_layout::{LayoutWitness, open_layout_witness};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects;
@@ -239,7 +239,7 @@ impl AnswerFloor {
 #[derive(Clone, Debug)]
 pub(crate) enum OpenedWitness {
     Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
-    ReactionLayout(LayoutWitness),
+    WakeupLayout(LayoutWitness),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -381,14 +381,14 @@ pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest
 /// The firing gate's definite verdict on a gated typed Submit: a source the arm consumes is no longer authorized.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiringRefusal {
-    pub retirements: Option<rtdb_fold_persisted::history::ReactionRetirements>,
+    pub retirements: Option<rtdb_fold_persisted::history::WakeupRetirements>,
 }
 
 /// The recorded, definite refusal of a firing some of whose sources retired: the client re-evaluates the rest.
 pub fn firing_sources_retired() -> Anomaly {
     Anomaly::from_code(
         rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(),
-        "A source of the reaction firing is no longer authorized; re-evaluate the remaining sources",
+        "A source of the wakeup firing is no longer authorized; re-evaluate the remaining sources",
     )
 }
 
@@ -403,9 +403,9 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub(crate) fn require_reaction_admission(&self) -> Result<()> {
+    pub(crate) fn require_wakeup_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
-            adapter.submit.require_reaction_admission(adapter.publication_manifest.is_some())?;
+            adapter.submit.require_wakeup_admission(adapter.publication_manifest.is_some())?;
         }
         Ok(())
     }
@@ -477,7 +477,7 @@ impl GuardedWrite {
     /// Whether a guard of this request reads the held copies. Copies that went ahead of it would fail that guard each time.
     pub fn guards_held_copies(&self) -> bool {
         let Some(adapter) = &self.adapter else { return false };
-        let (guard_reads, answer_reads, witness_reads) = adapter_reads_legal_hold(adapter);
+        let (guard_reads, answer_reads, witness_reads) = adapter_reads_retention_hold(adapter);
         model_step::guards_held_copies_decision(true, guard_reads, answer_reads, witness_reads)
     }
 
@@ -598,22 +598,22 @@ impl Cell {
     }
 }
 
-fn witness_reads_legal_hold(opened: &OpenedWitness) -> bool {
+fn witness_reads_retention_hold(opened: &OpenedWitness) -> bool {
     match opened {
         OpenedWitness::Derived(witness) => {
-            witness.selection().table.is_legal_hold()
-                || witness.footprint().memberships().any(|membership| membership.section.table.is_legal_hold())
+            witness.selection().table.is_retention_hold()
+                || witness.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
         }
-        OpenedWitness::ReactionLayout(_) => false,
+        OpenedWitness::WakeupLayout(_) => false,
     }
 }
 
-fn adapter_reads_legal_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {
+fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {
     let guard_reads = adapter.submit.all_guards()
         .filter_map(rtdb_typed::submit::Guard::predicate)
-        .any(|predicate| predicate.table.is_legal_hold());
-    let answer_reads = adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_legal_hold());
-    let witness_reads = adapter.witnesses.values().flatten().any(witness_reads_legal_hold);
+        .any(|predicate| predicate.table.is_retention_hold());
+    let answer_reads = adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_retention_hold());
+    let witness_reads = adapter.witnesses.values().flatten().any(witness_reads_retention_hold);
     (guard_reads, answer_reads, witness_reads)
 }
 

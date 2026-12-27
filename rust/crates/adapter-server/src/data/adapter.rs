@@ -574,25 +574,25 @@ impl ReadCall {
         }
     }
 
-    pub(crate) async fn lookup_reaction_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
+    pub(crate) async fn lookup_wakeup_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
         let scope = self.reader_scope();
-        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
-        self.attachment().lookup_reaction_layout(id, submit_principal(&self.principal)).await
+        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
+        self.attachment().lookup_wakeup_layout(id, submit_principal(&self.principal)).await
     }
 
-    pub(crate) async fn reaction_lane_for_firing(
-        &self, firing: rtdb_typed::submit::reaction::ReactionFiring,
-    ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>, Anomaly> {
+    pub(crate) async fn wakeup_lane_for_firing(
+        &self, firing: rtdb_typed::submit::wakeup_lane::WakeupFiring,
+    ) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneLookup<rtdb_typed::changes::WriterChangeCursor>, Anomaly> {
         let scope = self.reader_scope();
-        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
-        self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
+        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
+        self.attachment().wakeup_lane_for_firing(firing, submit_principal(&self.principal)).await
     }
 
     pub(crate) async fn member_start(
-        &self, wake: rtdb_typed::submit::reaction::MemberWake,
-    ) -> Result<rtdb_typed::submit::reaction::MemberStart, Anomaly> {
+        &self, wake: rtdb_typed::submit::wakeup_lane::MemberWake,
+    ) -> Result<rtdb_typed::submit::wakeup_lane::MemberStart, Anomaly> {
         let scope = self.reader_scope();
-        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
+        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
         self.attachment().member_start(wake, submit_principal(&self.principal)).await
     }
 
@@ -1647,7 +1647,7 @@ impl WriteCall {
         Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
     }
 
-    /// Whether the caller may learn the names of what others hold here: reactions, the census and pins. They belong to whoever
+    /// Whether the caller may learn the names of what others hold here: wakeups, the census and pins. They belong to whoever
     /// may read the whole database.
     fn may_learn_names(&self) -> bool {
         held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ScopeFilter::Unrestricted

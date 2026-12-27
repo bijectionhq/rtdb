@@ -12,8 +12,8 @@ mod pieces;
 mod ledger_step;
 #[path = "../../../rust/crates/database/src/local_cut_step.rs"]
 mod local_cut_step;
-#[path = "../../../rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs"]
-mod reactions_step;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs"]
+mod wakeups_step;
 #[path = "../../../rust/crates/history/src/frame_header/restored_opening_step.rs"]
 mod restored_opening_step;
 

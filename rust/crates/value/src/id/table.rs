@@ -20,9 +20,9 @@ pub struct TableRef {
 pub const RECEIPTS_SCHEMA: &str = "rtdb";
 pub const RECEIPTS_NAME: &str = "receipts";
 
-/// The table of the copies under a legal hold.
-pub const LEGAL_HOLD_SCHEMA: &str = "sys";
-pub const LEGAL_HOLD_NAME: &str = "held";
+/// The table of the copies under a retention hold.
+pub const RETENTION_HOLD_SCHEMA: &str = "sys";
+pub const RETENTION_HOLD_NAME: &str = "held";
 
 pub const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
 
@@ -40,7 +40,7 @@ pub open spec fn based_on(name: Seq<u8>, base: Seq<u8>) -> bool {
 pub open spec fn is_receipts(table: TableRef) -> bool { table.schema@ == RECEIPTS_SCHEMA@ && table.table@ == RECEIPTS_NAME@ }
 
 pub open spec fn holds_copies(table: TableRef) -> bool {
-    table.schema@ == LEGAL_HOLD_SCHEMA@ && based_on(encode_utf8(table.table@), encode_utf8(LEGAL_HOLD_NAME@))
+    table.schema@ == RETENTION_HOLD_SCHEMA@ && based_on(encode_utf8(table.table@), encode_utf8(RETENTION_HOLD_NAME@))
 }
 
 }
@@ -48,18 +48,18 @@ pub open spec fn holds_copies(table: TableRef) -> bool {
 /// Whether an in-place restore leaves the rows of `table` as they are, those written after its cut too. This is the one
 /// list of such tables, for reads, merges, rebuilt roots, the census and the embedded host:
 /// - the receipts: a row is the evidence that its key was used;
-/// - the copies under a legal hold, with their index tables: the erase that made a copy stays applied across the
+/// - the copies under a retention hold, with their index tables: the erase that made a copy stays applied across the
 ///   restore, so the copy is the only image left of its source. A released copy was erased, and its erase stays too.
 ///   Copies whose erase never closed are no such image. The next writer removes them, after a restore too.
 ///
 /// The cut of a fork still limits them, since the child starts with what its parent held there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (is_receipts(*table) || holds_copies(*table))))]
 pub fn survives_restore(table: &TableRef) -> bool {
-    (table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME) || table.stores_legal_holds()
+    (table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME) || table.stores_retention_holds()
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (schema@ == LEGAL_HOLD_SCHEMA@ && table@ == LEGAL_HOLD_NAME@)))]
-pub fn matches_legal_hold_table(schema: &str, table: &str) -> bool { schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (schema@ == RETENTION_HOLD_SCHEMA@ && table@ == RETENTION_HOLD_NAME@)))]
+pub fn matches_retention_hold_table(schema: &str, table: &str) -> bool { schema == RETENTION_HOLD_SCHEMA && table == RETENTION_HOLD_NAME }
 
 #[allow(clippy::indexing_slicing, reason = "The loop reads below both lengths.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leads(head@, text@)))]
@@ -112,14 +112,14 @@ fn is_based_on(name: &[u8], base: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TableRef {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.schema@ == LEGAL_HOLD_SCHEMA@ && self.table@ == LEGAL_HOLD_NAME@),
+        out == (self.schema@ == RETENTION_HOLD_SCHEMA@ && self.table@ == RETENTION_HOLD_NAME@),
     ))]
-    pub fn is_legal_hold(&self) -> bool { matches_legal_hold_table(self.schema.as_str(), self.table.as_str()) }
+    pub fn is_retention_hold(&self) -> bool { matches_retention_hold_table(self.schema.as_str(), self.table.as_str()) }
 
     /// Whether this is the table of the held copies or one of its index tables.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == holds_copies(*self)))]
-    pub fn stores_legal_holds(&self) -> bool {
-        self.schema.as_str() == LEGAL_HOLD_SCHEMA && is_based_on(self.table.as_str().as_bytes(), LEGAL_HOLD_NAME.as_bytes())
+    pub fn stores_retention_holds(&self) -> bool {
+        self.schema.as_str() == RETENTION_HOLD_SCHEMA && is_based_on(self.table.as_str().as_bytes(), RETENTION_HOLD_NAME.as_bytes())
     }
 
     /// The schemas whose tables only the database writes.

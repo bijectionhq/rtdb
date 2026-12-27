@@ -804,7 +804,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut query = ZoneMapQuery::unrestricted();
         if let Some((column, allowed)) = self.visibility.filter_labels() {
             let labels = allowed.iter().filter(|label| !label.is_empty()).cloned();
-            if table.is_legal_hold() {
+            if table.is_retention_hold() {
                 query = query.with_column_scopes(labels);
             } else if column == crate::page_metadata::COL_PLACE {
                 query = query.with_places(labels);

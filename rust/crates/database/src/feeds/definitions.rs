@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
-use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
+use rtdb_typed::{changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName, retention_hold_definition}, read::unknown_table};
 use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, scope::ScopeFilter};
 
 use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch}, page_span, page_start::PageStart};
@@ -108,7 +108,7 @@ impl Registered {
     }
 
     async fn read(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Self> {
-        let builtin = legal_hold_definition();
+        let builtin = retention_hold_definition();
         if let Some(definition) = definitions_step::builtin(*table == builtin.table, builtin) {
             return Ok(Self(vec![definitions_step::genesis(Defined::fresh(definition))]));
         }

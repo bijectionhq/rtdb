@@ -74,7 +74,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     if !submit.admits_fence_writes(&adapter.visibility) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
-    request.require_reaction_admission()?;
+    request.require_wakeup_admission()?;
     if let Some(firing) = firing {
         return sources_retired(view, vacant, request, adapter, position, time, census_moment, now, input.canonical_request, firing);
     }
@@ -386,7 +386,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), held_losses, dated_units: Vec::new(),
             request: Some(recorded),
-            adapter_frame: Some(frame), write_admission: None, reaction_retirements: None,
+            adapter_frame: Some(frame), write_admission: None, wakeup_retirements: None,
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
         },
         typed: Some(typed),
@@ -431,7 +431,7 @@ fn sources_retired<'v>(
             census_moment,
             receipt_units: Default::default(), ended_labels: Default::default(), held_losses: Default::default(), dated_units: Vec::new(),
             request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?), adapter_frame: None, write_admission: None,
-            reaction_retirements: firing.retirements.clone(),
+            wakeup_retirements: firing.retirements.clone(),
             opened: super::super::opened::Opened::requested(&canonical_request), appended: None,
         },
         typed: None,

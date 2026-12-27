@@ -45,7 +45,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-firing-gate`](shells/authz-firing-gate.json) | 76 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
-| [`authz-reaction-authority`](shells/authz-reaction-authority.json) | 7 | 1 | - | `auth`, `trust` |
+| [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
 | [`authz-read-release`](shells/authz-read-release.json) | 131 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 60 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
@@ -149,7 +149,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`fold-subfolds`](shells/fold-subfolds.json) | 38 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
 | [`fork-discard-fence`](shells/fork-discard-fence.json) | 32 | 0 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `log` |
 | [`fork-filter-opening`](shells/fork-filter-opening.json) | 49 | 0 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `log`, `rust/proto`, `tx`, `unit-store`, `writer` |
-| [`fork-reaction-version`](shells/fork-reaction-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
+| [`fork-wakeup-version`](shells/fork-wakeup-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
 | [`format-tags`](shells/format-tags.json) | 17 | 0 | - | `blob`, `erase-ledger`, `erasure`, `log`, `query-scan`, `reclaim-ledger`, `unit-store` |
 | [`founder-authority`](shells/founder-authority.json) | 25 | 0 | - | `cell-records`, `cell`, `log`, `tx` |
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-server`, `cell` |
@@ -305,7 +305,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`r79-restore-certificate`](shells/r79-restore-certificate.json) | 1 | 0 | - | `adapter-server` |
 | [`r97-shard-anchor`](shells/r97-shard-anchor.json) | 3 | 0 | - | `fold-persisted`, `tx`, `value` |
 | [`ranked-window`](shells/ranked-window.json) | 6 | 0 | - | `typed` |
-| [`reaction-debt`](shells/reaction-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |
+| [`wakeup-debt`](shells/wakeup-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |
 | [`read-consistency`](shells/read-consistency.json) | 42 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `database`, `index`, `tx`, `typed`, `writer` |
 | [`read-reply-edep`](shells/read-reply-edep.json) | 13 | 0 | - | `adapter-server`, `database`, `rust/proto`, `typed-memory` |
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
@@ -1080,16 +1080,16 @@ Retained R62, R73 and R79 admission, receipt identity, erasure-mask and pin chec
 | A read-cut rebase invalidates the remembered predecessor key registry | **REBOUND** to clear both the protected columns and their witnessed layout authority. Ordered layout witnesses also recheck the read scope, enroller, incarnation and exact layout. |
 | Old topology message scopes and keyed address are recognized | **GONE BY DESIGN** at the zero-user cut. Retired tags are reserved by name and number and checked at nested ingress, and the keyed address and enclosing persisted schema reject pre-generation data. |
 
-## PC-D35 · Single-parent reaction projection
+## PC-D35 · Single-parent wakeup projection
 
 | Law | Disposition | Binding and control |
 | --- | --- | --- |
 | A row at Home comes from its own listing, and ordinary rows come only from the listing whose share selects them. | GONE BY DESIGN | S3E supplies one parent deadline root. The per-share selectors and mutants are deleted under PC-D35 §5.1. |
-| Several listings join a custody slot by the transfer rule, and each listing contributes only slots in its selector. | GONE BY DESIGN | S3E supplies one parent reaction checkpoint. PC-D35 §5.1 checks that every projected slot is reaction-only and its child address is empty. The old join and selector mutants are deleted. |
+| Several listings join a custody slot by the transfer rule, and each listing contributes only slots in its selector. | GONE BY DESIGN | S3E supplies one parent wakeup checkpoint. PC-D35 §5.1 checks that every projected slot is wakeup-only and its child address is empty. The old join and selector mutants are deleted. |
 | Exact restore checks an adoption against each former custody root, and retirement or settlement scans or covers sibling slots. | GONE BY DESIGN | PC-D35 §3 retires the multi-root adoption and sibling coverage mechanism. Rewind, bounded fired conversion, and exact pending-event consumption keep their existing controls. |
 | A child that continues its parent arms every deadline live at the cut, and a branch arms none. | MOVED | `birth-deadlines` binds the armings of the registered image, the parent's floor and masks, the child-specific event, the branch's floor and the restore that reads it. Controls drop the mask or a floor, read the parent at another cut, keep the parent's event, or swap a purpose. |
-| The resolved inherited version opens the parent's exact reaction checkpoint and writes one child checkpoint. | MOVED | `fork-reaction-version` binds the registered image and checkpoint selection. `birth-deadlines` binds the projection invariants, slot staging and child origin. Controls substitute the latest checkpoint, remove an invariant, or omit the origin or final checkpoint. |
-| Fork reopens the selected keyed layout, rekeys each surviving ordinary wake and maintains debt in the projected root. | MOVED | `keyed-changes`, `fired-row-dues` and `reaction-debt` bind the child layout generation, absence of inherited parent receipts, child-specific armed event and shared debt fold. Controls retain an old layout, import a parent wake, hash without the child birth, retain a pending fire, or omit slot/debt staging. |
+| The resolved inherited version opens the parent's exact wakeup checkpoint and writes one child checkpoint. | MOVED | `fork-wakeup-version` binds the registered image and checkpoint selection. `birth-deadlines` binds the projection invariants, slot staging and child origin. Controls substitute the latest checkpoint, remove an invariant, or omit the origin or final checkpoint. |
+| Fork reopens the selected keyed layout, rekeys each surviving ordinary wake and maintains debt in the projected root. | MOVED | `keyed-changes`, `fired-row-dues` and `wakeup-debt` bind the child layout generation, absence of inherited parent receipts, child-specific armed event and shared debt fold. Controls retain an old layout, import a parent wake, hash without the child birth, retain a pending fire, or omit slot/debt staging. |
 
 ## B4 pre-lands for the S3 reader cutover
 
@@ -1200,7 +1200,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | Law | Disposition | Binding |
 | --- | --- | --- |
 | A pending read opens only the owner's roots in scope and a snapshot checks home row visibility before sharing a pending slot. | MOVED | `pending-dues-scope` follows the owner filter into the captured-head deadline lookup. Mutants broaden the read or bypass its visibility check. |
-| A never-placed row or reaction deadline is held at home and has no shard roots to open. | MOVED | `shard-due-route` and `pending-dues-scope` bind the captured and seated home answers before the placed calls. Mutants reverse the gates or change the home holder. |
+| A never-placed row or wakeup deadline is held at home and has no shard roots to open. | MOVED | `shard-due-route` and `pending-dues-scope` bind the captured and seated home answers before the placed calls. Mutants reverse the gates or change the home holder. |
 | A hold-close visit to a one-log writer leaves no work. | MOVED | `hold-close-due` binds the base `Nothing` before the placed closure. Mutants remove or invert the runtime guard, or rearm a base visit. The existing dispatch, waiting and byte checks remain bound. |
 | A restore waiting behind a standing hold re-arms its issuer's hold-close due. | ADDED | `hold-close-due` rejects dropping the arm from the Busy restore branch. The standing one-log regression checks that the re-arm survives the visit and the issuer's successor seat settles the hold. |
 | The checked move cut names every member and ended owner. | MOVED | `pool-due-move` binds the home-only base membership and the placed stream and ended-owner inventory. Mutants lose home, reverse placement selection, or omit the placed subjects. |
@@ -1255,7 +1255,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | A verified keeper prefix settles before a later gap. | REBOUND | `pool-feed` checks the settled position independently of projected changes. It distinguishes a consumed excluded prefix or terminal transition from an unchanged cursor with a watermark. The gap retains its original range position. |
 | Cancellation ends the subscription while a keeper page is pending. | REBOUND | `pool-feed` checks the cancellation-first race before page settlement. The held-wait race keeps its existing control. |
 | Examined source work advances a continuing keeper cursor. | NEW | `pool-feed` rejects a stationary continuing page after examining any entry, including one excluded from the projection. |
-| Keeper range rollover without retained continuity gives scoped loss. A stale keyed reaction generation requires re-sampling. | RETAINED | `pool-feed` keeps replay within the sampled control ranges and scopes its loss. `keyed-changes` checks the current database lane generation before reusing a guard. The written regressions exercise splits and merges on both paths. |
+| Keeper range rollover without retained continuity gives scoped loss. A stale keyed wakeup generation requires re-sampling. | RETAINED | `pool-feed` keeps replay within the sampled control ranges and scopes its loss. `keyed-changes` checks the current database lane generation before reusing a guard. The written regressions exercise splits and merges on both paths. |
 
 ## D17 ordered cursor-pin acknowledgements
 
@@ -1313,7 +1313,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | Classification | Law and control | Binding |
 | --- | --- | --- |
 | NEW | A checked firing ends at an exact owed receipt or at a complete cursor over an owed prefix. The controls accept an earlier receipt in place of the terminal receipt, accept an empty prefix, skip predecessor retention, or reuse the ordinary embedded advance gate. | `keyed-changes` on `contains_firing_cursor` and both owner paths |
-| NEW | Any definitively revoked source prevents the entire arm and only revoked sources retire. Unverified evidence withholds retirement as well. The controls order a mixed or empty arm, drop later decisions, ignore unverified evidence or return retired sources on re-evaluation. | `lean-AuthzReactionFiring.json` on `RTDB.Trust.ReactionFiring` |
+| NEW | Any definitively revoked source prevents the entire arm and only revoked sources retire. Unverified evidence withholds retirement as well. The controls order a mixed or empty arm, drop later decisions, ignore unverified evidence or return retired sources on re-evaluation. | `lean-AuthzWakeupFiring.json` on `RTDB.Trust.WakeupFiring` |
 | NEW | A completed source retirement has its own typed definite refusal. The controls collapse the kind into credential revocation or omit its definite effect at a mutating handoff. | `keyed-changes` on `reason_for_anomaly` and `effect_for` |
 
 ## Recorded admission opening
@@ -1321,7 +1321,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | Classification | Law and control | Binding |
 | --- | --- | --- |
 | REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding, substitute the local account incarnation, drop the optional tag or replace its wire version. The retained-byte regression distinguishes a duplicated singular tag from its merged protobuf value. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
-| NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_recorded_write` |
+| NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or wakeup re-authorization. | `authz-write-admission-evidence` and `authz-wakeup-authority` on `open_write_admission` and `authorize_recorded_write` |
 
 ## C cursor egress
 
@@ -1408,7 +1408,7 @@ No shared descriptor source changed in S3E.
 - `pending-dues-scope` · a pending due shares its declared cell with deadline owner routing (M13) · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `pending-dues-scope` · a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `pending-dues-scope` · never-placed deadline reads open no shard roots · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `reaction-debt` · hosted checks live custody and returns the same slot root and cut that supplied both states · `rust/crates/cell/src/head_access/row_deadlines.rs`
+- `wakeup-debt` · hosted checks live custody and returns the same slot root and cut that supplied both states · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `cutover-before-open-replay` · The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18) · `rust/crates/tx/src/replay.rs`
 
 ### MOVED base admission and evidence
@@ -1513,7 +1513,7 @@ No shared descriptor source changed in S3E.
 - `pending-dues-scope` · suspended pending dues authorize the captured row before collecting a page · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `read-consistency` · a head read is captured only after the writer confirms it; a replica read only once its cut is applied · `rust/crates/database/src/serving.rs`
 - `read-consistency` · a speculative read admits its position and family closure and passes the generation to delivery · `rust/crates/database/src/serving.rs`
-- `shard-due-route` · the captured never-placed head resolves ordinary and reaction deadlines to home · `rust/crates/cell/src/head_access/row_deadlines.rs`
+- `shard-due-route` · the captured never-placed head resolves ordinary and wakeup deadlines to home · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `shard-routers` · a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3) · `rust/crates/writer/src/pipeline/writer.rs`
 - `tenure-fences` · the fence page captures one committed home head (R84 Section 3.1) · `rust/crates/database/src/serving.rs`
 
@@ -1533,7 +1533,7 @@ No shared descriptor source changed in S3E.
 - `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell-due/src/due_runner/firing.rs`
 - `lost-roots` · a fresh lost head waits on the release marker · `rust/crates/erasure/src/passes/collection.rs`
 - `owner-mask-fence` · the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53) · `rust/crates/erasure/src/passes/erasure.rs`
-- `pin-floor` · the history floor keeps the oldest live pin and the reaction lane hold · `rust/crates/writer/src/pipeline/fork.rs`
+- `pin-floor` · the history floor keeps the oldest live pin and the wakeup lane hold · `rust/crates/writer/src/pipeline/fork.rs`
 - `pool-due-move` · a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`
 - `predicate-erasure` · the entry captures admission time scope and configured bound · `rust/crates/writer/src/pipeline/erasure.rs`
 - `r79-certified-fork` · the unplaced fork compares the batch with an LSN from the parent stream map · `rust/crates/cell/src/lifecycle/seats/fork.rs`
@@ -1656,7 +1656,7 @@ No shared descriptor source changed in S3E.
 | A placed staging ground checks every owner root before puncture | GONE BY DESIGN with owner handoff. The Home custody law still rejects retiring through an unsettled prefix, a newer claim, a held reference, or a foreign lineage. The both-region settlement law stays at the custody ledger. |
 | A first-split scan can skip an unreadable staged part only with exact retirement proof | GONE BY DESIGN with the first split, along with selective split registration and its resume cursor, the scan's file reader (`first-split-cell-coverage`) and its hold in the root register (`first-split-live-scan`). A fresh Home Publish still requires every named body to open and agree with its retained custody. Stage still checks the body and its cell before holding it. |
 | A placed lapse discard releases only leased parts at the witnessed deadline | RESTORED for the Home directory on 2026-12-25: `Directory::discard_lapsed`, bound in `stage-leases` with six mutants. It went with the placed runtime, its only caller, and nothing took its work over, so the parts of a publisher that ended before its Publish kept their room for good. The earlier entry: GONE BY DESIGN with placed lapse discard. The Home lease shell requires the append cutoff to include both deadlines, rejects equality at append and at Publish, and keeps the bound on new leases. The Home regression holds stock through lapse and releases it through Abandon. |
-| Shared reaction admission checks every decoded edit | MOVED to the Home request and Stage paths, preserving validation of both arms and rejecting inline Repartition. The deleted placed publication admission predicate does not apply to a catalog the selector already refuses. |
+| Shared wakeup admission checks every decoded edit | MOVED to the Home request and Stage paths, preserving validation of both arms and rejecting inline Repartition. The deleted placed publication admission predicate does not apply to a catalog the selector already refuses. |
 
 ## K11 E3 family inventory and ledger disposition
 
@@ -1714,7 +1714,7 @@ No shared descriptor source changed in S3E.
 | `erasure-removal` · A system Xact bypasses the erasure throttle. | GONE-WITH-MECHANISM for the retired request. Erasure still bypasses the physical-removal throttle. |
 
 - `page-successors` · the final owed set retains audit failures, lagging regional copies and unsettled retired shards moves to the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
-- `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the reaction lane hold · `rust/crates/writer/src/pipeline/fork.rs`
+- `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the wakeup lane hold · `rust/crates/writer/src/pipeline/fork.rs`
 - `pool-due-move` · a move adopts only after staging every source database's dues moves to a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`
 - `registered-retained-roots` · the declared-loss checkpoint passes the inventory guard before fork or D prime composition moves to declared loss checks the registered checkpoint and the tail before creating a successor · `rust/crates/writer/src/pipeline/fork.rs`
 - `reservation-order` · a Shared Home refuses a dedicated request before reading its book (P11) moves to A shared database refuses dedicated redemption before reading the book · `rust/crates/writer/src/pipeline/turns.rs`
@@ -2583,13 +2583,13 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 
 | Law | Disposition | Binding and mutation |
 | --- | --- | --- |
-| `authz-reaction-authority` · reaction authority is bound to the exact authenticated event and birth | **REBOUND** | The realm check now feeds the decision as `realm_matches` (an anomaly) instead of returning early; forcing it true and dropping the birth-key comparison fail. |
-| `authz-reaction-authority` · the recorded actor and grant both reach the compiled reaction decision | **GONE BY DESIGN** | Replaced by the law below: the decision also takes the recorded withdrawal and answers classes instead of a typed revocation error. |
-| `authz-reaction-authority` · the recorded actor, grant and withdrawal all reach the compiled reaction decision | **ADDED** | Dropping the grant tombstone or the withdrawal fails. |
-| `authz-reaction-authority` · only the recorded policy preimage withdraws a configured or development grant | **ADDED** | Treating a missing preimage as covered, or letting a policy withdraw a capability grant, fails. |
-| `authz-reaction-authority` · each decision class keeps its answer: revoked and lagging are classes, anomalous is an error | **ADDED** | Answering Lagging as Revoked, or an anomaly as Lagging, fails. |
-| `authz-reaction-authority` · only the recorded policy preimage decides configured write coverage | **ADDED** | Skipping the recorded-digest comparison fails. |
-| `authz-reaction-authority` · configured write coverage needs Write and every written label | **ADDED** | Dropping the Write right or the per-label check fails. |
+| `authz-wakeup-authority` · wakeup authority is bound to the exact authenticated event and birth | **REBOUND** | The realm check now feeds the decision as `realm_matches` (an anomaly) instead of returning early; forcing it true and dropping the birth-key comparison fail. |
+| `authz-wakeup-authority` · the recorded actor and grant both reach the compiled wakeup decision | **GONE BY DESIGN** | Replaced by the law below: the decision also takes the recorded withdrawal and answers classes instead of a typed revocation error. |
+| `authz-wakeup-authority` · the recorded actor, grant and withdrawal all reach the compiled wakeup decision | **ADDED** | Dropping the grant tombstone or the withdrawal fails. |
+| `authz-wakeup-authority` · only the recorded policy preimage withdraws a configured or development grant | **ADDED** | Treating a missing preimage as covered, or letting a policy withdraw a capability grant, fails. |
+| `authz-wakeup-authority` · each decision class keeps its answer: revoked and lagging are classes, anomalous is an error | **ADDED** | Answering Lagging as Revoked, or an anomaly as Lagging, fails. |
+| `authz-wakeup-authority` · only the recorded policy preimage decides configured write coverage | **ADDED** | Skipping the recorded-digest comparison fails. |
+| `authz-wakeup-authority` · configured write coverage needs Write and every written label | **ADDED** | Dropping the Write right or the per-label check fails. |
 | Verus `capability_admission` · `recorded_write_decision` | **REBOUND** | The pure decision splits `Unverified` into `Anomalous` (other event, realm, or authority) and `Lagging` (an observation below the admitted position), and adds `grant_withdrawn`. Controls: `fire_other_event`, `fire_other_realm`, `fire_other_authority`, `wait_for_other_authority`, `fire_after_rollback`, `revoke_on_lagging_observation`, `fire_after_actor_revoke`, `fire_after_grant_revoke`, `fire_after_grant_withdrawn`, `attribute_revocation_to_unverified_authority`. |
 
 ## Operator fence rebuild, frozen lineage census and disposal receipts (lane fence-rebuild)
@@ -2629,7 +2629,7 @@ The rebuild freezes a complete member census before publication, and `Operator.D
 
 ## Firing gate, slices 1b and 2: lane retirement domain and its recorded carrier (authz root item 4)
 
-No shell law is rebound or retired. The lane retirement domain (`rtdb-typed` lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a reaction cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.
+No shell law is rebound or retired. The lane retirement domain (`rtdb-typed` lanes: guard bump, owed-only sources, prune at the containing window's frontier, member progress) and the `rtdb.fold.ReactionRetirements` lazy owner section (frameless `ReactionSourcesRetired` refusal only, folded by the writer's row-deadline edits with a wakeup cut) carry written Rust regressions; their shell laws land with the writer gate slice that first reaches them.
 
 ## Gate debt 4: the replication policy reaches the log evidence checks
 
@@ -2669,10 +2669,10 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `authz-firing-gate` · L2 the retirement set is exactly the retire-class sources | **ADDED** | Retiring a Live source fails. |
 | `authz-firing-gate` · drift answers the definite drift refusal and retires nothing | **ADDED** | Answering drift as a retryable Withhold fails. |
 | `authz-firing-gate` · the retirement refusal is the recorded re-evaluate conflict | **ADDED** | Presence of `Conflict(ReactionSourcesRetired)`. |
-| `authz-ordered-admission` · fresh resolution verifies recorded tag custody; only an authenticated entry or owner share opens recorded admission; admission is authenticated by the application entry | **REBOUND** | The record check is now `check_owner_sections` (write admission, then reaction retirements) and the batch strips the retirement beside the admission; existing mutations remain applicable. |
+| `authz-ordered-admission` · fresh resolution verifies recorded tag custody; only an authenticated entry or owner share opens recorded admission; admission is authenticated by the application entry | **REBOUND** | The record check is now `check_owner_sections` (write admission, then wakeup retirements) and the batch strips the retirement beside the admission; existing mutations remain applicable. |
 | `authz-ordered-admission` · application event selection | **REBOUND** | Recording and reopening use `carries_application_events`. Controls remove instant edits, admit refusals or bypass either caller. |
 | `authz-ordered-admission` · every owner-section check includes the write admission check | **ADDED** | Dropping the admission check from the owner-section check fails. |
-| `authz-ordered-admission` · a reaction retirement rides only the frameless sources-retired refusal | **ADDED** | Admitting a retirement beside effects or metadata fails. |
+| `authz-ordered-admission` · a wakeup retirement rides only the frameless sources-retired refusal | **ADDED** | Admitting a retirement beside effects or metadata fails. |
 
 ## Firing gate, slice 4: the sources-retired receipt path (authz root item 4)
 

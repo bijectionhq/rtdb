@@ -5,7 +5,7 @@
         "rust/crates/cell-due/src/due_kind.rs"
       ],
       "require": {
-        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Awake \\| Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::ReactionConversion \\| Self::RowExpiry \\| Self::HeldCopies \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
+        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Awake \\| Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::WakeupConversion \\| Self::RowExpiry \\| Self::HeldCopies \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::LateBirth \\| Self::Dispose \\| Self::RegisterDisposal \\| Self::Restore => false,"
       }
     },
     {

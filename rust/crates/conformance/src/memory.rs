@@ -14,7 +14,7 @@ use rtdb_typed::{
     place_census::{Request, Start},
     query::{Answer, Query},
     reservation::Order,
-    submit::reaction::{ReactionAddress, ReactionDebtSelection, ReactionFiring},
+    submit::wakeup_lane::{WakeupLaneAddress, WakeupDebtSelection, WakeupFiring},
     submit::{Evidence, GlobalRef, Submit, global_changes},
 };
 use rtdb_value::{
@@ -24,7 +24,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, ReactionDue, ReactionLane, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, WakeupDue, WakeupLane, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -279,33 +279,33 @@ impl Runner for Memory {
         }).collect())
     }
 
-    async fn reaction_layout(&mut self, reaction: uuid::Uuid) -> Result<(Version, LaneCount)> {
-        let read = self.parent.lookup_reaction_layout(reaction, PRINCIPAL, &ScopeFilter::Unrestricted)?;
+    async fn wakeup_layout(&mut self, wakeup: uuid::Uuid) -> Result<(Version, LaneCount)> {
+        let read = self.parent.lookup_wakeup_layout(wakeup, PRINCIPAL, &ScopeFilter::Unrestricted)?;
         Ok((read.layout.generation, read.layout.count))
     }
 
-    async fn reaction_dues(&mut self, table: &TableName, reaction: uuid::Uuid, through: Timestamp) -> Result<Vec<ReactionDue>> {
+    async fn wakeup_dues(&mut self, table: &TableName, wakeup: uuid::Uuid, through: Timestamp) -> Result<Vec<WakeupDue>> {
         self.fire(through)?;
-        let start = ReactionAddress::lane_prefix(reaction);
+        let start = WakeupLaneAddress::lane_prefix(wakeup);
         let end = crate::prefix_end(&start);
         let table = table.table_ref();
         let range = RowRange { table: Some(&table), start: &start, end: end.as_deref() };
         Ok(self.pending(range)?.into_iter()
-            .map(|due| ReactionDue { row_key: due.row.row_key, event: due.slot.armed.event_id })
+            .map(|due| WakeupDue { row_key: due.row.row_key, event: due.slot.armed.event_id })
             .collect())
     }
 
-    async fn reaction_debt(&mut self, table: &TableName, reaction: uuid::Uuid, place: &[u8]) -> Result<crate::ReactionDebt> {
-        let selection = ReactionDebtSelection::new(table.table_ref(), place, reaction).ok_or("an invalid reaction debt place")?;
-        let debt = self.parent.reaction_debt(&selection, &ScopeFilter::Unrestricted)?;
-        Ok(crate::ReactionDebt { armed: debt.armed(), fired: debt.fired(), earliest_armed_at_micros: debt.earliest_armed_at_micros() })
+    async fn wakeup_debt(&mut self, table: &TableName, wakeup: uuid::Uuid, place: &[u8]) -> Result<crate::WakeupDebt> {
+        let selection = WakeupDebtSelection::new(table.table_ref(), place, wakeup).ok_or("an invalid wakeup debt place")?;
+        let debt = self.parent.wakeup_debt(&selection, &ScopeFilter::Unrestricted)?;
+        Ok(crate::WakeupDebt { armed: debt.armed(), fired: debt.fired(), earliest_armed_at_micros: debt.earliest_armed_at_micros() })
     }
 
-    async fn reaction_lane(&mut self, table: &TableName, due: &ReactionDue) -> Result<ReactionLane> {
-        let firing = ReactionFiring::new(table.table_ref(), &due.row_key, due.event).ok_or("an invalid reaction firing")?;
-        let lookup = self.parent.reaction_lane_for_firing(&firing, PRINCIPAL, &ScopeFilter::Unrestricted)?;
+    async fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> Result<WakeupLane> {
+        let firing = WakeupFiring::new(table.table_ref(), &due.row_key, due.event).ok_or("an invalid wakeup firing")?;
+        let lookup = self.parent.wakeup_lane_for_firing(&firing, PRINCIPAL, &ScopeFilter::Unrestricted)?;
         let range = lookup.lane.range();
-        Ok(ReactionLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
+        Ok(WakeupLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
     }
 
     async fn seal(&mut self) -> Result<()> {

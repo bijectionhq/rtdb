@@ -75,7 +75,7 @@
     "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::moving_keeps_the_old_floor_even_with_a_deadline_store": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::reaction_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs",
+    "proof::laws::wakeup_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::both_enrollment_rows_have_distinct_selectors": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::missing_address_and_bad_wake_key_stay_distinct": "verification/verus/w25_c15_steps/laws.rs"
   },
@@ -756,7 +756,7 @@
       ]
     },
     "w25_c15_parked_floor_deadline_source": {
-      "defect": "Reads reaction history only for placed heads.",
+      "defect": "Reads wakeup history only for placed heads.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/parked_floor_step.rs",

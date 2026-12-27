@@ -55,7 +55,7 @@ impl Receipt {
     /// Only the firing gate's frameless refusal needs derived evidence.
     /// Answer it from the stored outcome on the first reply and every retry.
     pub fn into_answer(self) -> Self {
-        self.project_answer(|error| retirement(error).then(|| Refusal::Reaction(Box::new(error.clone()))))
+        self.project_answer(|error| retirement(error).then(|| Refusal::Wakeup(Box::new(error.clone()))))
     }
 }
 

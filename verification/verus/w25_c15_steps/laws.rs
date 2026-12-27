@@ -83,7 +83,7 @@ proof fn moving_keeps_the_old_floor_even_with_a_deadline_store(witness: i64, sto
 {
 }
 
-proof fn reaction_lookup_never_names_a_fired_root(slots: u64)
+proof fn wakeup_lookup_never_names_a_fired_root(slots: u64)
     ensures
         parked_floor_step::roots(slots).0 == Some(slots),
         parked_floor_step::roots(slots).1 is None,

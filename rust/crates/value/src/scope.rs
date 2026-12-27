@@ -353,7 +353,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_legal_hold_table_has_a_builtin_hold_label() {
+    fn only_the_retention_hold_table_has_a_builtin_hold_label() {
         use crate::id::TableRef;
 
         assert_eq!(ScopeTagColumn::builtin(&TableRef::new("sys", "held")).unwrap().column, "hold");
@@ -472,7 +472,7 @@ impl ScopeTagColumn {
     /// The tag of a held copy is its hold ID at every cut.
     pub fn builtin(table: &crate::id::TableRef) -> Option<&'static Self> {
         static HELD: std::sync::LazyLock<ScopeTagColumn> = std::sync::LazyLock::new(|| ScopeTagColumn { column: "hold".into() });
-        table.is_legal_hold().then(|| &*HELD)
+        table.is_retention_hold().then(|| &*HELD)
     }
 
     #[cfg(feature = "arrow")]

@@ -24,7 +24,7 @@ pub(crate) enum Sort {
     /// `issued` says that an issuer stands behind it.
     Fence { issued: bool },
     Global,
-    Reaction,
+    Wakeup,
     /// The pages of the writer's own upkeep.
     Sweep,
     Reclaim,
@@ -45,7 +45,7 @@ pub(crate) enum Ask {
     EraseUnderHold,
     Fence,
     IssuedFence,
-    Reaction,
+    Wakeup,
     Global,
     /// Does it write state that has no label, other than a fence?
     Unlabelled,
@@ -63,12 +63,12 @@ verus! {
 pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => sort is Bound || sort is Erase || sort is SettleCounter,
-        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global || sort is Reaction,
+        Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global || sort is Wakeup,
         Ask::Erase => sort is Erase,
         Ask::EraseUnderHold => sort == (Sort::Erase { held: true }),
         Ask::Fence => sort is Fence,
         Ask::IssuedFence => sort == (Sort::Fence { issued: true }),
-        Ask::Reaction => sort is Reaction,
+        Ask::Wakeup => sort is Wakeup,
         Ask::Global => sort is Global,
         Ask::Unlabelled => sort is Global || sort is SettleCounter,
         Ask::OwnCounter => sort is AddCounter,
@@ -105,13 +105,13 @@ pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     match ask {
         Ask::Round => matches!(sort, Sort::Bound | Sort::Erase { .. } | Sort::SettleCounter),
         Ask::Append => matches!(
-            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global | Sort::Reaction
+            sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global | Sort::Wakeup
         ),
         Ask::Erase => matches!(sort, Sort::Erase { .. }),
         Ask::EraseUnderHold => matches!(sort, Sort::Erase { held: true }),
         Ask::Fence => matches!(sort, Sort::Fence { .. }),
         Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),
-        Ask::Reaction => matches!(sort, Sort::Reaction),
+        Ask::Wakeup => matches!(sort, Sort::Wakeup),
         Ask::Global => matches!(sort, Sort::Global),
         Ask::Unlabelled => matches!(sort, Sort::Global | Sort::SettleCounter),
         Ask::OwnCounter => matches!(sort, Sort::AddCounter),

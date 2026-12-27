@@ -1,8 +1,8 @@
-//! Fixed reaction layouts and an exclusive receipt frontier over the whole hash domain.
+//! Fixed wakeup layouts and an exclusive receipt frontier over the whole hash domain.
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU16};
 
-use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot, Slots};
+use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot, Slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
@@ -50,7 +50,7 @@ impl TryFrom<u32> for LaneCount {
     fn try_from(count: u32) -> Result<Self> {
         u16::try_from(count).ok().and_then(NonZeroU16::new)
             .filter(|count| count.is_power_of_two() && count.get() <= 256).map(Self)
-            .ok_or_else(|| invalid("A keyed reaction lane count must be a power of two from 1 through 256"))
+            .ok_or_else(|| invalid("A keyed wakeup lane count must be a power of two from 1 through 256"))
     }
 }
 
@@ -181,7 +181,7 @@ impl<C: Copy + Ord> LaneProgress<C> {
         }
         self.lane(layout, guard.start).filter(|lane| lane.guard() == guard)
             .ok_or_else(|| Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                "The reaction lane cursor changed before the edit"))
+                "The wakeup lane cursor changed before the edit"))
     }
 }
 
@@ -468,7 +468,7 @@ impl<C: LaneCursor> LanePublication<C> {
         layout: Layout, prior: &LaneProgress<C>, commit: LaneCommit<C>, at: Version, pending: &Slots,
     ) -> Result<(Lane<C>, Option<MovedLane<C>>)> {
         let (guard, firing) = commit.firing();
-        let lane = Self::pending_lane(layout, prior, guard, firing, pending.get(REACTION_PURPOSE))?;
+        let lane = Self::pending_lane(layout, prior, guard, firing, pending.get(WAKEUP_PURPOSE))?;
         let through = commit.through();
         if matches!(commit, LaneCommit::CheckFiring { .. }) {
             LaneProgress::require_consumed_prefix(&lane, through, at)?;
@@ -523,7 +523,7 @@ impl<C: LaneCursor> MovedLane<C> {
                 LaneWork::Change(hash, _) => hash,
                 LaneWork::Erase(_) | LaneWork::Lost(_) => start,
             };
-            let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/reaction-lane-successor/v1\0");
+            let mut hasher = sha2::Sha256::new_with_prefix(b"rtdb/wakeup-lane-successor/v1\0");
             use sha2::Digest as _;
             hasher.update(at.0.to_be_bytes());
             hasher.update(layout.generation.0.to_be_bytes());
@@ -539,15 +539,15 @@ impl<C: LaneCursor> MovedLane<C> {
                 bytes[0] ^= 1;
             }
             let event = uuid::Builder::from_custom_bytes(bytes).into_uuid();
-            successor.observe_reaction(newest.version().0, || event)
-                .map_err(|error| invalid(format!("The successor lane could not arm its reaction: {error:?}")))?;
+            successor.observe_wakeup(newest.version().0, || event)
+                .map_err(|error| invalid(format!("The successor lane could not arm its wakeup: {error:?}")))?;
         }
         Ok(LanePublication { progress, successor })
     }
 }
 
-/// A non-keyed reaction's owner-held consumed position at one member place. It holds no retired set: a refused commit
-/// stays in every later sealed prefix until a consume passes it, and it survives the removal of the reaction's slot.
+/// A non-keyed wakeup's owner-held consumed position at one member place. It holds no retired set: a refused commit
+/// stays in every later sealed prefix until a consume passes it, and it survives the removal of the wakeup's slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct MemberProgress {
     after: Version,
@@ -576,7 +576,7 @@ impl MemberProgress {
     /// for the signed row addresses to say.
     pub fn sealed(self, through: Version) -> Result<(Version, Version)> {
         if !lanes_step::member_sealed_valid(self.after.0, through.0) {
-            return Err(invalid("The firing cursor does not bind an unconsumed reaction prefix"));
+            return Err(invalid("The firing cursor does not bind an unconsumed wakeup prefix"));
         }
         Ok((self.after, through))
     }
@@ -588,7 +588,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 
 pub fn stale_layout() -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::LayoutGenerationStale).code(),
-        "The keyed reaction layout generation is stale")
+        "The keyed wakeup layout generation is stale")
 }
 
 #[cfg(test)]
@@ -672,12 +672,12 @@ mod tests {
         let lane = progress.lane(layout, 0).unwrap().guard();
         let event = Uuid::from_u128(74);
         let mut slots = Slots::default();
-        slots.observe_reaction(3, || event).unwrap();
+        slots.observe_wakeup(3, || event).unwrap();
         let through = ChangeCursor::Commit(Version(3));
         let check = LaneCommit::CheckFiring { lane, firing: event, through };
         assert!(LanePublication::stage(layout, &progress, check, Version(4), &slots,
             |_, _| panic!("a check never advances"), |_, _| panic!("a check never seeks receipts")).is_err());
-        slots.fire(REACTION_PURPOSE, event, 100).unwrap();
+        slots.fire(WAKEUP_PURPOSE, event, 100).unwrap();
         let result = LanePublication::stage(layout, &progress, check, Version(4), &slots,
             |current, cursor| {
                 assert_eq!(current.guard(), lane);
@@ -705,8 +705,8 @@ mod tests {
         let guard = progress.lane(layout, 0).unwrap().guard();
         let firing = Uuid::from_u128(5);
         let mut slots = Slots::default();
-        slots.observe_reaction(9, || firing).unwrap();
-        slots.fire(REACTION_PURPOSE, firing, 100).unwrap();
+        slots.observe_wakeup(9, || firing).unwrap();
+        slots.fire(WAKEUP_PURPOSE, firing, 100).unwrap();
         (layout, progress, guard, firing, slots)
     }
 
@@ -716,7 +716,7 @@ mod tests {
         let refused = WriterChangeCursor::event(Version(6), [1; 32]);
         let live = WriterChangeCursor::event(Version(7), [2; 32]);
         let retirement = LaneRetirement { lane, firing, sources: BTreeMap::from([(refused, 7)]) };
-        let retired = LanePublication::retire(layout, &progress, &retirement, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        let retired = LanePublication::retire(layout, &progress, &retirement, Version(10), slots.get(WAKEUP_PURPOSE)).unwrap();
         assert!(retired.validates(Version(10)));
         assert_eq!(retired.retained_after(), progress.retained_after(), "no frontier moves");
         let current = retired.lane(layout, 0).unwrap();
@@ -724,13 +724,13 @@ mod tests {
         assert!(current.is_retired(refused) && !current.owes_receipt(7, refused));
         assert!(current.owes_receipt(7, live));
         assert_eq!(current.retired().collect::<Vec<_>>(), [(refused, 7)]);
-        assert!(slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(firing)), "the wake stays pending");
+        assert!(slots.get(WAKEUP_PURPOSE).is_some_and(|slot| slot.is_pending_event(firing)), "the wake stays pending");
         let stale = retired.guarded(layout, lane).unwrap_err();
         assert!(stale.is(&Kind::Conflict(ConflictKind::Conflict)), "an arm computed before the retirement is stale");
-        assert!(LanePublication::retire(layout, &retired, &retirement, Version(11), slots.get(REACTION_PURPOSE)).is_err(),
+        assert!(LanePublication::retire(layout, &retired, &retirement, Version(11), slots.get(WAKEUP_PURPOSE)).is_err(),
             "a retirement under the old guard is refused");
         let again = LaneRetirement { lane: current.guard(), firing, sources: BTreeMap::from([(refused, 7)]) };
-        assert!(LanePublication::retire(layout, &retired, &again, Version(11), slots.get(REACTION_PURPOSE)).is_err(),
+        assert!(LanePublication::retire(layout, &retired, &again, Version(11), slots.get(WAKEUP_PURPOSE)).is_err(),
             "a retired cursor is no longer owed");
     }
 
@@ -741,12 +741,12 @@ mod tests {
             LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, at, slot)
         };
         let owed = WriterChangeCursor::event(Version(6), [1; 32]);
-        assert!(retire(BTreeMap::new(), Version(10), slots.get(REACTION_PURPOSE)).is_err());
-        assert!(retire(BTreeMap::from([(WriterChangeCursor::commit(Version(6)), 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_err());
-        assert!(retire(BTreeMap::from([(WriterChangeCursor::event(Version(4), [1; 32]), 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_err());
-        assert!(retire(BTreeMap::from([(owed, 7)]), Version(6), slots.get(REACTION_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::new(), Version(10), slots.get(WAKEUP_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(WriterChangeCursor::commit(Version(6)), 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(WriterChangeCursor::event(Version(4), [1; 32]), 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_err());
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(6), slots.get(WAKEUP_PURPOSE)).is_err());
         assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), None).unwrap_err().is(&Kind::Conflict(ConflictKind::ReactionFiringNotPending)));
-        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), slots.get(REACTION_PURPOSE)).is_ok());
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_ok());
     }
 
     #[test]
@@ -755,7 +755,7 @@ mod tests {
         let first = WriterChangeCursor::event(Version(6), [1; 32]);
         let second = WriterChangeCursor::event(Version(7), [2; 32]);
         let sources = BTreeMap::from([(first, 7), (second, 9)]);
-        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(WAKEUP_PURPOSE)).unwrap();
         let current = retired.lane(layout, 0).unwrap();
         let advanced = retired.advance(layout, &current, first, Version(11)).unwrap();
         assert!(advanced.validates(Version(11)), "a cursor equal to the new frontier is pruned");
@@ -777,13 +777,13 @@ mod tests {
         let right = progress.lane(layout, right_start).unwrap();
         let firing = Uuid::from_u128(5);
         let mut slots = Slots::default();
-        slots.observe_reaction(9, || firing).unwrap();
-        slots.fire(REACTION_PURPOSE, firing, 100).unwrap();
+        slots.observe_wakeup(9, || firing).unwrap();
+        slots.fire(WAKEUP_PURPOSE, firing, 100).unwrap();
         let low = WriterChangeCursor::event(Version(6), [1; 32]);
         let high = WriterChangeCursor::event(Version(6), [2; 32]);
         let retired = LanePublication::retire(layout, &progress,
             &LaneRetirement { lane: right.guard(), firing, sources: BTreeMap::from([(high, right_start + 1)]) }, Version(10),
-            slots.get(REACTION_PURPOSE)).unwrap();
+            slots.get(WAKEUP_PURPOSE)).unwrap();
         assert!(!retired.lane(layout, 0).unwrap().is_retired(high), "another lane does not see the retirement");
         let retired = retired.retire(layout, &left, &BTreeMap::from([(low, 1)]), Version(10)).unwrap();
         let left = retired.lane(layout, 0).unwrap();
@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(decoded, progress);
         let (layout, progress, lane, firing, slots) = retiring_lane();
         let sources = BTreeMap::from([(WriterChangeCursor::event(Version(6), [1; 32]), 7)]);
-        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(REACTION_PURPOSE)).unwrap();
+        let retired = LanePublication::retire(layout, &progress, &LaneRetirement { lane, firing, sources }, Version(10), slots.get(WAKEUP_PURPOSE)).unwrap();
         let round: LaneProgress<WriterChangeCursor> = serde_json::from_slice(&serde_json::to_vec(&retired).unwrap()).unwrap();
         assert_eq!(round, retired);
     }

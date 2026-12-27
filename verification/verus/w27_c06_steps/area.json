@@ -53,7 +53,7 @@
     "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
     "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs",
     "proof::laws::a_removed_binding_moves_the_erasure_epoch": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::another_removal_moves_it_only_for_legal_holds": "verification/verus/w27_c06_steps/laws.rs"
+    "proof::laws::another_removal_moves_it_only_for_retention_holds": "verification/verus/w27_c06_steps/laws.rs"
   },
   "controls": {
     "w27_c06_batch_batch_points": {

@@ -7,7 +7,7 @@ use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result};
 use rtdb_history::row_deadline::{Slots, restored_wake::settles};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}, submit::reaction::ReactionAddress};
+use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}, submit::wakeup_lane::WakeupLaneAddress};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod changes_step;
@@ -55,7 +55,7 @@ pub use erase_marks::{EraseMarks, EraseSpan, MAX_ERASE_SPANS};
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
 mod declared_key;
-pub use declared_key::DeclaredReactionKey;
+pub use declared_key::DeclaredWakeupKey;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coverage;
 pub use coverage::{Coverage, Interval, Reach};
@@ -86,7 +86,7 @@ const MAX_GROUPS: usize = 1024;
 const MAX_EVENTS: usize = 4096;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 
-/// A reaction's immutable hash input within one logical place.
+/// A wakeup's immutable hash input within one logical place.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub enum KeySelector {
     RowId,
@@ -171,8 +171,8 @@ pub struct Lost {
 /// Whoever a loss is told to.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LostTo {
-    /// One place of a reaction, or one lane of it.
-    Lane(ReactionAddress),
+    /// One place of a wakeup, or one lane of it.
+    Lane(WakeupLaneAddress),
     /// Every place of one enrollment, because no place can be named.
     Enrollment(uuid::Uuid),
 }

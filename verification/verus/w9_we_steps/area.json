@@ -678,8 +678,8 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
-          "find": "    is_legal_hold || is_held_units || is_receipts || untyped_writable\n}",
-          "replace": "    is_legal_hold || is_held_units || untyped_writable\n}"
+          "find": "    is_retention_hold || is_held_units || is_receipts || untyped_writable\n}",
+          "replace": "    is_retention_hold || is_held_units || untyped_writable\n}"
         }
       ],
       "expect": [

@@ -1,4 +1,4 @@
-//! Which evidence an unkeyed reaction needs before it can advance its host's cursor.
+//! Which evidence an unkeyed wakeup needs before it can advance its host's cursor.
 
 #![allow(unexpected_cfgs)]
 
@@ -46,7 +46,7 @@ pub(super) open spec fn member_start_spec(retained: bool, consumed: u64, complet
 
 }
 
-/// The progress read must use the exact checkpoint that showed an empty reaction slot.
+/// The progress read must use the exact checkpoint that showed an empty wakeup slot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == quiet_checkpoint_spec(root, occupied)))]
 pub(super) fn quiet_checkpoint<R, E>(root: R, occupied: Result<bool, E>) -> Result<Option<R>, E> {
     match occupied {

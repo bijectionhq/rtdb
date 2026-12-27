@@ -1,4 +1,4 @@
-//! What an erase left to the legal holds and what it took from them: the copies it made, the versions it closed without a
+//! What an erase left to the retention holds and what it took from them: the copies it made, the versions it closed without a
 //! copy, the units of its hold that it met nowhere and the copies it ended.
 //!
 //! The numbers are fixed at the erase's own decision and stored with it. Only the erase's status answers them, for the
