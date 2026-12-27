@@ -10,7 +10,7 @@ import sys
 from debt import cargo_needs, cargo_packages, lean_needs, passed_lean_modules
 from gate import ERRORS, GUARD, HERE, ROOT
 from proof_cache import lean_closure, recorded
-from run_area import area_input_digests, manifests
+from run_area import DEPENDENCIES, area_input_digests, manifests
 
 LINK = HERE / "link"
 TLA = ROOT / "verification/tla"
@@ -23,6 +23,15 @@ LEAN_DEFAULT = ("RTDB",)
 RECORDS = (("verus-v1", "rtdb-*"), ("link-v1", "rtdb/*"), ("lean-v1/modules", "rtdb/*"))
 # A Link record names its platform only through its key.
 PLATFORMS = ("darwin-arm64", "darwin-x86_64", "linux-aarch64", "linux-x86_64")
+areas = cache(manifests)
+LOGKEEPER = "verification/rtdb/.lake/packages/logkeeper"
+
+
+def verus_runner(name):
+    command = f"{GUARD} python3 -B verification/rtdb/run_area.py"
+    if areas()[name].is_relative_to(DEPENDENCIES):
+        command += f' --logkeeper-objects "${{LOGKEEPER_OBJECTS:-{LOGKEEPER}}}"'
+    return command
 
 
 def module_name(path):
@@ -33,7 +42,7 @@ def module_name(path):
 def names():
     return {
         "lean": {module_name(path) for path in (HERE / "RTDB.lean", *(HERE / "RTDB").rglob("*.lean"))},
-        "verus": set(manifests()),
+        "verus": set(areas()),
         "link": set(load_specs()),
         "tla": {path.parent.name for path in TLA.glob("*/cases.json")},
         "crate": set(cargo_packages(ROOT)),

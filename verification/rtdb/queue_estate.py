@@ -19,8 +19,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from debt import COMMAND_RE, cargo_packages, command_checks, read_entries, read_owed  # noqa: E402
 import debt_estate  # noqa: E402
-from debt_estate import GUARD, HERE, LINK, ROOT, TLA, load_specs, names
-from run_area import affected_areas, manifests, run  # `run` is verification/run.py
+from debt_estate import GUARD, HERE, LINK, ROOT, TLA, areas, load_specs, names
+from run_area import affected_areas, run  # `run` is verification/run.py
 import verify_changed
 from verify_queue import count_declarations, count_functions, owner, package_folders
 
@@ -94,9 +94,6 @@ for _root in TERRAFORM:
 for _script in ("identity", "leave"):  # Linux alone runs them.
     GATES[f"terraform/keeper-{_script}"] = (
         f'bash aws/terraform/rtdb-cell/keeper-fleet/tests/{_script}.sh "$(mktemp -d)"')
-DEPENDENCIES = HERE / "dependencies"
-# Lake clones the pinned Logkeeper there. An unset variable would end the script, which runs under `set -u`.
-LOGKEEPER = '"${LOGKEEPER_OBJECTS:-verification/rtdb/.lake/packages/logkeeper}"'
 # What writes the transitions of every actor.
 TLA_WRITER = "rust/crates/effects/src/actor"
 # The tests of a crate under a feature that no other profile turns on alone.
@@ -107,7 +104,6 @@ for _name, _folder in cargo_packages(ROOT).items():
         GATES[f"features/{_name}"] = f"cargo test --locked -p {_name} --all-features"
     for _feature in ALONE.get(_name, ()):
         GATES[f"features/{_name}-{_feature}"] = f"cargo test --locked -p {_name} --features {_feature}"
-areas = cache(manifests)
 link_specs = cache(load_specs)
 
 
@@ -181,8 +177,7 @@ def run_parts(check: str) -> tuple[str, str]:
     if kind == "lean":
         return f"{GUARD} {RTDB}/proof_cache.py lean-build --lean-dir verification/rtdb --repo rtdb", name
     if kind == "verus":
-        upstream = areas()[name].is_relative_to(DEPENDENCIES)
-        return f"{GUARD} {RTDB}/run_area.py{f' --logkeeper-objects {LOGKEEPER}' if upstream else ''}", name
+        return debt_estate.verus_runner(name), name
     if kind == "link":
         return f"{GUARD} {RTDB}/link/run.py", f"--area {name}"
     return "python3 -B verification/tla/check.py", name
