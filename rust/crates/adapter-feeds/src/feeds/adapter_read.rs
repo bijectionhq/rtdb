@@ -300,14 +300,7 @@ async fn read_typed_at_mode_inner(
     read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 
-    // A view per evaluation, including shared seeks and answer recording. Never
-    // attribute a pool-wide delta to a query or attach raw storage work to a reply.
-    let observation = (read_policy::observe_io(work.enabled(), matches!(scope, ScopeFilter::Unrestricted))
-        && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG))
-        .then(|| {
-            let (pool, io) = storage.engine_files().observe_io();
-            (DatabaseFiles::from(pool), io)
-        });
+    let observation = observe_physical_read(storage, work, scope);
     let storage = observation.as_ref().map_or(storage, |(files, _)| files);
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
@@ -323,94 +316,24 @@ async fn read_typed_at_mode_inner(
         }
         None => None,
     };
-    let names = read::TypedPages::plan(redemption.as_ref().map_or(queries, |redemption| redemption.queries())).selected_tables();
-    let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
-        .then(|| head.fold().meta.index().edep_at(version)).flatten();
-    work.observe_cover(home)?;
+    let names = batch_tables(head, queries, redemption.as_ref(), version, work)?;
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
-    let shared_zm_stats = adapter_read_w30_step::is_counted(observation.is_some(), stats_out.is_some()).then(|| {
-        Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
-    });
-    let shared_index_stats = adapter_read_w30_step::is_counted(observation.is_some(), index_stats_out.is_some()).then(|| {
-        Arc::new(std::sync::Mutex::new(IndexCoverageStats {
-            plans: vec![None; read_policy::plan_slots(queries.len(), redemption.is_some())],
-            ..IndexCoverageStats::default()
-        }))
-    });
-    if !record_answers { source.series_purpose = read::series::Purpose::Page; }
-    source.zone_map_stats = shared_zm_stats.clone();
-    source.index_stats = shared_index_stats.clone();
+    configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
+        queries.len(), redemption.is_some(), record_answers);
     let cut = source.cut;
-    let erasures = head.erasure_fingerprint();
-    let now = || storage.engine_files().monotonic().now().into_std();
-    let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
     let incarnation = head.incarnation_at(cut.basis.position());
-    let batch = TypedBatch {
-        definitions: &definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
-        max_page_bytes, records: record_answers, columns: prefer_columnar,
-    };
-    let Evaluated { mut result, columns: mut columnar_answers } = match &mut redemption {
-        Some(redemption) => {
-            let result = HostedStorage::redeem(&mut source, &mut admission, &batch, redemption).await?;
-            Evaluated { result, columns: BTreeMap::new() }
-        }
-        None => HostedStorage::read(&mut source, &mut admission, &batch, queries).await?,
-    };
-    let queries = redemption.as_ref().map_or(queries, |redemption| redemption.queries());
+    let Evaluated { mut result, columns: mut columnar_answers } = evaluate_batch(
+        &mut source, &mut admission, &definitions, current_incarnation, work, options, queries, redemption.as_mut(),
+    ).await?;
+    let queries = read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries));
     let records = result.record_pages(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
     ).await?;
-    if prefer_columnar {
-        for (index, answer) in result.answers.iter().enumerate() {
-            if answer.def.instant_series()
-                && let rtdb_typed_model::query::Answer::Rows { rows, resume } = &answer.answer
-            {
-                // Only the authorized page crosses into the adapter schema.
-                // Physical blocks may include masked rows, other labels and unit metadata.
-                for (row, _) in rows { admission.charge(row.held_bytes() as u64)?; }
-                let batch = build_wire_batch_from_rows(&answer.def, rows, None)?;
-                columnar_answers.insert(index, read::ColumnarRows { batch, resume: resume.clone() });
-            }
-        }
-    }
+    append_series_columns(prefer_columnar, &result.answers, &mut admission, &mut columnar_answers)?;
     let recorded_answers = records.answers;
     let fuse_records = records.components;
-    if let (Some((_, io)), Some(zones), Some(index)) = (&observation, &shared_zm_stats, &shared_index_stats)
-        && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
-    {
-        for (ordinal, report) in result.work.iter().enumerate() {
-            if let Some(choice) = &report.choice {
-                tracing::debug!(
-                    target: "rtdb::operator::physical_read",
-                    ordinal, estimate = ?choice.estimate, choice_reason = ?choice.reason, candidates_costed = choice.costed, candidates_uncosted = choice.uncosted,
-                    discarded_bytes = choice.discarded_bytes,
-                    access = ?report.access, executor = ?report.executor,
-                    rows_examined = report.rows_examined, rows_returned = report.rows_returned,
-                    batch_queries = queries.len(),
-                    "selected scalar window before residuals, staging and deduplication"
-                );
-            }
-        }
-        tracing::debug!(
-            target: "rtdb::operator::physical_read",
-            queries = queries.len(), io = ?io,
-            pages_considered = zones.pages_considered, pages_skipped = zones.pages_skipped,
-            base_candidates = index.base_table_rows_fetched,
-            index_sections = index.index_sections_considered, index_pruned = index.index_sections_pruned_zone_map,
-            index_entries = index.index_entries_scanned, custody_entries = index.custody_entries,
-            "partial physical work for one completed typed evaluation"
-        );
-    }
-    if let (Some(out), Some(collected)) = (stats_out, shared_zm_stats)
-        && let Ok(guard) = collected.lock()
-    {
-        *out = *guard;
-    }
-    if let (Some(out), Some(collected)) = (index_stats_out, shared_index_stats)
-        && let Ok(guard) = collected.lock()
-    {
-        *out = guard.clone();
-    }
+    trace_read(&source, observation.as_ref().map(|(_, io)| io.as_ref()), queries.len(), &result.work);
+    publish_stats(&source, stats_out, index_stats_out);
     Ok(AdapterRows {
         custody: None,
         witnessed_lo: head.witnessed_lo(),
@@ -420,6 +343,141 @@ async fn read_typed_at_mode_inner(
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
+}
+
+fn observe_physical_read(
+    storage: &DatabaseFiles, work: &read::ReadReport, scope: &ScopeFilter,
+) -> Option<(DatabaseFiles, Arc<rtdb_unit_store::cache::ReadIo>)> {
+    // A view per evaluation, including shared seeks and answer recording. Never
+    // attribute a pool-wide delta to a query or attach raw storage work to a reply.
+    (read_policy::observe_io(work.enabled(), matches!(scope, ScopeFilter::Unrestricted))
+        && tracing::enabled!(target: "rtdb::operator::physical_read", tracing::Level::DEBUG))
+        .then(|| {
+            let (pool, io) = storage.engine_files().observe_io();
+            (DatabaseFiles::from(pool), io)
+        })
+}
+
+fn batch_tables(
+    head: &CapturedHead, queries: &[Query], redemption: Option<&Redemption<'_>>,
+    version: rtdb_value::coord::Version, work: &read::ReadReport,
+) -> Result<BTreeSet<TableName>> {
+    let names = read::TypedPages::plan(read_policy::batch_queries(queries, redemption.map(Redemption::queries))).selected_tables();
+    let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
+        .then(|| head.fold().meta.index().edep_at(version)).flatten();
+    work.observe_cover(home)?;
+    Ok(names)
+}
+
+fn configure_read(
+    source: &mut DurableSections<'_>, observed: bool, asked_zones: bool, asked_index: bool,
+    count: usize, redeeming: bool, record_answers: bool,
+) {
+    let shared_zm_stats = adapter_read_w30_step::is_counted(observed, asked_zones).then(|| {
+        Arc::new(std::sync::Mutex::new(rtdb_fold_persisted::persisted::ZoneMapPruningStats::default()))
+    });
+    let shared_index_stats = adapter_read_w30_step::is_counted(observed, asked_index).then(|| {
+        Arc::new(std::sync::Mutex::new(IndexCoverageStats {
+            plans: vec![None; read_policy::plan_slots(count, redeeming)],
+            ..IndexCoverageStats::default()
+        }))
+    });
+    if !record_answers { source.series_purpose = read::series::Purpose::Page; }
+    source.zone_map_stats = shared_zm_stats;
+    source.index_stats = shared_index_stats;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn evaluate_batch(
+    source: &mut DurableSections<'_>, admission: &mut ReadBudget, definitions: &BTreeMap<TableName, Defined>,
+    current_incarnation: u64, work: &read::ReadReport, options: TypedReadOptions, queries: &[Query],
+    redemption: Option<&mut Redemption<'_>>,
+) -> Result<Evaluated> {
+    let TypedReadOptions { record_answers, prefer_columnar, max_page_bytes } = options;
+    let cut = source.cut;
+    let scope = source.scope;
+    let storage = source.storage;
+    let erasures = source.head.erasure_fingerprint();
+    let now = || storage.engine_files().monotonic().now().into_std();
+    let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
+    let batch = TypedBatch {
+        definitions, cut, scope, erasures, incarnation: current_incarnation, clock, report: work,
+        max_page_bytes, records: record_answers, columns: prefer_columnar,
+    };
+    Ok(match redemption {
+        Some(redemption) => {
+            let result = HostedStorage::redeem(source, admission, &batch, redemption).await?;
+            Evaluated { result, columns: BTreeMap::new() }
+        }
+        None => HostedStorage::read(source, admission, &batch, queries).await?,
+    })
+}
+
+fn append_series_columns(
+    prefer_columnar: bool, answers: &[TypedAnswer], admission: &mut ReadBudget,
+    columnar_answers: &mut BTreeMap<usize, read::ColumnarRows>,
+) -> Result<()> {
+    for (index, answer) in answers.iter().enumerate() {
+        if read_policy::series_columns(prefer_columnar, answer.def.instant_series())
+            && let rtdb_typed_model::query::Answer::Rows { rows, resume } = &answer.answer
+        {
+            // Only the authorized page crosses into the adapter schema.
+            // Physical blocks may include masked rows, other labels and unit metadata.
+            for (row, _) in rows { admission.charge(row.held_bytes() as u64)?; }
+            let batch = build_wire_batch_from_rows(&answer.def, rows, None)?;
+            columnar_answers.insert(index, read::ColumnarRows { batch, resume: resume.clone() });
+        }
+    }
+    Ok(())
+}
+
+fn trace_choices(reports: &[QueryWork], count: usize) {
+    for (ordinal, report) in reports.iter().enumerate() {
+        if let Some(choice) = &report.choice {
+            tracing::debug!(
+                target: "rtdb::operator::physical_read",
+                ordinal, estimate = ?choice.estimate, choice_reason = ?choice.reason, candidates_costed = choice.costed, candidates_uncosted = choice.uncosted,
+                discarded_bytes = choice.discarded_bytes,
+                access = ?report.access, executor = ?report.executor,
+                rows_examined = report.rows_examined, rows_returned = report.rows_returned,
+                batch_queries = count,
+                "selected scalar window before residuals, staging and deduplication"
+            );
+        }
+    }
+}
+
+fn trace_read(source: &DurableSections<'_>, io: Option<&rtdb_unit_store::cache::ReadIo>, count: usize, reports: &[QueryWork]) {
+    if let (Some(io), Some(zones), Some(index)) = (io, &source.zone_map_stats, &source.index_stats)
+        && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
+    {
+        trace_choices(reports, count);
+        tracing::debug!(
+            target: "rtdb::operator::physical_read",
+            queries = count, io = ?io,
+            pages_considered = zones.pages_considered, pages_skipped = zones.pages_skipped,
+            base_candidates = index.base_table_rows_fetched,
+            index_sections = index.index_sections_considered, index_pruned = index.index_sections_pruned_zone_map,
+            index_entries = index.index_entries_scanned, custody_entries = index.custody_entries,
+            "partial physical work for one completed typed evaluation"
+        );
+    }
+}
+
+fn publish_stats(
+    source: &DurableSections<'_>, stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
+    index_stats_out: Option<&mut IndexCoverageStats>,
+) {
+    if let (Some(out), Some(collected)) = (stats_out, &source.zone_map_stats)
+        && let Ok(guard) = collected.lock()
+    {
+        *out = *guard;
+    }
+    if let (Some(out), Some(collected)) = (index_stats_out, &source.index_stats)
+        && let Ok(guard) = collected.lock()
+    {
+        *out = guard.clone();
+    }
 }
 
 fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTreeSet<TableName> {

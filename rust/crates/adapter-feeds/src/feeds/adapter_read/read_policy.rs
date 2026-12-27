@@ -83,6 +83,30 @@ fn materialization_requires_ordered_rows_and_redemption_records_no_plans() {
     assert_eq!(plan_slots(3, true), 0);
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match redeemed { Some(bound) => bound, None => asked },
+))]
+pub(super) fn batch_queries<T>(asked: T, redeemed: Option<T>) -> T {
+    match redeemed { None => asked, Some(bound) => bound }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !preferred || !series,
+))]
+pub(super) fn series_columns(preferred: bool, series: bool) -> bool {
+    preferred && series
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_redeemed_query_supplies_the_tables_and_the_recording() {
+    assert_eq!(batch_queries(3, None), 3);
+    assert_eq!(batch_queries(3, Some(4)), 4);
+    assert!(series_columns(true, true));
+    assert!(!series_columns(true, false));
+    assert!(!series_columns(false, true));
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

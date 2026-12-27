@@ -132475,6 +132475,8 @@
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::sums_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::told_nanos": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::withheld": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::series_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::batch_queries": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::materializes_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -132677,6 +132679,18 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
+        "publish_unrequested_series_columns": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::series_columns",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    preferred && series",
+          "replace": "    series"
+        },
+        "select_unredeemed_queries": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::batch_queries",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    match redeemed { None => asked, Some(bound) => bound }",
+          "replace": "    asked"
+        },
         "record_plans_for_redemption": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::plan_slots",
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",

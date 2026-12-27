@@ -22,6 +22,8 @@
     "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::read_policy::series_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::batch_queries": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::materializes_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::initial_capacity": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -33,6 +35,40 @@
     "proof::read_policy::work_boundary": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs"
   },
   "controls": {
+    "publish_unrequested_series_columns": {
+      "defect": "A row-only request also gets an Arrow series page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    preferred && series",
+          "replace": "    series"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "series_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "select_unredeemed_queries": {
+      "defect": "A redemption opens the tables of the external request.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "    match redeemed { None => asked, Some(bound) => bound }",
+          "replace": "    asked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "batch_queries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "record_plans_for_redemption": {
       "defect": "Count redemption reports a query plan.",
       "mutate": [
