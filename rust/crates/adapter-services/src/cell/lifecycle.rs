@@ -17,7 +17,7 @@ use hosted::{Acts, LifecycleApi};
 pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
 use verb_step::needed;
-use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore};
+use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore, DecodedDatabaseSuspend};
 use crate::protocol::decode::cell::{drop_statement, DecodedDrop, DecodedRestore, DecodedResume, DecodedSuspend};
 
 use std::{fmt, sync::Arc};
@@ -44,6 +44,7 @@ enum Request {
     Drop(DecodedDrop),
     Restore(DecodedRestore),
     Suspend(DecodedSuspend),
+    SuspendDatabase(DecodedDatabaseSuspend),
     Resume(DecodedResume),
 }
 
@@ -111,7 +112,7 @@ impl BoundLifecycle {
         let verb = match &request {
             Request::Drop(_) => Verb::Drop,
             Request::Restore(_) => Verb::Restore,
-            Request::Suspend(_) => Verb::Suspend,
+            Request::Suspend(_) | Request::SuspendDatabase(_) => Verb::Suspend,
             Request::Resume(_) => Verb::Resume,
         };
         self.admit(verb).map_err(Refused::before_order)?;
@@ -240,7 +241,7 @@ pub trait DatabaseLifecycle: Send + Sync {
     ) -> rtdb_value::error::Result<admin::RestoredDatabase>;
 
     async fn suspend_database(
-        &self, order: DecodedSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity,
+        &self, order: DecodedDatabaseSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::Suspension>;
 
     async fn resume_database(
@@ -303,7 +304,7 @@ impl DatabaseLifecycle for PoolLifecycle {
 
     async fn restore_database(&self, order: DecodedDatabaseRestore, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::RestoredDatabase> {
         self.api.require_current_administrator(actor).await?;
-        let answer = match self.api.account_acts(actor, order.scope.database_id).await {
+        let answer = match self.api.account_acts(actor, order.database).await {
             Ok(acts) => in_place::restore(&AccountOrders { api: &self.api, caller: self.administrator(actor), actor, acts }, &order).await,
             Err(reason) => Err(Refused::before_order(reason)),
         };
@@ -314,8 +315,8 @@ impl DatabaseLifecycle for PoolLifecycle {
         }
     }
 
-    async fn suspend_database(&self, order: DecodedSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::Suspension> {
-        match self.administer(Request::Suspend(order), actor).await? {
+    async fn suspend_database(&self, order: DecodedDatabaseSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::Suspension> {
+        match self.administer(Request::SuspendDatabase(order), actor).await? {
             Ok(Done::Suspended(receipt)) => Ok(admin::Suspension {
                 scope: Some(admin_scope(told(receipt.scope)?)?),
                 retry_key: receipt.retry_key.to_vec(),

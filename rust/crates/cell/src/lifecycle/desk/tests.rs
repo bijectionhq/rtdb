@@ -69,6 +69,63 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
 }
 
 #[tokio::test]
+async fn database_suspension_retries_hold_the_first_writer_even_before_settlement() {
+    struct ChangedWriter {
+        reads: AtomicUsize,
+        attempts: parking_lot::Mutex<Vec<SuspensionId>>,
+    }
+
+    #[async_trait]
+    impl ActDispatcher for ChangedWriter {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _: &DispatchBudget) -> Result<LifecycleReadAnswer> {
+            assert!(matches!(read, LifecycleRead::Basis { .. }));
+            let writer_epoch = 3 + self.reads.fetch_add(1, Ordering::SeqCst) as u64;
+            Ok(LifecycleReadAnswer::Head(Some(HeadView {
+                version: writer_epoch, position: Lsn(0), time_micros: None, writer_epoch, standing: Default::default(),
+            })))
+        }
+
+        async fn dispatch(&self, _: &Pool, act: LifecycleAct, _: &DispatchBudget) -> Result<LifecycleOutcome> {
+            let LifecycleAct::Suspend { identity, .. } = act else { panic!("unexpected act") };
+            let mut attempts = self.attempts.lock();
+            attempts.push(identity.clone());
+            if attempts.len() == 1 { return Err(crate::lifecycle::dispatch_unavailable().with_prior_use_unknown()); }
+            Ok(LifecycleOutcome::Suspended {
+                identity, sealed: None,
+                cut: rtdb_cell_registers::standing::SuspensionCut {
+                    head_position: 0, head_version: 6, cut_version: Version(0), time_micros: None, frame_digest: None,
+                },
+            })
+        }
+
+        async fn arm_birth(&self, _: &Pool, _: Db, _: &DispatchBudget) -> Result<()> { unreachable!() }
+        async fn ended_unborn(&self, _: &Pool, _: Db) -> Result<bool> { unreachable!() }
+    }
+
+    let pool = Pool::new("p1");
+    let caller = CallerScope::Pool { principal: "admin".into(), pool: pool.clone() };
+    let dispatcher = Arc::new(ChangedWriter { reads: AtomicUsize::new(0), attempts: Default::default() });
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records, HistoryPolicy::default(), 30_000,
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let key = [1_000i64.to_be_bytes(), [9; 8]].concat();
+    let suspend = |db| desk.suspend_database(&caller, &pool, Db(Uuid::from_u128(db)), key.clone(), SuspensionParty::operator("admin"), 1_000);
+    assert!(suspend(7).await.is_err());
+    let receipt = ReceiptKey::issued(caller.principal(), &key).unwrap();
+    let own = |id| OwnOrder::SuspendDatabase(Db(Uuid::from_u128(id)));
+    assert!(matches!(desk.outsider(&pool, &receipt, own(7)).await.unwrap(), OutsiderStep::Replay));
+    assert!(matches!(desk.outsider(&pool, &receipt, own(8)).await.unwrap(), OutsiderStep::NeverAdmitted));
+    let stopped = suspend(7).await.unwrap();
+    assert_eq!(suspend(7).await.unwrap(), stopped);
+    assert!(suspend(8).await.is_err());
+    assert_eq!(dispatcher.reads.load(Ordering::SeqCst), 1);
+    let attempts = dispatcher.attempts.lock();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], attempts[1]);
+    assert_eq!(attempts[0].writer_epoch, 3);
+}
+
+#[tokio::test]
 async fn pool_retirement_retries_share_one_receipt_and_closure() {
     let cell = Cell::new("c1");
     let pool = Pool::new("p1");
@@ -786,7 +843,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+                drop_plan: None, suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -861,7 +918,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        drop_plan: None, suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));

@@ -4,7 +4,7 @@
 //! certain rights therefore asks for this at its start, and does not serve without them.
 use std::collections::BTreeMap;
 
-use rtdb_trust::{access::AccessVerb, rights::{Right, RightSet}};
+use rtdb_trust::rights as trust;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_wire::session::v1::{self as wire, effective_capabilities};
 
@@ -13,6 +13,38 @@ use crate::answers::malformed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod caller_w40_step;
 use caller_w40_step as step;
+
+/// Database operations visible to a hosted caller.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AccessVerb { Create, Fork, Suspend, Resume, Restore, Drop, Split, RaiseFloor }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Right { Read, Write, ReadFootprint, ReadProtected, Span, RetirePool, Erase, Export }
+
+impl Right {
+    fn granted(self) -> trust::Right {
+        match self {
+            Self::Read => trust::Right::Read,
+            Self::Write => trust::Right::Write,
+            Self::ReadFootprint => trust::Right::ReadFootprint,
+            Self::ReadProtected => trust::Right::ReadProtected,
+            Self::Span => trust::Right::Span,
+            Self::RetirePool => trust::Right::RetirePool,
+            Self::Erase => trust::Right::Erase,
+            Self::Export => trust::Right::Export,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RightSet(trust::RightSet);
+
+impl RightSet {
+    pub fn only(right: Right) -> Self { Self(trust::RightSet::only(right.granted())) }
+    pub fn with(self, right: Right) -> Self { Self(self.0.with(right.granted())) }
+    pub fn contains(self, right: Right) -> bool { self.0.contains(right.granted()) }
+    pub fn is_subset_of(self, ceiling: Self) -> bool { self.0.is_subset_of(ceiling.0) }
+}
 
 /// The rights of one caller, as one node judged them at one time. Every call is judged again.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -78,7 +110,7 @@ impl EffectiveCapabilities {
                 effective_capabilities::Reach::DatabaseId(id) => Reach::Database(DatabaseId(id.try_into().map_err(|_| malformed())?)),
                 effective_capabilities::Reach::KeyRanges(()) => Reach::KeyRanges,
             },
-            orders: caller.orders.into_iter().map(order).collect::<Result<_, _>>()?,
+            orders: caller.orders.into_iter().filter_map(|number| order(number).transpose()).collect::<Result<_, _>>()?,
         })
     }
 }
@@ -90,26 +122,28 @@ fn grant(grant: Option<wire::DatabaseGrant>) -> Result<DatabaseGrant, Anomaly> {
     })
 }
 
-fn rights(told: Vec<i32>) -> Result<RightSet, Anomaly> { told.into_iter().map(right).collect() }
+fn rights(told: Vec<i32>) -> Result<RightSet, Anomaly> {
+    told.into_iter().try_fold(RightSet::default(), |set, number| Ok(right(number)?.map_or(set, |right| set.with(right))))
+}
 
-fn right(told: i32) -> Result<Right, Anomaly> {
-    Ok(match step::right_of(told).ok_or_else(malformed)? {
+fn right(told: i32) -> Result<Option<Right>, Anomaly> {
+    Ok(Some(match step::right_of(told).ok_or_else(malformed)? {
         step::ToldRight::Read => Right::Read, step::ToldRight::Write => Right::Write,
-        step::ToldRight::HandoffWriter => Right::HandoffWriter, step::ToldRight::ReadFootprint => Right::ReadFootprint,
+        step::ToldRight::HandoffWriter => return Ok(None), step::ToldRight::ReadFootprint => Right::ReadFootprint,
         step::ToldRight::ReadProtected => Right::ReadProtected, step::ToldRight::Span => Right::Span,
         step::ToldRight::RetirePool => Right::RetirePool, step::ToldRight::Erase => Right::Erase,
         step::ToldRight::Export => Right::Export,
-    })
+    }))
 }
 
-fn order(told: i32) -> Result<AccessVerb, Anomaly> {
-    Ok(match step::order_of(told).ok_or_else(malformed)? {
+fn order(told: i32) -> Result<Option<AccessVerb>, Anomaly> {
+    Ok(Some(match step::order_of(told).ok_or_else(malformed)? {
         step::ToldOrder::Create => AccessVerb::Create, step::ToldOrder::Fork => AccessVerb::Fork,
-        step::ToldOrder::Suspend => AccessVerb::Suspend, step::ToldOrder::ReadSuspension => AccessVerb::ReadSuspension,
+        step::ToldOrder::Suspend => AccessVerb::Suspend, step::ToldOrder::ReadSuspension => return Ok(None),
         step::ToldOrder::Resume => AccessVerb::Resume, step::ToldOrder::Restore => AccessVerb::Restore,
         step::ToldOrder::Drop => AccessVerb::Drop, step::ToldOrder::Split => AccessVerb::Split,
         step::ToldOrder::RaiseFloor => AccessVerb::RaiseFloor,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -142,11 +176,11 @@ mod tests {
     #[test]
     fn each_number_of_the_wire_names_the_right_and_the_order_of_that_name() {
         for number in -1..=10 {
-            let told = right(number).ok().map(|right| format!("{right:?}"));
-            let sent = wire::Right::try_from(number).ok().filter(|right| *right != wire::Right::Unspecified);
+            let told = right(number).ok().flatten().map(|right| format!("{right:?}"));
+            let sent = wire::Right::try_from(number).ok().filter(|right| !matches!(right, wire::Right::Unspecified | wire::Right::HandoffWriter));
             assert_eq!(told, sent.map(|right| format!("{right:?}")), "{number}");
-            let told = order(number).ok().map(|verb| format!("{verb:?}"));
-            let sent = wire::DatabaseOrder::try_from(number).ok().filter(|order| *order != wire::DatabaseOrder::Unspecified);
+            let told = order(number).ok().flatten().map(|verb| format!("{verb:?}"));
+            let sent = wire::DatabaseOrder::try_from(number).ok().filter(|order| !matches!(order, wire::DatabaseOrder::Unspecified | wire::DatabaseOrder::ReadSuspension));
             assert_eq!(told, sent.map(|order| format!("{order:?}")), "{number}");
         }
     }

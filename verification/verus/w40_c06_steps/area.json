@@ -111,8 +111,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs",
-          "find": "        Some(same) => same,\n",
-          "replace": "        Some(_) => true,\n"
+          "find": "    loss && source && replacement\n",
+          "replace": "    loss && source\n"
         }
       ],
       "expect": [

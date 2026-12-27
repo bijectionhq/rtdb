@@ -8,7 +8,7 @@
 //! serves as before. It stays suspended only behind an answer that leaves the order open, and a repeat ends that.
 
 use bytes::Bytes;
-use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement};
+use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement, ScopeRef};
 use rtdb_value::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 
@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 mod in_place_w40_step;
 
 use super::{Done, Ordered, Request};
-use crate::protocol::decode::{admin::DecodedDatabaseRestore, cell::{DecodedRestore, DecodedResume, DecodedSuspend}};
+use crate::protocol::decode::{admin::{DecodedDatabaseRestore, DecodedDatabaseSuspend}, cell::{DecodedRestore, DecodedResume}};
 use crate::protocol::proto::{self, refusal::Reason};
 use crate::protocol::{Outcome as Reply, lifecycle::unavailable, status::Refused};
 
@@ -35,6 +35,7 @@ pub(super) trait Orders: Send + Sync {
 /// The suspension that an attempt began, or that the first attempt of the same order did.
 struct Stopped<'a> {
     order: &'a DecodedDatabaseRestore,
+    scope: ScopeRef,
     retry_key: Bytes,
     fence: TerminalCut,
     head_version: u64,
@@ -72,11 +73,17 @@ pub(super) async fn restore(orders: &dyn Orders, order: &DecodedDatabaseRestore)
 impl<'a> Stopped<'a> {
     async fn begin(orders: &dyn Orders, order: &'a DecodedDatabaseRestore) -> Ordered<Self> {
         let retry_key = step_key(order, b"suspend", None);
-        let Done::Suspended(receipt) = orders.order(Request::Suspend(DecodedSuspend { scope: order.scope, retry_key: retry_key.clone() })).await? else {
+        let Done::Suspended(receipt) = orders.order(Request::SuspendDatabase(DecodedDatabaseSuspend { database: order.database, retry_key: retry_key.clone() })).await? else {
             return Err(Refused::open(unavailable()));
         };
-        let fence = receipt.fence_cut.as_ref().and_then(cut).ok_or_else(|| Refused::open(unavailable()))?;
-        Ok(Self { order, retry_key, fence, head_version: receipt.fence_head_version })
+        let reference = receipt.scope.as_ref().and_then(|scope| scope.r#ref.as_ref()).ok_or_else(|| Refused::open(unavailable()))?;
+        if reference.database_id.as_ref() != order.database.0.as_bytes() || reference.writer_epoch == 0 || receipt.retry_key != retry_key {
+            return Err(Refused::open(unavailable()));
+        }
+        let scope = ScopeRef { database_id: order.database, writer_epoch: reference.writer_epoch };
+        let fence = receipt.fence_cut.as_ref().filter(|cut| cut.database_id == reference.database_id)
+            .and_then(cut).ok_or_else(|| Refused::open(unavailable()))?;
+        Ok(Self { order, scope, retry_key, fence, head_version: receipt.fence_head_version })
     }
 
     fn is_at(&self, judged: TerminalCut) -> bool {
@@ -85,14 +92,14 @@ impl<'a> Stopped<'a> {
 
     fn moved(&self) -> Reason {
         let head = proto::Cut {
-            database_id: Bytes::copy_from_slice(self.order.scope.database_id.0.as_bytes()),
+            database_id: Bytes::copy_from_slice(self.scope.database_id.0.as_bytes()),
             position: Some(self.fence.position), time_micros: self.fence.time_micros,
         };
         Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(head), head_version: self.head_version, held: None })
     }
 
     fn restore(&self) -> DecodedRestore {
-        let scope = self.order.scope;
+        let scope = self.scope;
         DecodedRestore {
             custody_edep: None,
             scope,
@@ -111,7 +118,7 @@ impl<'a> Stopped<'a> {
         if done.restored.is_none() {
             done.successor = Some(match self.lift(orders).await? {
                 Lifted::Resumed(scope) => scope,
-                Lifted::Over => orders.serving(self.order.scope.database_id).await.map_err(Refused::open)?,
+                Lifted::Over => orders.serving(self.scope.database_id).await.map_err(Refused::open)?,
             });
         }
         Ok(done)
@@ -129,7 +136,7 @@ impl<'a> Stopped<'a> {
 
     fn resume(&self, head: TerminalCut) -> DecodedResume {
         DecodedResume {
-            scope: self.order.scope, retry_key: step_key(self.order, b"resume", Some(head)),
+            scope: self.scope, retry_key: step_key(self.order, b"resume", Some(head)),
             suspension_retry_key: self.retry_key.clone(), expected: head,
         }
     }
@@ -182,6 +189,7 @@ fn step_key(order: &DecodedDatabaseRestore, step: &[u8], head: Option<TerminalCu
     };
     field(b"rtdb/restore-in-place/v1");
     field(step);
+    field(order.database.0.as_bytes());
     field(&order.retry_key);
     for cut in [Some(order.target), order.expected_head, head] {
         field(&cut.map_or_else(Vec::new, |cut| cut.position.to_be_bytes().to_vec()));
@@ -196,7 +204,6 @@ mod tests {
     use std::collections::VecDeque;
 
     use parking_lot::Mutex;
-    use rtdb_cell_registers::{name::DatabaseName, records::ScopeRef};
 
     use super::*;
     use crate::protocol::proto::Empty;
@@ -210,8 +217,12 @@ mod tests {
     #[async_trait::async_trait]
     impl Orders for Scripted {
         async fn order(&self, step: Request) -> Ordered<Done> {
+            let mut answer = self.answers.lock().pop_front().expect("the test answers every step");
+            if let (Request::SuspendDatabase(order), Ok(Done::Suspended(receipt))) = (&step, &mut answer) {
+                receipt.retry_key = order.retry_key.clone();
+            }
             self.steps.lock().push(step);
-            self.answers.lock().pop_front().expect("the test answers every step")
+            answer
         }
 
         async fn serving(&self, _: Db) -> Reply<proto::ServingScope> { Ok(scope(9)) }
@@ -229,13 +240,13 @@ mod tests {
 
     fn order() -> DecodedDatabaseRestore {
         DecodedDatabaseRestore {
-            scope: ScopeRef { database_id: DB, writer_epoch: 3 }, target: at(4), expected_head: None,
+            database: DB, target: at(4), expected_head: None,
             retry_key: Bytes::from([1u64.to_be_bytes(), [2; 8]].concat()),
         }
     }
 
     fn suspended(position: u64) -> Ordered<Done> {
-        Ok(Done::Suspended(proto::SuspensionReceipt { fence_cut: Some(wire(position)), fence_head_version: 6, ..Default::default() }))
+        Ok(Done::Suspended(proto::SuspensionReceipt { scope: Some(scope(3)), fence_cut: Some(wire(position)), fence_head_version: 6, ..Default::default() }))
     }
 
     fn resumed() -> Ordered<Done> { Ok(Done::Resumed(proto::ResumptionReceipt { successor: Some(scope(4)), ..Default::default() })) }
@@ -261,10 +272,24 @@ mod tests {
     async fn a_restore_runs_under_the_suspension_that_it_began_and_a_repeat_gives_the_same_orders() {
         let (told, steps) = run(&order(), [suspended(12), restored(true)]).await;
         assert_eq!(told.unwrap().successor, Some(scope(3)));
-        let [Request::Suspend(suspend), Request::Restore(restore)] = &steps[..] else { panic!("{steps:?}") };
+        let [Request::SuspendDatabase(suspend), Request::Restore(restore)] = &steps[..] else { panic!("{steps:?}") };
         assert_eq!((restore.target, &restore.retry_key), (at(4), &order().retry_key));
         assert_eq!(restore.statement.basis, RestoreBasis::Suspension { writer_epoch: 3, retry_key: suspend.retry_key.to_vec(), fence: at(12) });
         assert_eq!(run(&order(), [suspended(12), restored(true)]).await.1, steps);
+    }
+
+    #[tokio::test]
+    async fn a_foreign_suspension_or_fence_cannot_authorize_a_restore() {
+        let foreign = Bytes::from(vec![8; 16]);
+        let Ok(Done::Suspended(mut receipt)) = suspended(12) else { panic!() };
+        let mut wrong_cut = receipt.clone();
+        wrong_cut.fence_cut.as_mut().unwrap().database_id = foreign.clone();
+        receipt.scope.as_mut().unwrap().r#ref.as_mut().unwrap().database_id = foreign;
+        for invalid in [receipt, wrong_cut] {
+            let (told, steps) = run(&order(), [Ok(Done::Suspended(invalid))]).await;
+            assert_eq!(told, Err(Refused::open(unavailable())));
+            assert!(matches!(&steps[..], [Request::SuspendDatabase(_)]));
+        }
     }
 
     #[tokio::test]
@@ -272,7 +297,7 @@ mod tests {
         let judged = DecodedDatabaseRestore { expected_head: Some(at(11)), ..order() };
         let (told, steps) = run(&judged, [suspended(12), resumed()]).await;
         assert!(matches!(told.unwrap_err().reason(), Reason::HeadMoved(moved) if moved.head == Some(wire(12)) && moved.head_version == 6));
-        assert!(matches!(&steps[..], [Request::Suspend(_), Request::Resume(_)]), "{steps:?}");
+        assert!(matches!(&steps[..], [Request::SuspendDatabase(_), Request::Resume(_)]), "{steps:?}");
         let untimed = DecodedDatabaseRestore { expected_head: Some(TerminalCut { position: 12, time_micros: None }), ..order() };
         assert!(run(&untimed, [suspended(12), restored(true)]).await.0.is_ok());
     }
@@ -292,8 +317,8 @@ mod tests {
     #[tokio::test]
     async fn a_database_that_does_not_stop_is_not_restored() {
         let refused = Refused::settled(Reason::Forbidden(Empty {}));
-        assert_eq!(run(&order(), [Err(refused.clone())]).await, (Err(refused), vec![Request::Suspend(DecodedSuspend {
-            scope: order().scope, retry_key: step_key(&order(), b"suspend", None),
+        assert_eq!(run(&order(), [Err(refused.clone())]).await, (Err(refused), vec![Request::SuspendDatabase(DecodedDatabaseSuspend {
+            database: order().database, retry_key: step_key(&order(), b"suspend", None),
         })]));
     }
 
@@ -303,6 +328,7 @@ mod tests {
         let first = key(&order());
         assert_eq!((first.len(), &first[..8]), (40, &1u64.to_be_bytes()[..]));
         let others = [
+            DecodedDatabaseRestore { database: Db(uuid::Uuid::from_u128(8)), ..order() },
             DecodedDatabaseRestore { target: at(5), ..order() }, DecodedDatabaseRestore { expected_head: Some(at(4)), ..order() },
             DecodedDatabaseRestore { target: TerminalCut { position: 4, time_micros: None }, ..order() },
         ];

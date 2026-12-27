@@ -2,6 +2,9 @@
 -- A CommitProof or HistoryProof carries a purpose and version and a closed payload.
 -- Unknown kinds, foreign purposes, trailing bytes, incomplete fields and oversized paths are refused before use.
 -- A batch carries the full writer evidence on every reply.
+-- A regional restore has its own CommitProof purpose.
+-- The replacement Control signature binds the loss, source, replacement and inherited version.
+-- This proof attests to the replacement birth and carries no claim about a read time or a keeper quorum.
 -- A proof of commitment by a keeper quorum requires the votes even on replay.
 -- A portable checkpoint selects one image with its complete private tip and generation.
 -- A stopped writer or an unconsumed suffix cannot supply that image.

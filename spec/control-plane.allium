@@ -223,6 +223,10 @@
 -- An E2 regional loss is declared by Control and binds a source Cell, a replacement Cell in the partner region, a certified manifest digest, and the expected Cell writer generation.
 -- The surviving operator listener authorizes a failover using a same-cell operator certificate and a live permit.
 -- rtdb.admin.v1.RegionAdmin.FailoverRegion carries every order about a lost region: read the certified cut, take databases over, or record the destruction of the lost Cell.
+-- AdminClient.failover_region names one lost database and one fresh replacement under a stable regional loss.
+-- RTDB reads the certified cut, fences the lost writers, reopens cold objects and places the replacement in a surviving pool.
+-- Only a verified certificate of service for that order yields the replacement database id, inherited cut and opaque commit proof.
+-- A spent replacement id yields no restored database.
 -- The read runs under a read permit, and each other order under a write permit.
 -- The read answers only a cut that Control verified against a fresh independent view, and names each database whose image a takeover still accepts.
 -- A takeover fences the source Cell and takes over every database that it names, one after the other.
@@ -1337,6 +1341,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
 -- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement. It needs no Attach.
+-- The administrator names a database by identity for SuspendDatabase and RestoreDatabase.
+-- Before dispatch, the desk records the selected writer with the suspension order.
+-- Concurrent attempts and retries under that key use the same selection even if a successor now serves.
 -- ResumeDatabase names the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence.
 -- RestoreDatabase needs no suspension. In one call it suspends the database that serves, compares the fence with the head that the caller judged, restores under exactly that suspension, and resumes.
 -- A head other than the judged one is refused HeadMoved, and nothing is undone. Without a judged head every commit behind the target is undone.

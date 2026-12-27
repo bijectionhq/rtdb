@@ -3,7 +3,6 @@ use bytes::Bytes;
 use futures::{StreamExt, stream};
 use rtdb_adapter_api::{
     data::v1::{self as proto, changes_reply::Outcome, refusal::Reason},
-    status,
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
@@ -44,8 +43,6 @@ pub(crate) type Commands = stream::BoxStream<'static, proto::ChangesCommand>;
 pub(crate) struct Opening<'a> {
     pub(crate) id: DatabaseId,
     pub(crate) database: &'a str,
-    /// The one writer that may tell the changes, if the handle is bound to one.
-    pub(crate) writer_epoch: Option<u64>,
     pub(crate) after: Version,
     pub(crate) limit_commits: u32,
 }
@@ -59,7 +56,7 @@ impl Opening<'_> {
             database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
             limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
         })) };
-        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { writer_epoch: self.writer_epoch });
+        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority::default());
         let mut request = Request::new(stream::iter([open, authority]).chain(rest).boxed());
         credentials::admit(&mut request, token.as_ref());
         address(&mut request);
@@ -88,10 +85,10 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     pub(crate) async fn open(
-        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>, writer_epoch: Option<u64>,
+        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>,
         address: impl Fn(&mut Request<Commands>), database: &str,
     ) -> Result<Self, Anomaly> {
-        let opening = Opening { id, database, writer_epoch, after: follow.after, limit_commits: follow.limit_commits };
+        let opening = Opening { id, database, after: follow.after, limit_commits: follow.limit_commits };
         // The feed lives for as long as its commands do not end.
         let rest = stream::iter([registration(ONLY, &follow.selection)]).chain(stream::pending()).boxed();
         let replies = opening.send(client, token, address, rest).await?;
@@ -202,7 +199,7 @@ fn end(id: DatabaseId, refusal: Option<proto::Refusal>) -> Heard {
         Ok(None) => {}
         Err(unreadable) => return Heard::Failed(unreadable),
     }
-    let anomaly = status::refused(&refusal);
+    let anomaly = answers::rejection(&refusal);
     // An erase of an ancestor passed the read of the feed.
     let overtaken = matches!(refusal.reason, Some(Reason::ReadOvertaken(_)));
     let goes_on = step::goes_on(overtaken, may_repeat(&anomaly));

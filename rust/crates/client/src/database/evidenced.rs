@@ -4,18 +4,14 @@ use bytes::Bytes;
 use rtdb_adapter_api::{
     cell::v1 as cell, data::v1 as proto,
     evidence::lineage::LineageEvidence,
-    status,
 };
 use rtdb_client_api::evidence::{
-    DatabaseEnd, FloorStatement, LineageEnvelope, ErasureProof, VerifiedDatabaseEnd, VerifiedFloorInventory, VerifiedLineage,
+    FloorStatement, LineageEnvelope, ErasureProof, VerifiedFloorInventory, VerifiedLineage,
     ErasureCertificate,
 };
-use rtdb_domain::names::PoolName;
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
-use rtdb_value::{error::{Anomaly, Kind, UnavailableKind, UnsupportedKind}};
-use rtdb_wire::grpc::pool::target;
+use rtdb_value::{error::{Anomaly, Kind, UnsupportedKind}};
 use prost::Message as _;
-use tonic::Request;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidenced_w40_step;
@@ -24,7 +20,7 @@ use evidenced_w40_step::{self as step, Told, Walked};
 
 use super::HostedDatabase;
 use crate::{
-    answers::{self, malformed}, credentials,
+    answers::{self, malformed},
     evidence::{CellTrustAnchors, EvidenceVerifier},
 };
 
@@ -61,17 +57,14 @@ impl HostedDatabase {
         self.anchors()?;
         let message = proto::EraseStatusRequest {
             database_id: self.id_bytes(), erasure: Bytes::copy_from_slice(&erasure), database: self.config.name.clone(),
-            bound: Some(match self.config.binding.writer_epoch {
-                Some(epoch) => Bound::WriterEpoch(epoch),
-                None => Bound::AnyEpoch(proto::Empty {}),
-            }),
+            bound: Some(Bound::AnyEpoch(proto::Empty {})),
         };
         let reply = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.call(self.connections.turn());
             let reply = client.read_lookup(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
-            if let Some(Outcome::Refusal(refusal)) = &reply.outcome { return Err(status::refused(refusal)); }
+            if let Some(Outcome::Refusal(refusal)) = &reply.outcome { return Err(answers::rejection(refusal)); }
             Ok(reply)
         })).await?;
         self.verifier()?.erasure_certificate(self.config.id, erasure, &ErasureProof::from_bytes(reply.encode_to_vec()))
@@ -88,7 +81,7 @@ impl HostedDatabase {
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::restorable_floors_reply::Outcome::Floors(floors) => Ok(floors),
-                proto::restorable_floors_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::restorable_floors_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await?;
         let proven = self.verifier()?.floors(self.config.id, &stated)?;
@@ -133,19 +126,19 @@ impl HostedDatabase {
     async fn head(&self) -> Result<cell::HeadEvidence, Anomaly> {
         let message = cell::HeadsRequest {
             databases: vec![proto::HeadQuery { database_id: self.id_bytes(), incarnation_name: None }],
-            writer_epoch: self.config.binding.writer_epoch, challenge: None,
+            writer_epoch: None, challenge: None,
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.cell(self.connections.turn());
             let mut read = match client.heads(request).await.map_err(answers::failed)?.into_inner().outcome.ok_or_else(malformed)? {
                 cell::heads_reply::Outcome::Read(read) => read,
-                cell::heads_reply::Outcome::Refusal(refusal) => return Err(status::refused(&refusal)),
+                cell::heads_reply::Outcome::Refusal(refusal) => return Err(answers::rejection(&refusal)),
             };
             if !step::is_single(read.heads.len()) { return Err(malformed()); }
             let head = read.heads.pop().ok_or_else(malformed)?;
             answers::from_database(self.config.id, &head.database_id)?;
-            if let Some(cell::head_evidence::Head::Refusal(refusal)) = &head.head { return Err(status::refused(refusal)); }
+            if let Some(cell::head_evidence::Head::Refusal(refusal)) = &head.head { return Err(answers::rejection(refusal)); }
             Ok(head)
         })).await
     }
@@ -170,49 +163,13 @@ impl HostedDatabase {
     async fn restore_page(&self, from: u64) -> Result<cell::RestoreChainPage, Anomaly> {
         self.repeated(|| self.in_time(async {
             let request = self.admitted(cell::RestoreChainRequest {
-                database_id: self.id_bytes(), from_marker: Some(from), writer_epoch: self.config.binding.writer_epoch,
+                database_id: self.id_bytes(), from_marker: Some(from), writer_epoch: None,
             }).await?;
             let mut client = self.connections.cell(self.connections.turn());
             match client.restore_chain(request).await.map_err(answers::failed)?.into_inner().outcome.ok_or_else(malformed)? {
                 cell::restore_chain_reply::Outcome::Page(page) => Ok(page),
-                cell::restore_chain_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                cell::restore_chain_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await
-    }
-
-    /// How the database ended, or `None` where the pool says that it lives. Only the end is signed.
-    ///
-    /// `pool` answers. Any pool of the cell can, and the one that served the database can be gone. `birth_key` is the feed key of
-    /// the birth, where its creator named one. The statement answers this call: it carries a challenge that was drawn for it.
-    pub async fn database_end(
-        &self, birth_key: Option<&[u8]>, pool: &PoolName,
-    ) -> Result<Option<(VerifiedDatabaseEnd, DatabaseEnd)>, Anomaly> {
-        use cell::database_end_reply::Outcome;
-        self.anchors()?;
-        let answer = self.repeated(|| self.in_time(async {
-            let mut challenge = [0; 32];
-            self.connections.effects.entropy.fill_bytes(&mut challenge).map_err(|_| {
-                Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The host has no randomness")
-            })?;
-            let mut request = Request::new(cell::DatabaseEndRequest {
-                database_id: self.id_bytes(), birth_key: Bytes::copy_from_slice(birth_key.unwrap_or_default()),
-                challenge: Bytes::copy_from_slice(&challenge),
-            });
-            let token = self.config.credentials.bearer().await?;
-            credentials::admit(&mut request, token.as_ref());
-            if let Some(login) = step::end_login(token.is_some(), self.login.as_ref()) { login.admit(&mut request); }
-            target(&mut request, pool);
-            let mut client = self.connections.cell(self.connections.turn());
-            let reply = client.database_end(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
-            match reply.outcome.ok_or_else(malformed)? {
-                Outcome::Statement(statement) => Ok(Some((statement, challenge))),
-                Outcome::NotEnded(_) => Ok(None),
-                Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
-            }
-        })).await?;
-        let Some((statement, challenge)) = answer else { return Ok(None) };
-        let proven = self.verifier()?.ended(self.config.id, birth_key, &statement, Some(challenge))?;
-        Ok(Some((proven, DatabaseEnd::from_bytes(statement.to_vec()))))
     }
 }

@@ -711,7 +711,7 @@ mod tests {
             request_fingerprint: [7; 32],
             planned: Some(db),
             drop_plan: None,
-            loss_plan: None, brought_by: None, ordered_again: false,
+            suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
             outcome: Some(LifecycleOutcome::Created {
                 database: db,
                 writer_epoch: 1,

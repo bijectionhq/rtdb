@@ -6,12 +6,11 @@ use bijection_effects::Tick;
 use bytes::Bytes;
 use futures::{FutureExt, stream};
 use parking_lot::Mutex;
-use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, status, typed};
+use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, typed};
 use rtdb_client_api::{
     Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
 };
-use rtdb_domain::names::PoolName;
 use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use {rtdb_value::{coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
@@ -42,7 +41,6 @@ pub struct HostedConfig {
     pub credentials: Arc<dyn Credentials>,
     /// How long one send may take. It does not bound the wait of a feed for the next commit.
     pub patience: Duration,
-    pub binding: Binding,
     /// What each process that relays or serves a call has to have. One that lacks a feature refuses the call before the work.
     pub requires: Capabilities,
     /// By what the evidence of the database is judged. With it a decision without a valid record is `Unknown`, a read can ask for
@@ -50,21 +48,17 @@ pub struct HostedConfig {
     pub evidence: Option<HandleEvidence>,
 }
 
-/// What the answers of a handle are held to beyond the database. The default holds them to nothing more.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Binding {
-    /// The one writer that may answer, by its epoch. Another one refuses every submission, read, feed and raised floor, and the
-    /// caller makes a new handle. A pin goes to whichever writer serves, because its request names none.
-    pub writer_epoch: Option<u64>,
-    /// The one pool that may answer: the one whose signer the caller admitted. A database that has moved out of it is refused.
-    pub pool: Option<PoolName>,
-}
-
 /// A place in the order that a writer has announced and not yet made durable.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub struct SpeculativeCut {
     pub position: Version,
-    pub generation: SpeculativeGeneration,
+    generation: SpeculativeGeneration,
+}
+
+impl std::fmt::Debug for SpeculativeCut {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("SpeculativeCut").field("position", &self.position).finish_non_exhaustive()
+    }
 }
 
 /// A database that a cell serves.
@@ -130,7 +124,7 @@ impl HostedDatabase {
 
     fn route<T>(&self, request: &mut Request<T>) {
         if !request.metadata().contains_key("authorization") && let Some(login) = &self.login { login.admit(request); }
-        target_database(request, self.session.target(), self.config.binding.pool.as_ref());
+        target_database(request, self.session.target(), None);
     }
 
     pub(crate) async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
@@ -197,7 +191,7 @@ impl HostedDatabase {
         let verify = verify != Verify::No;
         proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
-            database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
+            database: self.config.name.clone(), writer_epoch: None,
             expect_versions: expected.map(typed::table_versions::expectation_to_wire),
             require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
             ..Default::default()
@@ -315,7 +309,7 @@ impl HostedDatabase {
         let hedge = database_w45_step::hedge(submission, request.ops.len());
         require_log(self.config.id, request)?;
         let mut message = typed::submit_to_wire(
-            request, self.config.id, &self.config.name, self.config.binding.writer_epoch, basis.map(|basis| basis.generation),
+            request, self.config.id, &self.config.name, None, basis.map(|basis| basis.generation),
         ).map_err(|status| {
             SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
         })?;
@@ -356,7 +350,7 @@ impl HostedDatabase {
             let token = self.config.credentials.bearer().await?;
             let client = self.connections.feed();
             let mut feed = LiveFeed::open(
-                client, self.config.id, follow, token, self.config.binding.writer_epoch, |request| self.address(request), &self.config.name,
+                client, self.config.id, follow, token, |request| self.address(request), &self.config.name,
             ).await?;
             loop {
                 match feed.hear().await {
@@ -426,9 +420,9 @@ impl InterestSource for HostedInterests {
         let clock = Arc::clone(&self.0.connections.effects.clock);
         Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
             async move {
-                let HostedConfig { credentials, name, binding, .. } = &database.config;
+                let HostedConfig { credentials, name, .. } = &database.config;
                 let token = credentials.bearer().await?;
-                let opening = Opening { id, database: name, writer_epoch: binding.writer_epoch, after, limit_commits: 0 };
+                let opening = Opening { id, database: name, after, limit_commits: 0 };
                 opening.send(database.connections.feed(), token, |request| database.address(request), rest).await
             }.boxed()
         }))
@@ -521,7 +515,7 @@ impl Database for HostedDatabase {
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::retained_floor_reply::Outcome::Retained(retained) => Ok(retained),
-                proto::retained_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::retained_floor_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await?;
         let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
@@ -531,7 +525,7 @@ impl Database for HostedDatabase {
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         let message = proto::AdvanceRetentionFloorRequest {
-            database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
+            database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: None,
             floor: Some(floor.0),
         };
         let raised = self.repeated(|| self.in_time(async {
@@ -541,7 +535,7 @@ impl Database for HostedDatabase {
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::advance_retention_floor_reply::Outcome::Raised(raised) => Ok(raised),
-                proto::advance_retention_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::advance_retention_floor_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await?;
         self.verify_raise(&raised).await?;
@@ -558,7 +552,7 @@ impl Database for HostedDatabase {
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
-            database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch, ..Default::default()
+            database: self.config.name.clone(), writer_epoch: None, ..Default::default()
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
@@ -568,7 +562,7 @@ impl Database for HostedDatabase {
             match reply.outcome.ok_or_else(malformed)? {
                 proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
                 proto::read_reply::Outcome::Page(page) => answers::witnessed(&page),
-                proto::read_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await
     }

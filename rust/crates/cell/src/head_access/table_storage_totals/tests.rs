@@ -529,7 +529,7 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
     registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_registers::records::ReceiptRecord {
-        request_fingerprint: resume_order.fingerprint, planned: None, drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        request_fingerprint: resume_order.fingerprint, planned: None, drop_plan: None, suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
     assert!(matches!(source.resume(db, &rtdb_cell_registers::standing::ResumeTarget {

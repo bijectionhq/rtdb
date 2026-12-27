@@ -8027,30 +8027,30 @@ rust/crates/client/src/admin.rs	admit	shell	Copies the sensitive login value int
 rust/crates/client/src/admin.rs	caller	shell	asks the entry pool once for the capabilities of the account
 rust/crates/client/src/admin.rs	create_database	shell	sends a create to the entry pool; messages::named judges the answer
 rust/crates/client/src/admin.rs	delete_database	shell	sends a delete to its database; messages::deleted judges the answer
-rust/crates/client/src/admin.rs	failover_region	shell	sends a failover under the first named database; messages::failed_over judges the answer
+rust/crates/client/src/admin.rs	failover_region	shell	passes the certified digest to the takeover and its reply to the evidence verifier
 rust/crates/client/src/admin.rs	fork_database	shell	sends a fork to its parent; messages::named judges the answer
 rust/crates/client/src/admin.rs	from_bytes	shell	admin_step::key_fits decides
 rust/crates/client/src/admin.rs	new	shell	admin_step::key_millis decides; joins the time and the drawn bytes
 rust/crates/client/src/admin.rs	ordered	shell	passes the send to the session, which repeats it
 rust/crates/client/src/admin.rs	password	shell	admin_step::account_fits decides; encodes the login and marks it as sensitive
+rust/crates/client/src/admin.rs	region_order	shell	sends the operator order through the retrying session
 rust/crates/client/src/admin.rs	restore_database	shell	sends a restore to its database; messages::restored judges the answer
 rust/crates/client/src/admin.rs	resume_database	shell	sends a resume to its database; messages::resumed judges the answer
 rust/crates/client/src/admin.rs	send	shell	sends one request under the login and ends its wait after the patience of the client
 rust/crates/client/src/admin.rs	signed	shell	puts the login beside a request where there is one
 rust/crates/client/src/admin.rs	suspend_database	shell	sends a suspend to its database; messages::suspended judges the answer
-rust/crates/client/src/admin.rs	verify	shell	passes the signed certificate to verify_failover_certificate
+rust/crates/client/src/admin/messages.rs	certified_cut	shell	reads the digest of the named cell and checks its length
 rust/crates/client/src/admin/messages.rs	create	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	cut	shell	projects a database and a standing into a cut
 rust/crates/client/src/admin/messages.rs	delete	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	deleted	shell	is_proof decides over the name and the proof
-rust/crates/client/src/admin/messages.rs	failed_over	shell	ends_each decides over the loss and the count, and is_end_of over each database
-rust/crates/client/src/admin/messages.rs	failover	shell	projects the order and its databases into the request
+rust/crates/client/src/admin/messages.rs	failed_over	shell	is_pair and is_same match the loss and digest, then ends_each requires a single outcome
+rust/crates/client/src/admin/messages.rs	failover	shell	encodes the source and replacement under the certified digest
 rust/crates/client/src/admin/messages.rs	fork	shell	projects the order into its request
-rust/crates/client/src/admin/messages.rs	is_end_of	shell	hands both ids to is_pair and asks for an outcome
-rust/crates/client/src/admin/messages.rs	is_of_loss	shell	hands the ids and the name of the loss to is_pair and is_same
 rust/crates/client/src/admin/messages.rs	named	shell	is_pair decides over the name and the id, then reads the scope
+rust/crates/client/src/admin/messages.rs	read_cut	shell	requests the certified cut of the lost cell
 rust/crates/client/src/admin/messages.rs	restore	shell	projects the order into its request
-rust/crates/client/src/admin/messages.rs	restored	shell	accounts_for decides over the undone head, then reads the parts
+rust/crates/client/src/admin/messages.rs	restored	shell	reads the database identity and the optional rewind
 rust/crates/client/src/admin/messages.rs	resume	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	resumed	shell	reads the scope and the head
 rust/crates/client/src/admin/messages.rs	serving	shell	is_same decides over the database, then reads the names of the pool and the cell
@@ -8170,7 +8170,7 @@ rust/crates/client/src/database.rs	read_once	shell	one read call; answers names 
 rust/crates/client/src/database.rs	read_page	shell	asks_twice decides whether a read is hedged; the session decides on every repeat
 rust/crates/client/src/database.rs	repeated	shell	passes a call to the session, which decides on every repeat
 rust/crates/client/src/database.rs	retained_floor	shell	one repeated call; admit_retained and verify_retained judge its floor
-rust/crates/client/src/database.rs	route	shell	writes the target of the session and the bound pool to a request
+rust/crates/client/src/database.rs	route	shell	writes the database target of the session to a request
 rust/crates/client/src/database.rs	send_submission	shell	encodes the admitted quorum flag and holds one session turn across retries decided by Told::hear and Sends::pause
 rust/crates/client/src/database.rs	submission_attempt	shell	sends once on the selected lane or lets the hedge budget race a copy on the adjacent lane
 rust/crates/client/src/database.rs	submit	shell	submits without a basis or progress
@@ -8186,7 +8186,6 @@ rust/crates/client/src/database.rs	unpin	shell	one repeated call; names both out
 rust/crates/client/src/database.rs	verify_commit	shell	passes the certified handle anchors, database and version to EvidenceVerifier
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
-rust/crates/client/src/database/evidenced.rs	database_end	shell	Uses end_login to preserve bearer precedence and hands the challenged statement to the verifier.
 rust/crates/client/src/database/evidenced.rs	erase_progress	shell	maps each outcome of an erase once the verifier has judged it
 rust/crates/client/src/database/evidenced.rs	floor_inventory	shell	reads the floors and gives them once the verifier has judged them
 rust/crates/client/src/database/evidenced.rs	head	shell	evidenced_w40_step::is_single decides; reads the head of the database
@@ -8214,12 +8213,8 @@ rust/crates/client/src/evidence.rs	with_pool_key	shell	evidence_w40_step::joins 
 rust/crates/client/src/evidence/verifier.rs	ancestry	shell	names the ancestry of a birth, one for one
 rust/crates/client/src/evidence/verifier.rs	by_a_pool	shell	tries each pool key and keeps the last refusal
 rust/crates/client/src/evidence/verifier.rs	commit_proof	shell	drops the page of verified_page, which judges the proof
-rust/crates/client/src/evidence/verifier.rs	database_end	shell	passes the kept statement to ended without a challenge
 rust/crates/client/src/evidence/verifier.rs	decision	shell	checks canonical encoding and reconstructs the submitted request for HandleEvidence
 rust/crates/client/src/evidence/verifier.rs	descent	shell	copies the lineage that ReplyVerifier::lineage shows
-rust/crates/client/src/evidence/verifier.rs	end_cause	shell	names the cause of an end, one for one
-rust/crates/client/src/evidence/verifier.rs	ended	shell	asks each pool key for the statement; verifier_w40_step::answers_request decides whether it answers this request
-rust/crates/client/src/evidence/verifier.rs	ending	shell	copies the fields of the statement
 rust/crates/client/src/evidence/verifier.rs	erasure_certificate	shell	asks the pool verifier for the certificate and translates its status one for one
 rust/crates/client/src/evidence/verifier.rs	floor_inventory	shell	reads the statement and passes it to floors
 rust/crates/client/src/evidence/verifier.rs	floors	shell	asks each pool key for the seal and copies the inventory; admit_inventory judges
@@ -8230,10 +8225,10 @@ rust/crates/client/src/evidence/verifier.rs	malformed	shell	words one refusal
 rust/crates/client/src/evidence/verifier.rs	past_restore	shell	copies the fields of a restore and refuses one without a time
 rust/crates/client/src/evidence/verifier.rs	raised_floor	shell	asks each pool key for the seal of the raise and passes its scope to in_scope
 rust/crates/client/src/evidence/verifier.rs	read	shell	decodes a message and words the refusal
-rust/crates/client/src/evidence/verifier.rs	recovered	shell	tries each Control key and copies the certificate; verifier_w40_step::takeover decides whether it is believed
-rust/crates/client/src/evidence/verifier.rs	recovery_certificate	shell	reads the certificate and passes it to recovered
+rust/crates/client/src/evidence/verifier.rs	restored	shell	wraps the checked certificate for the inherited cut
+rust/crates/client/src/evidence/verifier.rs	restored_cut	shell	passes the signature and cell to takeover and the order to answers_request, then reads the served version
 rust/crates/client/src/evidence/verifier.rs	retained_floor	shell	asks each pool key for the seal of the floor and passes its scope to in_scope
-rust/crates/client/src/evidence/verifier.rs	taken_over	shell	names the end of one database, one for one
+rust/crates/client/src/evidence/verifier.rs	verify_failover	shell	checks canonical encoding and matches the cut returned by restored_cut
 rust/crates/client/src/evidence/verifier.rs	verified_page	shell	opens and authenticates a page after canonical and at_version check the bytes and cut
 rust/crates/client/src/feed.rs	apply	shell	carries out what act decided
 rust/crates/client/src/feed.rs	end	shell	reads an expiry first; goes_on decides over a refusal

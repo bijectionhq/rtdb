@@ -53,7 +53,7 @@ impl Endpoint {
 
     pub fn database(&self, id: DatabaseId, name: &str) -> HostedDatabase {
         HostedDatabase::new(self.connections(), HostedConfig {
-            id, name: name.to_owned(), binding: Default::default(), requires: Default::default(),
+            id, name: name.to_owned(), requires: Default::default(),
             credentials: Arc::new(FixedCredentials(None)), patience: WITHIN, evidence: Some(self.evidence.clone()),
         }).with_login(self.login.clone())
     }

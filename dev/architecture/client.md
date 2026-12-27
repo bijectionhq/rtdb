@@ -212,11 +212,12 @@ An order to create goes to the pool that the host configured as its entry.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
 The account is proved by the certificate of the connection or by a password. A capability authorizes assignment separately from account administration.
 
-`failover_region` is the exception to both. It carries every order about a lost cell: read what can be taken over, take databases over into this one, and record that the lost cell is destroyed ([storage.md](storage.md)). Only an operator can give one.
-So the connections of that client lead to the operator listener of the cell's Control, under the certificate of an operator. A pool does not have the call.
-It has no patience of its own, because the images of the databases are read meanwhile. HTTP/2 pings end a send whose connection is gone.
-`AdminClient::failover_region` gives the order to take databases over, and no other yet.
-It verifies the certificate under the key of Control in the trust anchors of the replacement cell before it returns, and refuses the order where they name none ([what it verifies](#what-it-verifies)).
+An operator calls `AdminClient::failover_region` on the surviving Control listener with the loss identifier, lost cell, source database and fresh replacement identity.
+The client reads the certified cut and submits its digest with that one pair of databases.
+Control and regional recovery fence the source, reopen the cold objects, install the replacement and establish its pool ([storage.md](storage.md)).
+The client checks the signature under the replacement cell's configured Control keys and checks the order, digest and result before returning `RestoredDatabase`.
+A spent identity yields an error.
+The operator can repeat a disconnected order with the same loss and identities.
 
 Every order can be given again as it was and gets the first answer, so the client repeats it like a call that has the same effect however often it is sent.
 A create and a delete are told apart by their database, and the others by an `OrderKey`, which begins with its time and which RTDB forgets about a day after it.
@@ -242,10 +243,11 @@ A token that names one label can ask typed reads of the place of that name, unwi
 
 ### What a handle is bound to
 
-`Binding` narrows who may answer. Both of its parts are optional.
-
-- `pool` is the pool whose signer the caller admitted. The router refuses the call if the database is in another pool, so no answer comes from under another signer. After a move the caller admits the new signer and makes a new handle.
-- `writer_epoch` is the one writer that may answer. Submissions, reads, feeds and raised floors carry it, and another writer refuses them. The requests of a pin have no such field, so a pin goes to whichever writer serves.
+A handle names the database by its stable identity.
+The cell chooses its current pool and writer for each request.
+Waking, parking, restarting or handing off a writer leaves that identity and the caller's cursor intact.
+A temporary routing failure can be retried with the original order and preserves any uncertainty about its effect.
+Only explicit suspension, resumption, restore and regional failover change the logical service state of a live database.
 
 ### Capabilities
 
@@ -423,8 +425,7 @@ With the anchors, each of these calls verifies its answer before it returns:
 | `HostedDatabase::floor_inventory` | `VerifiedFloorInventory` | `FloorStatement` |
 | `Database::retained_floor` and `raise_floor`, under a capability | Their plain answer | |
 | `HostedDatabase::lineage` | `VerifiedLineage` | `LineageEnvelope` |
-| `HostedDatabase::database_end` | `VerifiedDatabaseEnd` | `DatabaseEnd` |
-| `AdminClient::failover_region` | `VerifiedRecoveryCertificate` | `RecoveryCertificate` |
+| `AdminClient::failover_region` | `RestoredDatabase` | `CommitProof` |
 
 What the caller keeps is an envelope: bytes that only RTDB reads, and that prove nothing by themselves.
 `EvidenceVerifier::new(anchors)` reads one later. It asks no server and no clock, so it says that the statement was made, and not that it still holds.
@@ -437,8 +438,8 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 - An answer that does not hold under the key that the handle learned last is judged once more under the key of now, because the pool can have changed it.
 - A pool seals nothing for a caller without a capability. `erase_progress` and `floor_inventory` need one. `retained_floor` and `raise_floor` verify the seal of their answer only for a caller that has one, and are the word of the server for any other.
 - A purge receipt names the erase and not its units. A purge without attested key custody does not verify.
-- An end carries the challenge that its call drew. A kept one can be old, and answer somebody else.
-  It is no permission to delete: whoever deletes on it reads the end on the head of the database too, with credentials of its own.
+- `EvidenceVerifier::verify_failover` checks the inherited version against the saved order and cut.
+  Its proof has a separate purpose from a timed read or a keeper quorum.
 - No restore is missing between two restores of a lineage. That the first one is the newest, that a restore was committed, and that the older ones are out of retention is the word of the server.
 - Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
 
@@ -490,7 +491,7 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 - Bijection does not use `HostedDatabase` yet. Its adapter has to name features in the place of a set of builds before it meets a cell of this build.
 - No `VerifiedCut`, `CommitReceipt`, purge receipt or lineage of the client is tested against signed replies. The verifier under each is, except for lineages of forks.
 - Bijection still judges evidence through `rtdb-history` and `rtdb-identity`. It can leave both once it uses `rtdb_client::evidence`.
-- The client reads neither the certified cut of a lost cell nor the recovery certificate of a database, and records no destroyed cell.
+- Recording a destroyed cell remains an internal operator procedure.
 - Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
 - The kept commits of a selection are bounded by their number and not by their bytes.
 - An embedded database shares no feed among its followers.

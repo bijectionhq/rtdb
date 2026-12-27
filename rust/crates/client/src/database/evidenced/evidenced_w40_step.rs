@@ -1,4 +1,4 @@
-//! Admission of a database end request and the bounds of a paged restore chain.
+//! The bounds of a paged restore chain.
 //!
 //! `verification/verus/w40_c01_steps` mounts this file.
 
@@ -64,23 +64,4 @@ pub(super) fn walked(from: u64, entries: usize, limit: usize, told: Told) -> Wal
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> answers == 1))]
 pub(super) fn is_single(answers: usize) -> bool {
     answers == 1
-}
-
-/// The pool answering an end challenge gets the account login only without a bearer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if bearer { None } else { login },
-))]
-pub(super) fn end_login<T>(bearer: bool, login: Option<T>) -> Option<T> {
-    if bearer { None } else { login }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_bearer_prevents_the_login_from_replacing_it() {
-        assert_eq!(super::end_login(true, Some(7)), None);
-        assert_eq!(super::end_login(false, Some(7)), Some(7));
-        assert_eq!(super::end_login::<u8>(false, None), None);
-        assert_eq!(super::end_login::<u8>(true, None), None);
-    }
 }

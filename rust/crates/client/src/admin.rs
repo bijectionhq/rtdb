@@ -10,8 +10,7 @@ mod messages;
 use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use prost::Message as _;
-use rtdb_client_api::evidence::{RecoveryCertificate, VerifiedRecoveryCertificate};
+use rtdb_client_api::{CommitProof, Cut};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -83,15 +82,6 @@ impl OrderKey {
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 }
 
-/// Where a database is served, and the epoch of its writer there.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Serving {
-    pub database: DatabaseId,
-    pub writer_epoch: u64,
-    pub pool: PoolName,
-    pub cell: CellName,
-}
-
 /// A version of a database that the order names elsewhere.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Standing {
@@ -101,13 +91,31 @@ pub struct Standing {
 }
 
 /// One suspension for good. A resume and a delete are ordered over it, so keep it as it was answered.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct Suspension {
-    /// The writer that was stopped.
-    pub stopped: Serving,
-    pub key: OrderKey,
-    /// The head that the suspension fixed. Only an erase can commit after it.
-    pub fence: Standing,
+    database: DatabaseId,
+    key: OrderKey,
+    fence: Standing,
+    scope: Stopped,
+}
+
+#[derive(Clone, Eq, PartialEq)]
+struct Stopped {
+    epoch: u64,
+    pool: PoolName,
+    cell: CellName,
+}
+
+impl Suspension {
+    pub fn database(&self) -> DatabaseId { self.database }
+    pub fn key(&self) -> &OrderKey { &self.key }
+    pub fn fence(&self) -> Standing { self.fence }
+}
+
+impl std::fmt::Debug for Suspension {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Suspension").field("database", &self.database).field("key", &self.key).field("fence", &self.fence).finish()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -134,7 +142,6 @@ pub struct ForkDatabase {
 pub struct SuspendDatabase {
     pub key: OrderKey,
     pub database: DatabaseId,
-    pub writer_epoch: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,7 +154,7 @@ pub struct ResumeDatabase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Resumed {
-    pub serving: Serving,
+    pub database_id: DatabaseId,
     pub head: Standing,
 }
 
@@ -155,7 +162,6 @@ pub struct Resumed {
 pub struct RestoreDatabase {
     pub key: OrderKey,
     pub database: DatabaseId,
-    pub writer_epoch: u64,
     pub to: Standing,
     /// The head that the caller judged. A database that committed since is left as it is. `None` undoes every later commit.
     pub expected_head: Option<Standing>,
@@ -163,7 +169,7 @@ pub struct RestoreDatabase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Restored {
-    pub serving: Serving,
+    pub database_id: DatabaseId,
     /// `None` for a restore to the head, which undoes nothing.
     pub rewind: Option<Rewind>,
 }
@@ -204,8 +210,7 @@ pub enum DropCoverage {
 pub struct DeleteDatabase {
     pub name: String,
     pub statement: DropStatement,
-    /// The epoch that the suspension stopped.
-    pub writer_epoch: u64,
+    pub suspension: Suspension,
     /// Gives up the owner counters that the database still owes. The order is refused without it while one is owed.
     pub owed_counters_abandoned: bool,
 }
@@ -219,24 +224,23 @@ pub struct ErasureProof {
     pub unreadable_by: Option<Timestamp>,
 }
 
-/// A database of a lost cell, and the id under which it goes on in the cell that takes it over.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TakeOver {
+/// One replacement under a stable declaration of regional loss.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FailoverRegion {
+    /// Use the same identifier for every order about the lost cell.
+    pub loss: [u8; 16],
+    pub lost_cell: CellName,
     pub lost: DatabaseId,
-    /// No database of the cell that takes over has this id or had it.
+    /// A fresh identity in the surviving cell.
     pub replacement: DatabaseId,
 }
 
-/// Declares a cell lost, and brings databases of it back.
+/// Control attests to the inherited history at this cut, independently of subsequent writes.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FailoverRegion {
-    /// Names the loss. A cell is lost once, so every order about it carries the same one. Write it down before the first.
-    pub loss: [u8; 16],
-    pub lost_cell: CellName,
-    /// The digest of the certified cut that the caller read. The order is refused once the cell has a newer one.
-    pub cut: [u8; 32],
-    /// 1 to 64, each id once.
-    pub databases: Vec<TakeOver>,
+pub struct RestoredDatabase {
+    pub database_id: DatabaseId,
+    pub cut: Cut,
+    pub proof: CommitProof,
 }
 
 /// Gives the orders of one account to one cell.
@@ -261,7 +265,7 @@ impl AdminClient {
     }
 
     /// Makes a database under this name and id, or finds the one that was made so before.
-    pub async fn create_database(&self, order: &CreateDatabase) -> Result<Serving, Anomaly> {
+    pub async fn create_database(&self, order: &CreateDatabase) -> Result<DatabaseId, Anomaly> {
         let message = messages::create(order);
         let session = DatabaseSession::new(order.database);
         let made = self.ordered(&session, || {
@@ -273,7 +277,7 @@ impl AdminClient {
     }
 
     /// Branches a database at one of its versions. The parent goes on unchanged.
-    pub async fn fork_database(&self, order: &ForkDatabase) -> Result<Serving, Anomaly> {
+    pub async fn fork_database(&self, order: &ForkDatabase) -> Result<DatabaseId, Anomaly> {
         let message = messages::fork(order);
         let session = DatabaseSession::new(order.parent);
         let made = self.ordered(&session, || {
@@ -297,12 +301,12 @@ impl AdminClient {
     /// Lifts exactly this suspension, and lets a new writer go on from the head.
     pub async fn resume_database(&self, order: &ResumeDatabase) -> Result<Resumed, Anomaly> {
         let message = messages::resume(order);
-        let session = DatabaseSession::new(order.suspension.stopped.database);
+        let session = DatabaseSession::new(order.suspension.database);
         let told = self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.resume_database(request).await })
         }).await?;
-        messages::resumed(order.suspension.stopped.database, told)
+        messages::resumed(order.suspension.database, told)
     }
 
     /// Takes a database that serves back to one of its versions. It keeps its id and its name, and serves again afterwards.
@@ -321,7 +325,7 @@ impl AdminClient {
 
     /// Ends a suspended database for good, and its forks where the order says so. Its name serves nothing afterwards.
     pub async fn delete_database(&self, order: &DeleteDatabase) -> Result<ErasureProof, Anomaly> {
-        let message = messages::delete(order);
+        let message = messages::delete(order)?;
         let session = DatabaseSession::new(order.statement.dropped);
         let told = self.ordered(&session, || {
             let request = addressed(&session, message.clone());
@@ -330,31 +334,29 @@ impl AdminClient {
         messages::deleted(order, told)
     }
 
-    /// Fences the lost cell for good, and takes the named databases over into the cell of this client.
-    ///
-    /// The connections have to lead to the operator listener of that cell's Control, under the certificate of an operator. A pool
-    /// refuses the order. The login, the entry and the patience of the client have no part in it: the images of the databases are
-    /// read meanwhile, which can take long, and a connection that is lost ends the send.
-    ///
-    /// `replacement` holds what the caller believes about the cell that takes over, with a key of its Control. A certificate that
-    /// Control did not sign is an error, and then the order can have had its effect.
-    ///
-    /// After an error give the same order again. The lost cell can be fenced by then, and some of the databases taken over.
+    /// Fences the lost cell and restores one database at the newest certified cut.
+    /// Connect to the surviving Control operator listener with an operator certificate.
+    /// The order can outlive a disconnected call. Repeat it with the same loss and database identities.
     pub async fn failover_region(
         &self, order: &FailoverRegion, replacement: &CellTrustAnchors,
-    ) -> Result<(VerifiedRecoveryCertificate, RecoveryCertificate), Anomaly> {
+    ) -> Result<RestoredDatabase, Anomaly> {
         if !replacement.names_control() { return Err(invalid("The trust anchors of the replacement cell name no key of its Control")); }
-        let message = messages::failover(order);
-        let first = order.databases.first().ok_or_else(|| invalid("A failover names at least one database"))?;
-        let session = DatabaseSession::new(first.lost);
-        let told = self.ordered(&session, || {
+        let session = DatabaseSession::new(order.lost);
+        let read = self.region_order(&session, messages::read_cut(order)).await?;
+        let digest = messages::certified_cut(order, read)?;
+        let reply = self.region_order(&session, messages::failover(order, digest)).await?;
+        let certificate = messages::failed_over(order, digest, reply)?;
+        EvidenceVerifier::new(replacement.clone()).restored(order, &certificate)
+    }
+
+    async fn region_order(
+        &self, session: &DatabaseSession, message: proto::FailoverRegionRequest,
+    ) -> Result<proto::FailoverRegionReply, Anomaly> {
+        self.ordered(session, || {
             let request = Request::new(message.clone());
             let mut client = self.connections.region_admin(self.connections.turn());
             async move { client.failover_region(request).await.map(Response::into_inner).map_err(answers::failed) }
-        }).await?;
-        let certificate = messages::failed_over(order, told)?;
-        let proven = EvidenceVerifier::new(replacement.clone()).recovered(&certificate)?;
-        Ok((proven, RecoveryCertificate::from_bytes(certificate.encode_to_vec())))
+        }).await
     }
 
     async fn ordered<T, F>(&self, session: &DatabaseSession, send: impl Fn() -> F) -> Result<T, Anomaly>

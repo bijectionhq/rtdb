@@ -50,8 +50,8 @@ message ForkDatabaseRequest {
 }
 message SuspendDatabaseRequest {
   bytes retry_key = 1;
-  // The current writer epoch, or one the database ran under before it parked.
-  ScopeRef scope = 2;
+  // The pool selects the writer once under the retry key.
+  bytes database_id = 2;
 }
 // One suspension, for good: no other one has the same scope and retry key.
 message Suspension {
@@ -86,8 +86,8 @@ message RestoreDatabaseRequest {
   // A decision about legal holds, which RTDB no longer asks for.
   reserved 5;
   reserved "holds";
-  // The current writer epoch, or one the database ran under before it parked.
-  ScopeRef scope = 6;
+  // The pool selects the writer once under the retry key.
+  bytes database_id = 6;
   // The head at which the caller decided what may be undone. If the database committed since, the call is refused HeadMoved
   // with the head that stands and undoes nothing. Absent undoes every commit behind `to`.
   Cut expected_head = 7;

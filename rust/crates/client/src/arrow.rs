@@ -13,7 +13,7 @@ use std::io::Cursor;
 use arrow_array::RecordBatch;
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, typed};
+use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, typed};
 use rtdb_arrow_ipc::reader::StreamReader;
 use rtdb_client_api::{AnalyticalReader, ArrowPage, ArrowScan, Database, Fetched};
 use rtdb_typed_model::filter::Keyset;
@@ -46,7 +46,7 @@ impl HostedDatabase {
                     match arrow_w39_step::told(matches!(error, ReadError::Protocol(_)), error.page_size_exceeded()) {
                         Told::Malformed => Err(malformed()),
                         Told::TooLarge => Ok(Reply::Refused(refusal)),
-                        Told::Refused => Err(status::refused(&refusal)),
+                        Told::Refused => Err(answers::rejection(&refusal)),
                     }
                 }
                 page @ Reply::Page(_) => Ok(page),
@@ -62,7 +62,7 @@ impl AnalyticalReader for HostedDatabase {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))),
             selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.config.name.clone(),
-            max_page_bytes: scan.max_page_bytes, writer_epoch: self.config.binding.writer_epoch, ..Default::default()
+            max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
         let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
@@ -74,7 +74,7 @@ impl AnalyticalReader for HostedDatabase {
             }).await
         }, |answer| answer.as_ref().err().cloned()).await?;
         match reply {
-            Reply::Refused(refusal) => Ok(Fetched::TooLarge(status::refused(&refusal))),
+            Reply::Refused(refusal) => Ok(Fetched::TooLarge(answers::rejection(&refusal))),
             Reply::Page(page) => Ok(Fetched::Page {
                 page: ArrowPage { cut: page.cut, batches: batches(page.arrow_ipc)? },
                 resume: page.resume,

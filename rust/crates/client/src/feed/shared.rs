@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
-use rtdb_adapter_api::{data::v1::{self as proto, changes_reply::Outcome}, status};
+use rtdb_adapter_api::data::v1::{self as proto, changes_reply::Outcome};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
 use rtdb_typed_model::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
@@ -169,7 +169,9 @@ impl SharedCursor {
         let proto::InterestRefused { id, refusal } = refused;
         if !self.asked.remove(&id) { return Err(malformed()); }
         self.followed.remove(&id);
-        Ok(Notice::Refused { id, anomaly: status::refused(&refusal.ok_or_else(malformed)?) })
+        let anomaly = answers::rejection(&refusal.ok_or_else(malformed)?);
+        if may_repeat(&anomaly) { return Ok(Notice::Broken(anomaly)); }
+        Ok(Notice::Refused { id, anomaly })
     }
 
     fn interest_ended(&mut self, over: proto::InterestEnded) -> Result<Notice, Anomaly> {
@@ -181,7 +183,9 @@ impl SharedCursor {
             Ends::Unknown => Err(malformed()),
             Ends::Interest => {
                 self.followed.remove(&id);
-                Ok(Notice::Dropped { id, anomaly: status::refused(&refusal) })
+                let anomaly = answers::rejection(&refusal);
+                if may_repeat(&anomaly) { return Ok(Notice::Broken(anomaly)); }
+                Ok(Notice::Dropped { id, anomaly })
             }
         }
     }
@@ -275,6 +279,15 @@ mod tests {
         assert_eq!(feed.hear(registered(2, 3)), Some(Notice::Registered { id: 2, after: Version(3) }));
         let lapsed = proto::InterestEnded { id: 2, refusal: Some(refusal(Reason::Unauthorized(Default::default()))) };
         assert!(matches!(feed.hear(reply(Outcome::Ended(lapsed))), Some(Notice::Broken(_))));
+    }
+
+    #[test]
+    fn writer_turnover_reopens_at_the_same_cursor_without_ending_the_interest() {
+        let mut feed = cursor(3, &[1]);
+        feed.hear(registered(1, 3));
+        let ended = proto::InterestEnded { id: 1, refusal: Some(refusal(Reason::WriterEpochStale(Default::default()))) };
+        assert!(matches!(feed.hear(reply(Outcome::Ended(ended))), Some(Notice::Broken(_))));
+        assert_eq!(feed.after, Version(3));
     }
 
     #[test]

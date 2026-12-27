@@ -989,7 +989,7 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     let initial = ReceiptRecord {
         request_fingerprint: fingerprint,
         planned: Some(Db(Uuid::from_u128(1))),
-        drop_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
+        drop_plan: None, suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
         outcome: None,
         issued_at_millis: 1_000,
     };
@@ -1072,7 +1072,7 @@ fn control_records_settle_lost_ack_creates_and_deletes_via_logkeeper_law() {
             request_fingerprint: fingerprint,
             planned: Some(Db(Uuid::from_u128(9))),
             drop_plan: None,
-            loss_plan: None, brought_by: None, ordered_again: false,
+            suspension_plan: None, loss_plan: None, brought_by: None, ordered_again: false,
             outcome: None,
             issued_at_millis: 2_000,
         };

@@ -912,6 +912,16 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - `build: prune unused normal dependencies and preserve index simulation (unverified)`
   Run `cargo check --locked --all-targets -p rtdb-pgwire -p rtdb-database -p rtdb-adapter-services -p rtdb-typed-engine -p rtdb-host -p rtdb-fold-persisted -p rtdb-record-payload -p rtdb-engine -p rtdb-sql-indexes -p rtdb-query-scan` and `cargo check --locked -p rtdb-engine --features sim,verus`. Qualify the database and record-payload Verus feature closures in the proof sweep.
 
+- `refactor(client): encapsulate regional failover and writer epochs (unverified)`
+  From `rust/` run `cargo test --locked -p rtdb-client admin::`, `cargo test --locked -p rtdb-client evidence::verifier::`, `cargo test --locked -p rtdb-client writer_`, `cargo test --locked -p rtdb-client caller::` and `cargo test --locked -p rtdb-client primary_rows_separates_lost_selections_from_retryable_routes`.
+  Run `cargo test --locked -p rtdb-adapter-services in_place::`, `cargo test --locked -p rtdb-adapter-services decode::admin::`, `cargo test --locked -p rtdb-cell database_suspension_retries_hold_the_first_writer_even_before_settlement` and `cargo test --locked -p rtdb-cell after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_comes_back_and_takes_writes`.
+  Run `cargo test --locked -p rtdb-host --test flight databases_are_administered_through_the_lifecycle_desk_over_admin_grpc`, `cargo test --locked -p rtdb-host --test authz_noninterference denied_admin_requests_observe_the_same_reply_and_work_with_a_private_database` and `cargo test --locked -p rtdb-testkit --test hosted hosted_cut_survives_a_keeper_restart_and_a_client_partition`.
+  From the root run `dev/check-static.sh`, `python3 verification/rtdb/run_area.py w40_c01_steps` and `python3 verification/rtdb/run_area.py w40_c06_steps`.
+  Qualify the regenerated Admin protocol, receipt encoding, census and in-place proofs, including refusal projection and the durable suspension selection.
+  Exercise concurrent retries through a handoff, automatic wakes and parking with open feeds, a lost operator reply and a changed certified cut.
+  Check that only explicit administration changes service state and that a forged, foreign or spent replacement supplies no usable proof.
+  Implementation only, with builds, generation, tests, static checks and proofs deferred.
+
 - `fix(cell): redact and zeroize relayed caller tokens (unverified)`
   Run `cargo test --locked -p rtdb-cell relayed_tokens_redact_debug_and_preserve_the_peer_encoding`, `cargo test --locked -p rtdb-cell receipt_birth_binding_is_only_a_live_pool_to_control_request` and `cargo test --locked -p rtdb-cell lifecycle`.
 

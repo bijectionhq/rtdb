@@ -13,7 +13,7 @@ use rtdb_wire::{
 };
 use tonic::Status;
 
-use super::cell::{DecodedResume, DecodedSuspend};
+use super::cell::DecodedResume;
 use super::cell_step::scope_writer_epoch_valid;
 use crate::protocol::fields::{require, reserved_uuid, retry_key};
 
@@ -30,11 +30,16 @@ pub struct DecodedDatabaseFork {
     pub retry_key: Bytes,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedDatabaseSuspend {
+    pub database: Db,
+    pub retry_key: Bytes,
+}
+
 /// A restore of a database that serves, to a version of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedDatabaseRestore {
-    /// The current writer epoch, or an older one that no resume and no restore retired.
-    pub scope: ScopeRef,
+    pub database: Db,
     pub target: TerminalCut,
     /// The head that the caller judged. Without one every later commit is undone.
     pub expected_head: Option<TerminalCut>,
@@ -54,12 +59,12 @@ impl TryFrom<admin::ForkDatabaseRequest> for DecodedDatabaseFork {
     }
 }
 
-impl TryFrom<admin::SuspendDatabaseRequest> for DecodedSuspend {
+impl TryFrom<admin::SuspendDatabaseRequest> for DecodedDatabaseSuspend {
     type Error = Status;
 
     fn try_from(request: admin::SuspendDatabaseRequest) -> Result<Self, Status> {
         retry_key(&request.retry_key)?;
-        Ok(Self { scope: scope(request.scope.as_ref())?, retry_key: request.retry_key.into() })
+        Ok(Self { database: reserved_uuid(&request.database_id)?, retry_key: request.retry_key.into() })
     }
 }
 
@@ -81,11 +86,11 @@ impl TryFrom<admin::RestoreDatabaseRequest> for DecodedDatabaseRestore {
 
     fn try_from(request: admin::RestoreDatabaseRequest) -> Result<Self, Status> {
         retry_key(&request.retry_key)?;
-        let scope = scope(request.scope.as_ref())?;
+        let database = reserved_uuid(&request.database_id)?;
         Ok(Self {
-            scope,
-            target: cut("to", request.to.as_ref(), scope.database_id)?,
-            expected_head: request.expected_head.as_ref().map(|head| cut("expected_head", Some(head), scope.database_id)).transpose()?,
+            database,
+            target: cut("to", request.to.as_ref(), database)?,
+            expected_head: request.expected_head.as_ref().map(|head| cut("expected_head", Some(head), database)).transpose()?,
             retry_key: request.retry_key.into(),
         })
     }
@@ -148,7 +153,7 @@ mod tests {
     fn restore() -> admin::RestoreDatabaseRequest {
         admin::RestoreDatabaseRequest {
             retry_key: vec![2; 16],
-            scope: Some(admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 3 }),
+            database_id: DATABASE.to_vec(),
             to: Some(at(DATABASE, Some(4))),
             expected_head: Some(at(DATABASE, Some(12))),
         }
@@ -157,14 +162,14 @@ mod tests {
     #[test]
     fn a_restore_names_its_target_and_can_name_the_head_that_was_judged() {
         let decoded = DecodedDatabaseRestore::try_from(restore()).unwrap();
-        assert_eq!(decoded.scope, ScopeRef { database_id: Db(uuid::Uuid::from_bytes(DATABASE)), writer_epoch: 3 });
+        assert_eq!(decoded.database, Db(uuid::Uuid::from_bytes(DATABASE)));
         assert_eq!(decoded.target, TerminalCut { position: 4, time_micros: Some(9) });
         assert_eq!(decoded.expected_head, Some(TerminalCut { position: 12, time_micros: Some(9) }));
         let unjudged = admin::RestoreDatabaseRequest { expected_head: None, ..restore() };
         assert_eq!(DecodedDatabaseRestore::try_from(unjudged).unwrap().expected_head, None);
         for incomplete in [
-            admin::RestoreDatabaseRequest { scope: None, ..restore() },
-            admin::RestoreDatabaseRequest { scope: Some(admin::ScopeRef { database_id: DATABASE.to_vec(), writer_epoch: 0 }), ..restore() },
+            admin::RestoreDatabaseRequest { database_id: vec![], ..restore() },
+            admin::RestoreDatabaseRequest { database_id: vec![0; 16], ..restore() },
             admin::RestoreDatabaseRequest { to: Some(at([8; 16], Some(4))), ..restore() },
             admin::RestoreDatabaseRequest { to: Some(at(DATABASE, None)), ..restore() },
             admin::RestoreDatabaseRequest { to: None, ..restore() },

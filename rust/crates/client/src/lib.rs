@@ -44,16 +44,16 @@ mod submission_step;
 mod test_clock;
 
 pub use arrow::{ERROR_HEADER, ReadError, ReadStatus};
-pub use caller::{DatabaseGrant, EffectiveCapabilities, Reach};
+pub use caller::{AccessVerb, DatabaseGrant, EffectiveCapabilities, Reach, Right, RightSet};
 pub use capabilities::Capabilities;
 pub use connections::{Connections, Effects, Origin};
 pub use credentials::{BearerToken, Credentials, FixedCredentials};
 /// The network and the TLS that an [`Origin`] is made of.
 pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
 pub use rtdb_outbound::{ClientIdentity, TransportSecurity};
-pub use rtdb_trust::{access::AccessVerb, receipt_namespace::OwnerId, rights::{Right, RightSet}};
-pub use admin::AdminClient;
-pub use database::{Binding, HostedConfig, HostedDatabase, SpeculativeCut};
+pub use rtdb_trust::receipt_namespace::OwnerId;
+pub use admin::{AdminClient, RestoredDatabase};
+pub use database::{HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::{CellTrustAnchors, EvidenceVerifier, HandleEvidence, PoolKey};
 pub use interests::{Followed, FollowedPage, Follower, InterestHub, Subscription, Touched, Wake};
 use session::DatabaseSession;

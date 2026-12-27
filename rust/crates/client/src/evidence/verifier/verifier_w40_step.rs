@@ -46,12 +46,8 @@ pub(super) fn is_in_scope(cell: bool, pool: bool) -> bool {
     cell && pool
 }
 
-/// Whether a statement can stand for the question that was asked. `matched` is None where no request waits for an answer of its
-/// own, and otherwise says whether the statement carries the challenge of that request.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> matched != Some(false)))]
-pub(super) fn answers_request(matched: Option<bool>) -> bool {
-    match matched {
-        Some(same) => same,
-        None => true,
-    }
+/// Whether a statement binds the original loss and both database identities.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (loss && source && replacement)))]
+pub(super) fn answers_request(loss: bool, source: bool, replacement: bool) -> bool {
+    loss && source && replacement
 }

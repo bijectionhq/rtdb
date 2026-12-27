@@ -1201,6 +1201,9 @@ mod pool_desk {
 
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
+                LifecycleRead::Basis { .. } => Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView {
+                    version: 1, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing: Default::default(),
+                }))),
                 LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
                     lo_micros: 1_000,
                     hi_micros: 2_000,
@@ -1377,7 +1380,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let mut retry_key = rtdb_effects::system::wall().now().as_millis().to_be_bytes().to_vec();
     retry_key.extend([9; 8]);
     let suspend = admin::SuspendDatabaseRequest {
-        retry_key: retry_key.clone(), scope: Some(admin::ScopeRef { database_id: TENANT.0.to_vec(), writer_epoch: 1 }),
+        retry_key: retry_key.clone(), database_id: TENANT.0.to_vec(),
     };
     let suspension = client.suspend_database(cell.request(suspend.clone())).await.unwrap().into_inner();
     assert_eq!(suspension, admin::Suspension {

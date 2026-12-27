@@ -302,6 +302,15 @@ impl LifecycleApi {
         match request {
             Request::Drop(req) => self.dispatch_drop(caller, creator, capability, req).await,
             Request::Restore(req) => self.dispatch_restore(caller, creator, capability, acts, req).await,
+            Request::SuspendDatabase(req) => {
+                if capability.is_some() { return Err(Refused::before_order(Reason::Forbidden(Empty {}))); }
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(Refused::before_order)?;
+                self.require_reach_or_own_order(capability, creator, req.database, &key, OwnOrder::SuspendDatabase(req.database))
+                    .await.map_err(Refused::before_order)?;
+                let result = self.desk.suspend_database(caller, &self.pool, req.database, req.retry_key.to_vec(), sender(caller, acts), now).await;
+                let outcome = result.as_ref().map_err(desk_refusal)?;
+                self.render_outcome(outcome).await.map_err(|error| Refused::open(refusal(&error)))?
+            }
             Request::Suspend(req) => self.dispatch_suspend(caller, creator, capability, acts, req).await,
             Request::Resume(req) => self.dispatch_resume(caller, creator, capability, acts, req).await,
         }

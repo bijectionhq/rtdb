@@ -208,11 +208,14 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
     for (reason, name) in [
         (Reason::Unavailable(Default::default()), "unavailable"),
         (Reason::Overloaded(Default::default()), "overloaded"),
-        (Reason::NotWriter(Default::default()), "not_writer"),
+        (Reason::Gone(wire::refusal::Gone { current_scope: Some(Default::default()), ..Default::default() }), "unavailable"),
+        (Reason::WriterEpochStale(Default::default()), "unavailable"),
+        (Reason::Fenced(Default::default()), "unavailable"),
+        (Reason::NotWriter(Default::default()), "unavailable"),
         (Reason::Redirect(Default::default()), "redirect"),
         (Reason::SealUnavailable(Default::default()), "seal_unavailable"),
         (Reason::Suspended(Default::default()), "suspended"),
-        (Reason::NotResident(Default::default()), "not_resident"),
+        (Reason::NotResident(Default::default()), "unavailable"),
         (Reason::Moved(Default::default()), "moved"),
         (Reason::SpanBusy(Default::default()), "span_busy"),
     ] {

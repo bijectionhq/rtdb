@@ -126,14 +126,10 @@ envelopes! {
     CommitProof;
     /// The sealed erasure status, with the births that lead to the database that issued it.
     ErasureProof;
-    /// What a pool stated of how a database ended.
-    DatabaseEnd;
     /// The sealed floors of a database, each a cut that a restore can still reach.
     FloorStatement;
     /// The signed birth of a database and its signed restores.
     LineageEnvelope;
-    /// What the Control of a cell signed about the databases that it took over from a lost cell.
-    RecoveryCertificate;
 }
 
 macro_rules! conclusions {
@@ -154,11 +150,6 @@ macro_rules! conclusions {
 }
 
 conclusions! {
-    /// The signer of a pool stated this end of this birth of the database.
-    ///
-    /// It is no permission to delete. A key can leak and a node can read wrongly, so whoever deletes data because a database
-    /// ended also reads the end on the head of the database, with credentials of its own.
-    VerifiedDatabaseEnd of Ending;
     /// The signer of a pool stated these floors in one look at the head of the database.
     VerifiedFloorInventory of FloorInventory;
     /// Certified writers of the database signed its birth and each of these restores, and no restore between two of them is
@@ -166,10 +157,6 @@ conclusions! {
     ///
     /// That the first one is the newest, and that a restore was committed, is the word of the server.
     VerifiedLineage of Lineage;
-    /// The Control of the replacement cell signed that each of these takeovers of a lost cell has its end.
-    ///
-    /// It says how far each database came back, and not that the replacement still serves.
-    VerifiedRecoveryCertificate of Recovery;
 }
 
 /// A pool attestation at the erase commit time, with its opaque proof of origin.
@@ -185,35 +172,6 @@ pub struct ErasureCertificate {
 pub enum ErasureStatus {
     Pending,
     Destroyed,
-}
-
-/// How a database ended, as a pool stated it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Ending {
-    pub database: DatabaseId,
-    pub cause: EndCause,
-    /// The version of the head that holds the end, and the last position of the log. A reader of the head compares both.
-    pub head_version: u64,
-    pub position: u64,
-    /// When the end was recorded. Absent before the database was disposed of.
-    pub recorded_at: Option<Timestamp>,
-    /// The clock of the signer when it looked.
-    pub observed_at: Timestamp,
-}
-
-/// A fact that nobody recorded is absent.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EndCause {
-    Dropped {
-        /// By when its data is unreadable.
-        unreadable_by: Option<Timestamp>,
-        /// The drop was admitted then or later.
-        dropped_at: Option<Timestamp>,
-    },
-    /// Other databases carry the data on.
-    Ended,
-    /// Declared lost. `successor` has every version up to `shared`.
-    Lost { successor: DatabaseId, shared: Option<Version> },
 }
 
 /// What a restore of a database can still reach.
@@ -285,39 +243,6 @@ pub struct PastRestore {
     /// The time of the data at `through`, if it has one.
     pub time: Option<Timestamp>,
     pub restored_at: Timestamp,
-}
-
-/// Which databases a cell took over from a lost one.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Recovery {
-    /// Names the loss. A cell is lost once.
-    pub loss: [u8; 16],
-    pub lost_cell: String,
-    pub replacement_cell: String,
-    /// The region whose images the replacement read.
-    pub partner_region: String,
-    /// The digest of the certified cut that the databases were taken over from.
-    pub cut: Digest,
-    /// Until when the replacement cell may read the images of the lost one. Each order about the loss moves it.
-    pub images_readable_until: Timestamp,
-    /// In the order in which they were named.
-    pub databases: Vec<Recovered>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Recovered {
-    pub lost: DatabaseId,
-    pub replacement: DatabaseId,
-    pub end: RecoveryEnd,
-}
-
-/// What the takeover of one database came to.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RecoveryEnd {
-    /// The replacement was born. It has the lost database up to this version, and what came after it is lost.
-    Serves { covered: Version },
-    /// The id of the replacement was spent before its birth. The lost database can be taken over under another id.
-    IdSpent,
 }
 
 /// Transferable evidence of a particular version. The verifying handle supplies the database and trust.

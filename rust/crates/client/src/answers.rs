@@ -30,12 +30,43 @@ fn unreadable(_: Status) -> Anomaly { malformed() }
 
 /// Reads the status that ended a call. Only a server that says so has applied nothing.
 pub(crate) fn failed(ended: Status) -> Anomaly {
-    if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&ended) { return anomaly; }
+    if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&ended) { return logical(anomaly); }
     match status::decode_refusal(&ended) {
-        Ok(Some(refusal)) => status::refused(&refusal),
+        Ok(Some(refusal)) => rejection(&refusal),
         Ok(None) => undetailed(&ended),
         Err(_) => malformed(),
     }
+}
+
+/// A retired physical scope can coexist with a live database.
+pub(crate) fn rejection(refusal: &proto::Refusal) -> Anomaly {
+    let error = status::refused(refusal);
+    if matches!(&refusal.reason, Some(Reason::Gone(gone)) if gone.current_scope.is_some()) {
+        return retryable(error);
+    }
+    logical(error)
+}
+
+/// Do not turn a change of seat into a change of history or a judgment on a submitted key.
+pub(crate) fn logical(error: Anomaly) -> Anomaly {
+    use rtdb_value::error::{BusyKind, Overload, RouteRefusal, public};
+    if error.has_detail(public::WRITER_EPOCH_STALE) || error.has_detail(public::PARK_UNSETTLED)
+        || error.busy_code() == Some(public::PARK_UNSETTLED.name())
+        || matches!(error.kind,
+            Kind::Conflict(ConflictKind::Fenced)
+            | Kind::Route(RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat | RouteRefusal::NotHere { .. })
+            | Kind::Busy(BusyKind::Overloaded(Overload::AwakeState | Overload::WakesInFlight)))
+        || (matches!(error.kind, Kind::Route(RouteRefusal::Gone)) && error.held_scope().is_some())
+    {
+        return retryable(error);
+    }
+    error.without_writer_scope()
+}
+
+fn retryable(error: Anomaly) -> Anomaly {
+    let mut busy = Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::Busy).code(), "The database is temporarily busy");
+    if let Some(after) = error.retry_after() { busy = busy.with_retry_after(after); }
+    error.then(busy)
 }
 
 /// A status that says no more than its code and its message. A server of RTDB gives its reason for a missing thing, a
@@ -100,7 +131,7 @@ fn observed_versions(expected: Option<&VersionExpectation>, told: Option<&proto:
 
 /// The refusal of a read. One for its versions says which differ, in the form of `VersionMismatch::of_anomaly`.
 pub(crate) fn unread(expected: Option<&VersionExpectation>, refusal: &proto::Refusal) -> Anomaly {
-    let Some(Reason::VersionMismatch(told)) = &refusal.reason else { return status::refused(refusal) };
+    let Some(Reason::VersionMismatch(told)) = &refusal.reason else { return rejection(refusal) };
     match table_versions::version_mismatch_from_wire(told) {
         Ok(told) if expected == Some(&told.expected) => told.mismatch.into_anomaly(),
         Ok(_) | Err(_) => malformed(),
@@ -204,13 +235,13 @@ fn validated_at(id: DatabaseId, wire: &proto::Validated) -> Result<Decision, Ano
 
 fn refused(refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
     let unreadable = || SubmitError::Unknown(malformed());
-    let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(status::refused(refusal)))?;
+    let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(rejection(refusal)))?;
     let judged = typed::submit_refusal_from_wire(reason).map_err(|_| unreadable())?;
     match step::ruling(judged, refusal.recorded_cut.is_some()) {
         Ruling::Recorded(judged) => Decision::of(Ok(Evidence::Refused(judged))),
         Ruling::Unrecorded(judged) => unrecorded(judged, refusal),
         Ruling::Unreadable => Err(unreadable()),
-        Ruling::Unjudged => Err(unjudged(status::refused(refusal))),
+        Ruling::Unjudged => Err(unjudged(rejection(refusal))),
     }
 }
 
@@ -228,7 +259,7 @@ fn unjudged(anomaly: Anomaly) -> SubmitError {
 fn unrecorded(judged: Refusal, refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
     let told = Decision::of(Err(judged));
     let doubted = refusal.effect() != proto::refusal::Effect::NotApplied;
-    if step::stands(said(&told), doubted) { told } else { Err(SubmitError::Unknown(status::refused(refusal))) }
+    if step::stands(said(&told), doubted) { told } else { Err(SubmitError::Unknown(rejection(refusal))) }
 }
 
 fn said(told: &Result<Decision, SubmitError>) -> Said {
@@ -421,6 +452,31 @@ mod tests {
         let request = ReadRequest { at: ReadAt::Exact(Version(4)), ..Default::default() };
         let sent = proto::ReadRequest::default();
         assert_eq!(super::page(ID, &request, &sent, None, &page), Err(malformed()), "rows of a join answer no other read");
+    }
+
+    #[test]
+    fn writer_changes_are_retryable_and_preserve_uncertainty() {
+        use rtdb_value::error::{HeldScope, public};
+        for reason in [
+            Reason::Fenced(refusal::Fenced { epoch: Some(19) }),
+            Reason::WriterEpochStale(Default::default()),
+            Reason::Gone(refusal::Gone { current_scope: Some(Default::default()), ..Default::default() }),
+            Reason::NotWriter(Default::default()),
+            Reason::Busy(refusal::Busy { code: public::PARK_UNSETTLED.name().into(), ..Default::default() }),
+        ] {
+            let error = rejection(&proto::Refusal::new(reason.clone(), RefusalEffect::NotApplied));
+            assert!(crate::retry::may_repeat(&error));
+            assert_eq!(error.effect(), OutcomeEffect::NotApplied);
+            assert!(error.epoch_in_force().is_none());
+            assert!(error.held_scope().is_none());
+            assert_eq!(rejection(&proto::Refusal::new(reason, RefusalEffect::MayHaveApplied)).effect(), OutcomeEffect::MayHaveApplied);
+        }
+        let held = HeldScope { database: ID.0, writer_epoch: 19, pool: "pool".into(), cell: "cell".into() };
+        let stopped = logical(Anomaly::suspended(&held, Some((8, None))));
+        assert!(stopped.has_detail(public::SUSPENDED));
+        assert_eq!(stopped.suspension_fence(), Some((8, None)));
+        assert!(stopped.held_scope().is_none());
+        assert_eq!(logical(Anomaly::ended()), Anomaly::ended());
     }
 
     #[test]

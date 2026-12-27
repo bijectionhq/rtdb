@@ -37,7 +37,7 @@ use tonic::{
 };
 
 use crate::protocol::{
-    RefusalEffect, Verb, decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}, data::checked_codec}, requirement::require_known_features,
+    RefusalEffect, Verb, decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore, DecodedDatabaseSuspend}, cell::DecodedResume, data::checked_codec}, requirement::require_known_features,
     status::{WriteStatus, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
@@ -120,7 +120,7 @@ impl AdminService {
         let before = |status| WriteStatus::before(Verb::RestoreDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
         let order = DecodedDatabaseRestore::try_from(request.into_inner()).map_err(before)?;
-        let action = DatabaseAdminAction::Restore { database: order.scope.database_id };
+        let action = DatabaseAdminAction::Restore { database: order.database };
         let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
         written(Verb::RestoreDatabase, admitted.cancellation().run_until_cancelled(lifecycle.restore_database(order, &actor)).await)
     }
@@ -128,8 +128,8 @@ impl AdminService {
     async fn suspend_database(&self, request: Request<proto::SuspendDatabaseRequest>) -> Result<Response<proto::Suspension>, WriteStatus> {
         let before = |status| WriteStatus::before(Verb::SuspendDatabase, status);
         let admitted = Admitted::of(&request).map_err(before)?;
-        let order = DecodedSuspend::try_from(request.into_inner()).map_err(before)?;
-        let action = DatabaseAdminAction::Suspend { database: order.scope.database_id };
+        let order = DecodedDatabaseSuspend::try_from(request.into_inner()).map_err(before)?;
+        let action = DatabaseAdminAction::Suspend { database: order.database };
         let (lifecycle, actor) = self.admit(&admitted, action).map_err(before)?;
         written(Verb::SuspendDatabase, admitted.cancellation().run_until_cancelled(lifecycle.suspend_database(order, &actor)).await)
     }

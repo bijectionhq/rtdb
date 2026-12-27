@@ -25,6 +25,7 @@ pub(super) enum ReceiptClaim {
     /// An order that this node brought to Control for its caller.
     Placed(Option<Db>, NodeId),
     Move(Db),
+    Suspend(SuspensionId),
     Drop(rtdb_cell_registers::records::DropPlan),
     Loss(rtdb_cell_registers::records::LossPlan),
 }
@@ -35,7 +36,7 @@ impl ReceiptClaim {
             Self::Ordinary(planned) | Self::Placed(planned, _) => *planned,
             Self::Move(database) => Some(*database),
             Self::Loss(plan) => Some(plan.successor),
-            Self::Drop(_) => None,
+            Self::Drop(_) | Self::Suspend(_) => None,
         }
     }
 }
@@ -44,6 +45,7 @@ impl ReceiptClaim {
 #[derive(Clone, Copy, Debug)]
 pub enum OwnOrder<'a> {
     Request(&'a LifecycleRequest),
+    SuspendDatabase(Db),
     /// Any Drop of this database: its receipt keeps the name and the statement of the first one.
     Drop(Db),
     /// The fork whose reservation the key holds.
@@ -71,6 +73,8 @@ impl LifecycleDesk {
         let held = match (receipt, order) {
             (None, _) => false,
             (Some(receipt), OwnOrder::Request(request)) => receipt.request_fingerprint == request.fingerprint()?,
+            (Some(receipt), OwnOrder::SuspendDatabase(database)) =>
+                receipt.suspension_plan.is_some_and(|plan| plan.database_id == database.0),
             (Some(receipt), OwnOrder::Drop(database)) => receipt.drop_plan.is_some_and(|plan| plan.database == database),
             (Some(receipt), OwnOrder::Fork { parent, child }) => matches!(receipt.outcome,
                 Some(LifecycleOutcome::Forked { child: forked, parent: from, .. }) if admission_step::fork_answer(forked == child, from == parent)),
@@ -121,6 +125,43 @@ impl LifecycleDesk {
         let name = self.records.binding(&self.cell, database).await?
             .and_then(|binding| binding.birth.name).unwrap_or_else(|| database.to_string());
         DatabaseName::parse(&name)
+    }
+
+    /// The account orders a stop by database. Only the first admission selects the physical writer.
+    /// Even concurrent attempts that observed different writers dispatch the winning receipt's identity.
+    pub async fn suspend_database(
+        &self, caller: &CallerScope, pool: &Pool, db: Db, retry_key: Vec<u8>, began_by: SuspensionParty, now_millis: i64,
+    ) -> std::result::Result<LifecycleOutcome, OrderRefused> {
+        let key = ReceiptKey::issued(caller.principal(), &retry_key)?;
+        if caller.in_pool(pool, Some(&key)) != CallerStep::Held {
+            return Err(Anomaly::from_code(rtdb_cell_registers::errors::POOL_SCOPE, "The account cannot suspend in this pool").into());
+        }
+        let fingerprint = Sha256::new().chain_update(b"rtdb/admin-suspend/v1\0")
+            .chain_update(db.0.as_bytes()).chain_update(&retry_key).finalize().into();
+        let budget = &DispatchBudget::standard(&self.monotonic);
+        let receipt = self.records.receipts().read(&self.records.receipt_key(pool, &key)?).await?;
+        let identity = match receipt {
+            Some(record) => record.value.suspension_plan.filter(|plan| plan.database_id == db.0 && plan.retry_key == retry_key)
+                .ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::RETRY_CONFLICT, "The receipt belongs to another order"))?,
+            None => {
+                let read = self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await?;
+                let writer_epoch = match read {
+                    LifecycleReadAnswer::Head(Some(head)) => head.writer_epoch,
+                    LifecycleReadAnswer::Head(None) => return Err(Anomaly::from_code(
+                        rtdb_cell_registers::errors::UNKNOWN_DATABASE, "The database has no head",
+                    ).into()),
+                    _ => return Err(Anomaly::from_code(rtdb_cell_registers::errors::READ_ANSWER, "The pool did not answer the head").into()),
+                };
+                SuspensionId { database_id: db.0, writer_epoch, retry_key, began_by }
+            }
+        };
+        self.with_receipt(pool, &key, now_millis, fingerprint, ReceiptHome::Routed(db), ReceiptClaim::Suspend(identity),
+            |_, selected| async move {
+                let identity = selected.filter(|identity| identity.database_id == db.0)
+                    .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The suspension plan is unavailable"))?;
+                self.dispatch(pool, LifecycleAct::Suspend { db, identity }, budget).await
+            },
+        ).await
     }
 
     /// Suspends `identity`'s database before its owner decides, and answers the writer epoch that
@@ -533,7 +574,7 @@ impl LifecycleDesk {
         work: F,
     ) -> std::result::Result<LifecycleOutcome, OrderRefused>
     where
-        F: FnOnce(bool, Option<Db>) -> Fut,
+        F: FnOnce(bool, Option<SuspensionId>) -> Fut,
         Fut: std::future::Future<Output = Result<LifecycleOutcome>> + Send,
     {
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
@@ -548,17 +589,21 @@ impl LifecycleDesk {
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
             planned: claim.planned(),
+            suspension_plan: match &claim {
+                ReceiptClaim::Suspend(identity) => Some(identity.clone()),
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) | ReceiptClaim::Drop(_) => None,
+            },
             drop_plan: match &claim {
                 ReceiptClaim::Drop(record) => Some(record.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) => None,
+                ReceiptClaim::Suspend(_) | ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) => None,
             },
             loss_plan: match &claim {
                 ReceiptClaim::Loss(plan) => Some(plan.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Drop(_) => None,
+                ReceiptClaim::Suspend(_) | ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Drop(_) => None,
             },
             brought_by: match &claim {
                 ReceiptClaim::Placed(_, node) => Some(node.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) | ReceiptClaim::Drop(_) => None,
+                ReceiptClaim::Suspend(_) | ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) | ReceiptClaim::Drop(_) => None,
             },
             ordered_again: false,
             outcome: None,
@@ -618,7 +663,7 @@ impl LifecycleDesk {
             }
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
-        let selected = standing_plan(existing.as_ref().map(|record| record.planned), initial.planned);
+        let selected = standing_plan(existing.map(|record| record.suspension_plan), initial.suspension_plan);
         let error = match work(created_fresh, selected).await {
             Ok(outcome) => return Ok(self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await?),
             Err(error) => error,

@@ -6,7 +6,7 @@ use rtdb_adapter_services::admin::{
     database::{DatabaseAdminAction, DatabaseAdminAuthority},
 };
 use rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle;
-use rtdb_adapter_services::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore}, cell::{DecodedResume, DecodedSuspend}};
+use rtdb_adapter_services::protocol::decode::{admin::{DecodedDatabaseFork, DecodedDatabaseRestore, DecodedDatabaseSuspend}, cell::DecodedResume};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}};
 use rtdb_domain::{names::CellName, tenant::PrincipalIdentity};
 use rtdb_wire::admin::v1 as proto;
@@ -84,7 +84,7 @@ impl DatabaseLifecycle for AdministeredDatabase {
         self.answer(proto::RestoredDatabase::default())
     }
 
-    async fn suspend_database(&self, _: DecodedSuspend, _: &PrincipalIdentity) -> Result<proto::Suspension> {
+    async fn suspend_database(&self, _: DecodedDatabaseSuspend, _: &PrincipalIdentity) -> Result<proto::Suspension> {
         self.answer(proto::Suspension::default())
     }
 
@@ -132,7 +132,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let denied = work.snapshot();
         assert_eq!(denied, WorkSnapshot { admission: 3, lookup: 0, effect: 0 });
         let suspend = proto::SuspendDatabaseRequest {
-            retry_key: vec![7; 16], scope: Some(proto::ScopeRef { database_id: vec![3; 16], writer_epoch: 1 }),
+            retry_key: vec![7; 16], database_id: vec![3; 16],
         };
         let denied_suspend = client.suspend_database(authenticated(READER, suspend)).await.unwrap_err();
         assert_eq!(denied_suspend.code(), tonic::Code::PermissionDenied);

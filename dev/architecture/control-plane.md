@@ -1303,7 +1303,9 @@ The order for a branch says that the branch's parent recorded its end (`EndedBra
 For the successor of a declared loss it names the successor and the parent of the branch that was lost.
 `rtdb.admin.v1.Admin` is the whole lifecycle of a named database for a configured account: `CreateDatabase`, `ForkDatabase`, `SuspendDatabase`, `RestoreDatabase`, `ResumeDatabase` and `DeleteDatabase`.
 The package has a second service, `RegionAdmin`, with the one call `FailoverRegion`. It carries every order about a lost cell and can end the writers of a whole one, so Control alone serves it, to operators, on its operator listener ([storage.md](storage.md)).
-An administrator needs `rtdb.cell.v1` for none of it. `SuspendDatabase` answers the suspension that the resume and the statement of the delete are ordered over.
+Administrators identify the database by id when suspending or restoring it.
+The desk records the current writer in the suspension receipt before dispatch so a repeat cannot suspend a different writer.
+The client keeps the physical scope private and returns the suspension that a resume or delete must name.
 `RestoreDatabase` takes a database that serves back to one of its versions in one call (`cell/lifecycle/in_place.rs`). It is built and unverified.
 It suspends the database, compares the fence with the `expected_head` that the caller judged, restores under exactly that suspension, and resumes where the restore left it. So nothing is committed between the comparison and the cut, and a caller keeps no record of steps.
 Each step is an order of the desk. Its retry key has the time of the caller's key and a digest of the whole request and of the step, so a repeat goes on where the last attempt stopped and another request under the same key takes over none of its steps.

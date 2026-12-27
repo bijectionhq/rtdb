@@ -153,6 +153,9 @@ pub struct ReceiptRecord {
     pub planned: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drop_plan: Option<DropPlan>,
+    /// The first writer selected by a database-level suspension, including one ordered by a restore.
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub suspension_plan: Option<SuspensionId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_plan: Option<LossPlan>,
     /// The data node that first brought this order to Control for its caller, so that a node that misused a caller's

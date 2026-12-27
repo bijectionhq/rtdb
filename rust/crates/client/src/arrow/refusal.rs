@@ -35,6 +35,7 @@ fn selection_cause(reason: Reason) -> Cause {
         Reason::BasisRetired(_) => Cause::BasisRetired,
         Reason::HistoryTruncated(_) => Cause::HistoryTruncated,
         Reason::IncompleteHistory(_) => Cause::IncompleteHistory,
+        Reason::Gone(gone) if gone.current_scope.is_some() => Cause::Unavailable,
         Reason::Gone(_) => Cause::Gone,
         Reason::CutRetired(_) => Cause::CutRetired,
         Reason::CutUnsealable(_) => Cause::CutUnsealable,
@@ -58,7 +59,8 @@ fn request_cause(reason: Reason) -> Cause {
 
 fn route_cause(reason: Reason) -> Cause {
     match reason {
-        Reason::Unavailable(_) => Cause::Unavailable,
+        Reason::Unavailable(_) | Reason::Fenced(_) | Reason::WriterEpochStale(_) | Reason::NotSeat(_) => Cause::Unavailable,
+        Reason::Busy(error) if error.code == rtdb_value::error::public::PARK_UNSETTLED.name() => Cause::Unavailable,
         Reason::Overloaded(_) => Cause::Overloaded,
         Reason::NotWriter(_) => Cause::NotWriter,
         Reason::Redirect(_) => Cause::Redirect,
@@ -119,6 +121,7 @@ impl ReadStatus {
     pub fn decode(bytes: &[u8]) -> Result<Self, ReadError> {
         fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
         let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
+        let error = crate::answers::logical(error);
         let busy_code = error.busy_code();
         match refusal_step::status(&error.kind, error.code.detail, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {
             refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),

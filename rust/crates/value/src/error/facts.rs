@@ -132,6 +132,15 @@ impl Anomaly {
             .with_known(CELL, scope.map(|scope| scope.cell.as_str().into()))
     }
 
+    /// Keep the logical refusal, including a suspension fence or moved cut, when it leaves the transport.
+    pub fn without_writer_scope(mut self) -> Self {
+        if self.context.contains_key(WRITER_EPOCH) || self.context.contains_key(EPOCH) || self.context.contains_key(SUSPENSION_KEY) {
+            for field in [WRITER_EPOCH, EPOCH, POOL, CELL, SUSPENSION_KEY] { self.context.remove(field); }
+            self.message = None;
+        }
+        self
+    }
+
     pub fn held_scope(&self) -> Option<HeldScope> {
         facts_step::all_of_four(self.id(DATABASE), self.number(WRITER_EPOCH), self.text(POOL), self.text(CELL))
             .map(|(database, writer_epoch, pool, cell)| HeldScope {

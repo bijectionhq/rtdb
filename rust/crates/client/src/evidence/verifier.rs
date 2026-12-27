@@ -1,20 +1,21 @@
 //! The judge of evidence that was kept. It asks nobody.
 use prost::Message;
 use rtdb_history::proof;
-use rtdb_client_api::{CommitProof, CommitReceipt, VerifiedCut};
+use rtdb_client_api::{CommitProof, CommitReceipt, Cut, VerifiedCut};
+use crate::admin::{FailoverRegion, RestoredDatabase};
 use rtdb_adapter_api::{
     data::v1 as proto,
     evidence::{
-        database_end::{self, AskedDatabase, EndStatedByPool, StatedCause}, failover::verify_failover_certificate, floors, lineage::LineageEvidence,
+        failover::verify_failover_certificate, floors, lineage::LineageEvidence,
     },
 };
 use rtdb_client_api::evidence::{
-    Ancestry, DatabaseEnd, EndCause, Ending, FloorInventory, FloorStatement, Inherited, Lineage, LineageEnvelope,
-    PastRestore, ErasureCertificate, ErasureProof, ErasureStatus, Recovered, Recovery, RecoveryCertificate, RecoveryEnd, UndoneFloor, VerifiedDatabaseEnd,
-    VerifiedFloorInventory, VerifiedLineage, VerifiedRecoveryCertificate,
+    Ancestry, FloorInventory, FloorStatement, Inherited, Lineage, LineageEnvelope,
+    PastRestore, ErasureCertificate, ErasureProof, ErasureStatus, UndoneFloor,
+    VerifiedFloorInventory, VerifiedLineage,
 };
 use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LossStart}};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, public}, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
 use super::{CellTrustAnchors, PoolKey, unproven};
@@ -88,29 +89,6 @@ impl EvidenceVerifier {
         })
     }
 
-    /// How `database` ended. `birth_key` is the feed key of its birth, where its creator named one: an id can be born twice.
-    ///
-    /// The statement can answer the request of somebody else, and be old.
-    pub fn database_end(
-        &self, database: DatabaseId, birth_key: Option<&[u8]>, statement: &DatabaseEnd,
-    ) -> Result<VerifiedDatabaseEnd, Anomaly> {
-        self.ended(database, birth_key, statement.as_bytes(), None)
-    }
-
-    /// `challenge` is the one of a request of this moment, which only an answer to that request carries.
-    pub(crate) fn ended(
-        &self, database: DatabaseId, birth_key: Option<&[u8]>, statement: &[u8], challenge: Option<[u8; 32]>,
-    ) -> Result<VerifiedDatabaseEnd, Anomaly> {
-        let about = AskedDatabase { database: database.uuid(), birth_key: birth_key.unwrap_or(&database.0) };
-        let stated = self.by_a_pool(|key| {
-            database_end::verify_kept_end_statement(statement, self.anchors.cell.as_str(), key.pool.as_str(), &key.signer, about)
-        })?.stated_then;
-        if !verifier_w40_step::answers_request(challenge.map(|asked| asked == stated.challenge)) {
-            return Err(unproven(Anomaly::from_code(database_end::DATABASE_END_NOT_CURRENT, "The statement of the end answers another request")));
-        }
-        Ok(VerifiedDatabaseEnd::new(ending(database, stated)))
-    }
-
     /// What a restore of `database` could reach when the statement was made.
     pub fn floor_inventory(&self, database: DatabaseId, statement: &FloorStatement) -> Result<VerifiedFloorInventory, Anomaly> {
         self.floors(database, &read(statement.as_bytes())?)
@@ -167,29 +145,47 @@ impl EvidenceVerifier {
         }))
     }
 
-    /// Which databases the cell of the anchors took over from a lost cell. It needs a key of the cell's Control
-    /// ([`CellTrustAnchors::with_control_key`]).
-    pub fn recovery_certificate(&self, certificate: &RecoveryCertificate) -> Result<VerifiedRecoveryCertificate, Anomaly> {
-        self.recovered(&read(certificate.as_bytes())?)
+    /// Checks a saved regional proof against the original order and the exact inherited cut.
+    /// Control certifies the replacement birth. Only a separate read can certify a later page.
+    pub fn verify_failover(&self, order: &FailoverRegion, cut: Cut, proof: &CommitProof) -> Result<(), Anomaly> {
+        let bytes = proof::open(proof::REGIONAL_RESTORE_V1, proof.as_bytes()).ok_or_else(malformed)?;
+        let certificate: admin::FailoverCertificate = read(&bytes)?;
+        if !verifier_w45_step::canonical(&certificate.encode_to_vec(), &bytes) { return Err(malformed()); }
+        if self.restored_cut(order, &certificate)? != cut { return Err(malformed()); }
+        Ok(())
     }
 
-    pub(crate) fn recovered(&self, certificate: &admin::FailoverCertificate) -> Result<VerifiedRecoveryCertificate, Anomaly> {
+    pub(crate) fn restored(
+        &self, order: &FailoverRegion, certificate: &admin::FailoverCertificate,
+    ) -> Result<RestoredDatabase, Anomaly> {
+        let cut = self.restored_cut(order, certificate)?;
+        let proof = CommitProof::from_bytes(proof::wrap(proof::REGIONAL_RESTORE_V1, certificate.encode_to_vec()));
+        Ok(RestoredDatabase { database_id: order.replacement, cut, proof })
+    }
+
+    fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
         // The certificate names a key itself, which proves nothing. Only the keys of the anchors count.
-        let signed = self.anchors.control_keys.iter().any(|key| verify_failover_certificate(certificate, key).is_ok());
+        let signed = self.anchors.control_keys.iter().any(|key| {
+            certificate.control_spki.as_slice() == key.spki() && verify_failover_certificate(certificate, key).is_ok()
+        });
         match verifier_w40_step::takeover(signed, certificate.replacement_cell == self.anchors.cell.as_str()) {
             Takeover::Unsigned => return Err(unproven(Invalid::Downgrade.anomaly())),
             Takeover::Elsewhere => return Err(unproven(Invalid::Identity.anomaly())),
             Takeover::Admitted => {}
         }
-        Ok(VerifiedRecoveryCertificate::new(Recovery {
-            loss: certificate.operation_id.as_slice().try_into().map_err(|_| malformed())?,
-            lost_cell: certificate.lost_cell.clone(),
-            replacement_cell: certificate.replacement_cell.clone(),
-            partner_region: certificate.partner_region.clone(),
-            cut: certificate.manifest_digest.as_slice().try_into().map_err(|_| malformed())?,
-            images_readable_until: Timestamp(certificate.images_readable_until_micros),
-            databases: certificate.databases.iter().map(taken_over).collect::<Result<_, _>>()?,
-        }))
+        let [database] = certificate.databases.as_slice() else { return Err(malformed()) };
+        if !verifier_w40_step::answers_request(
+            certificate.operation_id == order.loss && certificate.lost_cell == order.lost_cell.as_str(),
+            database.lost_database_id == order.lost.0, database.replacement_database_id == order.replacement.0,
+        ) {
+            return Err(unproven(Invalid::Identity.anomaly()));
+        }
+        match database.outcome.as_ref().ok_or_else(malformed)? {
+            TakenOver::Serves(serves) => Ok(Cut::new(order.replacement.0, serves.covered_version)),
+            TakenOver::IdSpent(_) => Err(Anomaly::from_code(
+                public::ID_TAKEN.code(), "The replacement identity was spent before birth. Choose a fresh identity",
+            ).with_prior_use_unknown()),
+        }
     }
 
     /// What holds under one of the pool keys. A seal names its pool only inside, so each key is tried.
@@ -213,39 +209,6 @@ impl EvidenceVerifier {
 fn malformed() -> Anomaly { unproven(Invalid::Malformed.anomaly()) }
 
 fn read<M: prost::Message + Default>(bytes: &[u8]) -> Result<M, Anomaly> { M::decode(bytes).map_err(|_| malformed()) }
-
-fn ending(database: DatabaseId, stated: EndStatedByPool) -> Ending {
-    Ending {
-        database,
-        cause: end_cause(stated.cause),
-        head_version: stated.head_version,
-        position: stated.position,
-        recorded_at: stated.recorded_at,
-        observed_at: stated.observed_at,
-    }
-}
-
-fn end_cause(stated: StatedCause) -> EndCause {
-    match stated {
-        StatedCause::Dropped { unreadable_by, dropped_at, .. } => EndCause::Dropped { unreadable_by, dropped_at },
-        StatedCause::Ended => EndCause::Ended,
-        StatedCause::Lost { successor, shared } => EndCause::Lost {
-            successor: successor.into(), shared: shared.map(|shared| Version(shared.position)),
-        },
-    }
-}
-
-fn taken_over(ended: &admin::FailedOverDatabase) -> Result<Recovered, Anomaly> {
-    let database = |id: &[u8]| DatabaseId::from_slice(id).ok_or_else(malformed);
-    Ok(Recovered {
-        lost: database(&ended.lost_database_id)?,
-        replacement: database(&ended.replacement_database_id)?,
-        end: match ended.outcome.as_ref().ok_or_else(malformed)? {
-            TakenOver::Serves(serves) => RecoveryEnd::Serves { covered: Version(serves.covered_version) },
-            TakenOver::IdSpent(_) => RecoveryEnd::IdSpent,
-        },
-    })
-}
 
 fn ancestry(birth: Birth) -> Ancestry {
     let Some(fork) = birth.forked() else { return Ancestry::Created };
@@ -346,25 +309,6 @@ mod tests {
     }
 
     #[test]
-    fn an_end_is_about_one_birth_and_answers_one_challenge() {
-        let signer = PoolSigner::new(1, &[7; 32]);
-        let stated = EndStatedByPool {
-            cell: "cell".into(), pool: "pool".into(), database: DATABASE.uuid(),
-            birth_key_digest: database_end::birth_key_digest(DATABASE.uuid(), &DATABASE.0), cause: StatedCause::Ended,
-            head_version: 6, position: 5, recorded_at: None, challenge: [3; 32], observed_at: Timestamp(9),
-        };
-        let signed = database_end::sign_database_end(stated, &signer).unwrap();
-        let judge = believing([key("pool", &signer)]);
-        let kept = DatabaseEnd::from_bytes(signed.clone());
-        let proven = judge.database_end(DATABASE, None, &kept).unwrap();
-        assert_eq!((proven.facts().cause, proven.facts().position), (EndCause::Ended, 5));
-        assert!(judge.database_end(DATABASE, Some(b"another birth"), &kept).is_err());
-        assert!(judge.database_end(DatabaseId([8; 16]), None, &kept).is_err());
-        assert!(judge.ended(DATABASE, None, &signed, Some([3; 32])).is_ok());
-        assert!(judge.ended(DATABASE, None, &signed, Some([4; 32])).is_err());
-    }
-
-    #[test]
     fn a_takeover_is_signed_by_the_control_that_the_anchors_name() {
         use admin::failed_over_database::{IdSpent, Serves};
         let (control, other) = (PoolSigner::new(1, &[19; 32]), PoolSigner::new(1, &[20; 32]));
@@ -379,24 +323,48 @@ mod tests {
                     covered_version: 5, covered_position: 7, database_certificate_digest: vec![1; 32],
                     replacement_birth_digest: vec![2; 32], birth_signature: vec![9; 80],
                 })),
-                ended(5, 6, TakenOver::IdSpent(IdSpent {})),
             ],
             ..Default::default()
         };
         let signed = failover::encode_failover(&failover::decode_failover(&unsigned).unwrap().failover.sign(&control).unwrap());
-        let kept = RecoveryCertificate::from_bytes(signed.encode_to_vec());
-        let under = |cell, signer: &PoolSigner| {
-            EvidenceVerifier::new(anchors(cell).with_control_key(signer.public_key().spki()).unwrap()).recovery_certificate(&kept)
+        let order = FailoverRegion {
+            loss: [1; 16], lost_cell: CellName::try_from("lost".to_owned()).unwrap(),
+            lost: DatabaseId([3; 16]), replacement: DatabaseId([4; 16]),
         };
-
-        let proven = under("cell", &control).unwrap();
-        assert_eq!((proven.facts().lost_cell.as_str(), proven.facts().cut), ("lost", [2; 32]));
-        assert_eq!(proven.facts().databases, [
-            Recovered { lost: DatabaseId([3; 16]), replacement: DatabaseId([4; 16]), end: RecoveryEnd::Serves { covered: Version(5) } },
-            Recovered { lost: DatabaseId([5; 16]), replacement: DatabaseId([6; 16]), end: RecoveryEnd::IdSpent },
-        ]);
-        assert!(under("cell", &other).is_err());
-        assert!(under("elsewhere", &control).is_err(), "another cell took over");
-        assert!(believing([]).recovery_certificate(&kept).is_err(), "the key that the certificate names proves nothing");
+        let under = |cell, signer: &PoolSigner| {
+            EvidenceVerifier::new(anchors(cell).with_control_key(signer.public_key().spki()).unwrap())
+        };
+        let judge = under("cell", &control);
+        let restored = judge.restored(&order, &signed).unwrap();
+        assert_eq!(restored.database_id, order.replacement);
+        assert_eq!(restored.cut, Cut::new(order.replacement.0, 5));
+        assert!(judge.verify_failover(&order, restored.cut, &restored.proof).is_ok());
+        assert!(judge.verify_failover(&order, Cut::new(order.replacement.0, 7), &restored.proof).is_err());
+        assert!(judge.verify_failover(&order, Cut::new(order.lost.0, 5), &restored.proof).is_err());
+        assert!(judge.commit_proof(order.replacement, Version(5), &restored.proof).is_err());
+        for altered in [
+            admin::FailoverCertificate { signature: Vec::new(), ..signed.clone() },
+            admin::FailoverCertificate { control_spki: other.spki(), ..signed.clone() },
+            admin::FailoverCertificate { manifest_digest: vec![6; 32], ..signed.clone() },
+        ] {
+            let altered = CommitProof::from_bytes(proof::wrap(proof::REGIONAL_RESTORE_V1, altered.encode_to_vec()));
+            assert!(judge.verify_failover(&order, restored.cut, &altered).is_err());
+        }
+        for different in [
+            FailoverRegion { loss: [8; 16], ..order.clone() },
+            FailoverRegion { lost: DATABASE, ..order.clone() },
+            FailoverRegion { replacement: DATABASE, ..order.clone() },
+        ] {
+            assert!(judge.verify_failover(&different, restored.cut, &restored.proof).is_err());
+        }
+        assert!(under("cell", &other).restored(&order, &signed).is_err());
+        assert!(under("elsewhere", &control).restored(&order, &signed).is_err());
+        assert!(believing([]).restored(&order, &signed).is_err());
+        let spent = ended(3, 4, TakenOver::IdSpent(IdSpent {}));
+        for databases in [vec![spent.clone()], vec![spent.clone(), spent]] {
+            let other = admin::FailoverCertificate { databases, ..unsigned.clone() };
+            let signed = failover::encode_failover(&failover::decode_failover(&other).unwrap().failover.sign(&control).unwrap());
+            assert!(judge.restored(&order, &signed).is_err());
+        }
     }
 }
