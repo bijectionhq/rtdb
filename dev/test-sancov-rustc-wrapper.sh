@@ -69,8 +69,8 @@ assert_no_sancov "proc-macro equals" "$out"
 out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name arrow_array /Users/dev/.cargo/registry/src/index/arrow-array-58.4.1/src/lib.rs --crate-type lib)"
 assert_no_sancov "third-party registry" "$out"
 
-out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name rustls rust/vendor/rustls/src/lib.rs --crate-type lib)"
-assert_no_sancov "vendored rustls" "$out"
+out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name example rust/vendor/example/src/lib.rs --crate-type lib)"
+assert_no_sancov "vendored dependency" "$out"
 
 # 5. Workspace library and integration test crates ARE instrumented.
 out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name rtdb_writer rust/crates/writer/src/lib.rs --crate-type lib)"

@@ -128,12 +128,11 @@ default-members = [
     "rust/crates/writer",
     "rust/crates/xtql",
 ]
-exclude = ["rust/vendor/arrow-data", "rust/vendor/rustls"]
+exclude = ["rust/vendor/arrow-data"]
 
 [patch.crates-io]
 # Until Arrow 60: RTDB-PATCHES.adoc in the directory says what needs it. A workspace that links RTDB must repeat it.
 arrow-data = { path = "rust/vendor/arrow-data" }
-rustls = { path = "rust/vendor/rustls" }
 
 [workspace.package]
 version = "0.1.0"

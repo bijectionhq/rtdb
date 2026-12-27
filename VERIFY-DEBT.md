@@ -11752,3 +11752,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` including atomic-add, recorded-request, staged-publication, suspension, receipt, erasure and bound checks.
   Confirm failed guards write nothing, key and ordinal attribution survive replay, each add checks its own signed prefix including zero and overflow, missing and expired rows refuse, live rows preserve units and expiry, and declared table totals charge actual row changes.
   Already passed on these inputs: `lean/RTDB`.
+
+- **Cut 63b, registry Rustls (2026-12-27, unverified).**
+  RTDB's node resolver implements only upstream `ResolvesClientCert::resolve` and no consumer uses the extra certificate request view.
+  The pinned crates.io release now owns parsing of TLS certificate request extensions, including malformed signature lists.
+  Check the hand-edited lockfile, refresh the census and run the focused identity renewal and network mTLS cases `the_client_listener_presents_each_renewed_certificate_without_a_restart` and `memory_network_runs_real_rustls_mtls_and_extracts_spki_proof`.
+  Qualify TLS 1.2 and 1.3 client authentication and error handling against the stock parser.

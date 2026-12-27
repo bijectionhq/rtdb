@@ -32,8 +32,7 @@ It needs no memory budget, because the caller bounds each message.
 `AwsHttpClient` gives the AWS SDK the same transport over an `Infrastructure` grant.
 Errors are `rtdb_value::error::Anomaly` with the codes in `errors`.
 
-This workspace builds `rustls` from `rust/vendor/rustls` through `[patch.crates-io]`.
-Cargo applies no patch of a dependency, so another workspace gets the `rustls` that its own patches select, at the exact version that `Cargo.toml` pins.
+TLS uses the crates.io release of `rustls` pinned in `Cargo.toml`.
 
 == Limits
 
