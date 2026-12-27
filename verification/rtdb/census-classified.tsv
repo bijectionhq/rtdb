@@ -34588,6 +34588,7 @@ rust/crates/tx/src/replay.rs	apply_checked	shell	thin orchestration shell delega
 rust/crates/tx/src/replay.rs	apply_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	apply_with_version	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	assemble_over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	at_basis	shell	Read admissions from the selected head for the same basis or open the exact basis object and pair its admissions with its chain.
 rust/crates/tx/src/replay.rs	birth_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	born	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	born_with_window	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
@@ -34601,6 +34602,7 @@ rust/crates/tx/src/replay.rs	charge	shell	thin orchestration shell delegating pu
 rust/crates/tx/src/replay.rs	check_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	check_fence_enrollment	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	check_import	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	check_sections	shell	Open the base entry and schema section, require inventory reads, and pass the batch through enrollment and trust checks.
 rust/crates/tx/src/replay.rs	check_trust_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	checkpoint_image	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	compaction_horizon	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules

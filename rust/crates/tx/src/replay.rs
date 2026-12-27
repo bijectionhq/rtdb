@@ -492,7 +492,7 @@ impl FrameSegment {
 }
 
 impl CheckedEntry {
-    fn open(
+    fn check_sections(
         due: standing::Due, entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
         cell: Option<&str>,
     ) -> Result<Self> {
@@ -614,7 +614,7 @@ impl RetainedAdmissions {
 
     // A publication beyond the requested end is represented at its covered cut.
     // That position can also be the real publication position of the floor basis.
-    async fn open(
+    async fn at_basis(
         database: Uuid, basis: &RootPublish, selected: &RootPublish, head: &HeadState, catalogs: &Catalogs,
     ) -> Result<Self> {
         let map = if basis == selected {
@@ -1550,7 +1550,7 @@ impl Committed {
             .filter(|publish| publish.through.0 == predecessor.0));
         let mut covered = match (&root, exact_basis) {
             (Some(root), Some(basis)) => Some(
-                RetainedAdmissions::open(db_log.database, basis, &root.root_publish, &head, catalogs).await
+                RetainedAdmissions::at_basis(db_log.database, basis, &root.root_publish, &head, catalogs).await
                     .map_err(|error| ReplayError::failed(error, None))?,
             ),
             (Some(_), None) if forked.is_some() => Some(RetainedAdmissions::forked(db_log.database)),
@@ -2223,7 +2223,7 @@ impl Committed {
     ) -> Result<CheckedEntry> {
         let due = self.standing.due(lsn.0, entry.epoch.0)
             .ok_or_else(|| invalid("The log records are out of order"))?;
-        CheckedEntry::open(due, entry, predecessor, &self.readable_schemas, cell)
+        CheckedEntry::check_sections(due, entry, predecessor, &self.readable_schemas, cell)
     }
 
     async fn apply_checked(
@@ -2965,9 +2965,9 @@ mod schema_admission_tests {
             record: Record::Beacon, epoch: WriterEpoch(2), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
-        assert!(CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
+        assert!(CheckedEntry::check_sections(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::open(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
+        CheckedEntry::check_sections(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
         Ok(())
     }
 
@@ -3285,8 +3285,8 @@ mod schema_admission_tests {
         assert!(image.before_publish);
         assert_eq!(image.anchor, 12);
         assert_eq!(missing.through.0, 10);
-        assert!(RetainedAdmissions::open(db, &missing, &image.root, &head, &catalogs).await.is_err());
-        let same = RetainedAdmissions::open(db, &missing, &missing, &head, &catalogs).await?;
+        assert!(RetainedAdmissions::at_basis(db, &missing, &image.root, &head, &catalogs).await.is_err());
+        let same = RetainedAdmissions::at_basis(db, &missing, &missing, &head, &catalogs).await?;
         same.confirm(head.meta.admitted_schemas(), &missing.chain)
     }
 
