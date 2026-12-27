@@ -29,7 +29,7 @@ def make_fixture(root: Path) -> None:
     write(root, "verification/rtdb/link/specs.json", "{}\n")
     write(
         root,
-        "verification/rtdb/RTDB/Demo/Rules.lean",
+        "/".join(('verification', 'rtdb', 'RTDB', 'Demo', 'Rules.lean')),
         """namespace RTDB.Demo.Rules
 
 /- Nested /- comment mentioning fakeDef -/ still comment -/
@@ -64,7 +64,7 @@ end RTDB.Demo.Rules
     )
     write(
         root,
-        "verification/rtdb/link/areas/demo/Equivalences.lean",
+        "/".join(('verification', 'rtdb', 'link', 'areas', 'demo', 'Equivalences.lean')),
         """import RTDB.Link.Generated
 import RTDB.Demo.Rules
 
@@ -91,7 +91,7 @@ end RTDB.Link.demo
     )
     write(
         root,
-        "rust/crates/demo/src/rules.rs",
+        "/".join(('rust', 'crates', 'demo', 'src', 'rules.rs')),
         """#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -272,7 +272,7 @@ class TestContractLinks(unittest.TestCase):
                 (d.path, d.function): d
                 for d in contract_links.derive_links(root)
             }
-            p = "rust/crates/demo/src/rules.rs"
+            p = "/".join(('rust', 'crates', 'demo', 'src', 'rules.rs'))
             self.assertIn((p, "check_admits"), derived)
             self.assertEqual(derived[(p, "check_admits")].lean, "RTDB.Demo.Rules.admits")
             self.assertEqual(derived[(p, "check_admits")].kind, "same_file_eq")
@@ -297,7 +297,7 @@ class TestContractLinks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_fixture(root)
-            p = "rust/crates/demo/src/rules.rs"
+            p = "/".join(('rust', 'crates', 'demo', 'src', 'rules.rs'))
             self.assertIn((p, "check_admits"), contract_links.derived_links_map(root))
 
             # Mutation 1: break ensures clause in Rust.
@@ -308,7 +308,7 @@ class TestContractLinks(unittest.TestCase):
             rs.write_text(orig, encoding="utf-8")
 
             # Mutation 2: put `sorry` in Equivalences.lean.
-            eq = root / "verification/rtdb/link/areas/demo/Equivalences.lean"
+            eq = root / "/".join(('verification', 'rtdb', 'link', 'areas', 'demo', 'Equivalences.lean'))
             orig_eq = eq.read_text(encoding="utf-8")
             eq.write_text(
                 orig_eq.replace("cases a <;> cases b <;> simp [admitted, RTDB.Demo.Rules.admits]", "sorry"),
@@ -318,7 +318,7 @@ class TestContractLinks(unittest.TestCase):
             eq.write_text(orig_eq, encoding="utf-8")
 
             # Mutation 3: remove the Lean theorem reaching `admits`.
-            lean = root / "verification/rtdb/RTDB/Demo/Rules.lean"
+            lean = root / "/".join(('verification', 'rtdb', 'RTDB', 'Demo', 'Rules.lean'))
             orig_lean = lean.read_text(encoding="utf-8")
             lean.write_text(
                 orig_lean.replace("theorem admits_false (a : Bool) : helper a true = false := by\n  simp [helper, admits]", ""),
@@ -424,7 +424,7 @@ pub fn relational_on_out(b: bool) -> bool {
                 sys.path[:] = [p for p in sys.path if Path(p).resolve() != LINK]
                 got = registry.links(root)
                 self.assertEqual(
-                    got.get(("rust/crates/demo/src/rules.rs", "check_admits")),
+                    got.get(("/".join(('rust', 'crates', 'demo', 'src', 'rules.rs')), "check_admits")),
                     "RTDB.Demo.Rules.admits",
                 )
             finally:

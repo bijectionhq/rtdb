@@ -130,12 +130,9 @@ def affected_suites(changed: set[str]) -> set[str]:
 def affected(base: str, changed: set[str]) -> set[str]:
     """The proofs that read a changed file. A changed runner selects none, because the gates hold its self-test.
 
-    The vendored libraries are no packages of the workspace, so a change of one selects every crate here.
     """
     read = changed - verify_changed.RUNNERS.keys()
-    vendored = any(path.startswith("rust/vendor/") for path in read)
     return {
-        *(f"crate/{name}" for name in names()["crate"] if vendored),
         *(f"lean/{module}" for module in verify_changed.lean_modules(read)),
         *(f"verus/{area}" for area in affected_areas(read, areas())),
         *(f"link/{area}" for area in verify_changed.link_areas(read)),

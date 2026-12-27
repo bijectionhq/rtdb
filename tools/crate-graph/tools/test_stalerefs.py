@@ -102,8 +102,16 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
             'note': 'See rust/crates/alpha/src/missing.rs for the original lookup.',
         }],
     }))
+    (root / 'verification/in_place.json').write_text(json.dumps({
+        'rtdb_alpha::m::impl&%2::choose': 'rust/crates/alpha/src/m.rs',
+        'rtdb_alpha::m::impl&%3::nope': 'rust/crates/alpha/src/m.rs',
+    }))
+
     subprocess.run(['git', 'add', 'verification'], cwd=root, check=True)
     _, out = run('--print')
+    checks.append(('Verus impl ordinals preserve method checks',
+                   'rtdb_alpha::m::impl' not in out and 'rtdb_alpha::m::nope' in out
+                   and 'rtdb_alpha::m::choose' not in out, out))
     checks.append(('generated Lean outputs are scoped to the declaring case',
                    '  verification/model.lean\n' in out and out.count('  verification/model.olean\n') == 1, out))
     checks.append(('synthetic fixtures do not hide missing files in runner code',

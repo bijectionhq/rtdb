@@ -22,8 +22,8 @@ ROW = "\t".join
 # The paths are joined from segments so that they are not read as references into this repository.
 CRATE = "/".join(("rust", "crates", "demo", "src"))
 STEP, SECOND = f"{CRATE}/pick_step.rs", f"{CRATE}/other_step.rs"
-VERUS, LINK = "verification/verus/pick", "verification/rtdb/link/areas/pick"
-LEAN = "verification/rtdb/RTDB/Writer/Pick.lean"
+VERUS, LINK = "/".join(('verification', 'verus', 'pick')), "/".join(('verification', 'rtdb', 'link', 'areas', 'pick'))
+LEAN = "/".join(('verification', 'rtdb', 'RTDB', 'Writer', 'Pick.lean'))
 
 MODULE = '''//! What a pick decides.
 

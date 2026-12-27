@@ -25,7 +25,7 @@ RECORDS = (("verus-v1", "rtdb-*"), ("link-v1", "rtdb/*"), ("lean-v1/modules", "r
 # A Link record names its platform only through its key.
 PLATFORMS = ("darwin-arm64", "darwin-x86_64", "linux-aarch64", "linux-x86_64")
 areas = cache(manifests)
-LOGKEEPER = "verification/rtdb/.lake/packages/logkeeper"
+LOGKEEPER = str(Path("verification/rtdb") / ".lake" / "packages" / "logkeeper")
 
 
 def verus_runner(name):

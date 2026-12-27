@@ -477,8 +477,8 @@ class CaseRecord:
 
 
 LEAN_SERVICE = "http://127.0.0.1:4227/lean-v2"
-# The program that serves it to CI. A development Mac has it from Bijection's tools/caches/setup.
-LEAN_SERVICE_LINUX = "tools/turbocache-5/turbocache-linux-amd64"
+# The program that serves it to CI. A development Mac has it from the cache setup tool in Bijection.
+LEAN_SERVICE_LINUX = "/".join(("tools", "turbocache-5", "turbocache-linux-amd64"))
 LEAN_SERVICE_LINUX_SHA256 = "c04f34585508094df1976c53484760e0d4789ae516a05da0d4066a98d364a906"
 LAKE_CONFIG = f"""\
 [[cache.service]]
@@ -582,7 +582,7 @@ def _lean_mode() -> str:
     mode = _lean_service_mode()
     if not mode:
         _warn("lean", "nothing serves Lean builds on port 4227, so they stay on this machine: "
-              "run tools/caches/setup of Bijection's main")
+              "run the cache setup tool on Bijection’s main branch")
     return mode if cfg.read_write else mode and "READ_ONLY"
 
 

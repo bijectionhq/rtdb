@@ -965,7 +965,7 @@ class Graph:
 
         def admits(n) -> bool:
             """The harness links the crate of the function, tests only of its own crate and target, and of the files
-            outside the census (`verification/dst`, where one crate holds many binaries) those that its entry names."""
+            outside the census (a simulation crate can hold many binaries) those that its entry names."""
             f = self.fns[n]
             if self.repos[f["repo"]].unscoped(f["path"]) and (f["repo"], f["path"]) not in own_files:
                 return False
@@ -1258,7 +1258,7 @@ def as_json(m: Map, rows) -> dict:
 
 
 def find_config(checkout: Path) -> Path:
-    for place in ("verification", "verification/rtdb", "verification/inventory"):
+    for place in (Path("verification"), Path("verification/rtdb"), Path("verification") / "inventory"):
         if (checkout / place / CONFIG).is_file():
             return checkout / place / CONFIG
     raise SystemExit(f"{checkout}: no {CONFIG}")

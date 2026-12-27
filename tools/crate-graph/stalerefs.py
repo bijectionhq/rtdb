@@ -204,6 +204,10 @@ def scan(repo, crates):
             elif first == 'crates':
                 if rel in BIJECTION_PROJECTIONS: continue
                 if not ok(os.path.join(repo, 'rust', tok)): stale[rel].add(tok)
+        # Verus identifies an inherent or trait implementation by an ordinal.
+        # Resolve the method against the crate instead of treating "impl" as its name.
+        if rel == 'verification/in_place.json':
+            text = re.sub(r'::impl&%[0-9]+::', '::', text)
         for m in MODREF.finditer(text):
             segs = m.group(2).split('::')[1:]
             if module_stale(m.group(1), segs, idx, known_modules): stale[rel].add(f'rtdb_{m.group(1)}{m.group(2)}')

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stand_ins  # noqa: E402
 
 SHIPPED = "src/rule.rs"
-OWN = "verification/verus/a/proof.rs"
+OWN = "/".join(('verification', 'verus', 'a', 'proof.rs'))
 
 
 def named(shipped: str, own: str) -> dict:
@@ -64,7 +64,7 @@ class Comparing(unittest.TestCase):
 
 
 class Register(unittest.TestCase):
-    KEY = ("verification/verus/a/proof.rs", "Seal")
+    KEY = ("/".join(('verification', 'verus', 'a', 'proof.rs')), "Seal")
 
     def judge(self, shown: str, row: dict | None, same=False) -> list[str]:
         entry = {"same": same, "text": shown, "real": {("src/seal.rs", "Seal", "struct Seal ( u8 ) ;")}}

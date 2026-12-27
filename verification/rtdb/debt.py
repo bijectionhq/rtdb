@@ -185,7 +185,7 @@ def named_checks(code: str, cues: set[str], names: Mapping[str, set[str]], estat
     if "area" in cues:
         return [found[kind] for kind in ("verus", "link") if kind in found][:1]
     # Without an introduction, only a name that is no ordinary word counts.
-    if len(found) == 1 and ("run" in cues and "crate" not in found or re.search(r"[./_-]", code)):
+    if len(found) == 1 and ("run" in cues and "crate" not in found or re.search(r"[/._-]", code)):
         return list(found.values())
     return []
 

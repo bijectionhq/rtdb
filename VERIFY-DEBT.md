@@ -956,6 +956,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - tidy(storage): account for shared provider codecs and public error codes (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-blob provider`. Confirm the shared driver handles weak ETags and the public error code round trips independently of internal kinds.
 
+- fix(verification): resolve proof method ordinals and current authorization boundaries (unverified) — Run `python3 -I tools/crate-graph/tools/test_stalerefs.py`, `dev/check-static.sh` and the release authorization and link suites. Requalify retained consumers of the shared blob provider and the remaining link controls.
+
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
 - refactor(value): separate behavioral kinds from public refusal codes (unverified)

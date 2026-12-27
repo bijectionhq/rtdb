@@ -10,7 +10,7 @@ mod assembly_step;
 mod cancel_step;
 #[path = "../../../rust/crates/log/src/trim_basis_step.rs"]
 mod trim_basis_step;
-#[path = "../../../rust/crates/s3/src/prefix_step.rs"]
+#[path = "../../../rust/crates/blob/src/key/prefix_step.rs"]
 mod prefix_step;
 
 mod laws;

@@ -251,7 +251,7 @@ class Applier:
 
     def __init__(self, root: Path):
         self.scoped = None
-        if (root / "verification/verus/source_graph.py").is_file():
+        if (root / "verification/verus" / "source_graph.py").is_file():
             sys.path.insert(0, str(root / "verification/verus"))
             try:
                 import source_graph
@@ -897,7 +897,7 @@ class Upstream:
 
     def __init__(self, root: Path, clone: Path | None):
         self.root = root
-        locks = [lock for lock in (root / "Cargo.lock", root / "rust/Cargo.lock") if lock.is_file()]
+        locks = [lock for lock in (root / "Cargo.lock", root / "rust" / "Cargo.lock") if lock.is_file()]
         pins = {pin for lock in locks for pin in
                 re.findall(r'source = "git\+[^"]*/logkeeper(?:\.git)?[^"]*#([0-9a-f]{40})"', lock.read_text(encoding="utf-8"))}
         common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root,

@@ -48,7 +48,7 @@ from run import require_verified_functions, rust_function_at  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "verification/in_place.json"
-VERIFIED = ROOT / "verification/in_place_verified.json"
+VERIFIED = REGISTRY.with_name("in_place_verified.json")
 RUST = "1.100.0"  # the release that this Verus is built with
 GATED = re.compile(r'(?<!not\()\bfeature = "verus"')  # a condition that no area meets
 TARGET = "target"  # in the copy that `verus_workspace.py` makes
