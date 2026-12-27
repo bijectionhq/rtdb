@@ -485,7 +485,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`live_row_address`](areas/live_row_address/Equivalences.lean) | `link_ordered_starts` |
 | [`log_headroom`](areas/log_headroom/Equivalences.lean) | `link_reserve`, `link_ceiling`, `link_stocked` |
 | [`log_relief`](areas/log_relief/Equivalences.lean) | `link_next_step`, `link_has_share`, `link_cached_below`, `link_reaches_roll`, `link_watches_segment`, `link_retry_run`, `link_roll_ready`, `link_pressure_flushed` |
-| [`logkeeper_law`](areas/logkeeper_law/Equivalences.lean) | `link_claim_survives_loss`, `link_raises`, `link_witness_before`, `link_budget_admits_spec` |
+| [`logkeeper_law`](areas/logkeeper_law/Equivalences.lean) | `link_claim_survives_loss`, `link_raises_spec`, `link_witness_before`, `link_budget_admits_spec` |
 | [`loss_record`](areas/loss_record/Equivalences.lean) | `link_publishable_spec`, `link_same_loss_name_spec`, `link_corroborates_spec` |
 | [`loss_told`](areas/loss_told/Equivalences.lean) | `link_file_at_root_spec`, `link_newest_answer_spec`, `link_told_spec` |
 | [`loss_view`](areas/loss_view/Equivalences.lean) | `link_accepts_evidence`, `link_recheck_spec`, `link_may_request`, `link_covers_request`, `link_whole_source_spec`, `link_birth_check_spec`, `link_sibling_end_spec`, `link_destination_spec`, `link_replacement_spec`, `link_source_matches_spec`, `link_same_basis_spec`, `link_exact_cut`, `link_whole_point`, `link_admissible`, `link_retry`, `link_may_inherit_spec`, `link_select_head_spec`, `link_birth_statement_spec`, `link_serving_cut_spec`, `link_still_seated_spec` |

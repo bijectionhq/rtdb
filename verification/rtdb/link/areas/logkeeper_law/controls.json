@@ -9,9 +9,9 @@
   {
     "name": "absorbed_incident_repeated",
     "file": "logkeeper/law/src/settlement.rs",
-    "find": "out == (written && revoked && !listed)",
-    "replace": "out == (written && revoked)",
-    "theorem": "link_raises"
+    "find": "pub open spec fn raises_spec(written: bool, revoked: bool, listed: bool) -> bool {\n    written && revoked && !listed",
+    "replace": "pub open spec fn raises_spec(written: bool, revoked: bool, listed: bool) -> bool {\n    written && revoked",
+    "theorem": "link_raises_spec"
   },
   {
     "name": "credential_equality_live",

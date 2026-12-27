@@ -4,7 +4,7 @@
       "claim_survives_loss": "Logkeeper.Settlement.Frontier.lossVerdict"
     },
     "logkeeper/law/src/settlement.rs": {
-      "raises": "Logkeeper.Settlement.Writer.raises"
+      "raises_spec": "Logkeeper.Settlement.Writer.raises"
     },
     "logkeeper/law/src/witnessed_time.rs": {
       "witness_before": "Logkeeper.Catalog.Credential.live"

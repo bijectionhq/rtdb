@@ -177,6 +177,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "replace_a_read_row_with_an_empty_one": {
+      "defect": "A tagged edit restarts from an empty row and loses existing retirement progress.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((row, tag)) => (row, Some(tag)),",
+          "replace": "Some((row, tag)) => (empty, Some(tag)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "observation_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shred_only_the_previous_prefix": {
+      "defect": "A fresh cut repeats the previous frontier and leaves its new keys untreated.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    Some(through)\n}",
+          "replace": "    Some(gone)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "uncovered_cut_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

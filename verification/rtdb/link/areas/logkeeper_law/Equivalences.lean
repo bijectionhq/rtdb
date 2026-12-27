@@ -11,10 +11,10 @@ theorem link_claim_survives_loss (frontier position : Nat) :
       Frontier.lossVerdict frontier (position, ()) = .decided (position, ()) := by
   by_cases h : position ≤ frontier <;> simp [claim_survives_loss, Frontier.lossVerdict, h]
 
-theorem link_raises (w : Writer Unit Nat) (lines : Lines Nat) (i : Nat) :
-    raises w.record.isSome (lines[i]? == some .revoked) (w.incidents.contains i) ↔
+theorem link_raises_spec (w : Writer Unit Nat) (lines : Lines Nat) (i : Nat) :
+    raises_spec w.record.isSome (lines[i]? == some .revoked) (w.incidents.contains i) ↔
       Writer.raises w lines i = true := by
-  simp [raises, Writer.raises, and_assoc]
+  simp [raises_spec, Writer.raises, and_assoc]
 
 theorem link_witness_before (hi fence : Int) (margin : Nat) :
     witness_before (some hi) (fence - margin) ↔

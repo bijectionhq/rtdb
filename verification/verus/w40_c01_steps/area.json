@@ -27,7 +27,8 @@
     "proof::laws::a_first_cut_stands_alone": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::places_stand_in_a_longer_row": "verification/verus/w40_c01_steps/laws.rs",
     "proof::laws::a_walk_never_returns": "verification/verus/w40_c01_steps/laws.rs",
-    "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs"
+    "proof::laws::an_unchecked_page_was_asked_nothing": "verification/verus/w40_c01_steps/laws.rs",
+    "proof::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs"
   },
   "controls": {
     "w40_c01_cut_advance": {
@@ -184,6 +185,23 @@
         {
           "file": "rust/crates/client/src/answers/answers_w40_step.rs",
           "function": "is_unchanged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_ignores_parking": {
+      "defect": "The writer stops retrying after a direct parking notice.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "find": "if scoped_retirement || stale || parking || forwarded {",
+          "replace": "if scoped_retirement || stale || forwarded {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/answers/answers_w40_step.rs",
+          "function": "retry_writer",
           "category": "postcondition not satisfied"
         }
       ]
