@@ -296,6 +296,49 @@ mod projection_step {
     #[cfg(verus_keep_ghost)]
     use vstd::prelude::*;
 
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+    pub(super) enum Lowering<S, E, I, K> {
+        Scan(S),
+        Filter(E),
+        Window(I, K),
+        Join,
+        Leaf,
+        Unary,
+        Binary,
+    }
+
+    /// Ordinary shapes follow the full input walk, including both edges of a lexical binding.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        match node {
+            Node::Scan(scan) => out == Lowering::Scan(scan),
+            Node::Filter { predicate, .. } => out == Lowering::Filter(predicate),
+            Node::Window { partition_by, order_by, .. } => out == Lowering::Window(partition_by, order_by),
+            Node::Join { .. } => out is Join,
+            _ => match out {
+                Lowering::Leaf => node.inputs().len() == 0,
+                Lowering::Unary => node.inputs().len() == 1,
+                Lowering::Binary => node.inputs().len() == 2,
+                _ => false,
+            },
+        },
+    ))]
+    pub(super) fn shape_step<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>(
+        node: &Node<R, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>,
+    ) -> Lowering<&S, &E, &Vec<I>, &Vec<K>> {
+        use crate::node_walk::ChildInputs;
+        match node {
+            Node::Scan(scan) => Lowering::Scan(scan),
+            Node::Filter { predicate, .. } => Lowering::Filter(predicate),
+            Node::Window { partition_by, order_by, .. } => Lowering::Window(partition_by, order_by),
+            Node::Join { .. } => Lowering::Join,
+            _ => match node.child_inputs() {
+                ChildInputs::Leaf => Lowering::Leaf,
+                ChildInputs::One(_) => Lowering::Unary,
+                ChildInputs::Pair(_, _) => Lowering::Binary,
+            },
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match *scalar {
             ScalarType::I8 => Some(Layout::I8),
@@ -477,32 +520,30 @@ impl PhysicalNode {
         })
     }
 
-    #[allow(clippy::expect_used, clippy::unreachable, reason = "Every caller gives the lowered form of each of the relation's own inputs, so their number fits its kind.")]
+    #[allow(clippy::expect_used, reason = "Every caller gives the lowered form of each of the relation's own inputs, so their number fits its kind.")]
     pub(crate) fn with_inputs(
         relation: Arc<Relation>, mut children: Vec<Arc<Self>>, select: &impl Fn(&Scan) -> ScanPath,
         evidence: Option<JoinPlanEvidence>,
     ) -> Arc<Self> {
-        let shape = match relation.node() {
-            RelationNode::Scan(scan) => Shape::Scan(select(scan)),
-            RelationNode::Filter { predicate, .. } => {
+        use projection_step::Lowering;
+        let shape = match projection_step::shape_step(relation.node()) {
+            Lowering::Scan(scan) => Shape::Scan(select(scan)),
+            Lowering::Filter(predicate) => {
                 let child = children.pop().expect("a filter has one input");
                 let row_number_limit = WindowRowNumberLimit::plan(&child, predicate);
                 Shape::Filter { input: [child], row_number_limit }
             }
-            RelationNode::Window { partition_by, order_by, .. } => {
+            Lowering::Window(partition_by, order_by) => {
                 let child = children.pop().expect("a window has one input");
                 let input_order = WindowInputOrder::plan(&child, partition_by, order_by);
                 Shape::Window { input: [child], input_order }
             }
-            RelationNode::Join { .. } => Shape::Join {
+            Lowering::Join => Shape::Join {
                 inputs: children.try_into().expect("a join has two inputs"), evidence,
             },
-            _ => match children.len() {
-                0 => Shape::Leaf,
-                1 => Shape::Unary(children.try_into().expect("one input")),
-                2 => Shape::Binary(children.try_into().expect("two inputs")),
-                _ => unreachable!("a relation has at most two inputs"),
-            },
+            Lowering::Leaf => Shape::Leaf,
+            Lowering::Unary => Shape::Unary(children.try_into().expect("one input")),
+            Lowering::Binary => Shape::Binary(children.try_into().expect("two inputs")),
         };
         Arc::new(Self { relation, shape })
     }
@@ -575,6 +616,19 @@ mod tests {
         let extend = PhysicalOperator::Extend { expressions: &expressions };
         assert!(matches!(schema_step(project), SchemaRule::Map(SchemaMap::Project(_, false))));
         assert!(matches!(schema_step(extend), SchemaRule::Map(SchemaMap::Project(_, true))));
+    }
+
+    #[test]
+    fn lowering_a_let_keeps_the_definition_before_the_body() {
+        let definition = Arc::new(Relation::unit());
+        let body = Arc::new(Relation::unit());
+        let binding = Arc::new(MaterializedBinding { name: "x".into(), relation: definition.clone() });
+        let plan = PhysicalNode::lower(Arc::new(Relation::new(Schema::default(), RelationNode::Let {
+            binding, body: body.clone(),
+        }).unwrap()));
+        assert_eq!(plan.children().len(), 2);
+        assert!(Arc::ptr_eq(plan.children()[0].logical(), &definition));
+        assert!(Arc::ptr_eq(plan.children()[1].logical(), &body));
     }
 
     #[test]
