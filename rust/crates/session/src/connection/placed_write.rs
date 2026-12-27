@@ -3,7 +3,8 @@
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_database::{read_capture::DatabaseCapture, read_progress::InflightBasis};
+use rtdb_database::read_progress::InflightBasis;
+use rtdb_adapter_feeds::read_capture::DatabaseCapture;
 use rtdb_query::HeldJudgement;
 use rtdb_database::transaction::ResolvedEffects;
 use rtdb_database::resolution::ResolutionBatch;

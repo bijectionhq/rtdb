@@ -1242,7 +1242,7 @@ The shell checks are source bindings and do not establish codec or Rust refineme
 | --- | --- | --- |
 | A certified follower without a shard runtime redeems a placed set over the owner heads it follows. | GONE BY DESIGN | The S3-R5 extension in the S3E inventory §7 retires this redemption path and its two mutants. |
 | Placed records opened at rest are judged against every owner's head. | GONE BY DESIGN | `answer-guard` covers the surviving Home judgment under the recorded dependencies. |
-| A custody reader redeems an authenticated whole record and refuses a placed manifest. | REBOUND | `answer-guard` and `view-cache` bind `database/src/read_tokens/custody.rs` to the authenticated body, record discriminator, and typed refusal. The controls omit the discriminator or replace the returned body. |
+| A custody reader redeems an authenticated whole record and refuses a placed manifest. | REBOUND | `answer-guard` and `view-cache` bind `adapter-feeds/src/read_tokens/custody.rs` to the authenticated body, record discriminator, and typed refusal. The controls omit the discriminator or replace the returned body. |
 | The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds database assembly. `answer-guard` binds the writer's custody registration and the digest on a fresh get from `reclaim-ledger/src/held_answers.rs`. |
 
 ## D21 L2 legacy redaction liveness
@@ -1443,7 +1443,7 @@ No shared descriptor source changed in S3E.
 
 ### MOVED base lifecycle, wire, and custody
 
-- `answer-guard` · the database publishes the held ranges and seals only their authenticated address · `rust/crates/database/src/read_tokens.rs`
+- `answer-guard` · the database publishes the held ranges and seals only their authenticated address · `rust/crates/adapter-feeds/src/read_tokens.rs`
 - `witnessed-assignment` · a witnessed time steps past the pipeline's predecessor · `rust/crates/writer/src/speculation.rs`
 - `suspension` · the cold restore checks suspension against the head it will replace · `rust/crates/cell/src/lifecycle/acts/verbs.rs`
 - `terminal-successor` · Heads delivers the cut time from the same head observation · `rust/crates/cell/src/head_evidence.rs`
@@ -1478,11 +1478,11 @@ No shared descriptor source changed in S3E.
 ### MOVED base bindings
 
 - `change-feed` · a family advance invalidates live change delivery and the idle wait under the original baseline · `rust/crates/adapter-server/src/data/adapter/change_feed.rs`
-- `change-feed` · a local slot requires its original table visibility and an absent image · `rust/crates/database/src/feeds/adapter_changes.rs`
-- `change-feed` · a routed marker requires a whole table read and scope and has no competing row image · `rust/crates/database/src/feeds/adapter_changes.rs`
-- `change-feed` · an owner page that stops early bounds the positioned feed before image materialization · `rust/crates/database/src/feeds/adapter_changes.rs`
-- `change-feed` · the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/database/src/feeds/adapter_changes.rs`
-- `change-feed` · the signed address supplies a missing event only for its owner table and admitted reader · `rust/crates/database/src/feeds/adapter_changes.rs`
+- `change-feed` · a local slot requires its original table visibility and an absent image · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
+- `change-feed` · a routed marker requires a whole table read and scope and has no competing row image · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
+- `change-feed` · an owner page that stops early bounds the positioned feed before image materialization · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
+- `change-feed` · the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
+- `change-feed` · the signed address supplies a missing event only for its owner table and admitted reader · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
 - `change-feed` · the single-owner writer admits cursor pins at a retained cut against fresh keeper time · `rust/crates/writer/src/pipeline/backup.rs`
 - `change-feed` · the writer orders cursor enrollment on its own task · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `database-runtime` · only the authenticated opening selects the factory · `rust/crates/writer/src/runtime.rs`
@@ -1578,9 +1578,9 @@ No shared descriptor source changed in S3E.
 - `hold-private-rewind` · G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (§2.10-H.19 G11 step 3) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
 - `inherited-restore` · every successful head reports its floor · `rust/crates/adapter-server/src/cell/heads.rs`
 - `multi-replay` · writer activation follows replay and an epoch check · `rust/crates/writer/src/pipeline/seat.rs`
-- `owner-edep` · R103 a read joins the owner value at its cut with the admitted mask · `rust/crates/database/src/read_capture.rs`
+- `owner-edep` · R103 a read joins the owner value at its cut with the admitted mask · `rust/crates/adapter-feeds/src/read_capture.rs`
 - `owner-page-mark` · the aligned writer resumes at or above the durable Mark floor · `rust/crates/writer/src/pipeline/seat.rs`
-- `read-reply-edep` · R103 a refused point read has already observed its cut and mask · `rust/crates/database/src/feeds/adapter_read.rs`
+- `read-reply-edep` · R103 a refused point read has already observed its cut and mask · `rust/crates/adapter-feeds/src/feeds/adapter_read.rs`
 - `read-reply-edep` · R103 census status and page carry the admitted maximum · `rust/crates/adapter-server/src/data/service.rs`
 - `read-reply-edep` · R103 embedded census pages and refusals use the same report · `rust/crates/typed-memory/src/memory/place_census.rs`
 - `receipt-handoff` · the receipt flag is not encoded, so every record a log holds decodes it clear · `rust/crates/tx/src/transact/outcome.rs`
@@ -1689,7 +1689,7 @@ No shared descriptor source changed in S3E.
 - `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2) moves to the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog/pages/codec.rs`
 - `anchored-receipts` · recovery propagates the fingerprint to the owner or durable Home lookup moves to An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup · `rust/crates/writer/src/pipeline/writer.rs`
 - `answer-guard` · placed and local answers both seal the combined observation at the captured cut moves to A local answer seals the combined observation at the captured cut · `rust/crates/adapter-server/src/data/adapter.rs`
-- `change-feed` · positioned feed scans signed historical owners at its inclusive receipt with bounded work moves to the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/database/src/feeds/adapter_changes.rs`
+- `change-feed` · positioned feed scans signed historical owners at its inclusive receipt with bounded work moves to the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/adapter-feeds/src/feeds/adapter_changes.rs`
 - `change-feed` · the writer orders cursor enrollment and first activation on its own task moves to the writer orders cursor enrollment on its own task · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `database-runtime` · a seated or certified fork image goes through the selected lifecycle moves to seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
 - `due-coordinates` · pending dues retain the source index owner and the captured home lineage (R82) moves to pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
@@ -1840,7 +1840,7 @@ No shared descriptor source changed in S3E.
 | `change-feed` · idle placed-owner certificate progress and certificate reuse clauses of the same-commit law | GONE WITH MECHANISM | S3E/P7 and the certificate cutover `48657d9f12` removed the placed-owner certificate state from this feed. Home cursor progress keeps the preceding binding. |
 | `change-feed` · failed authority checks are collected by handle | MOVED | `adapter-protocol/src/interests.rs::authorities_lapsed` passes the authority through the async check and returns failures with their handle. The mutant drops the failure. |
 | `change-feed` · a table-only marker requires a whole table interest with no row filter | MOVED | `adapter-protocol/src/interests.rs::reading_markers` reads only every-place interests without a predicate and keeps the held handle's scope. The mutant accepts filtered interests. |
-| `change-feed` · hosted redacted events keep the receipt of the writer event without reading its images | MOVED CONTROL | `database/src/feeds/adapter_changes.rs` checks the resume and scan limits before disclosing a redacted image. The original mutants now change each limit around the live redaction-disclosure step. |
+| `change-feed` · hosted redacted events keep the receipt of the writer event without reading its images | MOVED CONTROL | `adapter-feeds/src/feeds/adapter_changes.rs` checks the resume and scan limits before disclosing a redacted image. The original mutants now change each limit around the live redaction-disclosure step. |
 | `derived-read-footprint` · live registration redeems the seal under its own authority before admitting its read | MOVED | `data/adapter/change_feed.rs::admit_witness` rechecks the supplied registered admission before opening the seal under its scope and after evaluating the witness. Mutants bypass the opener or substitute the incarnation. |
 | `derived-read-footprint` · positioned pages judge a witnessed interest independently of its row receipt | MOVED | `change_feed.rs::change_page` selects the witness head from the index independently of the row cursor and passes the witnessed scan position to judgment. Mutants suppress the head on partial pages or drop it from the read. |
 | `derived-read-footprint` · positioned witnesses drain the observation before invalidation ends their row stream | MOVED | `verbs.rs` consults the wrapped witness interest using the event cursor's partial flag before unregistering the target. The mutant accepts a partial cursor at the observed commit. |
@@ -1941,7 +1941,7 @@ No shared descriptor source changed in S3E.
 | `sharded-serving` · serving across shards at selected cuts, merging feeds over per-owner births, and suppressing cross-stream duplicates | GONE WITH MECHANISM | S3E/P7 removed multi-shard serving and feeds. The controls for erasure pending checks and statement place derivation still bind live code and were retained. |
 | `typed-place` · typed submissions reach a set of cells and placed point, scan and index reads open per-owner cuts | GONE WITH MECHANISM | S3E/P7 removed owner-set routing and separately captured read paths. Typed placement declarations and row locality still have controls. |
 | `typed-place` and `no-place-owner` · declaration, locator and owner-call forbids | MOVED CONTROL | The forbidden constructs are now injected at the typed table definition and its surviving table-scoped place and cell locators. |
-| `placed-typed-reads` · section collection does no ordering | MOVED CONTROL | `database/src/feeds/adapter_read.rs::owner_sections` delegates to the single Home source. The mutants still introduce sorting or a heap in section collection. |
+| `placed-typed-reads` · section collection does no ordering | MOVED CONTROL | `adapter-feeds/src/feeds/adapter_read.rs::owner_sections` delegates to the single Home source. The mutants still introduce sorting or a heap in section collection. |
 | `record-extension` · the shared record family cannot select the placed runtime | MOVED CONTROL | `fold-persisted/src/catalog/placed.rs` lists retired identifiers by their stored names. The mutant puts the surviving operation family on that list. |
 | `drop-deadline` · node startup does not scan drop records to restore timers | MOVED CONTROL | `cell/src/agent.rs::run` now moves the final cancellation token into the writer tick. The mutant still adds a restoration scan at startup. |
 | `erase-follow-up-dues` · the erase job does not reach the issuer's writer directly | MOVED CONTROL | `cell/src/due_runner/node_executor.rs` removed the old router helper. The negative control introduces it adjacent to the current follow-up entry point. |
@@ -1982,7 +1982,7 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `shard-text-epochs` · routed owner pins, cross-owner budget and charges, owner evidence and clock, and raw reads in the shard layer | GONE WITH MECHANISM | S3E/P7 removed the placed pinned-reader implementation. The Home read passes the selected cut's version, system time, admitted scope and remaining budget into the shared function. Controls still substitute the owner head time, exceed the budget or widen visibility. |
 | `shard-text-epochs` · publication and prefetch may not be gated on placement | MOVED CONTROL | The forbidden mutants introduce the old placement gate on the surviving erase publication and prefetch paths. These match the prohibited predicate form that each binding already recognizes. |
-| `partials-sum` · consumers cannot access raw shares, read a partial's label or take a partial type | MOVED CONTROL | `database/src/feeds/adapter_read.rs` delegates to the shared text statistics path. The negative controls inject the same raw operations at this consumer. The removed giver and cut-sum controls injected into the retired handoff. |
+| `partials-sum` · consumers cannot access raw shares, read a partial's label or take a partial type | MOVED CONTROL | `adapter-feeds/src/feeds/adapter_read.rs` delegates to the shared text statistics path. The negative controls inject the same raw operations at this consumer. The removed giver and cut-sum controls injected into the retired handoff. |
 | `partials-sum` · sum kept-count owner timelines and carry absorbed counts into an exact count | GONE WITH MECHANISM | Home has one indexed kept-count timeline. S3E/P7 deleted the placed-reader loop and absorbed-count merge. The live residue calculation and the separate text-share sum still have their original controls. |
 
 ## History time selection for retention holds

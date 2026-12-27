@@ -140,7 +140,7 @@ mod tests {
 
     use crate::portable::SessionStateKey;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_database::read_capture::CapturedHead;
+    use rtdb_adapter_feeds::read_capture::CapturedHead;
     use rtdb_query::MemoryDatabase;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{

@@ -16,17 +16,14 @@ mod adapter_read_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_w42_step;
 pub use strict_scan::ScanPage;
-pub(crate) use strict_scan::read_strict_scan_at;
+pub use strict_scan::read_strict_scan_at;
 
 use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
-use async_trait::async_trait;
 use crate::{
-    delivery::{AnswerRead, DeliveryGrant},
     errors::broken_read,
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek, text_statistics},
-    read::ReadAdmission,
     read_capture::{CapturedHead, HeadAt},
     read_files::{DatabaseFiles, ReadBudget},
     scope_filter::scope_column_at_cut,
@@ -47,7 +44,6 @@ use rtdb_typed::{
     recorded_answer::RecordedAnswer,
 };
 use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef, TypedRange}, index_key::{KeyRange, KeyRanges, ordered_place, prefix_range}, place::{row_key, split_key}, time::{EventHeader, EventOp}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
-use tokio_util::sync::CancellationToken;
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
@@ -120,7 +116,7 @@ pub struct TypedReadOptions {
 impl AdapterRows {
     /// Bind the admission to the outputs of this evaluation, including fused components.
     /// The public rows may subsequently be projected or rearranged for the wire.
-    pub(crate) async fn bind_answers(
+    pub async fn bind_answers(
         &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
     ) -> Result<()> {
         let mut handles = BTreeSet::new();
@@ -279,7 +275,7 @@ async fn seek_limited_ranges(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn read_typed_at(
+pub async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     scope: &ScopeFilter, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
@@ -834,7 +830,7 @@ async fn open_typed_sections<'a>(
     Ok((source, definitions))
 }
 
-pub(crate) async fn capture_indexed_interest(
+pub async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ScopeFilter,
     selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
 ) -> Result<WitnessInterest> {
@@ -1050,7 +1046,7 @@ pub(crate) fn build_zone_map_query(
 
 /// The typed definitions `head` holds at `cut`, which a registry's rows are read under while a witness's membership is
 /// discovered ([`ScopedRegistry`]).
-pub(crate) async fn registry_definitions(
+pub async fn registry_definitions(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, budget: &mut ReadBudget,
 ) -> Result<BTreeMap<TableName, Defined>> {
     let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
@@ -1763,42 +1759,6 @@ fn not_typed(table: &TableName) -> Anomaly {
 pub enum AdapterReadEvidence {
     None,
     Exact,
-}
-
-/// The session's custody grant for handing one adapter response frame to the transport.
-pub struct AdapterReadGrant(crate::delivery::DeliveryGrant);
-
-impl AdapterReadGrant {
-    pub fn is_bounded(&self) -> bool {
-        self.0.is_bounded()
-    }
-
-    pub fn transport(&self) -> &crate::delivery::DeliveryGrant {
-        &self.0
-    }
-
-    pub fn into_transport(self) -> crate::delivery::DeliveryGrant {
-        self.0
-    }
-}
-
-impl From<DeliveryGrant> for AdapterReadGrant {
-    fn from(delivery: DeliveryGrant) -> Self {
-        Self(delivery)
-    }
-}
-
-/// Acquires custody for one frame from the retained view that admitted the read.
-#[async_trait]
-pub trait AdapterReadDelivery: Send + Sync {
-    async fn grant(&self, cancellation: &CancellationToken) -> Result<AdapterReadGrant>;
-}
-
-#[async_trait]
-impl AdapterReadDelivery for AnswerRead {
-    async fn grant(&self, _: &CancellationToken) -> Result<AdapterReadGrant> {
-        self.grant().await.map(AdapterReadGrant::from)
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2950,7 +2910,7 @@ fn decode_wire_valid_time(
 
 /// Decodes a final post-filter, post-limit wire-schema `RecordBatch` to `Vec<AdapterRow>` (used only when
 /// `Guard::Answer` recording needs a canonical answer digest).
-fn decode_wire_batch_to_rows(
+pub fn decode_wire_batch_to_rows(
     def: &rtdb_typed::model::TableDef,
     batch: &arrow_array::RecordBatch,
 ) -> Result<Vec<AdapterRow>> {
@@ -8322,5 +8282,4 @@ mod covering_scan_tests {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-pub mod engine_equivalence;
+

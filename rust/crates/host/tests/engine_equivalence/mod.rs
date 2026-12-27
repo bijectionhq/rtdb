@@ -24,8 +24,9 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerPa
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{AdapterReadEvidence, decode_wire_batch_to_rows};
-use crate::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}, serving::{CommittedReadOutcome, HostedDatabase}};
+use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, decode_wire_batch_to_rows};
+use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+use rtdb_database::{DatabaseHandle, serving::{CommittedReadOutcome, HostedDatabase}};
 
 const ID: Uuid = Uuid::from_bytes([7; 16]);
 const PLACE: &[u8] = b"one";
@@ -346,7 +347,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
             Evidence::Refused(_) => panic!("unexpected submit outcome {actual:?}"),
         };
         for position in self.embedded.cut().basis.position() + 1..=predecessor {
-            let control = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
+            let control = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(position)).await.unwrap();
             self.embedded.control(control);
         }
         let judged_at = if matches!(actual, Evidence::Unrecorded(_) | Evidence::Validated { .. }) { Timestamp(time) } else { decided_at };
@@ -421,7 +422,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
 
     /// The cut at which the hosted engine answers a reader that must see `position`.
     async fn at_least(&self, position: u64) -> Result<u64> {
-        let min_cut = crate::MinCut { position, until: logkeeper_effects::Tick::from_std(std::time::Instant::now()) };
+        let min_cut = rtdb_database::MinCut { position, until: logkeeper_effects::Tick::from_std(std::time::Instant::now()) };
         let outcome = self.hosted.adapter_read_at_least_columnar_bounded(
             vec![scan(9, None, false)], min_cut, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(),
             false, None, None, false,
@@ -545,7 +546,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
     /// Restores both engines to the commit `cap` and answers the version of the restore.
     async fn restore(&mut self, cap: u64) -> u64 {
         let captured = self.hosted.applied_head().await.unwrap().unmasked();
-        let to = crate::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(cap)).await.unwrap().system_time;
+        let to = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&captured, self.hosted.files(), Some(cap)).await.unwrap().system_time;
         let now = self.tick();
         self.writer.restore_to(to).await.unwrap();
         let at = self.writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
@@ -734,7 +735,7 @@ fn take_change(held: &mut Held, change: &RowChange) -> bool {
     false
 }
 
-fn take_answer(rows: &mut super::AdapterRows) -> Answer<AdapterRow> {
+fn take_answer(rows: &mut rtdb_adapter_feeds::feeds::AdapterRows) -> Answer<AdapterRow> {
     let answer = rows.answers.pop().unwrap();
     match rows.columnar_answers.remove(&0) {
         Some(page) => {
@@ -998,7 +999,7 @@ pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
         let cut = pair.embedded.cut().basis.position();
         assert!(pair.writer.flush().await.unwrap().is_some());
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
-        let (_, stats) = super::read_typed_columnar_with_zone_map_stats(
+        let (_, stats) = rtdb_adapter_feeds::feeds::read_typed_columnar_with_zone_map_stats(
             &head, pair.hosted.files(), &[scan(2560, None, false)], Some(cut), &ScopeFilter::Unrestricted, false, false,
         ).await.unwrap();
         assert!(stats.pages_decoded > 1, "the fixture must span persisted leaves");
@@ -1131,14 +1132,14 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
                 assert_eq!(seen, expected, "pages at {cut}");
 
                 let head = pair.hosted.applied_head().await.unwrap().unmasked();
-                let at = crate::ordered_reads::adapter_read_cut(&head, pair.hosted.files(), Some(cut)).await.unwrap();
+                let at = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, pair.hosted.files(), Some(cut)).await.unwrap();
                 for id in 1..=4 {
                     let shown = expected.iter().filter(|(shown, _)| *shown == id).copied().collect::<Vec<_>>();
                     let Answer::Rows { rows, .. } = pair.page(point(id), Some(cut), false).await.unwrap() else { panic!("rows") };
                     assert_eq!(ids(&rows), shown, "row {id} at {cut}");
                     let lo = rtdb_value::place::row_key(PLACE, &whole(id));
                     let hi = [lo.as_slice(), &[0]].concat();
-                    let mut budget = crate::read_files::ReadBudget::new(1 << 20).unwrap();
+                    let mut budget = rtdb_adapter_feeds::read_files::ReadBudget::new(1 << 20).unwrap();
                     let histories = pair.hosted.files().range_histories(
                         &head, at, &table().table_ref(), &[(lo.clone(), Some(hi.clone()))], &mut budget,
                     ).await.unwrap();
@@ -2073,8 +2074,8 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         ]).await;
 
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
-        let published = |live_at| crate::ordered_reads::text_statistics(
-            head.fold(), head.fold().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
+        let published = |live_at| rtdb_adapter_feeds::ordered_reads::text_statistics(
+            head.state(), head.state().snapshot().lineage_erasures(), head.cut(), &key, PLACE, &[b"fox".as_slice()],
             rtdb_domain::scope::RowAccess::All, live_at, 16,
         ).unwrap().is_some();
         assert!(published(Timestamp(expiry.0 - 1)));
@@ -2144,7 +2145,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         }
         pair.writer.flush().await.unwrap();
         let head = pair.hosted.applied_head().await.unwrap().unmasked();
-        let series = head.fold().meta.instant_series().series_store(&key).unwrap();
+        let series = head.state().meta.instant_series().series_store(&key).unwrap();
         assert_eq!(series.blocks().len(), 2);
         for (&cut, expected) in cuts.iter().zip([vec![10, 30, 40], vec![10, 20, 30, 40], vec![10, 20, 40], vec![20, 40]]) {
             let query = Query {
@@ -2162,7 +2163,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
         use rtdb_typed::{read::series::Purpose, workspace::Workspace};
         use rtdb_domain::scope::RowAccess;
         let basis = cuts[2];
-        let source = head.fold().meta.instant_series();
+        let source = head.state().meta.instant_series();
         let mut packed = source.clone();
         packed.compact_through(basis).unwrap();
         let reopened = InstantSeriesManifest::decode_standalone(&packed.encode_standalone().unwrap()).unwrap();

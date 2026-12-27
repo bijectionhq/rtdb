@@ -167,7 +167,7 @@ impl FeedPort {
 
     async fn witness_advances(
         &self, interests: &InterestIndex<ReadCall>,
-        head: Option<&rtdb_database::serving::AdapterWitnessHead>, after: u64,
+        head: Option<&rtdb_adapter_feeds::read_capture::AdapterWitnessHead>, after: u64,
     ) -> (WitnessAdvances, Vec<(InterestId, proto::Refusal)>) {
         let mut advances = WitnessAdvances::default();
         let mut invalid = Vec::new();
@@ -496,18 +496,18 @@ pub(super) struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-    async fn definition(&self, table: &rtdb_typed::model::TableName, after: u64, inside: bool) -> Outcome<rtdb_database::feeds::FeedDefinition> {
+    async fn definition(&self, table: &rtdb_typed::model::TableName, after: u64, inside: bool) -> Outcome<rtdb_adapter_feeds::feeds::FeedDefinition> {
         self.attachment.adapter_feed_definition(table, after, inside).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }
 
-    async fn touches(&self, request: rtdb_database::feeds::AdapterChangesRequest) -> Outcome<rtdb_database::feeds::AdapterChanges> {
+    async fn touches(&self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest) -> Outcome<rtdb_adapter_feeds::feeds::AdapterChanges> {
         self.attachment.adapter_changes(request, self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 
     async fn keyed_touches(
-        &self, request: rtdb_database::feeds::AdapterChangesRequest, keyed: &KeyedSelection,
-    ) -> Outcome<rtdb_database::feeds::AdapterChanges> {
+        &self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest, keyed: &KeyedSelection,
+    ) -> Outcome<rtdb_adapter_feeds::feeds::AdapterChanges> {
         self.attachment.adapter_keyed_changes(request, keyed, self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 

@@ -1,6 +1,7 @@
 //! One admitted writer head covers every predecessor, page and closure lookup.
 use super::{CutOpening, HostedDatabase, TypedCut, interrupted};
-use crate::{ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles, read_progress::read_past_erase};
+use crate::read_progress::read_past_erase;
+use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::CapturedHead, read_files::DatabaseFiles};
 use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use tokio_util::sync::CancellationToken;
@@ -34,7 +35,7 @@ impl ObservationCapture<'_> {
     async fn page(&self, position: u64, query: Query, scope: &ScopeFilter) -> Observed<TypedAnswer> {
         if !observations_step::page_is_free(self.pages.fetch_add(1, Ordering::Relaxed)) { return Err(Refusal::TooLarge); }
         let cut = self.stamp(position).await?;
-        let options = crate::feeds::TypedReadOptions { max_page_bytes: Some(2 << 20), ..Default::default() };
+        let options = rtdb_adapter_feeds::feeds::TypedReadOptions { max_page_bytes: Some(2 << 20), ..Default::default() };
         let rows = self.db.execute_typed_read_queries(
             self.head, self.files, &[query], cut, scope, false, options, self.report,
         ).await.map_err(|_| Refusal::InvalidHistory)?;
@@ -52,20 +53,20 @@ impl Capture for ObservationCapture<'_> {
     fn frontier(&self) -> Frontier { self.frontier }
 
     fn closure_revision(&self) -> Digest {
-        let masks = self.head.fold().snapshot().lineage_erasures();
+        let masks = self.head.state().snapshot().lineage_erasures();
         Sha256::new_with_prefix(b"rtdb/transition/closure/v2\0")
             .chain_update(self.frontier.writer).chain_update(masks.closure_revision()).finalize().into()
     }
 
     fn closure_coverage(&self, basis: &ClosureBasis) -> Digest {
-        let masks = self.head.fold().snapshot().lineage_erasures();
+        let masks = self.head.state().snapshot().lineage_erasures();
         Sha256::new_with_prefix(b"rtdb/transition/selection/v1\0")
             .chain_update(self.frontier.writer).chain_update(masks.closure_coverage(basis.scope())).finalize().into()
     }
 
     fn closed(&self, dependencies: &BTreeSet<Digest>) -> Observed<BTreeSet<Digest>> {
         use rtdb_erase_ledger::erase_ledger::closes_one;
-        let masks = self.head.fold().snapshot().lineage_erasures();
+        let masks = self.head.state().snapshot().lineage_erasures();
         let mut closed = BTreeSet::new();
         // Retired masks may require an asynchronous page fetch. Refuse until
         // coverage is known, even if the in-memory set is empty.
@@ -94,7 +95,7 @@ impl Capture for ObservationCapture<'_> {
 
     async fn stamp(&self, position: u64) -> Observed<Cut> {
         self.admission.require_cut(position).map_err(|_| Refusal::OutsideArchive)?;
-        let cut = crate::ordered_reads::adapter_read_cut(self.head, self.files, Some(position))
+        let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(self.head, self.files, Some(position))
             .await.map_err(|_| Refusal::OutsideArchive)?;
         if !observations_step::stamps(cut.basis.position(), position, cut.basis.database_id() == self.frontier.database) {
             return Err(Refusal::InvalidHistory);

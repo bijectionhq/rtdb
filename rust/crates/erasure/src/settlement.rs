@@ -151,7 +151,7 @@ impl<'a> ErasureRecords<'a> {
     ///
     /// No restore needs a condition here, in place, parked or into a kept fork. The erase ledger lies outside every
     /// restored head, so a read of the restored database admits the closure of the erase before it opens a row
-    /// (`rtdb_database::read::ReadAdmission::mask`), and a restore (`rtdb_writer::Forks::restore_to`) puts a cap over the
+    /// (`rtdb_adapter_feeds::read::ReadAdmission::mask`), and a restore (`rtdb_writer::Forks::restore_to`) puts a cap over the
     /// head and undoes no erase. The local cut of a seated writer (`local_committed_head`) reads no ledger itself. It has
     /// the masks that the writer read last (`rtdb_writer::exact_mirror::VerifiedExactState`), not those of the head:
     /// a writer that opens again reads its own ledger before `start_writer` seats it, `finish_owed_erasure` reads it again

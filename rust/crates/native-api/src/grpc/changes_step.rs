@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_database::feeds::ChangeImages;
+use rtdb_adapter_feeds::feeds::ChangeImages;
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]

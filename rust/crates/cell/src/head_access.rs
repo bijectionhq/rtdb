@@ -19,7 +19,8 @@ use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::PoolLogs;
-use rtdb_database::{delivery::cleared::Cleared, read_capture::CapturedHead, read_files::DatabaseFiles};
+use rtdb_database::delivery::cleared::Cleared;
+use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::cut_views::{CutView, CutViews, HeadSelector};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use crate::pool_feed::{FeedChange, FeedStanding, PoolFeed, PoolFeedVerifier};
@@ -194,7 +195,7 @@ impl SealedDatabase {
 
     pub fn files(&self) -> DatabaseFiles { self.view.handle().files() }
 
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.view.handle().read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens { self.view.handle().read_tokens() }
 
     /// The latest row-fold cut the retained root serves to the adapter.
     pub fn terminal(&self) -> u64 { self.head.cut().basis.position() }

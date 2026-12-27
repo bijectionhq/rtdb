@@ -101,7 +101,7 @@ fn scan_start(
     Ok((remaining, predecessor))
 }
 
-pub(crate) async fn read_strict_scan_at(
+pub async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     scope: &ScopeFilter,
     report: &read::ReadReport,

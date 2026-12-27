@@ -16,11 +16,10 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 
 use super::{
-    held_read::HeldRead,
     read_capture::{self, CapturedHead},
     read_files::DatabaseFiles,
-    read_selector::{ReadPoint, ReadSelector},
 };
+use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scope_filter_step;
@@ -116,7 +115,7 @@ async fn scoped_selector(
 pub async fn admit_scoped(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &ScopeGrant,
     receipt_namespace: [u8; 32], hold: Option<[u8; 16]>, at: ReadSelector, now: Timestamp,
-) -> Result<(HeldRead, ReadCut, Basis)> {
+) -> Result<(rtdb_fold_persisted::read::AdmittedCut, ReadCut, Basis)> {
     let admitted = read_capture::admit(head, storage, scoped_selector(head, storage, memory, labels, at).await?).await?;
     let raw = admitted.cut();
     let projected = match raw.timed() {
@@ -129,7 +128,7 @@ pub async fn admit_scoped(
     if let Some(id) = hold {
         check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
     }
-    Ok((HeldRead::from(admitted), raw.projected_at(basis), raw.basis))
+    Ok((admitted, raw.projected_at(basis), raw.basis))
 }
 
 pub async fn check_hold(

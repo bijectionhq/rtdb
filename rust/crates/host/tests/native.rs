@@ -493,7 +493,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
         Ok(cursor) => rows_result(cursor).await.unwrap_err(),
         Err(error) => error,
     };
-    assert_eq!(refused.code, rtdb_database::errors::SNAPSHOT_BEFORE_FLOOR);
+    assert_eq!(refused.code, rtdb_adapter_feeds::errors::SNAPSHOT_BEFORE_FLOOR);
     assert_eq!(refused.kind.retry(), rtdb_value::error::Retry::Never);
     assert!(refused.context["position"].as_u64().unwrap() < refused.context["floor"].as_u64().unwrap());
     let floor = refused.context["floor"].as_u64().unwrap();

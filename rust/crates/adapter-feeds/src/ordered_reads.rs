@@ -208,7 +208,7 @@ impl<'a> OrderedRanges<'a> {
     }
 }
 
-pub(crate) fn text_statistics(
+pub fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
     access: rtdb_domain::scope::RowAccess<'_>, live_at: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
@@ -351,7 +351,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
 
 /// The put visible at `at` in a newest-first history: the newest version that still holds that instant after every erase
 /// ([`ErasedEdit::holds`]), if it shows its image. An erase above the cut counts too.
-pub(crate) fn visible(
+pub fn visible(
     events: &[StoredEvent], at: Timestamp, slot: impl Fn(&StoredEvent) -> Option<Slot>,
 ) -> Option<&StoredEvent> {
     let erased_from = SeenRangeErase::of(events);

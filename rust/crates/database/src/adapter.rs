@@ -234,7 +234,7 @@ impl DatabaseHandle {
     /// A position that this database inherited belongs to an erase of an ancestor. The state then names that one as the issuer.
     /// Where nothing kept speaks for the erase, the refusal is `ERASE_ISSUED_BY_ANCESTOR`. It never says that no erase was recorded.
     pub async fn erase_status(
-        &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::UnopenedHead,
+        &self, erased: rtdb_value::coord::Cut, head: &rtdb_adapter_feeds::read_capture::UnopenedHead,
     ) -> Result<rtdb_typed::purge::ErasureState> {
         let site = self.writes.erase_site().await?;
         let records = erasure_records(&site);

@@ -8,9 +8,9 @@ pub mod changes {
     pub use crate::replaced::PutOrigin;
 }
 
-#[path = "../../../rust/crates/database/src/feeds/row_commit.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/row_commit.rs"]
 mod row_commit;
-#[path = "../../../rust/crates/database/src/feeds/row_change.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/row_change.rs"]
 mod row_change;
 
 mod laws;

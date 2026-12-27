@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/database/src/serving/serving_step.rs"]
 pub mod serving_step;
 
-#[path = "../../../rust/crates/database/src/feeds/adapter_changes_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs"]
 pub mod adapter_changes_step;
 
 #[path = "../../../rust/crates/adapter-api/src/typed_step.rs"]

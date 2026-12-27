@@ -8,7 +8,7 @@ mod attached_connection_step;
 mod cache_step;
 #[path = "../../../rust/crates/database/src/replica/replica_step.rs"]
 mod replica_step;
-#[path = "../../../rust/crates/database/src/read_progress/read_progress_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs"]
 mod read_progress_step;
 #[path = "../../../rust/crates/cell/src/decide/decide_step.rs"]
 mod decide_step;

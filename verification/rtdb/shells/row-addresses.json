@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a keyed page names the line that chose its touches": "let line = order\\.named_line\\(\\);(?s:.*?)through_event: page\\.through\\.receipt\\(\\), named_by: Some\\(line\\),",
@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a marker is judged under the id of the head that holds it": "let\\s*basis\\s*=\\s*Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\),\\s*commit\\.version\\(\\)\\.0\\);"
@@ -186,7 +186,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a page over several places keeps the least receipts": "(?s)let full = wanted\\.is_some_and\\(\\|wanted\\| receipts\\.len\\(\\) == wanted\\);\\s*match keep\\(full, receipts\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(last, _\\)\\| position > \\*last\\)\\) \\{\\s*Keep::Add => [^\\n]*\\n\\s*Keep::Replace => \\{ receipts\\.pop_last\\(\\); \\}[^=]*Keep::Stop => break,\\s*\\}\\s*receipts\\.insert\\(position, row\\.iid\\);",

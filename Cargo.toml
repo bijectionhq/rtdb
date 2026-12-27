@@ -5,6 +5,7 @@ members = ["rust/crates/*"]
 # dependencies turn simulation features on. `tools/crate-graph/production_features.py` checks the list.
 default-members = [
     "rust/crates/adapter-api",
+    "rust/crates/adapter-feeds",
     "rust/crates/adapter-server",
     "rust/crates/arrow-ipc",
     "rust/crates/attachment",
@@ -148,6 +149,7 @@ rtdb-effects = { path = "rust/crates/effects" }
 allocator-api2 = "=0.2.21"
 stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
+rtdb-adapter-feeds = { path = "rust/crates/adapter-feeds" }
 rtdb-adapter-server = { path = "rust/crates/adapter-server" }
 rtdb-arrow-ipc = { path = "rust/crates/arrow-ipc" }
 rtdb-attachment = { path = "rust/crates/attachment" }

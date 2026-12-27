@@ -51,14 +51,14 @@
   },
   {
     "name": "an_unregistered_name_needs_no_drop",
-    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "find": "ensures out == (dropped == Some(true))",
     "replace": "ensures out == (dropped != Some(false))",
     "theorem": "link_known_without_definition"
   },
   {
     "name": "a_visibility_change_keeps_the_old_declaration",
-    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "find": "prior == current && (prior is None || same_visibility)",
     "replace": "prior == current",
     "theorem": "link_same_declaration_spec"
@@ -142,14 +142,14 @@
   },
   {
     "name": "a_repeated_generation_stamp_cuts_the_page_again",
-    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "find": "generation == at && after < at",
     "replace": "generation <= at && after < at",
     "theorem": "link_splits_generation"
   },
   {
     "name": "a_missing_definition_suppresses_the_schema_event",
-    "file": "rust/crates/database/src/feeds/page_span.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "find": "agreement != Some(true)",
     "replace": "agreement == Some(false)",
     "theorem": "link_schema_touch_spec"

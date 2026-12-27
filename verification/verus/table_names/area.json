@@ -7,7 +7,7 @@
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
     "rust/crates/cell-due/src/fired_dues.rs",
-    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs"
   ],
   "flags": [

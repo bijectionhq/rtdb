@@ -196,7 +196,8 @@ async fn forwarded_handshakes_refuse_unverified_placements_and_native_refuses_th
 async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_writer_catalog() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_auth::{Method, MethodRule, PasswordHash, PolicyGrant};
-    use rtdb_database::{read_progress::InflightBasis, read_tokens::ReadTokens};
+    use rtdb_database::read_progress::InflightBasis;
+    use rtdb_adapter_feeds::read_tokens::ReadTokens;
     use rtdb_attachment::read_selector::ReadSelector;
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
     use rtdb_session::serving::Attachment;
@@ -633,8 +634,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
 
         fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
-        fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens {
-            rtdb_database::read_tokens::ReadTokens::new(
+        fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens {
+            rtdb_adapter_feeds::read_tokens::ReadTokens::new(
                 self.database,
                 Arc::clone(&self.tokens),
                 self.inner.placed().files().engine_files().object_store().ephemeral_custody(),
@@ -866,7 +867,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
     impl ExactReplicaRead for HeldFrame {
         fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
         fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
-        fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.inner.placed().read_tokens() }
+        fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens { self.inner.placed().read_tokens() }
 
         async fn admit(&self, at: rtdb_attachment::read_selector::ReadSelector, now: Timestamp, cancellation: &tokio_util::sync::CancellationToken) -> Result<rtdb_database::held_read::HeldRead> {
             self.inner.query().admit(at, now, cancellation).await
@@ -2612,7 +2613,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     use rtdb_auth::{LabelCoverage, Principal};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use logkeeper_effects::WallTime;
-    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
+    use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         ServiceAdmission,
         connection::{Caller, CallerOwner},
@@ -2738,7 +2739,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     use rtdb_budget::memory::MemoryBudget;
     use logkeeper_effects::{Monotonic, Pause, Tick};
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
-    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
+    use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         ServiceAdmission,
         connection::{Caller, CallerOwner},

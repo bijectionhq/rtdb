@@ -1,21 +1,21 @@
 {
   "summary": "What a feed page tells of one stored version of a row, of the images that the version ended and of the erases of the row. `RowVersion::telling` settles the touch: no reader is shown an image that an erase hides, and a reader of some rows hears of an erasure only by an image that he read. `LedgerErase` tells of each erase, by the ledger or by the history. Premise by reading: `project_row_touches` makes `hidden`, `alone`, `Ended` and the reader's rights from the masks, the history and the declaration at the commit, and pushes what `telling` says.",
   "caller_sources": [
-    "rust/crates/database/src/feeds/adapter_changes.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::row_change::RowVersion::is_taken": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::RowVersion::told": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::RowVersion::asks_ended": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::RowVersion::telling": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::later": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::RowErases::with": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::LedgerErase::is_told": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::LedgerErase::puts_again": "rust/crates/database/src/feeds/row_change.rs",
-    "proof::row_change::within_time": "rust/crates/database/src/feeds/row_change.rs",
+    "proof::row_change::RowVersion::is_taken": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::RowVersion::told": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::RowVersion::asks_ended": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::RowVersion::telling": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::later": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::RowErases::with": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::LedgerErase::is_told": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::LedgerErase::puts_again": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+    "proof::row_change::within_time": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
     "proof::laws::an_erased_image_is_never_shown": "verification/verus/row_change/laws.rs",
     "proof::laws::a_reader_of_some_rows_hears_of_an_erasure_by_what_he_read": "verification/verus/row_change/laws.rs",
     "proof::laws::a_removal_is_told_to_each_reader_of_what_it_ended": "verification/verus/row_change/laws.rs",
@@ -29,14 +29,14 @@
       "defect": "A stored image without its content counts as one that a page may show.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "fn is_taken(self) -> bool { self.hidden || matches!(self.stored, Stored::Redacted) }",
           "replace": "fn is_taken(self) -> bool { self.hidden }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "is_taken",
           "category": "postcondition not satisfied"
         }
@@ -46,14 +46,14 @@
       "defect": "A put is shown although an erase hides it.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "            Stored::Put if !self.hidden => Told::Put,",
           "replace": "            Stored::Put => Told::Put,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "A removal that an erase took alone does not ask for the images that it ended.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "            Stored::Delete => !self.hidden || self.alone,",
           "replace": "            Stored::Delete => !self.hidden,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "asks_ended",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "A removal that ended an erased image is told as a delete.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "            Told::Delete if removal && !self.hidden && ended.masked => (Told::ErasedRemoval, ended.readable || marker),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "telling",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "A removal is told by its address alone.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "(Told::Delete, visible || ended.readable)",
           "replace": "(Told::Delete, visible)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "telling",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "A put that names an erased image leaves the slices of the row as they stand.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "(erased || (put && ended.masked))",
           "replace": "erased"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "telling",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "The erase that is read last counts as the newest.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "Some(stood) if at < stood => Some(stood), _ => Some(at)",
           "replace": "_ => Some(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "later",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "An erase after the page counts as reached.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "reached: if at <= through { later(self.reached, at) } else { self.reached }",
           "replace": "reached: later(self.reached, at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "An erase that the history does not hold is told by nobody.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "{ self.repair || !self.stored }",
           "replace": "{ self.repair }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "is_told",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "The images of the row go to a reader who is not told of the erase.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "{ self.repair && visible }",
           "replace": "{ self.repair }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "puts_again",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "A page that resumes inside a commit skips the versions at the time of its cursor.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "find": "    (after < at || (resumes && after == at)) && at <= through\n",
           "replace": "    after < at && at <= through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/row_change.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
           "function": "within_time",
           "category": "postcondition not satisfied"
         }

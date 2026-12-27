@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/database/src/serving/feed_wait.rs"]
 pub mod feed_wait;
 
-#[path = "../../../rust/crates/database/src/read_progress/watched.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_progress/watched.rs"]
 pub mod watched;
 
 mod laws;

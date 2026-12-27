@@ -6,8 +6,8 @@
 //! (feed holds, erase status) and its erasures.
 
 
-use rtdb_database::feeds::{AdapterReadEvidence, AdapterRows};
-use rtdb_database::read_tokens::ReadTokens;
+use rtdb_adapter_feeds::feeds::{AdapterReadEvidence, AdapterRows};
+use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
 use rtdb_typed::query::Query;
@@ -58,7 +58,7 @@ use rtdb_domain::scope::ScopeFilter;
 use rtdb_domain::admission::client_tag::ClientAdmissionTag;
 use rtdb_domain::admission::WriteAdmission;
 use logkeeper_effects::{WallClock, WallTime};
-use rtdb_database::feeds::AdapterReadDelivery;
+use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
@@ -1052,7 +1052,7 @@ impl ReadCall {
     /// table's definition there, each interest's as its own scope reads them, matched through the feed's interest
     /// index and paged by batch, or the marker of the restore the position sits in.
     async fn poll_changes(
-        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::serving::AdapterWitnessHead>,
+        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_adapter_feeds::read_capture::AdapterWitnessHead>,
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
         let cut_evidence = request.open.cut_evidence;
@@ -1067,7 +1067,7 @@ impl ReadCall {
             attachment: self.attachment(), database, cancellation: &self.cancellation, cut_evidence,
         };
         let polled = if !touched_rows {
-            use rtdb_database::feeds::AdapterChanges;
+            use rtdb_adapter_feeds::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
             let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap,
                 &request.interests.read_scopes()).await
@@ -3548,14 +3548,14 @@ mod tests {
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = HostedDatabase::new(followed, Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
             for evidence in [
-                rtdb_database::feeds::AdapterReadEvidence::None,
-                rtdb_database::feeds::AdapterReadEvidence::Exact,
+                rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
+                rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact,
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &ScopeFilter::Unrestricted, &CancellationToken::new(), false).await.err()
                     .expect("a replica refuses a head read");
                 assert_eq!(refused.code, rtdb_attachment::errors::DATABASE_NOT_HELD);
             }
-            writer.adapter_read(Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false)
+            writer.adapter_read(Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &CancellationToken::new(), false)
                 .await.expect("the writer answers a head read at its confirmed head");
         }
 

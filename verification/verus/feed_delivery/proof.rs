@@ -43,15 +43,15 @@ pub mod changes {
     pub use crate::delivery::is_within;
     pub use crate::replaced::PutOrigin;
 }
-#[path = "../../../rust/crates/database/src/feeds/page_start.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/page_start.rs"]
 mod page_start;
-#[path = "../../../rust/crates/database/src/feeds/page_end.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/page_end.rs"]
 mod page_end;
-#[path = "../../../rust/crates/database/src/feeds/line_point.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/line_point.rs"]
 mod line_point;
-#[path = "../../../rust/crates/database/src/feeds/clear_history.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/clear_history.rs"]
 mod clear_history;
-#[path = "../../../rust/crates/database/src/feeds/row_commit.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/row_commit.rs"]
 mod row_commit;
 
 #[path = "../../../rust/crates/session/src/visibility/page_step.rs"]

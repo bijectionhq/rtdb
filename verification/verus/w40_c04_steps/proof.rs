@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/database/src/feeds/adapter_changes_w40_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs"]
 mod adapter_changes_w40_step;
 #[path = "../../../rust/crates/embedded/src/database/database_w40_step.rs"]
 mod database_w40_step;

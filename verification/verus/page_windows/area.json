@@ -2,7 +2,7 @@
   "summary": "A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. So two databases that differ only in rows which that reader may not read give it the same pages and cursors, wherever the windows of either end.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/typed-memory/src/memory/source.rs"
   ],
   "flags": [

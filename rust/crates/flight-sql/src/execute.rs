@@ -1319,8 +1319,8 @@ mod tests {
             assert_eq!(decoded.basis.reader_scope_digest, Some(scope_digest));
 
             // Matching erasure digest passes; mutated erasure digest refuses ERASED_SINCE_BASIS.
-            rtdb_database::read_capture::require_erasure_digest(Some(erase_digest), slice.erase_mask_digest).unwrap();
-            let stale = rtdb_database::read_capture::require_erasure_digest(Some([0x99; 32]), slice.erase_mask_digest).unwrap_err();
+            rtdb_adapter_feeds::read_capture::require_erasure_digest(Some(erase_digest), slice.erase_mask_digest).unwrap();
+            let stale = rtdb_adapter_feeds::read_capture::require_erasure_digest(Some([0x99; 32]), slice.erase_mask_digest).unwrap_err();
             assert_eq!(stale.code.name, "rtdb/erased-since-basis");
             ranges.push(slice_range(true, &slice).unwrap().unwrap());
         }

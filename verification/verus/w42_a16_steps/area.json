@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/status/storage.rs",
     "rust/crates/adapter-server/src/protocol/status.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--edition",
@@ -15,8 +15,8 @@
   "required_functions": {
     "proof::storage_w42_step::classify": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
     "proof::status_step::pin_untaken": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
-    "proof::adapter_read_w42_step::scan_access": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
-    "proof::adapter_read_w42_step::label_lookup": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
+    "proof::adapter_read_w42_step::scan_access": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
+    "proof::adapter_read_w42_step::label_lookup": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
     "proof::laws::index_only_rows_have_both_checks": "verification/verus/w42_a16_steps/laws.rs",
     "proof::laws::pin_settlement_preserves_the_failure": "verification/verus/w42_a16_steps/laws.rs",
     "proof::laws::the_sender_selects_the_same_class": "verification/verus/w42_a16_steps/laws.rs"
@@ -43,14 +43,14 @@
       "defect": "Admits a scan that can miss candidates in an overlay.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
           "find": "if overlays || split || (rows && !places)",
           "replace": "if split || (rows && !places)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
           "function": "scan_access",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Checks an indexed label even when its key is not stored.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
           "find": "if stored && indexed { (false, Some(column)) }",
           "replace": "if indexed { (false, Some(column)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w42_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs",
           "function": "label_lookup",
           "category": "postcondition not satisfied"
         }

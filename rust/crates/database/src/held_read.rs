@@ -12,12 +12,8 @@ use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map:
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, ReadCut};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
-use super::{
-    DatabaseHandle,
-    head_choice::{InstantHead, instant_head, same_masks},
-    read_capture::{self, UnopenedHead},
-    read_files::DatabaseFiles,
-};
+use super::{DatabaseHandle, head_choice::{InstantHead, instant_head, same_masks}};
+use rtdb_adapter_feeds::{read_capture::{self, UnopenedHead}, read_files::DatabaseFiles};
 use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one

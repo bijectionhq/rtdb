@@ -3,7 +3,7 @@
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.
 
-use rtdb_database::feeds::AdapterRows;
+use rtdb_adapter_feeds::feeds::AdapterRows;
 use rtdb_value::error::{Kind, NotFoundKind};
 use rtdb_auth::AnswerRelease;
 use rtdb_domain::scope::ScopeFilter;

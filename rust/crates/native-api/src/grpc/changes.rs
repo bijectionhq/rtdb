@@ -13,10 +13,8 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{
-    delivery::DeliveryCutoff,
-    feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes},
-};
+use rtdb_database::delivery::DeliveryCutoff;
+use rtdb_adapter_feeds::feeds::{Reach, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes};
 use rtdb_session::{MaterializedDelivery, node_runtime::Database};
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut},

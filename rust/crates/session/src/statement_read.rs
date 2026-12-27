@@ -8,7 +8,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use rtdb_budget::allocation::{checked_add as add, checked_mul as mul};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_database::read_files::DatabaseFiles;
+use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_database::delivery::{DeliveryGrant, UnjudgedGrant};
 use rtdb_columnar::{
     ArrowCell, FundedBatch,
@@ -104,7 +104,7 @@ impl StatementAdmission {
     }
 
     pub fn require_erasure_digest(&self, name: &str, expected: [u8; 32]) -> Result<()> {
-        rtdb_database::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
+        rtdb_adapter_feeds::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.read.binding().memory }
@@ -471,7 +471,7 @@ impl StatementRead {
     }
 
     pub fn require_erasure_digest(&self, name: &str, expected: [u8; 32]) -> Result<()> {
-        rtdb_database::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
+        rtdb_adapter_feeds::read_capture::require_erasure_digest(self.erasure_fingerprint(name)?, expected)
     }
 
     pub fn binding(&self) -> StatementBinding<'_> {

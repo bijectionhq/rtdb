@@ -4,7 +4,7 @@
     "rust/crates/local-log/src/site.rs",
     "rust/crates/typed-memory/src/durable/local.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
   "flags": [
@@ -20,9 +20,9 @@
     "proof::site_step::missing_part": "rust/crates/local-log/src/site/site_step.rs",
     "proof::decisions_w32_step::signed_bound": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
     "proof::decisions_w32_step::lacks_write": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
-    "proof::adapter_read_w32_step::range_bytes": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
-    "proof::adapter_read_w32_step::with_lookahead": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
-    "proof::adapter_read_w32_step::ends_page": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::adapter_read_w32_step::range_bytes": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::adapter_read_w32_step::with_lookahead": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::adapter_read_w32_step::ends_page": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
     "proof::replay_w32_step::page_of": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::fold_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
     "proof::replay_w32_step::names_delete": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
@@ -122,14 +122,14 @@
       "defect": "Leaves out the size of the range itself.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "find": "        from + to + fixed\n",
           "replace": "        from + to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "function": "range_bytes",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "Asks for no row behind the page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "find": "{ limit + 1 } else",
           "replace": "{ limit } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "function": "with_lookahead",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "Reads on after all the work that a page may do.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "find": "    lookahead || capped_work\n",
           "replace": "    lookahead\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs",
           "function": "ends_page",
           "category": "postcondition not satisfied"
         }

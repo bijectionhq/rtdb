@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/keeper/read_only.rs",
     "rust/crates/maintenance/src/jobs/domain/cold_erasure.rs",
-    "rust/crates/database/src/feeds/definitions.rs",
+    "rust/crates/adapter-feeds/src/feeds/definitions.rs",
     "rust/crates/native-api/src/grpc/mod.rs",
     "rust/crates/native-api/src/grpc/query/sent_rows.rs"
   ],
@@ -31,14 +31,14 @@
     "proof::cold_erasure_step::coverage": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
     "proof::cold_erasure_step::successor": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
     "proof::cold_erasure_step::staged": "rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs",
-    "proof::definitions_step::builtin": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::genesis": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::registered": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::removed": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::position": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::current": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::drop_lookup": "rust/crates/database/src/feeds/definitions_step.rs",
-    "proof::definitions_step::admit_absence": "rust/crates/database/src/feeds/definitions_step.rs",
+    "proof::definitions_step::builtin": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::genesis": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::registered": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::removed": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::position": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::current": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::drop_lookup": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
+    "proof::definitions_step::admit_absence": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
     "proof::capabilities_step::change_features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
     "proof::capabilities_step::features": "rust/crates/native-api/src/grpc/capabilities_step.rs",
     "proof::capabilities_step::page_limits": "rust/crates/native-api/src/grpc/capabilities_step.rs",
@@ -343,14 +343,14 @@
       "defect": "Routes a registry table to the legal hold definition.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    if same_table",
           "replace": "    if !same_table"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "builtin",
           "category": "postcondition not satisfied"
         }
@@ -360,14 +360,14 @@
       "defect": "Hides the built-in table at the initial version.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    registered(0, definition)",
           "replace": "    registered(1, definition)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "genesis",
           "category": "postcondition not satisfied"
         }
@@ -377,14 +377,14 @@
       "defect": "Records a put as a drop.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    (at, Some(definition))",
           "replace": "    (at, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "registered",
           "category": "postcondition not satisfied"
         }
@@ -394,14 +394,14 @@
       "defect": "Backdates a registration removal to genesis.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    (at, None)",
           "replace": "    (0, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "removed",
           "category": "postcondition not satisfied"
         }
@@ -411,14 +411,14 @@
       "defect": "Discards an explicit batch position at a time tie.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    Some(at) => Position::Recorded(at),",
           "replace": "    Some(at) => Position::ByTime,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "position",
           "category": "postcondition not satisfied"
         }
@@ -428,14 +428,14 @@
       "defect": "Drops the selected definition even for a registration.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    entry.1.as_ref()",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "current",
           "category": "postcondition not satisfied"
         }
@@ -445,14 +445,14 @@
       "defect": "Looks for a drop at genesis instead of the page end.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "None => Some(through)",
           "replace": "None => Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "drop_lookup",
           "category": "postcondition not satisfied"
         }
@@ -462,14 +462,14 @@
       "defect": "Admits an unknown table while refusing a recorded drop.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "find": "    if known_drop",
           "replace": "    if !known_drop"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/definitions_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/definitions_step.rs",
           "function": "admit_absence",
           "category": "postcondition not satisfied"
         }

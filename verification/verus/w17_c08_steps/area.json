@@ -2,7 +2,7 @@
   "summary": "Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/changes.rs",
-    "rust/crates/database/src/read_tokens.rs",
+    "rust/crates/adapter-feeds/src/read_tokens.rs",
     "rust/crates/typed/src/filter/cells.rs",
     "rust/crates/value/src/calendar.rs",
     "rust/crates/format/src/trie/memory.rs",
@@ -37,9 +37,9 @@
     "proof::changes_step::take_image": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::may_lack": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
-    "proof::read_tokens_step::is_own": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
-    "proof::read_tokens_step::dues_handle_bytes": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
-    "proof::read_tokens_step::sealing_overhead": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::is_own": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::dues_handle_bytes": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
+    "proof::read_tokens_step::sealing_overhead": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
     "proof::cells_step::is_settled": "rust/crates/typed/src/filter/cells/cells_step.rs",
     "proof::cells_step::member_span": "rust/crates/typed/src/filter/cells/cells_step.rs",
     "proof::cells_step::arrow_scale": "rust/crates/typed/src/filter/cells/cells_step.rs",
@@ -382,14 +382,14 @@
       "defect": "Seals the evidence of another database.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "find": "    stated == own\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "function": "is_own",
           "category": "postcondition not satisfied"
         }
@@ -399,14 +399,14 @@
       "defect": "Leaves room for one end of a range.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "find": "    2 * key + 4 * name + 256\n",
           "replace": "    key + 4 * name + 256\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "function": "dues_handle_bytes",
           "category": "postcondition not satisfied"
         }
@@ -416,14 +416,14 @@
       "defect": "Counts the payload as overhead.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "find": "    sealed - payload\n",
           "replace": "    sealed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_tokens/read_tokens_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs",
           "function": "sealing_overhead",
           "category": "postcondition not satisfied"
         }

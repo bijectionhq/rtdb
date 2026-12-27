@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_net::relay::relay_witness::RelayWitness;
 use super::DeliveryGrant;
-use crate::feeds::AdapterReadDelivery;
+use crate::delivery::adapter::AdapterReadDelivery;
 
 #[path = "cleared_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -174,7 +174,7 @@ mod tests {
     use rtdb_value::error::Anomaly;
 
     use super::*;
-    use crate::feeds::AdapterReadGrant;
+    use crate::delivery::adapter::AdapterReadGrant;
 
     struct Advanced;
 

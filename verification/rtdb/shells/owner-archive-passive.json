@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "OP2 clipped erase markers require a signed routing cell": "\\|\\|\\ cells\\.is_some_and\\(\\|cells\\|\\ !cells\\.contains\\(row\\.cell\\)\\)"

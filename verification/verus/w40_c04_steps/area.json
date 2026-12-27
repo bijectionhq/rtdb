@@ -7,7 +7,7 @@
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/client-api/src/evidence.rs",
     "rust/crates/typed/src/query/rank_windows.rs",
-    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/log/src/refusal.rs"
   ],
   "flags": [
@@ -32,8 +32,8 @@
     "proof::durable_roots_w40_step::keeps_owed": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
     "proof::evidence_w40_step::is_late": "rust/crates/client-api/src/evidence/evidence_w40_step.rs",
     "proof::rank_windows_w40_step::resumes_at_version": "rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs",
-    "proof::adapter_changes_w40_step::is_passed_over": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
-    "proof::adapter_changes_w40_step::is_full": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+    "proof::adapter_changes_w40_step::is_passed_over": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
+    "proof::adapter_changes_w40_step::is_full": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
     "proof::refusal_w40_step::told_end": "rust/crates/log/src/refusal/refusal_w40_step.rs",
     "proof::laws::a_new_registry_owes_nothing": "verification/verus/w40_c04_steps/laws.rs",
     "proof::laws::a_doubt_survives_the_second_attempt": "verification/verus/w40_c04_steps/laws.rs",
@@ -288,14 +288,14 @@
       "defect": "Takes a receipt past the certified window.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
           "find": "    !due || !reached\n",
           "replace": "    !due\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
           "function": "is_passed_over",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Never ends a page at its limit.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
           "find": "    held == limit\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w40_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w40_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }

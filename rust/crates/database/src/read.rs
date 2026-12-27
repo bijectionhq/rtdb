@@ -8,8 +8,9 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
-use super::read_capture::{CapturedHead, UnopenedHead};
+use rtdb_adapter_feeds::read_capture::{CapturedHead, UnopenedHead};
 use super::DatabaseHandle;
+use rtdb_adapter_feeds::read::{ReadAdmission, require_floor};
 use super::delivery::cleared::Cleared;
 use super::read_progress::{self, InflightBasis};
 use super::replica::ReplicaProgress;
@@ -28,8 +29,8 @@ impl MinCut {
     /// Whether an answer at `head` holds the cut ([`cut_selection::floor_held`]). A cut that a restore undid is refused with
     /// that restore, and one above the head with `rtdb/basis-ahead`.
     pub fn admits(&self, head: &CapturedHead) -> Result<()> {
-        let applied = head.fold().applied_version().0;
-        match head.fold().meta.floor_held(applied, applied, self.position) {
+        let applied = head.state().applied_version().0;
+        match head.state().meta.floor_held(applied, applied, self.position) {
             FloorHeld::Held => Ok(()),
             FloorHeld::Undone(undone) => Err(undone),
             FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(basis_ahead(self.position)),
@@ -37,50 +38,8 @@ impl MinCut {
     }
 }
 
-/// The current floor and durable erasure masks a captured read must use, independently of its replica's applied cut,
-/// shared by writers, followers and views. Its floor check is [`cut_selection::cut_retired`].
-pub struct ReadAdmission {
-    floor: u64,
-    masks: Arc<LineageErasures>,
-}
-
 /// The floor that a read was let in above, before it took its head.
 pub(crate) struct ReadFloor(u64);
-
-impl ReadAdmission {
-    /// An admission of `floor` and the committed `masks`, as a test reads them.
-    #[cfg(test)]
-    pub(crate) fn committed(floor: u64, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }
-
-    /// The floor read from the live head register by [`DatabaseHandle::admit_replica_read`].
-    pub fn floor_in_force(&self) -> u64 { self.floor }
-
-    pub fn require_cut(&self, position: u64) -> Result<()> {
-        require_floor(self.floor, position)
-    }
-
-    /// The committed lineage mask this read admitted, including all ancestor ledgers in force.
-    pub fn family_closure(&self) -> &Arc<LineageErasures> { &self.masks }
-
-    /// Admits the owner's folded erases together with this read's committed family mask (SHARD-v2 R52).
-    pub fn admit_owner(&self, head: &UnopenedHead) -> CapturedHead {
-        head.opened_as_owner(&self.masks)
-    }
-
-    /// Opens the head for a read under the committed family closure.
-    pub fn mask(&self, head: &UnopenedHead) -> CapturedHead {
-        head.opened(self.family_closure())
-    }
-
-}
-
-fn require_floor(floor: u64, position: u64) -> Result<()> {
-    if cut_selection::cut_retired(floor, position) {
-        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The read cut is below the floor in force")
-            .with_context("position", position.into()).with_context("floor", floor.into()));
-    }
-    Ok(())
-}
 
 impl DatabaseHandle {
     /// Refuses an answer that no mask check precedes, in a cell that another region replaced or may have replaced.
@@ -113,17 +72,13 @@ impl DatabaseHandle {
     /// than the head could miss an erase that only some of its files show (spec/erasure.allium `MasksFollowTheHead`).
     /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub(crate) async fn admit_head(&self, floor: ReadFloor, _head: &UnopenedHead) -> Result<ReadAdmission> {
-        let (masks, _) = self.writes.read_masks().await?;
-        Ok(ReadAdmission { floor: floor.0, masks })
+        ReadAdmission::current(&self.writes, floor.0).await
     }
 
     pub(crate) async fn admit_speculative_read(
         &self, generation: rtdb_value::coord::SpeculativeGeneration, position: u64, epoch: Option<u64>, pool: Option<&str>,
     ) -> Result<(ReadAdmission, RegionServed)> {
-        let (floor, masks, region) = self.writes.speculative_read_admission(generation, epoch, pool).await?;
-        let admission = ReadAdmission { floor, masks };
-        admission.require_cut(position)?;
-        Ok((admission, region))
+        ReadAdmission::speculative(&self.writes, generation, position, epoch, pool).await
     }
 
     /// Observes family changes for feed invalidation, without granting a row read.
@@ -254,7 +209,7 @@ mod tests {
     use super::*;
 
     fn admission(floor: u64) -> ReadAdmission {
-        ReadAdmission { floor, masks: Arc::new(LineageErasures::default()) }
+        ReadAdmission::committed(floor, Arc::new(LineageErasures::default()))
     }
 
     /// SHARD-v2 R1 through the one seam: a shard follower's cut below the live floor is refused CutRetired whether or not

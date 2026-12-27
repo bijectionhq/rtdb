@@ -12,7 +12,7 @@ use std::{
 
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::read_tokens::ReadTokens;
+use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
 use rtdb_adapter_server::cell::service::{CellRoutes, CellService};
 use rtdb_adapter_server::data::service::{DataRoutes, DataService};

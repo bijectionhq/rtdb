@@ -5,7 +5,7 @@
     "rust/crates/frame-evidence/src/fence_evidence.rs",
     "rust/crates/typed/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
-    "rust/crates/database/src/feeds/adapter_changes.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
   ],
   "flags": [
     "--edition",
@@ -30,10 +30,10 @@
     "proof::submission_w29_step::first_window": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
     "proof::submission_w29_step::spent": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
     "proof::submission_w29_step::gives_way": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
-    "proof::adapter_changes_w29_step::comparison_start": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-    "proof::adapter_changes_w29_step::counts_row": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-    "proof::adapter_changes_w29_step::holds_no_key": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
-    "proof::adapter_changes_w29_step::undone_at": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::comparison_start": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::counts_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::holds_no_key": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
+    "proof::adapter_changes_w29_step::undone_at": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
     "proof::laws::a_comparison_starts_once": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::no_erase_is_undone_twice": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::a_lower_cut_undoes_no_less": "verification/verus/w29_c06_steps/laws.rs",
@@ -305,14 +305,14 @@
       "defect": "Every cursor below the root moves to it.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "find": "if inherited == after && root > after { root }",
           "replace": "if root > after { root }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "function": "comparison_start",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "A row that is not listed counts.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "find": "        Some(listed) => written && listed,\n",
           "replace": "        Some(_listed) => written,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "function": "counts_row",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "A range without an end holds no key.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "function": "holds_no_key",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "The erase at the cut counts as undone.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "find": "    cap < at && at <= record\n}",
           "replace": "    cap <= at && at <= record\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs",
           "function": "undone_at",
           "category": "postcondition not satisfied"
         }

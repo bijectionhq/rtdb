@@ -1,7 +1,8 @@
 //! Supply the embedded peer to the database crate's differential scenarios.
 #![recursion_limit = "256"]
 
-use rtdb_database::feeds::engine_equivalence::{self, Followed, Page, Reference};
+mod engine_equivalence;
+use engine_equivalence::{self, Followed, Page, Reference};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected},
     interest::Selection,

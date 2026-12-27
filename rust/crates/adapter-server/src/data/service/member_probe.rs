@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_adapter_api::evidence::member_read;
-use rtdb_database::{feeds::AdapterReadGrant, serving::{MemberRead, ServingCatalog}};
+use rtdb_database::{delivery::adapter::AdapterReadGrant, serving::{MemberRead, ServingCatalog}};
 use rtdb_grpc::{admission::Admitted, origin::RequestOrigin};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind, UnavailableKind}}, rtdb_domain::scope::ProtectedRowUnreadable};

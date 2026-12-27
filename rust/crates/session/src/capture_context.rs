@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc};
 
 use rtdb_database::read_progress::InflightBasis;
-use rtdb_database::read_files::DatabaseFiles;
+use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryAdmission, QueryDeliveryGuard};
 use rtdb_value::error::{Anomaly, Result};
 

@@ -2,7 +2,7 @@
   "summary": "Whether an exact read can open a version of an observed history: refused with the restore that undid it, below the version floor, or past the head. The time floor keeps its own instant, and a version without a time is older than every one with a time. Premise: the restores are those of one line, newest first, as the lineage validates them.",
   "caller_sources": [
     "rust/crates/history/src/basis.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--no-external-by-default"

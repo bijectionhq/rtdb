@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a refusal says that no restore was missed only after it read the history": "impl From<rtdb_history::lineage::RestoreMark> for ExpiredRestore \\{[\\s\\S]*?Self \\{ cap: mark\\.position, at: mark\\.at, cap_time: mark\\.cap_time_micros\\(\\)\\.map\\(Timestamp\\) \\}[\\s\\S]*?FeedHistory::from_head\\(head\\)\\.coverage\\(floor\\)\\.map_or\\(Self::Never, \\|mark\\| Self::Last\\(mark\\.into\\(\\)\\)\\)[\\s\\S]*?let restores = match FeedHistory::from_head\\(self\\.home\\)\\.coverage\\(end\\.at\\(\\)\\) \\{\\s*None => MissedRestores::Never,"

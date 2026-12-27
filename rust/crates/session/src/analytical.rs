@@ -38,7 +38,7 @@ pub struct StatelessDatabaseGrant {
 /// acquiring a writer seat or pre-attaching a writer catalog.
 pub struct OpenedStatelessRead {
     pub grant: StatelessDatabaseGrant,
-    pub reader: rtdb_database::read_capture::StatelessAnalyticalReader,
+    pub reader: rtdb_adapter_feeds::read_capture::StatelessAnalyticalReader,
     pub read: rtdb_database::held_read::HeldRead,
     /// Judges every delivery of the statement against the erases that followed the capture.
     pub delivery: std::sync::Arc<crate::serving::ViewedQueryDelivery>,

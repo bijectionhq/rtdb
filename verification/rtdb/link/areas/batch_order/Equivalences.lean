@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Read.BatchOrder
 
-/-! Which instants a write of a batch covers. `database/src/feeds/batch_order.rs` states `superseded` over this function, as
+/-! Which instants a write of a batch covers. `adapter-feeds/src/feeds/batch_order.rs` states `superseded` over this function, as
 Lean `BatchOrder.reporters` states who reports an instant. -/
 
 namespace RTDB.Link.batch_order

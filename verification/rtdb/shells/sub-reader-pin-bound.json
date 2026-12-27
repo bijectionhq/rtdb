@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
         "R112 resolve the named enrollment against keeper expiry and the pinned cursor": "let live = pin\\.filter\\(\\|pin\\| pin\\.holds\\(Some\\(witnessed\\)\\)\\);[\\s\\S]*?named_hold\\(name\\.to_owned\\(\\), live,[\\s\\S]*?match \\(held\\(after, floor, hold\\.as_ref\\(\\)\\.map\\(\\|hold\\| hold\\.from\\.0\\), same\\), hold\\)"

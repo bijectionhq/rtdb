@@ -99,7 +99,7 @@ async fn a_label_scoped_change_page_stops_at_the_deadline_of_an_erase_that_follo
     use std::{collections::BTreeSet, time::Duration};
 
     use rtdb_auth::{AccountIncarnation, AuthConfig, Authenticator, LocalAccount, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
+    use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
     use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect, Window};
     use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_domain::scope::ScopeGrant};

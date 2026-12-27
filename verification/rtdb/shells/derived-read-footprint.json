@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
         "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let witness = tokens::open_derived_witness\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"

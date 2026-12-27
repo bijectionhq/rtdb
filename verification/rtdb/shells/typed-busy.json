@@ -31,7 +31,7 @@
       }
     },
     {
-      "paths": ["rust/crates/database/src/feeds/adapter_changes.rs"],
+      "paths": ["rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"],
       "require": {
         "a missing object or gap is not read as a position below the feed floor": "Kind::NotFound\\(NotFoundKind::NotRetained \\| NotFoundKind::CutRetired\\)\\s*\\| rtdb_value::error::Kind::Incorrect\\(rtdb_value::error::IncorrectKind::UnknownBasis\\)"
       }

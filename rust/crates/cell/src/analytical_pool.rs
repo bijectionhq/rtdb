@@ -105,7 +105,7 @@ impl AnalyticalPoolRole {
     pub fn require_writer_capable(&self) -> Result<()> {
         if self.is_stateless_reader() {
             return Err(Anomaly::from_code(
-                rtdb_database::errors::FOLLOWER_SOURCE,
+                rtdb_adapter_feeds::errors::FOLLOWER_SOURCE,
                 "Stateless analytical reader role holds no writer tenure and refuses writes",
             ));
         }
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(reader.serving_role(), ServingRole::StatelessAnalytical);
         assert_eq!(
             reader.require_writer_capable().unwrap_err().code,
-            rtdb_database::errors::FOLLOWER_SOURCE,
+            rtdb_adapter_feeds::errors::FOLLOWER_SOURCE,
         );
 
         let coord = AnalyticalPoolRole::Coordinator;

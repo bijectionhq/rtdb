@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/scope_filter.rs"
+        "rust/crates/adapter-feeds/src/scope_filter.rs"
       ],
       "require": {
         "the point column lookup uses the admitted version only when no builtin governs": "scope_filter_step::cut_column\\(ScopeTagColumn::builtin\\(table\\), \\|\\| \\{\\s*head\\.fold\\(\\)\\.meta\\.definition_at_version\\(table, basis\\.version\\(\\)\\)\\?\\.visibility\\.as_ref\\(\\)\\s*\\}\\)",

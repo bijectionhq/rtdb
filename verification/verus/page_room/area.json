@@ -2,7 +2,7 @@
   "summary": "A walk of a primary page never leaves its ranges and holds at most one row past the page, and a history is resolved exactly where the rest of its allowance pays for it. A full ordered page resumes at the row that filled it, as that row was read.",
   "caller_sources": [
     "rust/crates/typed/src/read/primary.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--no-external-by-default"

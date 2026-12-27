@@ -4,7 +4,7 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::WriterHandle;
 
-use crate::{read_capture::UnopenedHead, read_files::DatabaseFiles};
+use rtdb_adapter_feeds::{read_capture::UnopenedHead, read_files::DatabaseFiles};
 
 /// A head that holds every commit acknowledged before the request for it. The writer confirmed it with the log.
 ///
@@ -31,21 +31,21 @@ impl ConfirmedHead {
 
     /// The current definition of `table`, or the refusal `UNKNOWN_TABLE` that says it has none.
     pub(crate) async fn definition(&self, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
-        crate::feeds::read_definition(self.0.registers(), storage, table).await
+        self.0.definition(storage, table).await
     }
 
     /// The definition that a feed page after version `after`, or `inside` its commit, reads the rows of `table` under.
     pub(crate) async fn feed_definition(
         &self, storage: &DatabaseFiles, table: &TableName, after: u64, inside: bool,
-    ) -> Result<crate::feeds::FeedDefinition> {
-        crate::feeds::read_applied_feed_definition(self.0.registers(), storage, table, (after, inside)).await
+    ) -> Result<rtdb_adapter_feeds::feeds::FeedDefinition> {
+        self.0.feed_definition(storage, table, after, inside).await
     }
 
     /// Refuses unless the database signs the receipt history that a keyed interest reads. A page also says from which
     /// version it does (`AdapterChanges::Touches::named_by`).
     pub(crate) fn require_keyed_history(&self) -> Result<()> {
-        let meta = &self.0.registers().fold().meta;
-        if !crate::handle_step::keyed_history(meta.placed(), meta.index().addresses_signed_from().is_some()) {
+        let (placed, signed) = self.0.keyed_history();
+        if !crate::handle_step::keyed_history(placed, signed) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires complete signed receipt history"));
         }
         Ok(())
@@ -53,7 +53,7 @@ impl ConfirmedHead {
 
     /// The cell a new row of `table` takes at `key`, by the declared placement alone.
     pub fn place_row(&self, table: &TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
-        rtdb_tx::typed::placer::place_row(self.0.registers().fold(), table, key)
+        self.0.place_row(table, key)
     }
 }
 

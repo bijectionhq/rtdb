@@ -4,7 +4,8 @@ mod delivery_step;
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use super::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}, read_progress::InflightBasis, serving::SpeculativeReadRelease};
+use super::{read_progress::InflightBasis, serving::SpeculativeReadRelease};
+use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::{CapturedHead, UnopenedHead}};
 use logkeeper_effects::{Monotonic, RelayAnchor, SuspendSample, Tick, WallClock, WallTime};
 use rtdb_net::relay::relay_witness::RelayWitness;
 pub use rtdb_delivery::delivery::PlaintextReleaseCheck;
@@ -14,6 +15,7 @@ use rtdb_delivery::delivery::{AnswerHandoff, DeliveryDeadline, PLAINTEXT_DELIVER
 use rtdb_trust::release::AnswerRelease;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::{Anomaly, Result}};
 
+pub mod adapter;
 pub mod cleared;
 pub mod egress;
 

@@ -29,16 +29,16 @@ pub mod changes {
     pub use crate::writer_cursor::WriterChangeCursor;
 }
 
-#[path = "../../../rust/crates/database/src/ordered_reads/erase_line.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs"]
 mod erase_line;
 mod ordered_reads { pub use crate::erase_line::EraseLine; }
-#[path = "../../../rust/crates/database/src/feeds/page_start.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/page_start.rs"]
 mod page_start;
-#[path = "../../../rust/crates/database/src/feeds/page_span.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/page_span.rs"]
 mod page_span;
-#[path = "../../../rust/crates/database/src/feeds/opening.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/opening.rs"]
 mod opening;
-#[path = "../../../rust/crates/database/src/feeds/noted_erases.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/noted_erases.rs"]
 mod noted_erases;
 
 mod laws;

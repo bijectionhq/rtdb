@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
         "the held read consumes the shared opened cut against its capture": "ReadPoint::AsOf\\(time\\) => BasisRequest::AsOf\\(time\\),[\\s\\S]*?open_basis\\(\\s*head\\.fold\\(\\), storage\\.engine_files\\(\\), head\\.fold\\(\\)\\.basis_head\\(\\),\\s*request, Version\\(0\\), head\\.history_floor\\(\\), None, head\\.fold\\(\\),[\\s\\S]*?AdmittedCut::from_basis\\(open\\(head, storage, selector\\)\\.await\\?, selector\\.cap\\)"

@@ -256,7 +256,7 @@ impl HeadAccess {
     /// Whether the event of `slot` still owes its owner something: its row stands, and no erase ended the deadline. A declared
     /// interest lasts as long as its row, so an erase of older versions ends no event of it.
     async fn slot_stands(
-        head: &CapturedHead, files: &rtdb_database::read_files::DatabaseFiles, slot: &NamedSlot,
+        head: &CapturedHead, files: &rtdb_adapter_feeds::read_files::DatabaseFiles, slot: &NamedSlot,
         asked: &rtdb_fold_persisted::read::WholeHeads, memory: &std::sync::Arc<MemoryBudget>,
     ) -> Result<bool> {
         if !row_deadlines::row_event_stands(head, files, &slot.row, row_deadlines::RowCheck::Visible).await? { return Ok(false) }

@@ -3,9 +3,9 @@
   "caller_sources": [
     "rust/crates/database/src/lib.rs",
     "rust/crates/database/src/read.rs",
-    "rust/crates/database/src/read_capture.rs",
+    "rust/crates/adapter-feeds/src/read_capture.rs",
     "rust/crates/database/src/attached.rs",
-    "rust/crates/database/src/ordered_reads.rs"
+    "rust/crates/adapter-feeds/src/ordered_reads.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -30,8 +30,8 @@
     "proof::bound::ReplicaRead::from_read_index": "rust/crates/attachment/src/read_bound.rs",
     "proof::bound::ReplicaRead::cut": "rust/crates/attachment/src/read_bound.rs",
     "proof::bound::ReplicaRead::applied_through": "rust/crates/attachment/src/read_bound.rs",
-    "proof::erase_line::EraseLine::of_issuer": "rust/crates/database/src/ordered_reads/erase_line.rs",
-    "proof::erase_line::EraseLine::of_position": "rust/crates/database/src/ordered_reads/erase_line.rs",
+    "proof::erase_line::EraseLine::of_issuer": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
+    "proof::erase_line::EraseLine::of_position": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
     "proof::laws::a_required_basis_covers_the_floor_and_the_cut": "verification/verus/read_selection/laws.rs",
     "proof::laws::a_seat_follows_nobody": "verification/verus/read_selection/laws.rs",
     "proof::laws::a_new_tenure_continues_no_other": "verification/verus/read_selection/laws.rs",
@@ -332,14 +332,14 @@
       "defect": "The last record that a fork shares with its parent counts as one of the fork, so its labels are taken for complete.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
           "find": "if at <= through =>",
           "replace": "if at < through =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
           "function": "of_position",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "An erase of another database counts as one of this history.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
           "find": "            Self::Inherited\n        }\n    }\n\n    /// The line of a record",
           "replace": "            Self::Own\n        }\n    }\n\n    /// The line of a record"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/erase_line.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
           "function": "of_issuer",
           "category": "postcondition not satisfied"
         }

@@ -183,7 +183,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
         "only the head of a read at one cut hides later copies, and one function makes it": "pub\\(crate\\)\\s*struct\\s*HeadAt<'a>\\s*\\{\\s*head:\\s*std::borrow::Cow<'a,\\s*CapturedHead>,\\s*cut:\\s*Cut,\\s*\\}[\\s\\S]*?pub\\(crate\\)\\s*fn\\s*read_at\\(\\&self,\\s*cut:\\s*Cut\\)\\s*\\->\\s*HeadAt<'_>\\s*\\{\\s*let\\s*head\\s*=\\s*match\\s*self\\.0\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\s*\\{\\s*std::borrow::Cow::Borrowed\\(_\\)\\s*=>\\s*std::borrow::Cow::Borrowed\\(self\\),\\s*std::borrow::Cow::Owned\\(head\\)\\s*=>\\s*std::borrow::Cow::Owned\\(Self\\(head\\)\\),\\s*\\};\\s*HeadAt\\s*\\{\\s*head,\\s*cut\\s*\\}\\s*\\}",
@@ -195,7 +195,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_files.rs"
+        "rust/crates/adapter-feeds/src/read_files.rs"
       ],
       "require": {
         "the files answer a seek at a cut only for the head of a read there": "pub\\(crate\\)\\s*async\\s*fn\\s*seek_ranges\\(\\s*\\&self,\\s*head:\\s*\\&HeadAt<'_>,[\\s\\S]*?pub\\(crate\\)\\s*async\\s*fn\\s*seek_row_window\\(\\s*\\&self,\\s*head:\\s*\\&HeadAt<'_>,"
@@ -206,7 +206,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/ordered_reads.rs"
+        "rust/crates/adapter-feeds/src/ordered_reads.rs"
       ],
       "require": {
         "an ordered reader holds the head of a read at its cut": "head:\\s*HeadAt<'a>,\\s*storage:\\s*\\&'a\\s*DatabaseFiles,\\s*cut:\\s*Cut,[\\s\\S]*?let\\s*head\\s*=\\s*head\\.read_at\\(cut\\)\\.resident\\(tables\\)\\.await\\?;"
@@ -214,7 +214,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "the typed sections take their cut from the head of the read": "async\\s*fn\\s*open_typed_sections<'a>\\(\\s*head:\\s*\\&'a\\s*HeadAt<'a>,[^{]*\\{\\s*let\\s*cut\\s*=\\s*head\\.selected\\(\\);"
@@ -225,7 +225,7 @@
         "rust/crates/database/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/database/src/read_files.rs",
+        "rust/crates/adapter-feeds/src/read_files.rs",
         "rust/crates/database/src/**/tests.rs",
         "rust/crates/database/src/**/tests/**/*.rs"
       ],
@@ -235,7 +235,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/ordered_reads.rs"
+        "rust/crates/adapter-feeds/src/ordered_reads.rs"
       ],
       "forbid": {
         "an ordered reader seeks over another head or at another cut than its own": "persisted::seek_\\w+\\((?!\\s*self\\.head\\.fold\\(\\), self\\.storage\\.engine_files\\(\\), table, self\\.cut,)"
@@ -246,8 +246,8 @@
         "rust/crates/database/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/database/src/ordered_reads.rs",
-        "rust/crates/database/src/read_files.rs"
+        "rust/crates/adapter-feeds/src/ordered_reads.rs",
+        "rust/crates/adapter-feeds/src/read_files.rs"
       ],
       "forbid": {
         "a seek is given a head and a cut apart from each other": "persisted::seek_\\w+\\("

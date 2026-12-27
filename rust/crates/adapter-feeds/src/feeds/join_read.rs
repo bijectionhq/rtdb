@@ -51,7 +51,7 @@ impl JoinPages for HeldPages<'_> {
 }
 
 /// The answer, and the memory that it is held against until it is on its way.
-pub(crate) async fn read_join_at(
+pub async fn read_join_at(
     head: &CapturedHead, storage: &DatabaseFiles, join: &JoinQuery, cut: Cut, scope: &ScopeFilter,
     report: &ReadReport,
 ) -> Result<(JoinAnswer, ReadBudget)> {

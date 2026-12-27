@@ -2,7 +2,7 @@
   "summary": "Pure decisions for change pages, late reads and writer evidence.",
   "caller_sources": [
     "rust/crates/typed/src/changes/page.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
   "flags": [
@@ -19,19 +19,19 @@
     "proof::page_admit_step::fragments_agree": "rust/crates/typed/src/changes/page_admit_step.rs",
     "proof::page_admit_step::fragment_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
     "proof::page_admit_step::range_agrees": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::adapter_read_w30_step::may_cover": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::walks_columns": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::is_counted": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::ranges_decide": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::needs_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::leaves_column": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::told_sections": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::one_more_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::one_less_use": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::may_move": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::reads_backfill": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::may_share_buffers": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::adapter_read_w30_step::opens_source": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::may_cover": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::walks_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::is_counted": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::ranges_decide": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::needs_column": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::leaves_column": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::told_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::one_more_use": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::one_less_use": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::may_move": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::reads_backfill": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::may_share_buffers": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
+    "proof::adapter_read_w30_step::opens_source": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
@@ -147,14 +147,14 @@
       "defect": "Lets a count resume at the cursor of a row.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (!resumed || rows) && !(staged || unit || hidden)\n}",
           "replace": "pub(super) fn may_cover(closed: bool, resumed: bool, rows: bool, staged: bool, unit: bool, hidden: bool) -> bool {\n    closed && (resumed || rows) && !(staged || unit || hidden)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "may_cover",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Walks the columns of a hidden table.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed || hidden)\n}",
           "replace": "pub(super) fn walks_columns(handled: bool, preferred: bool, resumed: bool, hidden: bool) -> bool {\n    preferred && !(handled || resumed)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "walks_columns",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Keeps the statistics from a caller that asked.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed || asked\n}",
           "replace": "pub(super) fn is_counted(observed: bool, asked: bool) -> bool {\n    observed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "is_counted",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "Skips the test of the valid time.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && (!valid_time || every_time)\n}",
           "replace": "pub(super) fn ranges_decide(in_ranges: bool, valid_time: bool, every_time: bool) -> bool {\n    in_ranges && true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "ranges_decide",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Leaves a column of the index undecoded.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered || indexed\n}",
           "replace": "pub(super) fn needs_column(projected: bool, output: bool, residual: bool, filtered: bool, indexed: bool) -> bool {\n    projected || output || residual || filtered\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "needs_column",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Projects rows for a column that was never decoded.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    !needed || kept\n}",
           "replace": "pub(super) fn leaves_column(needed: bool, kept: bool) -> bool {\n    kept\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "leaves_column",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Reports a section where nothing was read.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 1 } else { 0 }\n}",
           "replace": "pub(super) fn told_sections(entries: u64) -> u64 {\n    if entries > 0 { 0 } else { 1 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "told_sections",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Does not count a reader.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses + 1 } else { uses }\n}",
           "replace": "pub(super) fn one_more_use(uses: u32) -> u32 {\n    if uses < u32::MAX { uses } else { uses }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "one_more_use",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Does not release a reader.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses - 1 } else { 0 }\n}",
           "replace": "pub(super) fn one_less_use(uses: u32) -> u32 {\n    if uses > 0 { uses } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "one_less_use",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Moves a row that another candidate still reads.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn may_move(left: u32) -> bool {\n    left == 0\n}",
           "replace": "pub(super) fn may_move(left: u32) -> bool {\n    left <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "may_move",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Gives a backfill to a column without one.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    backfilled && predates\n}",
           "replace": "pub(super) fn reads_backfill(backfilled: bool, predates: bool) -> bool {\n    predates\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "reads_backfill",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Shares buffers that miss a backfill.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain && !backfilled\n}",
           "replace": "pub(super) fn may_share_buffers(backfilled: bool, plain: bool) -> bool {\n    plain\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "may_share_buffers",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Reads a row from the array of another slice.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "find": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => !same,\n        None => true,\n    }\n}",
           "replace": "pub(super) fn opens_source(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => same,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "opens_source",
           "category": "postcondition not satisfied"
         }

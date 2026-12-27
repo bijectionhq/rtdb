@@ -8,7 +8,7 @@ mod catalog_step;
 mod patch_step;
 #[path = "../../../rust/crates/gc/src/checkpoint_step.rs"]
 mod checkpoint_step;
-#[path = "../../../rust/crates/database/src/feeds/adapter_read/plan_page_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs"]
 mod plan_page_step;
 
 #[path = "../../../rust/crates/value/src/keyed_step.rs"]

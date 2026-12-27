@@ -12,12 +12,8 @@ use rtdb_typed::erase::binding::{self, BindingRef, DescendantBindingProbe};
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}}, rtdb_domain::scope::{DecisionScope, ProtectedRowUnreadable}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    feeds::AdapterReadDelivery,
-    DatabaseHandle,
-    serving::HostedDatabase,
-    scope_filter::scope_column_at_cut,
-};
+use crate::{delivery::adapter::AdapterReadDelivery, DatabaseHandle, serving::HostedDatabase};
+use rtdb_adapter_feeds::scope_filter::scope_column_at_cut;
 
 /// How this request reached the member. A dormant read has already opened its checked,
 /// read-only head without installing a seat.
@@ -68,9 +64,9 @@ fn validate_probe(
     Ok(())
 }
 
-fn check_probe_table(head: &crate::read_capture::CapturedHead) -> Result<()> {
+fn check_probe_table(head: &rtdb_adapter_feeds::read_capture::CapturedHead) -> Result<()> {
     let table = binding::table().table_ref();
-    let place_label = head.fold().meta.table(&table).map(|_| {
+    let place_label = head.state().meta.table(&table).map(|_| {
         scope_column_at_cut(head, &table, head.cut().basis)
             .is_some_and(|column| column.column == rtdb_typed::model::PLACE)
     });
@@ -116,7 +112,7 @@ impl HostedDatabase {
                 Arc::clone(&self.memory), admission, head, None, None,
                 |head, ctx| async move {
                     let storage = self.storage.with_read_context(&ctx);
-                    let fold = head.fold();
+                    let fold = head.state();
                     check_probe_table(&head)?;
                     let form = admission.family_closure().applied_ledger_mark(member.0);
                     let basis = form.0.into_iter().filter_map(|(issuer, mark)| {

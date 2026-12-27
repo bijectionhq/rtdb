@@ -66,7 +66,7 @@ rust/crates/database/src/attached	rust/crates/database	kernel	reachable	typed re
 rust/crates/database/src/delivery	rust/crates/database	kernel	reachable	typed reads, feeds, serving	4	541	395	94	5	adapter-server data service
 rust/crates/database/src/errors	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	84	74	100	0	adapter-server data service
 rust/crates/database/src/feeds	rust/crates/database	kernel	reachable	typed reads, feeds, serving	8	7606	6844	93	474	adapter-server data service
-rust/crates/database/src/feeds/adapter_read/engine_equivalence.rs	rust/crates/database	out-of-scope	test	test feature	1	463	426	-	-	compiled only under a test feature: rust/crates/database/src/feeds/adapter_read.rs:9170; no production root enables one (dev/architecture/README.md, Roots)
+rust/crates/host/tests/engine_equivalence/mod.rs	rust/crates/database	out-of-scope	test	test feature	1	463	426	-	-	compiled only under a test feature: rust/crates/adapter-feeds/src/feeds/adapter_read.rs:9170; no production root enables one (dev/architecture/README.md, Roots)
 rust/crates/database/src/held_read	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	129	83	35	3	adapter-server data service
 rust/crates/database/src/history	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	25	19	0	11	adapter-server data service
 rust/crates/database/src/lib.rs	rust/crates/database	kernel	reachable	typed reads, feeds, serving	1	376	276	84	11	adapter-server data service

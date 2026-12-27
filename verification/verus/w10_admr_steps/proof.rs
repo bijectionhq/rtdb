@@ -3,7 +3,7 @@
 #[path = "../../../rust/crates/read-tiers/src/disk_cache_step.rs"]
 pub mod disk_cache_step;
 
-#[path = "../../../rust/crates/database/src/read_capture_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_capture_step.rs"]
 pub mod read_capture_step;
 
 #[path = "../../../rust/crates/adapter-server/src/cell/heads/route/route_step.rs"]

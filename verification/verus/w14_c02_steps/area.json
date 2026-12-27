@@ -1,7 +1,7 @@
 {
   "summary": "Pure database read and handle, erase audit, SQL section, lifecycle desk and restore record decisions.",
   "caller_sources": [
-    "rust/crates/database/src/read_files.rs",
+    "rust/crates/adapter-feeds/src/read_files.rs",
     "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
@@ -25,13 +25,13 @@
     "proof::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::a_partial_search_never_caches_a_clean_answer": "verification/verus/w14_c02_steps/laws.rs",
     "proof::laws::unread_candidates_require_the_ledger": "verification/verus/w14_c02_steps/laws.rs",
-    "proof::read_files_step::admitted_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::reported_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::observes": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::filters_events": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::page_kind": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::settled": "rust/crates/database/src/read_files/read_files_step.rs",
-    "proof::read_files_step::upper_end": "rust/crates/database/src/read_files/read_files_step.rs",
+    "proof::read_files_step::admitted_bytes": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::reported_bytes": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::observes": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::filters_events": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::page_kind": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::settled": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
+    "proof::read_files_step::upper_end": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
     "proof::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::seat_head": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::governing": "rust/crates/database/src/handle_step.rs",
@@ -188,14 +188,14 @@
       "defect": "Admits all of memory for every byte limit.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "{ bytes as usize }",
           "replace": "{ usize::MAX }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "admitted_bytes",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "Reports no bytes for any reading.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "    bytes as u64\n}",
           "replace": "    { let _ = bytes; 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "reported_bytes",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "Tells a restricted reader of the storage reads.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "    unrestricted && enabled\n}\n\n/// Whether each",
           "replace": "    { let _ = unrestricted; enabled }\n}\n\n/// Whether each"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "observes",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "Holds only the events of an unrestricted reader against its scope.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "    !unrestricted\n}",
           "replace": "    unrestricted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "filters_events",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "Exchanges a signed page with a changed one.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "if signed { PageKind::Signed }",
           "replace": "if !signed { PageKind::Signed }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "page_kind",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Counts a finished feed read as refused.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "Ok(bytes) => (Ended::Complete, bytes),",
           "replace": "Ok(bytes) => (Ended::Refused, bytes),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Reads past the end of a bounded range.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "find": "        Some(at) => at,",
           "replace": "        Some(_) => open,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_files/read_files_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_files/read_files_step.rs",
           "function": "upper_end",
           "category": "postcondition not satisfied"
         }

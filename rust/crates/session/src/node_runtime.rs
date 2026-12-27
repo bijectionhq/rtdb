@@ -9,7 +9,8 @@ use rtdb_database::attached::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryContext, QueryHost, ReadSettings, Unguarded};
-use rtdb_database::{held_read::HeldRead, read_files::DatabaseFiles};
+use rtdb_database::held_read::HeldRead;
+use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_attachment::read_selector::ReadSelector;
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
@@ -294,7 +295,7 @@ impl Node {
         ).map(StatementAdmission::over)
     }
 
-    /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
+    /// Admits a cut-pinned read-only analytical statement over a [`rtdb_adapter_feeds::read_capture::StatelessAnalyticalReader`]
     /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`), binding its
     /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit `ScopeFilter`. `delivery` judges
     /// every batch before it leaves, and `principal` is the one that the read was opened for.
@@ -302,7 +303,7 @@ impl Node {
     pub async fn admit_analytical_statement(
         &self,
         database: &str,
-        reader: &rtdb_database::read_capture::StatelessAnalyticalReader,
+        reader: &rtdb_adapter_feeds::read_capture::StatelessAnalyticalReader,
         read: HeldRead,
         delivery: Arc<crate::serving::ViewedQueryDelivery>,
         settings: crate::AnalyticalStatementSettings,

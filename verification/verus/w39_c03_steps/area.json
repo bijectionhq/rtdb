@@ -4,7 +4,7 @@
     "rust/crates/client-api/src/archive/custody.rs",
     "rust/crates/embedded/src/archive.rs",
     "rust/crates/adapter-api/src/evidence/failover.rs",
-    "rust/crates/database/src/feeds/join_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/join_read.rs",
     "rust/crates/lineage/src/lineage/settled_children.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs"
   ],
@@ -18,7 +18,7 @@
   "required_functions": {
     "proof::custody_step::owes_cleanup": "rust/crates/client-api/src/archive/custody/custody_step.rs",
     "proof::archive_step::has_whole_images": "rust/crates/embedded/src/archive/archive_step.rs",
-    "proof::join_read_step::uncharged": "rust/crates/database/src/feeds/join_read/join_read_step.rs",
+    "proof::join_read_step::uncharged": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
     "proof::settled_children_step::standing": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -72,14 +72,14 @@
       "defect": "Charges again what a join has charged before.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/join_read/join_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
           "find": "Some(peak - charged)",
           "replace": "Some(peak)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/join_read/join_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
           "function": "uncharged",
           "category": "postcondition not satisfied"
         }

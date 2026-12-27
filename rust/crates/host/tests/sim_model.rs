@@ -3869,10 +3869,10 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             );
 
             // A change feed resuming from genesis reads every write, the offloaded historical ones included.
-            let captured = rtdb_database::read_capture::CapturedHead::from(head_after_offload.clone());
+            let captured = rtdb_adapter_feeds::read_capture::CapturedHead::from(head_after_offload.clone());
             let files = world.placed.seat(DB).handle().files();
             let feed_memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
-            let batches = rtdb_database::retained_batches::read_applied_batches(
+            let batches = rtdb_adapter_feeds::retained_batches::read_applied_batches(
                 &captured, &files, &feed_memory, &BTreeSet::from([docs_table.clone()]), 0, u64::MAX,
             ).await.unwrap();
             let fed: BTreeSet<String> = batches.iter().flat_map(|batch| &batch.writes).filter_map(|write| match &write.event.operation {

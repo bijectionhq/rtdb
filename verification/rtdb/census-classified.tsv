@@ -1297,7 +1297,7 @@ rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	invalid_owner_feed
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	lapse	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	name	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
-rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
+rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (adapter-feeds/src/read_capture.rs)
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	open	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	open_archive	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	owner_authority	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
@@ -1465,13 +1465,13 @@ rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	history_refusal	
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	invalid	shell	constructs the InvalidRequest refusal for an unreadable or unrelated history anchor
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_chain_page	shell	reads the chain between scope checks, serializes the recorded end and obtains the directory release
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	seal_history	shell	resolves the birth, reads one page and rechecks authority before release, using history_opens and history_goes_on for continuation
-rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (adapter-feeds/src/read_capture.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	archive_refusal	shell	needs_cut_certificate decides which refusal is worded
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	below_archive_floor	shell	words the expiry of a cursor with what end_below_floor answers
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	configured_sealed_binding	shell	asks for the binding with the grants of the caller
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	confirm_reader	shell	Reopens the requested id and passes its binding, in_pool and exact scope comparisons to same_reader
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	cut_refusal	shell	words the refusal by the kind of the anomaly
-rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (database/src/feeds/definitions.rs), applied_position (database/src/feeds/adapter_changes.rs)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	definition	shell	reads one feed definition; open callees: read_feed_definition (adapter-feeds/src/feeds/definitions.rs), applied_position (adapter-feeds/src/feeds/adapter_changes.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	opened_at	shell	opens one cut and words its error
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	page_head	shell	is_certified_seat decides; takes the live head or opens that of the archive
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	render_owner_page	shell	page_head gives the head; projects the page and attaches the proof of the certificate
@@ -1483,7 +1483,7 @@ rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_read_re
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_read_scope	shell	stands_without_epoch decides; confirms the capability or the configured binding
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	sealed_refusal	shell	archive_told decides; words each answer
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	time_at	shell	reads the recorded time, or else that of the cursor
-rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	touches	shell	makes one call and words its error; open callees: read_adapter_changes_from_floor (database/src/feeds/adapter_changes.rs), read_adapter_owner_changes (database/src/feeds/adapter_changes.rs)
+rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	touches	shell	makes one call and words its error; open callees: read_adapter_changes_from_floor (adapter-feeds/src/feeds/adapter_changes.rs), read_adapter_owner_changes (adapter-feeds/src/feeds/adapter_changes.rs)
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unopened	shell	names each case of the error
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unsealable	shell	words the refusal of one cut
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
@@ -9753,7 +9753,7 @@ rust/crates/database/src/attached/driver.rs	open_utilization	shell	takes the fre
 rust/crates/database/src/attached/driver.rs	refuse	shell	hands the reason to the one that waits for the command
 rust/crates/database/src/attached/driver.rs	send_attach	shell	sends one command and waits for its reply
 rust/crates/database/src/attached/driver.rs	try_reserve_open	shell	one try_acquire; each answer of the semaphore keeps its meaning
-rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (database/src/feeds/adapter_read.rs)
+rust/crates/database/src/confirmed_head.rs	definition	shell	passes the call to read_definition; open callees: read_definition (adapter-feeds/src/feeds/adapter_read.rs)
 rust/crates/database/src/confirmed_head.rs	feed_definition	shell	passes the confirmed registers and cursor to read_applied_feed_definition
 rust/crates/database/src/confirmed_head.rs	of	shell	passes the head that confirmed_head gives
 rust/crates/database/src/confirmed_head.rs	place_row	shell	passes the confirmed fold, table and key to the transaction placer
@@ -9797,365 +9797,365 @@ rust/crates/database/src/delivery/egress/stream.rs	next_frame	shell	Samples cust
 rust/crates/database/src/delivery/egress/stream.rs	unbounded	shell	constructs ANSWER_EGRESS for an unbounded release
 rust/crates/database/src/errors.rs	broken_read	shell	wraps the supplied message in QUERY_EXECUTION_FAILED
 rust/crates/database/src/errors.rs	incomplete_family_member	shell	wraps the supplied message in INCOMPLETE
-rust/crates/database/src/feeds/adapter_changes.rs	add_closing_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	add_named_erases	shell	reads whether each named erase took a row that the scope read
-rust/crates/database/src/feeds/adapter_changes.rs	add_row_erases	shell	walks the ranges of one table; adapter_changes_w29_step::holds_no_key passes over empty ones
-rust/crates/database/src/feeds/adapter_changes.rs	add_row_markers	shell	charges and adds the row addresses of one commit
-rust/crates/database/src/feeds/adapter_changes.rs	add_scanned_markers	shell	charges and adds the scanned addresses that a page tells
-rust/crates/database/src/feeds/adapter_changes.rs	add_series_erase	shell	reads the newest erase of a series; reads_erased_sample decides
-rust/crates/database/src/feeds/adapter_changes.rs	add_slot_markers	shell	charges and adds the writer slots of one commit
-rust/crates/database/src/feeds/adapter_changes.rs	add_unnamed_erases	shell	reads the closings of a table; adapter_changes_w29_step decides which count and what they took
-rust/crates/database/src/feeds/adapter_changes.rs	admits_local_marker	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	applied_cut	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	applied_position	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	batch_time_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	capture	shell	reads the time of the position and captures the registry at that cut; open callees: batch_time_at (this file), capture_indexed_registry (database/src/feeds/adapter_read.rs)
-rust/crates/database/src/feeds/adapter_changes.rs	certified_owner_cursor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	certify_home_history	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	change_position	shell	Uses a visible put stamp or the recorded position and looks up missing positions by time.
-rust/crates/database/src/feeds/adapter_changes.rs	change_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	charge_touch	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	check_erase_delivery	shell	Checks erase_ends_feed with the later of the two ledger lines at the commit.
-rust/crates/database/src/feeds/adapter_changes.rs	check_one_unsigned_erase	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	check_unkeyed_row_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	check_unsigned_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	clear_history	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	collect_address_markers	shell	walks the signed commits of a page
-rust/crates/database/src/feeds/adapter_changes.rs	collect_keyed_owner_markers	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	collect_place_receipts	shell	reads the postings of one place; adapter_changes_w29_step::counts_row decides
-rust/crates/database/src/feeds/adapter_changes.rs	copies_shown_after	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	cursor_is_expired	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	drop	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	end	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	end_below_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	erase_ends_feed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	erase_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	event_at_or_before	shell	asks LinePoint::is_through about the point of the event and the given cut
-rust/crates/database/src/feeds/adapter_changes.rs	finish_keyed_changes_page	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	first_receipt	shell	starts at the receipt that the request names, or after the cursor
-rust/crates/database/src/feeds/adapter_changes.rs	floor_drops_a_version	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	follows	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	generation_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	group_keyed_receipts	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	held_events	shell	Walks newest first and records writer receipts admitted by the cursor and frontier for oldest_first.
-rust/crates/database/src/feeds/adapter_changes.rs	hidden_change	shell	Projects the stored operation and both erase sources into hidden_write.
-rust/crates/database/src/feeds/adapter_changes.rs	history_entry	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	interval_erases	shell	walks the tables that a feed follows and collects their erases
-rust/crates/database/src/feeds/adapter_changes.rs	is_unretained_position	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	keep_least_receipts	shell	charges and keeps the receipts that changes::keep decides on
-rust/crates/database/src/feeds/adapter_changes.rs	keeps	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	keyed_selected_contains_version	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	keyed_stands_cursor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	labelled_place	shell	splits a key where the label of its table is the place
-rust/crates/database/src/feeds/adapter_changes.rs	ledger_boundaries	shell	Charges and notes the selected ledger boundaries while updating the latest and reached erases.
-rust/crates/database/src/feeds/adapter_changes.rs	ledger_entry	shell	Looks up the stored erase corresponding to a ledger boundary.
-rust/crates/database/src/feeds/adapter_changes.rs	local_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	may_have_read	shell	reads the names that an erase recorded; adapter_changes_step::erased_label_reader_may_have_read decides
-rust/crates/database/src/feeds/adapter_changes.rs	named_erases	shell	reads the erases that name a row of one range
-rust/crates/database/src/feeds/adapter_changes.rs	new	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	observe_erase	shell	Feeds erase events to the history precedence tracker.
-rust/crates/database/src/feeds/adapter_changes.rs	of	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	of_generation	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	of_owner	shell	nominates the rows of a whole owner page
-rust/crates/database/src/feeds/adapter_changes.rs	open_window	shell	Combines floor_of and PageStart::reach, dispatches Cursor::opening and checks cursor_is_expired before bounding the page.
-rust/crates/database/src/feeds/adapter_changes.rs	optional_batch_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	owner_page_markers	shell	dispatches on the scan that an owner page made
-rust/crates/database/src/feeds/adapter_changes.rs	owner_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	page_through_bound	shell	Returns the cursor for an opening that ends there, otherwise obtains the feed bound from history.
-rust/crates/database/src/feeds/adapter_changes.rs	page_times	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	passes_over_row	shell	compares one row address with the request and the touches of its page
-rust/crates/database/src/feeds/adapter_changes.rs	passes_over_slot	shell	compares one slot with the request and the touches of its page
-rust/crates/database/src/feeds/adapter_changes.rs	past_restore	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	pinned_iids_for_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	point_of	shell	names the recorded position and the system time of the event; open callees: recorded_position (this file)
-rust/crates/database/src/feeds/adapter_changes.rs	position_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	prior_image	shell	Uses replaced_hidden and the prior visibility check to supply masked or readable images.
-rust/crates/database/src/feeds/adapter_changes.rs	prior_images	shell	Restricts prior history to the same generation and asks change_before_images for the replaced interval.
-rust/crates/database/src/feeds/adapter_changes.rs	project_ledger	shell	Loads clocks for told ledger entries and dispatches admitted markers and repair_due slices.
-rust/crates/database/src/feeds/adapter_changes.rs	project_marker	shell	Checks erase_ends_feed before charging and appending the ledger marker.
-rust/crates/database/src/feeds/adapter_changes.rs	project_row_touches	shell	Charges row scratch and projects stored and ledger receipts with the same erasures and certified frontier.
-rust/crates/database/src/feeds/adapter_changes.rs	project_versions	shell	Combines the checked receipt and before images, charges admitted evidence and appends the requested surviving images.
-rust/crates/database/src/feeds/adapter_changes.rs	put_again	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_adapter_changes	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_adapter_changes_from_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_adapter_keyed_changes	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_adapter_owner_changes	shell	opens the window of an owner page; adapter_changes_step judges its cursor
-rust/crates/database/src/feeds/adapter_changes.rs	read_adapter_progress	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_address_markers	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_keyed_owner_page	shell	walks the signed addresses; adapter_changes_w40_step::is_passed_over and is_full decide
-rust/crates/database/src/feeds/adapter_changes.rs	read_keyed_owner_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	read_keyed_page_with_closings	shell	reads the owner page, checks the unsigned erases and adds the closing touches
-rust/crates/database/src/feeds/adapter_changes.rs	read_owner_window	shell	reads the touches, the markers and the times of one owner page
-rust/crates/database/src/feeds/adapter_changes.rs	read_sealed_registry_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
-rust/crates/database/src/feeds/adapter_changes.rs	readable_address	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	readable_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	readable_before	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	readable_floor	shell	Resolves the surviving_floor when needed, applies floor_after and follows successive closing records.
-rust/crates/database/src/feeds/adapter_changes.rs	reads_every_row	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	reads_range	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	repair_slices	shell	Copies readable surviving slices under the exact repair receipt.
-rust/crates/database/src/feeds/adapter_changes.rs	reported_change	shell	Materializes the exact variant selected by RowVersion::told and reads cells only for a put.
-rust/crates/database/src/feeds/adapter_changes.rs	restore_cap_time	shell	reads a retained batch only at the position returned by restore_time_position
-rust/crates/database/src/feeds/adapter_changes.rs	restored_window	shell	Reports the past_restore result with the optional non-birth clock or the erased end.
-rust/crates/database/src/feeds/adapter_changes.rs	retained_change	shell	Charges the touch and supplies the receipt scope, erase coverage and tombstone slot to RowVersion.
-rust/crates/database/src/feeds/adapter_changes.rs	retained_changes	shell	Reads every oldest_first index and pairs its event with the retained version and change.
-rust/crates/database/src/feeds/adapter_changes.rs	retained_clock	shell	Reads the optional cursor time and withholds it on cursor_is_expired.
-rust/crates/database/src/feeds/adapter_changes.rs	retained_image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	row	shell	projects the stored row with projected_row and charges defaults to the read budget
-rust/crates/database/src/feeds/adapter_changes.rs	row_matches_owner_scan	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	row_visibility	shell	Resolves the visibility of the told operation using the receipt declaration and the reader and address checks.
-rust/crates/database/src/feeds/adapter_changes.rs	scan_owner_addresses	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	scope_column_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	selects	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	series_change_key	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	series_floor	shell	Projects the series retention floor only for a named instant-series table.
-rust/crates/database/src/feeds/adapter_changes.rs	series_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	shown_after	shell	Asks copies_shown_after for the selected row table, with no row copies on a whole-feed request.
-rust/crates/database/src/feeds/adapter_changes.rs	signed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	stored	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	stored_erases	shell	Resolves missing write positions before folding stored erase events with RowErases::with.
-rust/crates/database/src/feeds/adapter_changes.rs	surviving_images	shell	Appends readable surviving puts other than the original event under its writer receipt.
-rust/crates/database/src/feeds/adapter_changes.rs	tables_with_erases	shell	lists the tables that the masks, the catalog and the series name
-rust/crates/database/src/feeds/adapter_changes.rs	told_images	shell	Copies the before images selected by RowVersion::telling and reports its removal kind.
-rust/crates/database/src/feeds/adapter_changes.rs	trim_keyed_window_through	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
-rust/crates/database/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
-rust/crates/database/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (database/src/feeds/adapter_read.rs)
-rust/crates/database/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
-rust/crates/database/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
-rust/crates/database/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	as_binary	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_bool	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_decimal	shell	takes a decimal that the column admits
-rust/crates/database/src/feeds/adapter_read.rs	as_float64	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_geometry	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_int64	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_timestamp	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	as_utf8	shell	takes the value of one variant
-rust/crates/database/src/feeds/adapter_read.rs	backfill_cell	shell	reads the value that a definition gives to older rows
-rust/crates/database/src/feeds/adapter_read.rs	bind_answers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build	shell	passes a column to the builder of its type
-rust/crates/database/src/feeds/adapter_read.rs	build_bytes	shell	gathers a column of a byte type
-rust/crates/database/src/feeds/adapter_read.rs	build_column_from_slices	shell	gives an unread column as nulls, shares the stored buffers or gathers the cells
-rust/crates/database/src/feeds/adapter_read.rs	build_decimal	shell	gathers a decimal column
-rust/crates/database/src/feeds/adapter_read.rs	build_fixed	shell	gathers a column of a fixed width type
-rust/crates/database/src/feeds/adapter_read.rs	build_nested	shell	gathers the values of a nested column
-rust/crates/database/src/feeds/adapter_read.rs	build_origin_arrays	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build_row_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build_slice_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build_wire_batch_from_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build_wire_batch_from_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	build_zone_map_query	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	byte_range	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	bytes_array	shell	collects the values of a byte type
-rust/crates/database/src/feeds/adapter_read.rs	bytes_value	shell	reads a cell of a byte type
-rust/crates/database/src/feeds/adapter_read.rs	capture_indexed_interest	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	capture_indexed_registry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	cell	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	cell_mismatch	shell	names the refusal of a cell of another type
-rust/crates/database/src/feeds/adapter_read.rs	cell_to_typed_value	shell	passes a present cell to the reader of the column type
-rust/crates/database/src/feeds/adapter_read.rs	collect_columnar_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	columnar_float64	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	columnar_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	columnar_window	shell	reads one window of keys; slice_budget_limit bounds it
-rust/crates/database/src/feeds/adapter_read.rs	concat_columnar_parts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
-rust/crates/database/src/feeds/adapter_read.rs	count_entries	shell	runs the count of rtdb_index over the sections of its ranges
-rust/crates/database/src/feeds/adapter_read.rs	count_erasure	shell	adapter_read_w29_step::obliges_entries decides whether the index entries give the obligation
-rust/crates/database/src/feeds/adapter_read.rs	count_work	shell	fills in the work of a covered count
-rust/crates/database/src/feeds/adapter_read.rs	counted_ranges	shell	charges and sorts the key ranges of a count
-rust/crates/database/src/feeds/adapter_read.rs	counted_stats	shell	plan_page_step::holds_rows and lost_sketches decide
-rust/crates/database/src/feeds/adapter_read.rs	covering_count	shell	asks aggregate_index for a pinned label and checks that a place-restricted count opens only one interval
-rust/crates/database/src/feeds/adapter_read.rs	covering_descriptor	shell	projects column types into the fidelity table for IndexCoverageDescriptor
-rust/crates/database/src/feeds/adapter_read.rs	covering_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	covering_request	shell	collects residual filter inputs and the row metadata obligations for plan_index_coverage
-rust/crates/database/src/feeds/adapter_read.rs	covering_row_shape	shell	collects system and requested columns and uses asks_presence for the existence shortcut
-rust/crates/database/src/feeds/adapter_read.rs	covering_visibility	shell	projects scope and column metadata into label_lookup and copies the selected column name
-rust/crates/database/src/feeds/adapter_read.rs	covering_walk	shell	routes counts and ordered pages through the seek planner, keeps_primary_walk and leaves_id_order
-rust/crates/database/src/feeds/adapter_read.rs	decimal_array	shell	collects decimals and states their precision
-rust/crates/database/src/feeds/adapter_read.rs	decode_columnar_cells	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decode_projected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decode_wire_batch_to_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decode_wire_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decode_wire_row_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decode_wire_valid_time	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decoded_entry_into_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	decoded_entry_to_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	distinct_keys	shell	plan_page_step::distinct_keys decides where the count comes from
-rust/crates/database/src/feeds/adapter_read.rs	eligible_covering_walk	shell	passes predicate, overlay and scope facts to may_cover, splits_places and scan_access
-rust/crates/database/src/feeds/adapter_read.rs	entry_visibility_admitted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	eval_index_only_count	shell	puts the count, its obligation and its footprint together
-rust/crates/database/src/feeds/adapter_read.rs	eval_primary_columnar	shell	reads window after window until next_window or page_before ends the page
-rust/crates/database/src/feeds/adapter_read.rs	expiries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	extract_columnar_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	extract_event_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	finalize_columnar_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	fixed_array	shell	collects the values of a fixed width type
-rust/crates/database/src/feeds/adapter_read.rs	fixed_value	shell	reads a cell of a fixed width type
-rust/crates/database/src/feeds/adapter_read.rs	fronts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	gather	shell	maps where each slice takes its value from to its reader
-rust/crates/database/src/feeds/adapter_read.rs	generation	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
-rust/crates/database/src/feeds/adapter_read.rs	grouped_carries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	has_active_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	hll_distinct	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	hold_answer	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	holds_live_put	shell	asks each version of a key whether it lives
-rust/crates/database/src/feeds/adapter_read.rs	instant_selection	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	interleave	shell	lists the source arrays of the slices; opens_source decides
-rust/crates/database/src/feeds/adapter_read.rs	is_governed_or_restricted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	is_unbounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	kept_erased_places	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	kept_erased_total	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	keys	shell	seeks one key range by the kind of index; place_window_complete decides whether it is whole
-rust/crates/database/src/feeds/adapter_read.rs	late_materialize_put_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	list_array	shell	collects the lengths and the items of each list
-rust/crates/database/src/feeds/adapter_read.rs	list_value	shell	reads each item of a list
-rust/crates/database/src/feeds/adapter_read.rs	lookup_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	mask_unprojected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	merge_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	nested_value	shell	reads one nested value, its backfill or null
-rust/crates/database/src/feeds/adapter_read.rs	not_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	not_typed_index	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	open_typed_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	ordered_count	shell	takes the columns and window of an ordered read seek
-rust/crates/database/src/feeds/adapter_read.rs	ordered_field_to_typed_value	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	owner_coverage	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	owner_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	page_before	shell	plan_page_step::ends_before decides
-rust/crates/database/src/feeds/adapter_read.rs	place_erasure	shell	adds the versions of one place to the obligation
-rust/crates/database/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
-rust/crates/database/src/feeds/adapter_read.rs	plan_typed_covering_query	shell	assembles the selected walk and complete section for plan_index_coverage after needs_evaluator
-rust/crates/database/src/feeds/adapter_read.rs	point_array	shell	collects both coordinates of each point
-rust/crates/database/src/feeds/adapter_read.rs	point_value	shell	reads both coordinates by name
-rust/crates/database/src/feeds/adapter_read.rs	populate_table_zone_maps	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	prepare_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	primary_counts	shell	Counts a projected history if one of its puts passes the optional Row::live_at test.
-rust/crates/database/src/feeds/adapter_read.rs	primary_rows	shell	Seeks the current primary ranges under one allowance, feeds their histories to append_primary_range and reports pruning work.
-rust/crates/database/src/feeds/adapter_read.rs	projected_typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	push_columnar_slice	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	put_bytes	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	ranked_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_definition	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_at	shell	passes the call to read_typed_at_mode_inner without statistics; open callees: read_typed_at_mode_inner (this file)
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar_bounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_columnar_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_with_index_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	read_typed_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_base_table_access	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_filter_column	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_index_scan	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_partial_adapter_work	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_window_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	record_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	recorded_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	registered	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	registry_definitions	shell	opens the definitions at the cut and passes them to registered; open callees: open (database/src/ordered_reads.rs or database/src/read_capture.rs), registered (this file)
-rust/crates/database/src/feeds/adapter_read.rs	relation_stats	shell	gives each reason of plan_page_step::withheld its answer
-rust/crates/database/src/feeds/adapter_read.rs	release_unused_window_charge	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	require_complete_places	shell	place_window_complete decides; names the refusal
-rust/crates/database/src/feeds/adapter_read.rs	resolve_columnar_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	routers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	row_origin	shell	reads the time of a version only where recorded_origin finds none
-rust/crates/database/src/feeds/adapter_read.rs	row_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	seek_limited_ranges	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	seek_rank_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	selection_tables	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	selectivity	shell	plan_page_step::has_values decides
-rust/crates/database/src/feeds/adapter_read.rs	share	shell	passes the slices to the kernel for one source or for several
-rust/crates/database/src/feeds/adapter_read.rs	shares_buffers	shell	compares the stored types with that of the wire; may_share_buffers decides
-rust/crates/database/src/feeds/adapter_read.rs	shown_from	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	single_source	shell	compares the arrays of all slices
-rust/crates/database/src/feeds/adapter_read.rs	slice_valid	shell	takes the valid time of a slice in a table that has one
-rust/crates/database/src/feeds/adapter_read.rs	snapshot_row_counts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	stage_progress	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	store_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	stored_bool	shell	reads a boolean that names no extension type
-rust/crates/database/src/feeds/adapter_read.rs	stored_cell	shell	maps a null cell, or reads its physical form
-rust/crates/database/src/feeds/adapter_read.rs	stored_decimal	shell	reads a decimal that the column admits
-rust/crates/database/src/feeds/adapter_read.rs	struct_array	shell	collects each field of the structs as a column of its own
-rust/crates/database/src/feeds/adapter_read.rs	struct_validity	shell	tells the present structs from the null ones
-rust/crates/database/src/feeds/adapter_read.rs	struct_value	shell	reads the fields that the column names
-rust/crates/database/src/feeds/adapter_read.rs	table_column_distinct	shell	column_distinct_sketches_usable and snapshot_row_counts decide
-rust/crates/database/src/feeds/adapter_read.rs	table_has_any_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	table_has_temporal_or_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	take	shell	slices or takes the rows of one array
-rust/crates/database/src/feeds/adapter_read.rs	text_statistics	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	text_statistics_label	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	timeline_edit	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	typed_cell	shell	maps a null, or refuses a value that its reader does not take
-rust/crates/database/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	vector_array	shell	collects components of the declared width
-rust/crates/database/src/feeds/adapter_read.rs	vector_value	shell	reads the components of a list cell
-rust/crates/database/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of scope_column_at_cut
-rust/crates/database/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	visit_row_versions	shell	hands each slice of the timeline to the visitor and charges a copy before it is made
-rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
-rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
-rust/crates/database/src/feeds/adapter_read.rs	zone_pruned	shell	applies the section zone maps unless the fault site requests an unpruned read
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	matching_rows	shell	Visits the versions of each history at the cut, orders them by valid time and projects those that the predicate matches.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	project_matching	shell	evaluates prepared spatial tests on scanned rows and projects matches
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	read_strict_scan_at	shell	Opens the admitted IID window and returns matching rows with the end and continuation chosen by scan_page.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	require_unrestricted	shell	Refuses a reader whose scope does not see all rows of the selected table.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_binding	shell	Projects selected names, definition changes and catalog entries into scan_oid. The binding carries the original window and maps every missing identity to CERTIFICATE_REQUIRED.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_definition	shell	Looks the selected table up in the definitions at the cut and lets the query check itself against it.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_start	shell	Passes the bound cursor and cell bounds to scan_resume and carries its predecessor into the remaining range.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_work	shell	Assembles the work record of a whole-table scan from its measured counts and time.
-rust/crates/database/src/feeds/adapter_read/strict_scan.rs	strict_shape	shell	Projects the cells, projection and limit of a strict scan query and refuses every other shape.
-rust/crates/database/src/feeds/definitions.rs	add_schema_touches	shell	Filters the declaration history by schema_receipt and the caller's lane predicate, then charges and orders one schema event per changed commit.
-rust/crates/database/src/feeds/definitions.rs	at	shell	projects the optional definition at the first qualifying index from definition_index, including an explicit drop
-rust/crates/database/src/feeds/definitions.rs	has_schema_touch	shell	Projects the adjacent definitions through shows_rows_as and passes both stamps and visibility agreement to same_declaration and schema_touch.
-rust/crates/database/src/feeds/definitions.rs	read	shell	Loads registry histories or the built-in definition, resolves missing batch positions by time and decodes each registration or removal.
-rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
-rust/crates/database/src/feeds/definitions.rs	read_feed_definition	shell	folds generation_end over the table history, reads the selected version and maps a missing registration through known_without_definition
-rust/crates/database/src/feeds/feed.rs	after	shell	finds the entity and partitions its sorted history by NewestEvent::covers on the same precedence keys
-rust/crates/database/src/feeds/feed.rs	append_change_rows	shell	slices the valid time of the event at slice_boundaries; superseded, close_plan and the change steps decide each row
-rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
-rust/crates/database/src/feeds/feed.rs	change_page	shell	bounds the page, reads its batches and its stop, and gathers its groups; page_end and resumes_at decide how it ends; open callees: page_groups (database/src/feeds/feed.rs)
-rust/crates/database/src/feeds/feed.rs	close_slice	shell	close_plan decides; shows the previous image only while its lifetime goes on
-rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
-rust/crates/database/src/feeds/feed.rs	drop_end	shell	selects the minimum over oldest-first histories using follows, drops_within and the supplied may_hold predicate
-rust/crates/database/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
-rust/crates/database/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
-rust/crates/database/src/feeds/feed.rs	erases_within	shell	gathers the erases that within admits; earliest keeps the first one whose rows no record names
-rust/crates/database/src/feeds/feed.rs	exposed_writes	shell	Collects the writes exposed by the source at the batch cut and system time.
-rust/crates/database/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ScopeFilter::for_table and projects the All case
-rust/crates/database/src/feeds/feed.rs	group_rows	shell	reads what stood before each write and appends its change rows
-rust/crates/database/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
-rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
-rust/crates/database/src/feeds/feed.rs	images_typed_rows	shell	Visits the page rows and checks table metadata only for images identified by has_image.
-rust/crates/database/src/feeds/feed.rs	in_order	shell	Adapts the applied slice to the requested forward or reverse iterator without changing its elements.
-rust/crates/database/src/feeds/feed.rs	live_at	shell	passes the stored expiry and the time to expiry_live_at
-rust/crates/database/src/feeds/feed.rs	of	shell	groups events by table and IID and sorts each entity by EventHeader::precedence
-rust/crates/database/src/feeds/feed.rs	opened_image	shell	keeps the cells of a put that live_at finds live
-rust/crates/database/src/feeds/feed.rs	page_drop	shell	told_of_drop, before_drop and put_for_table decide which drop ends the page
-rust/crates/database/src/feeds/feed.rs	page_erase	shell	reports_erase decides whether a batch of the page shows the erase
-rust/crates/database/src/feeds/feed.rs	page_goes_on	shell	words the end that page_end decided
-rust/crates/database/src/feeds/feed.rs	page_groups	shell	Walks batches in request order until before_stop or group_step ends the page and loads prior images only for emitted groups.
-rust/crates/database/src/feeds/feed.rs	page_through	shell	words the bound that page_bound decided
-rust/crates/database/src/feeds/feed.rs	recorded_labels	shell	reads the labels that the batch of an erase recorded, once for all its rows
-rust/crates/database/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
-rust/crates/database/src/feeds/feed.rs	show_backfills	shell	visits the images of the page; image_limit and stands_for decide which backfill each one shows
-rust/crates/database/src/feeds/feed.rs	slice_boundaries	shell	gathers the ends of the events that Interval::contains finds inside the written interval
-rust/crates/database/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
-rust/crates/database/src/feeds/feed.rs	table_images	shell	projects the prefix of newest-first history accepted by of_generation at the cut
-rust/crates/database/src/feeds/join_read.rs	fund	shell	uncharged decides
-rust/crates/database/src/feeds/join_read.rs	page	shell	read_typed_at answers the page; refuses an answer that is no page of rows
-rust/crates/database/src/feeds/join_read.rs	pause	shell	yields once
-rust/crates/database/src/feeds/join_read.rs	read_join_at	shell	read_join decides over the pages of one cut
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_closing_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_named_erases	shell	reads whether each named erase took a row that the scope read
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_row_erases	shell	walks the ranges of one table; adapter_changes_w29_step::holds_no_key passes over empty ones
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_row_markers	shell	charges and adds the row addresses of one commit
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_scanned_markers	shell	charges and adds the scanned addresses that a page tells
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_series_erase	shell	reads the newest erase of a series; reads_erased_sample decides
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_slot_markers	shell	charges and adds the writer slots of one commit
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_unnamed_erases	shell	reads the closings of a table; adapter_changes_w29_step decides which count and what they took
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	admits_local_marker	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	applied_cut	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	applied_position	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	batch_time_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	capture	shell	reads the time of the position and captures the registry at that cut; open callees: batch_time_at (this file), capture_indexed_registry (adapter-feeds/src/feeds/adapter_read.rs)
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	certified_owner_cursor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	certify_home_history	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	change_position	shell	Uses a visible put stamp or the recorded position and looks up missing positions by time.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	change_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	charge_touch	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_erase_delivery	shell	Checks erase_ends_feed with the later of the two ledger lines at the commit.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_one_unsigned_erase	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_unkeyed_row_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	check_unsigned_erases	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	clear_history	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_address_markers	shell	walks the signed commits of a page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_keyed_owner_markers	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	collect_place_receipts	shell	reads the postings of one place; adapter_changes_w29_step::counts_row decides
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	copies_shown_after	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	cursor_is_expired	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	drop	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	end	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	end_below_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_ends_feed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	erase_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	event_at_or_before	shell	asks LinePoint::is_through about the point of the event and the given cut
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	finish_keyed_changes_page	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	first_receipt	shell	starts at the receipt that the request names, or after the cursor
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	floor_drops_a_version	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	follows	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	generation_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	group_keyed_receipts	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	held_events	shell	Walks newest first and records writer receipts admitted by the cursor and frontier for oldest_first.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	hidden_change	shell	Projects the stored operation and both erase sources into hidden_write.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	history_entry	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	interval_erases	shell	walks the tables that a feed follows and collects their erases
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	is_unretained_position	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keep_least_receipts	shell	charges and keeps the receipts that changes::keep decides on
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keeps	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keyed_selected_contains_version	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	keyed_stands_cursor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	labelled_place	shell	splits a key where the label of its table is the place
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	ledger_boundaries	shell	Charges and notes the selected ledger boundaries while updating the latest and reached erases.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	ledger_entry	shell	Looks up the stored erase corresponding to a ledger boundary.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	local_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	may_have_read	shell	reads the names that an erase recorded; adapter_changes_step::erased_label_reader_may_have_read decides
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	named_erases	shell	reads the erases that name a row of one range
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	new	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	observe_erase	shell	Feeds erase events to the history precedence tracker.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of_generation	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	of_owner	shell	nominates the rows of a whole owner page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	open_window	shell	Combines floor_of and PageStart::reach, dispatches Cursor::opening and checks cursor_is_expired before bounding the page.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	optional_batch_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_page_markers	shell	dispatches on the scan that an owner page made
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	owner_time	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	page_through_bound	shell	Returns the cursor for an opening that ends there, otherwise obtains the feed bound from history.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	page_times	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	passes_over_row	shell	compares one row address with the request and the touches of its page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	passes_over_slot	shell	compares one slot with the request and the touches of its page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	past_restore	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	pinned_iids_for_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	point_of	shell	names the recorded position and the system time of the event; open callees: recorded_position (this file)
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	position_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	prior_image	shell	Uses replaced_hidden and the prior visibility check to supply masked or readable images.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	prior_images	shell	Restricts prior history to the same generation and asks change_before_images for the replaced interval.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_ledger	shell	Loads clocks for told ledger entries and dispatches admitted markers and repair_due slices.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_marker	shell	Checks erase_ends_feed before charging and appending the ledger marker.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_row_touches	shell	Charges row scratch and projects stored and ledger receipts with the same erasures and certified frontier.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	project_versions	shell	Combines the checked receipt and before images, charges admitted evidence and appends the requested surviving images.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	put_again	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_changes	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_changes_from_floor	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_keyed_changes	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_owner_changes	shell	opens the window of an owner page; adapter_changes_step judges its cursor
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_adapter_progress	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_address_markers	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_page	shell	walks the signed addresses; adapter_changes_w40_step::is_passed_over and is_full decide
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_owner_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_keyed_page_with_closings	shell	reads the owner page, checks the unsigned erases and adds the closing touches
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_owner_window	shell	reads the touches, the markers and the times of one owner page
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	read_sealed_registry_window	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable	shell	passes the event with its recorded position to readable_at, which decides; open callees: recorded_position (this file)
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_address	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_at	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_before	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	readable_floor	shell	Resolves the surviving_floor when needed, applies floor_after and follows successive closing records.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reads_every_row	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reads_range	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	redaction_disclosed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	repair_slices	shell	Copies readable surviving slices under the exact repair receipt.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	reported_change	shell	Materializes the exact variant selected by RowVersion::told and reads cells only for a put.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	restore_cap_time	shell	reads a retained batch only at the position returned by restore_time_position
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	restored_window	shell	Reports the past_restore result with the optional non-birth clock or the erased end.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_change	shell	Charges the touch and supplies the receipt scope, erase coverage and tombstone slot to RowVersion.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_changes	shell	Reads every oldest_first index and pairs its event with the retained version and change.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_clock	shell	Reads the optional cursor time and withholds it on cursor_is_expired.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	retained_image	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row	shell	projects the stored row with projected_row and charges defaults to the read budget
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row_matches_owner_scan	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	row_visibility	shell	Resolves the visibility of the told operation using the receipt declaration and the reader and address checks.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	scan_owner_addresses	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	scope_column_at_change	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	selects	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_change_key	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_floor	shell	Projects the series retention floor only for a named instant-series table.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	series_slot_frontier	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	shown_after	shell	Asks copies_shown_after for the selected row table, with no row copies on a whole-feed request.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	signed	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	stored	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	stored_erases	shell	Resolves missing write positions before folding stored erase events with RowErases::with.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	surviving_images	shell	Appends readable surviving puts other than the original event under its writer receipt.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	tables_with_erases	shell	lists the tables that the masks, the catalog and the series name
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	told_images	shell	Copies the before images selected by RowVersion::telling and reports its removal kind.
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	trim_keyed_window_through	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	unique_touches	shell	orders touches by receipt and drops equal ones
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	within_one_place	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
+rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	written	shell	takes the position of the basis that adapter_read::written gives; open callees: written (adapter-feeds/src/feeds/adapter_read.rs)
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_columnar_part	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_primary_range	shell	Visits slices for each binary key and observes the key only after the history fits, rolling it back when PrimaryWalk ends before it.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	append_typed_value_to_array	shell	passes the values to the builder of the column type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	apply_zone_map_access_filters	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_binary	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_bool	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_decimal	shell	takes a decimal that the column admits
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_float64	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_geometry	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_int64	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_timestamp	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	as_utf8	shell	takes the value of one variant
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	backfill_cell	shell	reads the value that a definition gives to older rows
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bind_answers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build	shell	passes a column to the builder of its type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_bytes	shell	gathers a column of a byte type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_column_from_slices	shell	gives an unread column as nulls, shares the stored buffers or gathers the cells
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_decimal	shell	gathers a decimal column
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_fixed	shell	gathers a column of a fixed width type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_nested	shell	gathers the values of a nested column
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_origin_arrays	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_row_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_slice_header_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_wire_batch_from_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_wire_batch_from_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	build_zone_map_query	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	byte_range	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bytes_array	shell	collects the values of a byte type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	bytes_value	shell	reads a cell of a byte type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	capture_indexed_interest	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	capture_indexed_registry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	cell	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	cell_mismatch	shell	names the refusal of a cell of another type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	cell_to_typed_value	shell	passes a present cell to the reader of the column type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	collect_columnar_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	columnar_float64	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	columnar_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	columnar_window	shell	reads one window of keys; slice_budget_limit bounds it
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	concat_columnar_parts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	confirm_answers	shell	confirms the batch of answers, if the read holds one
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	count_entries	shell	runs the count of rtdb_index over the sections of its ranges
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	count_erasure	shell	adapter_read_w29_step::obliges_entries decides whether the index entries give the obligation
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	count_work	shell	fills in the work of a covered count
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	counted_ranges	shell	charges and sorts the key ranges of a count
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	counted_stats	shell	plan_page_step::holds_rows and lost_sketches decide
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_count	shell	asks aggregate_index for a pinned label and checks that a place-restricted count opens only one interval
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_descriptor	shell	projects column types into the fidelity table for IndexCoverageDescriptor
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_entries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_request	shell	collects residual filter inputs and the row metadata obligations for plan_index_coverage
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_row_shape	shell	collects system and requested columns and uses asks_presence for the existence shortcut
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_visibility	shell	projects scope and column metadata into label_lookup and copies the selected column name
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	covering_walk	shell	routes counts and ordered pages through the seek planner, keeps_primary_walk and leaves_id_order
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decimal_array	shell	collects decimals and states their precision
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_columnar_cells	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_projected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_wire_batch_to_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_wire_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_wire_row_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decode_wire_valid_time	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decoded_entry_into_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	decoded_entry_to_row	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	distinct_keys	shell	plan_page_step::distinct_keys decides where the count comes from
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	eligible_covering_walk	shell	passes predicate, overlay and scope facts to may_cover, splits_places and scan_access
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	entry_visibility_admitted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	eval_index_only_count	shell	puts the count, its obligation and its footprint together
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	eval_primary_columnar	shell	reads window after window until next_window or page_before ends the page
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	expiries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	extract_columnar_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	extract_event_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fast_path_plan_receipt	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	filter_all_referenced_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	filter_columnar_prefix	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	finalize_columnar_slices	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fixed_array	shell	collects the values of a fixed width type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fixed_value	shell	reads a cell of a fixed width type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	fronts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	gather	shell	maps where each slice takes its value from to its reader
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	generation	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	grant	shell	takes one grant and wraps it
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	grouped_carries	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	has_active_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	hll_distinct	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	hold_answer	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	holds_live_put	shell	asks each version of a key whether it lives
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	instant_selection	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	interleave	shell	lists the source arrays of the slices; opens_source decides
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	is_governed_or_restricted	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	is_unbounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	kept_erased_places	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	kept_erased_total	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	keys	shell	seeks one key range by the kind of index; place_window_complete decides whether it is whole
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	late_materialize_put_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	list_array	shell	collects the lengths and the items of each list
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	list_value	shell	reads each item of a list
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	lookup_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	mask_unprojected_columns	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	merge_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	nested_value	shell	reads one nested value, its backfill or null
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	not_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	not_typed_index	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	open_typed_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	ordered_count	shell	takes the columns and window of an ordered read seek
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	ordered_field_to_typed_value	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	owner_coverage	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	owner_sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	page_before	shell	plan_page_step::ends_before decides
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	place_erasure	shell	adds the versions of one place to the obligation
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	plan_join_order_at	shell	plan_join_order_from_source chooses and validate_join_order_choice checks the choice; open callees: stats_access (typed/src/planning.rs), validate_join_order_choice (typed/src/planning.rs)
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	plan_typed_covering_query	shell	assembles the selected walk and complete section for plan_index_coverage after needs_evaluator
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	point_array	shell	collects both coordinates of each point
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	point_value	shell	reads both coordinates by name
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	populate_table_zone_maps	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	prepare_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	primary_counts	shell	Counts a projected history if one of its puts passes the optional Row::live_at test.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	primary_rows	shell	Seeks the current primary ranges under one allowance, feeds their histories to append_primary_range and reports pruning work.
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	projected_typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	push_columnar_slice	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	put_bytes	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	ranked_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_definition	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_at	shell	passes the call to read_typed_at_mode_inner without statistics; open callees: read_typed_at_mode_inner (this file)
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_columnar	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_columnar_bounded	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_columnar_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_with_index_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	read_typed_with_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_base_table_access	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_filter_column	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_index_scan	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_partial_adapter_work	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_window_erasure	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	record_zone_map_stats	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	recorded_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registered	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	registry_definitions	shell	opens the definitions at the cut and passes them to registered; open callees: open (adapter-feeds/src/ordered_reads.rs or adapter-feeds/src/read_capture.rs), registered (this file)
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	relation_stats	shell	gives each reason of plan_page_step::withheld its answer
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	release_unused_window_charge	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	require_complete_places	shell	place_window_complete decides; names the refusal
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	resolve_columnar_origin	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	routers	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	row_origin	shell	reads the time of a version only where recorded_origin finds none
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	row_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	sections	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	seek_limited_ranges	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	seek_rank_rows	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	selection_tables	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	selectivity	shell	plan_page_step::has_values decides
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	share	shell	passes the slices to the kernel for one source or for several
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shares_buffers	shell	compares the stored types with that of the wire; may_share_buffers decides
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	shown_from	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	single_source	shell	compares the arrays of all slices
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	slice_valid	shell	takes the valid time of a slice in a table that has one
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	snapshot_row_counts	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stage_progress	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	store_cached_definitions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_bool	shell	reads a boolean that names no extension type
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_cell	shell	maps a null cell, or reads its physical form
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	stored_decimal	shell	reads a decimal that the column admits
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_array	shell	collects each field of the structs as a column of its own
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_validity	shell	tells the present structs from the null ones
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	struct_value	shell	reads the fields that the column names
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_column_distinct	shell	column_distinct_sketches_usable and snapshot_row_counts decide
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_has_any_units	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	table_has_temporal_or_expiry	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	take	shell	slices or takes the rows of one array
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	text_statistics	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	text_statistics_label	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	timeline_edit	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_cell	shell	maps a null, or refuses a value that its reader does not take
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	typed_put	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	vector_array	shell	collects components of the declared width
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	vector_value	shell	reads the components of a list cell
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	visibility_column	shell	takes the column of scope_column_at_cut
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	visit_columnar_versions	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	visit_row_versions	shell	hands each slice of the timeline to the visitor and charges a copy before it is made
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
+rust/crates/adapter-feeds/src/feeds/adapter_read.rs	zone_pruned	shell	applies the section zone maps unless the fault site requests an unpruned read
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	matching_rows	shell	Visits the versions of each history at the cut, orders them by valid time and projects those that the predicate matches.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	project_matching	shell	evaluates prepared spatial tests on scanned rows and projects matches
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	read_strict_scan_at	shell	Opens the admitted IID window and returns matching rows with the end and continuation chosen by scan_page.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	require_unrestricted	shell	Refuses a reader whose scope does not see all rows of the selected table.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_binding	shell	Projects selected names, definition changes and catalog entries into scan_oid. The binding carries the original window and maps every missing identity to CERTIFICATE_REQUIRED.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_definition	shell	Looks the selected table up in the definitions at the cut and lets the query check itself against it.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_start	shell	Passes the bound cursor and cell bounds to scan_resume and carries its predecessor into the remaining range.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	scan_work	shell	Assembles the work record of a whole-table scan from its measured counts and time.
+rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs	strict_shape	shell	Projects the cells, projection and limit of a strict scan query and refuses every other shape.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	add_schema_touches	shell	Filters the declaration history by schema_receipt and the caller's lane predicate, then charges and orders one schema event per changed commit.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	at	shell	projects the optional definition at the first qualifying index from definition_index, including an explicit drop
+rust/crates/adapter-feeds/src/feeds/definitions.rs	has_schema_touch	shell	Projects the adjacent definitions through shows_rows_as and passes both stamps and visibility agreement to same_declaration and schema_touch.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	read	shell	Loads registry histories or the built-in definition, resolves missing batch positions by time and decodes each registration or removal.
+rust/crates/adapter-feeds/src/feeds/definitions.rs	read_applied_feed_definition	shell	passes the applied position to read_feed_definition, which selects the definition and page boundary
+rust/crates/adapter-feeds/src/feeds/definitions.rs	read_feed_definition	shell	folds generation_end over the table history, reads the selected version and maps a missing registration through known_without_definition
+rust/crates/adapter-feeds/src/feeds/feed.rs	after	shell	finds the entity and partitions its sorted history by NewestEvent::covers on the same precedence keys
+rust/crates/adapter-feeds/src/feeds/feed.rs	append_change_rows	shell	slices the valid time of the event at slice_boundaries; superseded, close_plan and the change steps decide each row
+rust/crates/adapter-feeds/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (adapter-feeds/src/retained_batches.rs)
+rust/crates/adapter-feeds/src/feeds/feed.rs	change_page	shell	bounds the page, reads its batches and its stop, and gathers its groups; page_end and resumes_at decide how it ends; open callees: page_groups (adapter-feeds/src/feeds/feed.rs)
+rust/crates/adapter-feeds/src/feeds/feed.rs	close_slice	shell	close_plan decides; shows the previous image only while its lifetime goes on
+rust/crates/adapter-feeds/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
+rust/crates/adapter-feeds/src/feeds/feed.rs	drop_end	shell	selects the minimum over oldest-first histories using follows, drops_within and the supplied may_hold predicate
+rust/crates/adapter-feeds/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
+rust/crates/adapter-feeds/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
+rust/crates/adapter-feeds/src/feeds/feed.rs	erases_within	shell	gathers the erases that within admits; earliest keeps the first one whose rows no record names
+rust/crates/adapter-feeds/src/feeds/feed.rs	exposed_writes	shell	Collects the writes exposed by the source at the batch cut and system time.
+rust/crates/adapter-feeds/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ScopeFilter::for_table and projects the All case
+rust/crates/adapter-feeds/src/feeds/feed.rs	group_rows	shell	reads what stood before each write and appends its change rows
+rust/crates/adapter-feeds/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
+rust/crates/adapter-feeds/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
+rust/crates/adapter-feeds/src/feeds/feed.rs	images_typed_rows	shell	Visits the page rows and checks table metadata only for images identified by has_image.
+rust/crates/adapter-feeds/src/feeds/feed.rs	in_order	shell	Adapts the applied slice to the requested forward or reverse iterator without changing its elements.
+rust/crates/adapter-feeds/src/feeds/feed.rs	live_at	shell	passes the stored expiry and the time to expiry_live_at
+rust/crates/adapter-feeds/src/feeds/feed.rs	of	shell	groups events by table and IID and sorts each entity by EventHeader::precedence
+rust/crates/adapter-feeds/src/feeds/feed.rs	opened_image	shell	keeps the cells of a put that live_at finds live
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_drop	shell	told_of_drop, before_drop and put_for_table decide which drop ends the page
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_erase	shell	reports_erase decides whether a batch of the page shows the erase
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_goes_on	shell	words the end that page_end decided
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_groups	shell	Walks batches in request order until before_stop or group_step ends the page and loads prior images only for emitted groups.
+rust/crates/adapter-feeds/src/feeds/feed.rs	page_through	shell	words the bound that page_bound decided
+rust/crates/adapter-feeds/src/feeds/feed.rs	recorded_labels	shell	reads the labels that the batch of an erase recorded, once for all its rows
+rust/crates/adapter-feeds/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
+rust/crates/adapter-feeds/src/feeds/feed.rs	show_backfills	shell	visits the images of the page; image_limit and stands_for decide which backfill each one shows
+rust/crates/adapter-feeds/src/feeds/feed.rs	slice_boundaries	shell	gathers the ends of the events that Interval::contains finds inside the written interval
+rust/crates/adapter-feeds/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
+rust/crates/adapter-feeds/src/feeds/feed.rs	table_images	shell	projects the prefix of newest-first history accepted by of_generation at the cut
+rust/crates/adapter-feeds/src/feeds/join_read.rs	fund	shell	uncharged decides
+rust/crates/adapter-feeds/src/feeds/join_read.rs	page	shell	read_typed_at answers the page; refuses an answer that is no page of rows
+rust/crates/adapter-feeds/src/feeds/join_read.rs	pause	shell	yields once
+rust/crates/adapter-feeds/src/feeds/join_read.rs	read_join_at	shell	read_join decides over the pages of one cut
 rust/crates/database/src/held_read.rs	admit_local_write_cut	shell	opens the head that local_head admits; read_capture admits the cut
 rust/crates/database/src/held_read.rs	admit_read	shell	orders head, admission and cut, held by the shell law view-cache; read_capture admits
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
@@ -10202,36 +10202,36 @@ rust/crates/database/src/lib.rs	view	shell	replays the log once and serves that 
 rust/crates/database/src/lib.rs	watch_applied	shell	watches the replica's head, or the writer handle's
 rust/crates/database/src/lib.rs	watch_restorable_floor	shell	gives a seat the writer handle's watch
 rust/crates/database/src/lib.rs	written_stream	shell	gives back the database id of a handle that writes
-rust/crates/database/src/ordered_reads.rs	adapter_read_cut	shell	resolves the cut that a caller names; asked, cut_time and cut_retired of the verified ordered_reads_step decide
-rust/crates/database/src/ordered_reads.rs	boundaries	shell	lists the boundaries that stand on the history of the reader
-rust/crates/database/src/ordered_reads.rs	boundaries_of	shell	lists the boundaries of one row; notice_has_image and issued_here of the verified ordered_reads_step decide the image
-rust/crates/database/src/ordered_reads.rs	closings	shell	passes over to boundaries_of for one row
-rust/crates/database/src/ordered_reads.rs	generation	shell	reads the generation of the head
-rust/crates/database/src/ordered_reads.rs	grouped_carries	shell	passes the cut to grouped_carries_at
-rust/crates/database/src/ordered_reads.rs	hides	shell	asks the line that covers a version
-rust/crates/database/src/ordered_reads.rs	history	shell	keeps the versions that ordered_reads_step::shown_at admits, masked and projected
-rust/crates/database/src/ordered_reads.rs	index_fronts	shell	lists the fronts of one index at the head
-rust/crates/database/src/ordered_reads.rs	index_sections	shell	lists the sections of one index at the head
-rust/crates/database/src/ordered_reads.rs	judged	shell	asks the gathered erases for each version
-rust/crates/database/src/ordered_reads.rs	kept_erased_places	shell	asks the storage for the places of the erased rows that it keeps
-rust/crates/database/src/ordered_reads.rs	kept_erased_total	shell	asks the storage for the erased rows that it keeps
-rust/crates/database/src/ordered_reads.rs	line_at	shell	makes the erase line of one position
-rust/crates/database/src/ordered_reads.rs	named_rows	shell	takes the boundaries by row from the erasures
-rust/crates/database/src/ordered_reads.rs	new	shell	borrows the order and the erasures of a head
-rust/crates/database/src/ordered_reads.rs	of	shell	gathers the range erases that a history shows
-rust/crates/database/src/ordered_reads.rs	open	shell	opens the head of a cut over its storage and erasures
-rust/crates/database/src/ordered_reads.rs	seek	shell	passes the seek to the storage and traces its work
-rust/crates/database/src/ordered_reads.rs	seek_iid_window	shell	passes the call to persisted::seek_iid_window
-rust/crates/database/src/ordered_reads.rs	seek_iids	shell	passes the seek to the storage
-rust/crates/database/src/ordered_reads.rs	seek_projected	shell	passes each seek unchanged to persisted::seek_projected and traces its work
-rust/crates/database/src/ordered_reads.rs	seek_row_window	shell	passes the seek to the storage and takes the answer that ordered_reads_step::only_answer names
-rust/crates/database/src/ordered_reads.rs	slot	shell	finds the slot of a version
-rust/crates/database/src/ordered_reads.rs	surviving	shell	keeps the versions that no line hides
-rust/crates/database/src/ordered_reads.rs	text_statistics	shell	passes the cut to published_text_statistics_at_clock; open callees: published_text_statistics_at_clock (fold-persisted/src/read.rs)
-rust/crates/database/src/ordered_reads.rs	text_statistics_label	shell	passes the call to the statistics of the head
-rust/crates/database/src/ordered_reads.rs	vector_routers	shell	passes the call to committed_vector_routers; open callees: committed_vector_routers (tx/src/typed/routers.rs)
-rust/crates/database/src/ordered_reads.rs	visible	shell	reads the version of one row at the cut from its erased or masked events
-rust/crates/database/src/ordered_reads.rs	written_at	shell	passes the call to batch_written_at; open callees: batch_written_at (database/src/read_files.rs)
+rust/crates/adapter-feeds/src/ordered_reads.rs	adapter_read_cut	shell	resolves the cut that a caller names; asked, cut_time and cut_retired of the verified ordered_reads_step decide
+rust/crates/adapter-feeds/src/ordered_reads.rs	boundaries	shell	lists the boundaries that stand on the history of the reader
+rust/crates/adapter-feeds/src/ordered_reads.rs	boundaries_of	shell	lists the boundaries of one row; notice_has_image and issued_here of the verified ordered_reads_step decide the image
+rust/crates/adapter-feeds/src/ordered_reads.rs	closings	shell	passes over to boundaries_of for one row
+rust/crates/adapter-feeds/src/ordered_reads.rs	generation	shell	reads the generation of the head
+rust/crates/adapter-feeds/src/ordered_reads.rs	grouped_carries	shell	passes the cut to grouped_carries_at
+rust/crates/adapter-feeds/src/ordered_reads.rs	hides	shell	asks the line that covers a version
+rust/crates/adapter-feeds/src/ordered_reads.rs	history	shell	keeps the versions that ordered_reads_step::shown_at admits, masked and projected
+rust/crates/adapter-feeds/src/ordered_reads.rs	index_fronts	shell	lists the fronts of one index at the head
+rust/crates/adapter-feeds/src/ordered_reads.rs	index_sections	shell	lists the sections of one index at the head
+rust/crates/adapter-feeds/src/ordered_reads.rs	judged	shell	asks the gathered erases for each version
+rust/crates/adapter-feeds/src/ordered_reads.rs	kept_erased_places	shell	asks the storage for the places of the erased rows that it keeps
+rust/crates/adapter-feeds/src/ordered_reads.rs	kept_erased_total	shell	asks the storage for the erased rows that it keeps
+rust/crates/adapter-feeds/src/ordered_reads.rs	line_at	shell	makes the erase line of one position
+rust/crates/adapter-feeds/src/ordered_reads.rs	named_rows	shell	takes the boundaries by row from the erasures
+rust/crates/adapter-feeds/src/ordered_reads.rs	new	shell	borrows the order and the erasures of a head
+rust/crates/adapter-feeds/src/ordered_reads.rs	of	shell	gathers the range erases that a history shows
+rust/crates/adapter-feeds/src/ordered_reads.rs	open	shell	opens the head of a cut over its storage and erasures
+rust/crates/adapter-feeds/src/ordered_reads.rs	seek	shell	passes the seek to the storage and traces its work
+rust/crates/adapter-feeds/src/ordered_reads.rs	seek_iid_window	shell	passes the call to persisted::seek_iid_window
+rust/crates/adapter-feeds/src/ordered_reads.rs	seek_iids	shell	passes the seek to the storage
+rust/crates/adapter-feeds/src/ordered_reads.rs	seek_projected	shell	passes each seek unchanged to persisted::seek_projected and traces its work
+rust/crates/adapter-feeds/src/ordered_reads.rs	seek_row_window	shell	passes the seek to the storage and takes the answer that ordered_reads_step::only_answer names
+rust/crates/adapter-feeds/src/ordered_reads.rs	slot	shell	finds the slot of a version
+rust/crates/adapter-feeds/src/ordered_reads.rs	surviving	shell	keeps the versions that no line hides
+rust/crates/adapter-feeds/src/ordered_reads.rs	text_statistics	shell	passes the cut to published_text_statistics_at_clock; open callees: published_text_statistics_at_clock (fold-persisted/src/read.rs)
+rust/crates/adapter-feeds/src/ordered_reads.rs	text_statistics_label	shell	passes the call to the statistics of the head
+rust/crates/adapter-feeds/src/ordered_reads.rs	vector_routers	shell	passes the call to committed_vector_routers; open callees: committed_vector_routers (tx/src/typed/routers.rs)
+rust/crates/adapter-feeds/src/ordered_reads.rs	visible	shell	reads the version of one row at the cut from its erased or masked events
+rust/crates/adapter-feeds/src/ordered_reads.rs	written_at	shell	passes the call to batch_written_at; open callees: batch_written_at (adapter-feeds/src/read_files.rs)
 rust/crates/database/src/place_census.rs	census_table	shell	Passes the declaration generation, dropped bit and whole-table access at the requested basis to select_table and translates its two refusals.
 rust/crates/database/src/place_census.rs	page	shell	Dispatches select_table, retained_pin and named_hold before opening the captured table. The chosen window owns range admission, generation filtering and evidence.
 rust/crates/database/src/place_census.rs	stamp_cap	shell	Writes cap_tag followed by the position, system time and optional valid time in the checked inventory order.
@@ -10262,94 +10262,94 @@ rust/crates/database/src/read.rs	require_current_family	shell	passes the call to
 rust/crates/database/src/read.rs	require_cut	shell	passes its floor to require_floor
 rust/crates/database/src/read.rs	require_floor	shell	cut_selection::cut_retired decides; constructs the refusal
 rust/crates/database/src/read.rs	require_region	shell	passes the call on to the write port
-rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
-rust/crates/database/src/read_capture.rs	all_tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	check_erasure_pending	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	check_not_undone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	check_selector_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	contains_table	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	covers_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	edep_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	empty_fold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	empty_in_memory	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	erasure_fingerprint	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
-rust/crates/database/src/read_capture.rs	floor_held_flags	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	from_head_cut	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	genesis	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	incarnation_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
-rust/crates/database/src/read_capture.rs	live_witness	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	named_feed_hold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	open	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	open_at_cut	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	opened	shell	passes the masks to for_readers, which decides
-rust/crates/database/src/read_capture.rs	opened_alone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	opened_as_owner	shell	admit_lineage_erasures and for_readers decide; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
-rust/crates/database/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
-rust/crates/database/src/read_capture.rs	owner_read_evidence	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	pin_register	shell	passes the witnessed time to pin_register
-rust/crates/database/src/read_capture.rs	pins_before	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	point_histories	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	read	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	read_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (database/src/read_files.rs)
-rust/crates/database/src/read_capture.rs	reader_scope_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	reads_file	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	refuse_write	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	require_erasure_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	resident	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	resolve	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	resolve_feed_hold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	restore_coverage	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	row_iids	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	snapshot_before_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	telling	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	undone_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	visible_event	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_capture.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; open callees: narrow_to_read_labels (value/src/scope.rs)
-rust/crates/database/src/read_capture.rs	with_system_time_cap	shell	passes the cap to the inner cut, which decides
-rust/crates/database/src/read_capture.rs	within_residency	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
-rust/crates/database/src/read_files.rs	admit	shell	passes the call to charge
-rust/crates/database/src/read_files.rs	analytical_budget	shell	reported_bytes of the verified read_files_step decides
-rust/crates/database/src/read_files.rs	analytical_isolated	shell	opens a buffer pool over its arguments
-rust/crates/database/src/read_files.rs	batch_names	shell	passes the call to persisted::batch_names
-rust/crates/database/src/read_files.rs	batch_time	shell	passes the call to persisted::batch_time
-rust/crates/database/src/read_files.rs	batch_written_at	shell	passes the call to persisted::batch_written_at
-rust/crates/database/src/read_files.rs	bounded	shell	admitted_bytes of the verified read_files_step decides
-rust/crates/database/src/read_files.rs	charge	shell	passes the call to the read admission
-rust/crates/database/src/read_files.rs	drop	shell	logs the fields of a feed observation
-rust/crates/database/src/read_files.rs	feed_named_histories	shell	page_kind and filters_events of the verified read_files_step decide; reads named rows through one feed reader
-rust/crates/database/src/read_files.rs	feed_point_histories	shell	filters_events of the verified read_files_step decides; reads points through one feed reader
-rust/crates/database/src/read_files.rs	feed_range_histories	shell	filters_events of the verified read_files_step decides; reads ranges through one feed reader
-rust/crates/database/src/read_files.rs	feed_storage	shell	observes of the verified read_files_step decides
-rust/crates/database/src/read_files.rs	finish	shell	settled of the verified read_files_step decides; names the outcome
-rust/crates/database/src/read_files.rs	first_surviving_version_at_or_after	shell	passes the call to persisted::first_surviving_version_at_or_after
-rust/crates/database/src/read_files.rs	headroom	shell	passes the call to the read admission
-rust/crates/database/src/read_files.rs	isolated_for_analytics	shell	opens a buffer pool over the same store
-rust/crates/database/src/read_files.rs	new	shell	admitted_bytes of the verified read_files_step decides
-rust/crates/database/src/read_files.rs	of	shell	passes the call to the read set
-rust/crates/database/src/read_files.rs	point	shell	passes the call to the read set
-rust/crates/database/src/read_files.rs	point_histories	shell	passes the call to persisted::read_with_limit and drops what the cut and the scope hide
-rust/crates/database/src/read_files.rs	pool_retained_bytes	shell	passes the call to the buffer pool
-rust/crates/database/src/read_files.rs	projected	shell	passes the call to persisted::projected
-rust/crates/database/src/read_files.rs	projection	shell	takes a typed read admission from the same budget
-rust/crates/database/src/read_files.rs	range	shell	passes the call to the read set
-rust/crates/database/src/read_files.rs	range_histories	shell	passes the call to persisted::prefetch and drops what the cut hides
-rust/crates/database/src/read_files.rs	range_keys	shell	upper_end of the verified read_files_step decides; names one key for each range
-rust/crates/database/src/read_files.rs	read_budget	shell	takes a typed read admission from the read memory
-rust/crates/database/src/read_files.rs	read_under	shell	passes the call to persisted::prefetch
-rust/crates/database/src/read_files.rs	recorded_time	shell	passes the call to persisted::surviving_data_time
-rust/crates/database/src/read_files.rs	release	shell	passes the call to the read admission
-rust/crates/database/src/read_files.rs	scoped_cut	shell	passes the call to persisted::scoped_cut
-rust/crates/database/src/read_files.rs	seek_ranges	shell	passes the call to persisted::seek_ranges
-rust/crates/database/src/read_files.rs	seek_row_window	shell	passes the call to persisted::seek_row_window; open callees: seek_row_window (database/src/ordered_reads.rs)
-rust/crates/database/src/read_files.rs	source_cut	shell	passes the call to persisted::source_cut
-rust/crates/database/src/read_files.rs	standing_rows	shell	passes the call to persisted::read_with_limit and drops what the cut and the scope hide
-rust/crates/database/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
-rust/crates/database/src/read_files.rs	with_read_context	shell	passes the call to the buffer pool
-rust/crates/database/src/read_files.rs	with_read_context_source	shell	passes the call to the buffer pool
+rust/crates/adapter-feeds/src/read_capture.rs	admit	shell	opens the cut and passes the cap of the selector to AdmittedCut::from_basis; open callees: open (this file)
+rust/crates/adapter-feeds/src/read_capture.rs	all_tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	check_erasure_pending	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	check_not_undone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	check_selector_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	contains_table	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	covers_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	edep_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	empty_fold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	empty_in_memory	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	erasure_fingerprint	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
+rust/crates/adapter-feeds/src/read_capture.rs	floor_held_flags	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	from_head_cut	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	genesis	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	incarnation_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
+rust/crates/adapter-feeds/src/read_capture.rs	live_witness	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	named_feed_hold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	open	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	open_at_cut	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	opened	shell	passes the masks to for_readers, which decides
+rust/crates/adapter-feeds/src/read_capture.rs	opened_alone	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	opened_as_owner	shell	admit_lineage_erasures and for_readers decide; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
+rust/crates/adapter-feeds/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
+rust/crates/adapter-feeds/src/read_capture.rs	owner_read_evidence	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	pin_register	shell	passes the witnessed time to pin_register
+rust/crates/adapter-feeds/src/read_capture.rs	pins_before	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	point_histories	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	read	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	read_at	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (adapter-feeds/src/read_files.rs)
+rust/crates/adapter-feeds/src/read_capture.rs	reader_scope_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	reads_file	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	refuse_write	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	require_erasure_digest	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	resident	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	resolve	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	resolve_feed_hold	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	restore_coverage	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	row_iids	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	snapshot_before_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	tables	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	telling	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	undone_floor	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	visible_event	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_capture.rs	with_narrowed_reader_scope	shell	narrow_to_read_labels decides; open callees: narrow_to_read_labels (value/src/scope.rs)
+rust/crates/adapter-feeds/src/read_capture.rs	with_system_time_cap	shell	passes the cap to the inner cut, which decides
+rust/crates/adapter-feeds/src/read_capture.rs	within_residency	shell	thin read-capture wrapper delegating pure residency, floor, pin, and erasure-digest decisions to read_capture_step/feed_hold_step
+rust/crates/adapter-feeds/src/read_files.rs	admit	shell	passes the call to charge
+rust/crates/adapter-feeds/src/read_files.rs	analytical_budget	shell	reported_bytes of the verified read_files_step decides
+rust/crates/adapter-feeds/src/read_files.rs	analytical_isolated	shell	opens a buffer pool over its arguments
+rust/crates/adapter-feeds/src/read_files.rs	batch_names	shell	passes the call to persisted::batch_names
+rust/crates/adapter-feeds/src/read_files.rs	batch_time	shell	passes the call to persisted::batch_time
+rust/crates/adapter-feeds/src/read_files.rs	batch_written_at	shell	passes the call to persisted::batch_written_at
+rust/crates/adapter-feeds/src/read_files.rs	bounded	shell	admitted_bytes of the verified read_files_step decides
+rust/crates/adapter-feeds/src/read_files.rs	charge	shell	passes the call to the read admission
+rust/crates/adapter-feeds/src/read_files.rs	drop	shell	logs the fields of a feed observation
+rust/crates/adapter-feeds/src/read_files.rs	feed_named_histories	shell	page_kind and filters_events of the verified read_files_step decide; reads named rows through one feed reader
+rust/crates/adapter-feeds/src/read_files.rs	feed_point_histories	shell	filters_events of the verified read_files_step decides; reads points through one feed reader
+rust/crates/adapter-feeds/src/read_files.rs	feed_range_histories	shell	filters_events of the verified read_files_step decides; reads ranges through one feed reader
+rust/crates/adapter-feeds/src/read_files.rs	feed_storage	shell	observes of the verified read_files_step decides
+rust/crates/adapter-feeds/src/read_files.rs	finish	shell	settled of the verified read_files_step decides; names the outcome
+rust/crates/adapter-feeds/src/read_files.rs	first_surviving_version_at_or_after	shell	passes the call to persisted::first_surviving_version_at_or_after
+rust/crates/adapter-feeds/src/read_files.rs	headroom	shell	passes the call to the read admission
+rust/crates/adapter-feeds/src/read_files.rs	isolated_for_analytics	shell	opens a buffer pool over the same store
+rust/crates/adapter-feeds/src/read_files.rs	new	shell	admitted_bytes of the verified read_files_step decides
+rust/crates/adapter-feeds/src/read_files.rs	of	shell	passes the call to the read set
+rust/crates/adapter-feeds/src/read_files.rs	point	shell	passes the call to the read set
+rust/crates/adapter-feeds/src/read_files.rs	point_histories	shell	passes the call to persisted::read_with_limit and drops what the cut and the scope hide
+rust/crates/adapter-feeds/src/read_files.rs	pool_retained_bytes	shell	passes the call to the buffer pool
+rust/crates/adapter-feeds/src/read_files.rs	projected	shell	passes the call to persisted::projected
+rust/crates/adapter-feeds/src/read_files.rs	projection	shell	takes a typed read admission from the same budget
+rust/crates/adapter-feeds/src/read_files.rs	range	shell	passes the call to the read set
+rust/crates/adapter-feeds/src/read_files.rs	range_histories	shell	passes the call to persisted::prefetch and drops what the cut hides
+rust/crates/adapter-feeds/src/read_files.rs	range_keys	shell	upper_end of the verified read_files_step decides; names one key for each range
+rust/crates/adapter-feeds/src/read_files.rs	read_budget	shell	takes a typed read admission from the read memory
+rust/crates/adapter-feeds/src/read_files.rs	read_under	shell	passes the call to persisted::prefetch
+rust/crates/adapter-feeds/src/read_files.rs	recorded_time	shell	passes the call to persisted::surviving_data_time
+rust/crates/adapter-feeds/src/read_files.rs	release	shell	passes the call to the read admission
+rust/crates/adapter-feeds/src/read_files.rs	scoped_cut	shell	passes the call to persisted::scoped_cut
+rust/crates/adapter-feeds/src/read_files.rs	seek_ranges	shell	passes the call to persisted::seek_ranges
+rust/crates/adapter-feeds/src/read_files.rs	seek_row_window	shell	passes the call to persisted::seek_row_window; open callees: seek_row_window (adapter-feeds/src/ordered_reads.rs)
+rust/crates/adapter-feeds/src/read_files.rs	source_cut	shell	passes the call to persisted::source_cut
+rust/crates/adapter-feeds/src/read_files.rs	standing_rows	shell	passes the call to persisted::read_with_limit and drops what the cut and the scope hide
+rust/crates/adapter-feeds/src/read_files.rs	visit_full_trie_events	shell	passes the call to persisted::visit_full_trie_events
+rust/crates/adapter-feeds/src/read_files.rs	with_read_context	shell	passes the call to the buffer pool
+rust/crates/adapter-feeds/src/read_files.rs	with_read_context_source	shell	passes the call to the buffer pool
 rust/crates/database/src/read_progress.rs	activity_uncertain	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
 rust/crates/database/src/read_progress.rs	add_applied	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
 rust/crates/database/src/read_progress.rs	address	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
@@ -10390,30 +10390,30 @@ rust/crates/database/src/read_progress.rs	watches_router	shell	thin orchestratio
 rust/crates/database/src/read_progress.rs	watches_router_table	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
 rust/crates/database/src/read_progress.rs	whole	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
 rust/crates/database/src/read_progress.rs	witness_table	shell	thin orchestration/IO shell delegating pure decisions to read_progress_step and verified kernels
-rust/crates/database/src/read_tokens.rs	admit_answers	shell	passes the call to the custody
-rust/crates/database/src/read_tokens.rs	check_readable	shell	asks the issuer
-rust/crates/database/src/read_tokens.rs	confirm_answers	shell	passes the call to the custody
-rust/crates/database/src/read_tokens.rs	invalid	shell	gives the refusal of its token
-rust/crates/database/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
-rust/crates/database/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
-rust/crates/database/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
-rust/crates/database/src/read_tokens.rs	open_held_answer_witness	shell	opens both tokens, charges the bytes and leaves the binding to open_live_witness and check_context
-rust/crates/database/src/read_tokens.rs	open_pending_dues	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
-rust/crates/database/src/read_tokens.rs	open_place_census_cursor	shell	open_read_token decides whether the token is authentic; PlaceCensusCursor::decode reads it; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
-rust/crates/database/src/read_tokens.rs	open_section_cursor	shell	open_read_token decides whether the token is authentic; compares the cut
-rust/crates/database/src/read_tokens.rs	open_witness	shell	open_derived_witness decides whether the token is authentic and check_context whether it fits the reader; open callees: check_context (index-witness/src/witness.rs)
-rust/crates/database/src/read_tokens.rs	reserve_answers	shell	passes the call to the custody
-rust/crates/database/src/read_tokens.rs	resume_page_in	shell	passes the token to tokens::resume_page_in, which decides
-rust/crates/database/src/read_tokens.rs	seal_answer	shell	is_own decides; holds the body before its address is sealed
-rust/crates/database/src/read_tokens.rs	seal_claim	shell	passes the evidence to tokens::seal_claim
-rust/crates/database/src/read_tokens.rs	seal_page_in	shell	seals the page with the issuer
-rust/crates/database/src/read_tokens.rs	seal_pending_dues	shell	seals the payload with the issuer
-rust/crates/database/src/read_tokens.rs	seal_place_census_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
-rust/crates/database/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim with the current issuer
-rust/crates/database/src/read_tokens.rs	seal_section_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
-rust/crates/database/src/read_tokens.rs	seal_witness	shell	is_own decides; seals the payload and returns it only after check_readable
-rust/crates/database/src/read_tokens.rs	with_writer	shell	hands the writer the custody of the answers
-rust/crates/database/src/read_tokens/custody.rs	redeem	shell	Reads HeldAnswers::get for the same handle. The answer-guard rule requires RecordedAnswer::is_recorded_body on those exact bytes before returning them.
+rust/crates/adapter-feeds/src/read_tokens.rs	admit_answers	shell	passes the call to the custody
+rust/crates/adapter-feeds/src/read_tokens.rs	check_readable	shell	asks the issuer
+rust/crates/adapter-feeds/src/read_tokens.rs	confirm_answers	shell	passes the call to the custody
+rust/crates/adapter-feeds/src/read_tokens.rs	invalid	shell	gives the refusal of its token
+rust/crates/adapter-feeds/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
+rust/crates/adapter-feeds/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
+rust/crates/adapter-feeds/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
+rust/crates/adapter-feeds/src/read_tokens.rs	open_held_answer_witness	shell	opens both tokens, charges the bytes and leaves the binding to open_live_witness and check_context
+rust/crates/adapter-feeds/src/read_tokens.rs	open_pending_dues	shell	open_read_token decides whether the token is authentic; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/adapter-feeds/src/read_tokens.rs	open_place_census_cursor	shell	open_read_token decides whether the token is authentic; PlaceCensusCursor::decode reads it; open callees: open_read_token (unit-store/src/crypt/tokens.rs)
+rust/crates/adapter-feeds/src/read_tokens.rs	open_section_cursor	shell	open_read_token decides whether the token is authentic; compares the cut
+rust/crates/adapter-feeds/src/read_tokens.rs	open_witness	shell	open_derived_witness decides whether the token is authentic and check_context whether it fits the reader; open callees: check_context (index-witness/src/witness.rs)
+rust/crates/adapter-feeds/src/read_tokens.rs	reserve_answers	shell	passes the call to the custody
+rust/crates/adapter-feeds/src/read_tokens.rs	resume_page_in	shell	passes the token to tokens::resume_page_in, which decides
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_answer	shell	is_own decides; holds the body before its address is sealed
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_claim	shell	passes the evidence to tokens::seal_claim
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_page_in	shell	seals the page with the issuer
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_pending_dues	shell	seals the payload with the issuer
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_place_census_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_scoped_claim	shell	seals the claim with the current issuer
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_section_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
+rust/crates/adapter-feeds/src/read_tokens.rs	seal_witness	shell	is_own decides; seals the payload and returns it only after check_readable
+rust/crates/adapter-feeds/src/read_tokens.rs	with_writer	shell	hands the writer the custody of the answers
+rust/crates/adapter-feeds/src/read_tokens/custody.rs	redeem	shell	Reads HeldAnswers::get for the same handle. The answer-guard rule requires RecordedAnswer::is_recorded_body on those exact bytes before returning them.
 rust/crates/database/src/replica.rs	admits	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	advance_hint	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
@@ -10462,38 +10462,38 @@ rust/crates/database/src/replica.rs	unmasked	shell	thin orchestration/IO shell d
 rust/crates/database/src/replica.rs	verified	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	verify_for	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	withheld	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/retained_batches.rs	batch_cuts	shell	Reads both position_before keys under the same head and passes the results to batch_clock and cut_pair.
-rust/crates/database/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
-rust/crates/database/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
-rust/crates/database/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.
-rust/crates/database/src/retained_batches.rs	decoded_id	shell	Projects the document's _id through owned_entity_id with its decode result intact.
-rust/crates/database/src/retained_batches.rs	end_time	shell	Reads the recorded clock and consults reads_batch_time for a missing upper clock.
-rust/crates/database/src/retained_batches.rs	event_bytes	shell	Projects the retained document or delete payload and entity key lengths into event_charge.
-rust/crates/database/src/retained_batches.rs	feed_tables	shell	Expands an empty table selection from the snapshot excluding the time map schema, otherwise copies the named tables.
-rust/crates/database/src/retained_batches.rs	group_writes	shell	Groups writes with resolved entity identities by position and attaches the corresponding pair from batch_cuts.
-rust/crates/database/src/retained_batches.rs	identities	shell	Folds retain_id per table and entity, reads only unresolved keys and takes the first retained name in newest-first history.
-rust/crates/database/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
-rust/crates/database/src/retained_batches.rs	place_by_time	shell	Looks up each missing position in batch history once per timestamp.
-rust/crates/database/src/retained_batches.rs	read_applied_batches	shell	Opens the retained_upper window at the captured cut after resume and pending-erasure checks, then groups its admitted writes.
-rust/crates/database/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
-rust/crates/database/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.
-rust/crates/database/src/retained_batches.rs	retained_writes	shell	Applies masked_stored_event and LinePoint::in_window before charging each write and resolving missing positions.
-rust/crates/database/src/retained_batches.rs	start_time	shell	Uses starts_at_birth to select the minimum timestamp or read the cursor clock.
-rust/crates/database/src/retained_batches.rs	visit_file_writes	shell	Decodes each row and forwards the events retained by the trie fork cap to the supplied visitor.
-rust/crates/database/src/retained_batches.rs	visit_table_writes	shell	Visits the live segments and both resident and cold tries covering the same position window.
-rust/crates/database/src/scope_filter.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
-rust/crates/database/src/scope_filter.rs	check_hold	shell	scope_filter_step::sought_publication decides whether a publication is read; the fold judges the hold
-rust/crates/database/src/scope_filter.rs	declared_rule	shell	scope_filter_step::row_rule decides; reads the declaration at the cut
-rust/crates/database/src/scope_filter.rs	event_visible	shell	scope_filter_step::governing gives the label; visible_to_labels judges the event
-rust/crates/database/src/scope_filter.rs	project_event_at_cut	shell	ScopeFilter::for_table gives the access; projects the event under it
-rust/crates/database/src/scope_filter.rs	readable_cells	shell	scope_filter_step::hides_unlabelled decides, and then the row access of the scope
-rust/crates/database/src/scope_filter.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
-rust/crates/database/src/scope_filter.rs	refuse_before_floor	shell	scope_filter_step::missed_floor decides; words the refusal
-rust/crates/database/src/scope_filter.rs	scope_column_at	shell	one lookup in the fold
-rust/crates/database/src/scope_filter.rs	scope_column_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
-rust/crates/database/src/scope_filter.rs	scoped_floor	shell	scope_filter_step::undone_floor decides what the refusal names; one translation of the floor
-rust/crates/database/src/scope_filter.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
-rust/crates/database/src/scope_filter.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
+rust/crates/adapter-feeds/src/retained_batches.rs	batch_cuts	shell	Reads both position_before keys under the same head and passes the results to batch_clock and cut_pair.
+rust/crates/adapter-feeds/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
+rust/crates/adapter-feeds/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
+rust/crates/adapter-feeds/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.
+rust/crates/adapter-feeds/src/retained_batches.rs	decoded_id	shell	Projects the document's _id through owned_entity_id with its decode result intact.
+rust/crates/adapter-feeds/src/retained_batches.rs	end_time	shell	Reads the recorded clock and consults reads_batch_time for a missing upper clock.
+rust/crates/adapter-feeds/src/retained_batches.rs	event_bytes	shell	Projects the retained document or delete payload and entity key lengths into event_charge.
+rust/crates/adapter-feeds/src/retained_batches.rs	feed_tables	shell	Expands an empty table selection from the snapshot excluding the time map schema, otherwise copies the named tables.
+rust/crates/adapter-feeds/src/retained_batches.rs	group_writes	shell	Groups writes with resolved entity identities by position and attaches the corresponding pair from batch_cuts.
+rust/crates/adapter-feeds/src/retained_batches.rs	identities	shell	Folds retain_id per table and entity, reads only unresolved keys and takes the first retained name in newest-first history.
+rust/crates/adapter-feeds/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
+rust/crates/adapter-feeds/src/retained_batches.rs	place_by_time	shell	Looks up each missing position in batch history once per timestamp.
+rust/crates/adapter-feeds/src/retained_batches.rs	read_applied_batches	shell	Opens the retained_upper window at the captured cut after resume and pending-erasure checks, then groups its admitted writes.
+rust/crates/adapter-feeds/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
+rust/crates/adapter-feeds/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.
+rust/crates/adapter-feeds/src/retained_batches.rs	retained_writes	shell	Applies masked_stored_event and LinePoint::in_window before charging each write and resolving missing positions.
+rust/crates/adapter-feeds/src/retained_batches.rs	start_time	shell	Uses starts_at_birth to select the minimum timestamp or read the cursor clock.
+rust/crates/adapter-feeds/src/retained_batches.rs	visit_file_writes	shell	Decodes each row and forwards the events retained by the trie fork cap to the supplied visitor.
+rust/crates/adapter-feeds/src/retained_batches.rs	visit_table_writes	shell	Visits the live segments and both resident and cold tries covering the same position window.
+rust/crates/adapter-feeds/src/scope_filter.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
+rust/crates/adapter-feeds/src/scope_filter.rs	check_hold	shell	scope_filter_step::sought_publication decides whether a publication is read; the fold judges the hold
+rust/crates/adapter-feeds/src/scope_filter.rs	declared_rule	shell	scope_filter_step::row_rule decides; reads the declaration at the cut
+rust/crates/adapter-feeds/src/scope_filter.rs	event_visible	shell	scope_filter_step::governing gives the label; visible_to_labels judges the event
+rust/crates/adapter-feeds/src/scope_filter.rs	project_event_at_cut	shell	ScopeFilter::for_table gives the access; projects the event under it
+rust/crates/adapter-feeds/src/scope_filter.rs	readable_cells	shell	scope_filter_step::hides_unlabelled decides, and then the row access of the scope
+rust/crates/adapter-feeds/src/scope_filter.rs	readable_row_image	shell	projects the operation and declaration at the admitted head into image_candidate and passes its cells and column to readable_cells
+rust/crates/adapter-feeds/src/scope_filter.rs	refuse_before_floor	shell	scope_filter_step::missed_floor decides; words the refusal
+rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at	shell	one lookup in the fold
+rust/crates/adapter-feeds/src/scope_filter.rs	scope_column_at_cut	shell	Passes the built-in column and versioned catalog lookup to cut_column.
+rust/crates/adapter-feeds/src/scope_filter.rs	scoped_floor	shell	scope_filter_step::undone_floor decides what the refusal names; one translation of the floor
+rust/crates/adapter-feeds/src/scope_filter.rs	scoped_hold_publication	shell	finds the table and its label, and makes one point read; scoped_publication_version picks the version
+rust/crates/adapter-feeds/src/scope_filter.rs	scoped_selector	shell	refuse_before_floor decides; translates an exact point after its floor
 rust/crates/database/src/serving.rs	adapter_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_changes_progress	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_clear_feed	shell	thin serving wrapper delegating pure decisions to serving_step

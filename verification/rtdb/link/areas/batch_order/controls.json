@@ -1,28 +1,28 @@
 [
   {
     "name": "a_withheld_predecessor_reaches_the_image_check",
-    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "find": "previous && requested",
     "replace": "previous || requested",
     "theorem": "link_check_before"
   },
   {
     "name": "end_is_covered",
-    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "find": "-> bool { from <= at && at < to }",
     "replace": "-> bool { from <= at && at <= to }",
     "theorem": "link_covers"
   },
   {
     "name": "start_is_not_covered",
-    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "find": "-> bool { from <= at && at < to }",
     "replace": "-> bool { from < at && at < to }",
     "theorem": "link_covers"
   },
   {
     "name": "a_replacement_skips_the_close",
-    "file": "rust/crates/database/src/feeds/batch_order.rs",
+    "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "find": "-> bool { previous || !current }",
     "replace": "-> bool { !current }",
     "theorem": "link_closes_spec"

@@ -10,7 +10,7 @@
         "rust/crates/cell/src/head_access/footprint.rs",
         "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/columnar/src/values.rs",
-        "rust/crates/database/src/ordered_reads.rs",
+        "rust/crates/adapter-feeds/src/ordered_reads.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
         "rust/crates/log/src/scoped_head.rs",

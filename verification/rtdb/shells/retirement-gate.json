@@ -64,8 +64,8 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/database/src/feeds/adapter_changes.rs",
-        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
         "rust/crates/erase-ledger/src/erase_ledger.rs",
         "rust/crates/fold-core/src/erasure/mask.rs",
         "rust/crates/fold-persisted/src/erasure.rs",
@@ -91,7 +91,7 @@
       "exclude": [
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
-        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
         "rust/crates/fold-persisted/src/index.rs",
         "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
         "rust/crates/maintenance/src/key_tables.rs",

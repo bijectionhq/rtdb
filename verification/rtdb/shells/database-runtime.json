@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "forbid": {
         "the base captured head never calls the shard feed implementation directly": "\\brtdb_shard\\s*::\\s*(placed_from|feed_boundary)\\b"

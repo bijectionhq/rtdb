@@ -8,7 +8,7 @@ use vstd::prelude::*;
 use crate::{Followed, UnopenedHead};
 
 /// Where a [`crate::DatabaseHandle`]'s reads take their head from. Each admits through the same floor in force and family
-/// masks ([`crate::read::ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
+/// masks ([`rtdb_adapter_feeds::read::ReadAdmission`], `CutView` CV1 and CV5); they differ only in whether, and how, the head advances.
 pub(crate) enum Source {
     /// The handle's own seat: the writer's confirmed head, or a read-only seat's replayed head.
     Seat,

@@ -1,8 +1,8 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
-use rtdb_database::read_capture::DatabaseRead;
+use rtdb_adapter_feeds::read_capture::DatabaseRead;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::read_files::DatabaseFiles;
+use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_database::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
@@ -69,7 +69,7 @@ impl Database {
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database_id()) }
 
-    pub fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens { self.serving.placed().read_tokens() }
+    pub fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens { self.serving.placed().read_tokens() }
 
     pub fn name(&self) -> &str { &self.name }
 

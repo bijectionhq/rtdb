@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a reader is told of another database's erase without a look at a batch's labels": "fn may_have_read\\([\\s\\S]*?if line == EraseLine::Own => \\{\\s*Remains::Recorded\\(match batches\\.get\\(&at\\)[\\s\\S]*?_ => Remains::Unknown,",
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "hosted registry windows use the retained floor and restore bound before opening the registry": "let through = match change_window\\(head, storage, PageStart \\{ after, inside: false \\}, Some\\(through\\), min_floor, Follows::Every\\(&\\[scope\\]\\)\\)\\.await\\? \\{\\s*ChangeWindow::Stopped\\(stopped\\) => return Ok\\(Err\\(stopped\\)\\),[\\s\\S]*?indexed_change_window\\(after, through, expected, &mut history\\)\\.await"
@@ -133,7 +133,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "Indexed sealed changes check that Home holds the complete history": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let \\(head, _rows\\) = head\\.telling\\(storage, \\|_\\| true, after\\.saturating_add\\(1\\)\\)\\.await\\?;\\s*let head = &\\*head;\\s*let through = match change_window.*?fn certify_home_history\\(head: &CapturedHead\\).*?state\\.holds_full_history\\(\\);\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, scope, &names, admission\\)\\.await\\?;"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a row history gives one touch for each version its page keeps": "(?s)for event in events \\{\\s*held\\.push\\(None\\);(?:(?!continue|break|return).)*if !in_window \\{ continue; \\}(?:(?!continue|break|return).)*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*if !within_frontier\\(at, receipt\\) \\{ continue; \\}\\s*if\\s*let\\s*Some\\(slot\\)\\s*=\\s*held\\.last_mut\\(\\)\\s*\\{\\s*\\*slot\\s*=\\s*Some\\(\\(at,\\s*receipt,\\s*hidden\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(held, erased_from\\)\\)[\\s\\S]*?fn retained_changes[\\s\\S]*?let\\s*order\\s*=\\s*oldest_first\\(&held\\);\\s*let\\s*mut\\s*changes\\s*=\\s*Vec::with_capacity\\(order\\.len\\(\\)\\);\\s*for\\s*index\\s*in\\s*order\\s*\\{\\s*let\\s*\\(Some\\(event\\),\\s*Some\\(&Some\\(\\(at,\\s*receipt,\\s*hidden\\)\\)\\)\\)\\s*=\\s*\\(events\\.get\\(index\\),\\s*held\\.get\\(index\\)\\)\\s*else\\s*\\{\\s*return\\s*Err\\([^;]*\\);\\s*\\};\\s*let \\(version, change\\) = retained_change\\(row, event, at, hidden, erases, erased_from, budget\\)\\?;\\s*changes\\.push\\(\\(index, event, at, receipt, version, change\\)\\);\\s*\\}.*?in changes \\{(?:(?!continue|break|return).|return Err\\(cursor_expired\\(\\)\\);)*?touches\\.push\\(AdapterTouch \\{\\s*at, event_key: receipt, key: key\\.to_vec\\(\\), change,(?:(?!continue|break|return).)*?\\}\\);\\s*(?://[^\\n]*\\s*)*if !telling\\.ends_row \\{ continue; \\}\\s*surviving_images\\(row, budget, event, at, receipt, generation, reads_prior, latest_erasure, touches\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)",

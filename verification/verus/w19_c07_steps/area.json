@@ -7,7 +7,7 @@
     "rust/crates/plan/src/access.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/adapter-server/src/protocol/status/write.rs",
-    "rust/crates/database/src/feeds/feed.rs"
+    "rust/crates/adapter-feeds/src/feeds/feed.rs"
   ],
   "flags": [
     "--edition",
@@ -17,22 +17,22 @@
     "silent"
   ],
   "required_functions": {
-    "proof::change_step::drops_image": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::image_limit": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::starts_after": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::asked": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::starts_empty": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::has_ended": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::earliest": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::is_past": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::images_through": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::drops_within": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::put_for_table": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::change_step::before_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
-    "proof::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
-    "proof::page_end::before_stop": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::change_step::drops_image": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::image_limit": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_after": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::asked": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_empty": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::has_ended": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::earliest": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::is_past": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::images_through": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::drops_within": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::put_for_table": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::change_step::before_drop": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
+    "proof::batch_order::closes": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
+    "proof::page_end::before_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
+    "proof::page_end::page_bound": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs",
     "proof::timeout_step::wire_timeout": "rust/crates/session/src/settings/timeout_step.rs",
@@ -118,14 +118,14 @@
       "defect": "A new definition unrelated to a drop retires the image.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "is_drop(generation, at) && before_drop(position, at)",
           "replace": "before_drop(position, at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "drops_image",
           "category": "postcondition not satisfied"
         }
@@ -135,14 +135,14 @@
       "defect": "Backfill reads the new definition at the drop itself.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "&& at <= through { at - 1 } else { through }",
           "replace": "&& at <= through { at } else { through }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "image_limit",
           "category": "postcondition not satisfied"
         }
@@ -152,14 +152,14 @@
       "defect": "An absent cursor searches below the retained floor.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "Some(at) => at, None => floor",
           "replace": "Some(at) => at, None => 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "starts_after",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "The ledger is skipped when no table names were supplied.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "Some(named) => named, None => true",
           "replace": "Some(named) => named, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "asked",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "An absent cursor is treated as a prior copy.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "Some(at) => at == 0, None => true",
           "replace": "Some(at) => at == 0, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "starts_empty",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "A forward page loses the groups preceding an erase.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "    descending && erase.is_some()",
           "replace": "    descending || erase.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "has_ended",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "The last erase supersedes the first.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "Some(old) if old < at => old",
           "replace": "Some(old) if old > at => old"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "earliest",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "The scan continues at the first unnamed erase.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "Some(old) => old <= at, None => false",
           "replace": "Some(old) => old < at, None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "is_past",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Backfills use the other scan direction’s cut.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "    if descending { upper } else { through }",
           "replace": "    if descending { through } else { upper }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "images_through",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "The drop at the exclusive cursor ends the next page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "is_drop(generation, at) && at > after && at <= upper",
           "replace": "is_drop(generation, at) && at >= after && at <= upper"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "drops_within",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "A put of another table reveals this drop.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "    same_table && put\n",
           "replace": "    same_table || put\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "put_for_table",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "A put at the drop is treated as an earlier put.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "find": "    written < drop_at\n",
           "replace": "    written <= drop_at\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
           "function": "before_drop",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "A removal without a visible predecessor emits no close.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
           "find": "if current { previous } else { true }",
           "replace": "if current { previous } else { previous }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/batch_order.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
           "function": "closes",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "The first erased or dropped group reaches the page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "find": "Some(end) => at < end.at,",
           "replace": "Some(end) => at <= end.at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "function": "before_stop",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "The page reads past the requested endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "find": "Some(end) if end < head => end,",
           "replace": "Some(end) if end < head => head,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "function": "page_bound",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "An interval ending at its cursor is treated as inverted.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "find": "Some(end) if end < after => return PageBound::Inverted",
           "replace": "Some(end) if end <= after => return PageBound::Inverted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
           "function": "page_bound",
           "category": "postcondition not satisfied"
         }

@@ -70,7 +70,7 @@ impl ReadTokens {
         }
     }
 
-    pub(crate) fn with_writer(self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
+    pub fn with_writer(self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
         writer.bind_answer_holds(Arc::new(self.answers.clone()));
         self
     }
@@ -104,7 +104,7 @@ impl ReadTokens {
     }
 
     pub async fn open_held_answer_witness(
-        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::serving::AdapterWitnessHead, scope: &ScopeFilter,
+        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::read_capture::AdapterWitnessHead, scope: &ScopeFilter,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(token)?).await?;
@@ -137,7 +137,7 @@ impl ReadTokens {
         RecordedAnswer::open_recorded(handle, &retained, &recipe)
     }
 
-    pub(crate) async fn admit_answers(&self) -> Result<rtdb_reclaim_ledger::held_answers::WitnessAdmission> {
+    pub async fn admit_answers(&self) -> Result<rtdb_reclaim_ledger::held_answers::WitnessAdmission> {
         self.answers.home.admit().await
     }
 
@@ -174,7 +174,7 @@ impl ReadTokens {
         Ok(token)
     }
 
-    pub(crate) async fn seal_place_census_cursor(&self, cursor: &PlaceCensusCursor) -> Result<Vec<u8>> {
+    pub async fn seal_place_census_cursor(&self, cursor: &PlaceCensusCursor) -> Result<Vec<u8>> {
         if !self.is_own(cursor.cut.basis.database_id()) { return Err(PlaceCensusPageToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let token = issuer.seal_read_token::<PlaceCensusPageToken>(&cursor.encode())?;
@@ -182,7 +182,7 @@ impl ReadTokens {
         Ok(token)
     }
 
-    pub(crate) async fn open_place_census_cursor(&self, token: &[u8]) -> Result<PlaceCensusCursor> {
+    pub async fn open_place_census_cursor(&self, token: &[u8]) -> Result<PlaceCensusCursor> {
         let payload = tokens::open_read_token::<PlaceCensusPageToken>(self.database_id, self.keys.as_ref(), token).await?;
         PlaceCensusCursor::decode(&payload)
     }

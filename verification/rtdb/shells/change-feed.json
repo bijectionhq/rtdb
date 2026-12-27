@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/definitions.rs"
+        "rust/crates/adapter-feeds/src/feeds/definitions.rs"
       ],
       "require": {
         "schema events use the requested table receipt at both page and lane boundaries": "(?s)let receipt = schema_change_key\\(name\\);\\s*let meta = &head\\.fold\\(\\)\\.meta;\\s*let start = request\\.stands_at\\(\\);\\s*let commits = meta\\.index\\(\\)\\.definition_history\\(name\\)\\.filter_map\\(\\|\\(at, _\\)\\| \\{\\s*let cursor = page_span::schema_receipt\\(start, through, at, receipt\\)\\?;\\s*owed\\(cursor\\)\\.then_some\\(at\\)\\s*\\}\\)\\.collect::<BTreeSet<_>>\\(\\);.*?let registered = Registered::read\\(head, storage, &table\\)\\.await\\?;\\s*for at in commits \\{\\s*if !registered\\.has_schema_touch\\(head, name, at\\) \\{ continue; \\}\\s*charge_touch\\(budget, &\\[\\], 0\\)\\?;\\s*touches\\.push\\(AdapterTouch \\{\\s*at: at\\.0, event_key: receipt, key: Vec::new\\(\\), change: AdapterChange::Schema,.*?visible: true, withheld: false, latest_erasure: None,\\s*\\}\\);\\s*\\}\\s*touches\\.sort_by_key\\(\\|touch\\| \\(touch\\.at, touch\\.event_key\\)\\);",
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/feed.rs"
+        "rust/crates/adapter-feeds/src/feeds/feed.rs"
       ],
       "require": {
         "the batch partitions the same entity by the full sorted precedence key": "(?s)entities\\.entry\\(\\(&write\\.table, write\\.event\\.iid\\)\\)\\.or_default\\(\\)\\.push\\(&write\\.event\\);\\s*\\}\\s*for events in entities\\.values_mut\\(\\) \\{\\s*events\\.sort_unstable_by_key\\(\\|event\\| event\\.header\\(\\)\\.precedence\\(\\)\\);\\s*\\}\\s*Self\\(entities\\).*?let Some\\(events\\) = self\\.0\\.get\\(&\\(&write\\.table, write\\.event\\.iid\\)\\) else \\{ return &\\[\\] \\};\\s*let written = NewestEvent::default\\(\\)\\.shown\\(write\\.event\\.header\\(\\)\\.precedence\\(\\)\\);\\s*let \\(_, later\\) = events\\.split_at\\(events\\.partition_point\\(\\|event\\| written\\.covers\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\)\\);\\s*later\\s*\\}",
@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/ordered_reads.rs"
+        "rust/crates/adapter-feeds/src/ordered_reads.rs"
       ],
       "require": {
         "a page that tells of an erase refuses masks that left its rows in the ledger": "erasures\\.named_rows\\(\\)\\.map_err\\(\\|left\\| rtdb_erase_ledger::erase_ledger::not_known\\([\\s\\S]*?\\)\\)\\?;\\s*Ok\\(erasures\\)[\\s\\S]*?self\\.masks\\.named_rows\\(self\\.table, \\|left\\| self\\.order\\.left_erase_since\\(left, self\\.from\\)\\)"
@@ -271,7 +271,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "hosted redacted events keep the receipt of the writer event without reading its images": "let\\s*receipt\\s*=\\s*writer_change_key\\(table,\\s*event\\.header\\(\\)\\);\\s*if\\s*!request\\.retains_event\\(at,\\s*receipt\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*!within_frontier\\(at,\\s*receipt\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*let\\s*Some\\(slot\\)\\s*=\\s*held\\.last_mut\\(\\)\\s*\\{\\s*\\*slot\\s*=\\s*Some\\(\\(at,\\s*receipt,\\s*hidden\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(held, erased_from\\)\\)[\\s\\S]*?fn retained_changes[\\s\\S]*?let\\s*order\\s*=\\s*oldest_first\\(&held\\);\\s*let\\s*mut\\s*changes\\s*=\\s*Vec::with_capacity\\(order\\.len\\(\\)\\);\\s*for\\s*index\\s*in\\s*order\\s*\\{\\s*let\\s*\\(Some\\(event\\),\\s*Some\\(&Some\\(\\(at,\\s*receipt,\\s*hidden\\)\\)\\)\\)\\s*=\\s*\\(events\\.get\\(index\\),\\s*held\\.get\\(index\\)\\)\\s*else\\s*\\{\\s*return\\s*Err\\([^;]*\\);\\s*\\};\\s*let \\(version, change\\) = retained_change\\(row, event, at, hidden, erases, erased_from, budget\\)\\?;[\\s\\S]*?fn retained_change[\\s\\S]*?let\\s*disclose_redaction\\s*=\\s*redaction_disclosed\\(scope\\.for_table\\(scope_column_at_change\\(head,\\s*table,\\s*event\\.system_from,\\s*Some\\(at\\)\\)\\.is_some\\(\\)\\)\\);\\s*let\\s*end\\s*=\\s*if\\s*matches!\\(event\\.operation,\\s*StoredOperation::Erase\\)\\s*\\{\\s*key\\.len\\(\\)\\.saturating_add\\(1\\)\\s*\\}\\s*else\\s*\\{\\s*0\\s*\\};\\s*charge_touch\\(budget,\\s*key,\\s*end\\)\\?;\\s*let\\s*version\\s*=\\s*RowVersion\\s*\\{\\s*stored:\\s*stored\\(\\&event\\.operation\\),\\s*hidden,\\s*alone:\\s*hidden\\s*\\&\\&\\s*!erased_from\\.covers\\(event\\)\\s*\\&\\&\\s*erasures\\.slot\\(event\\)\\s*==\\s*Some\\(Slot::Tombstone\\),[^{}]*commit:\\s*RowCommit\\s*\\{\\s*at,\\s*newest_erase:\\s*erases\\.newest,\\s*discloses:\\s*disclose_redaction\\s*\\},\\s*\\};\\s*let change = reported_change\\(request, key, event, budget, version\\)\\?;[\\s\\S]*?fn reported_change[\\s\\S]*?let\\s*change\\s*=\\s*match\\s*version\\.told\\(\\)\\s*\\{[\\s\\S]*?Told::Delete\\s*=>\\s*AdapterChange::Delete,\\s*Told::ErasedImage\\s*=>\\s*AdapterChange::ErasedImage,\\s*Told::ErasedRemoval\\s*=>\\s*AdapterChange::ErasedRemoval,[\\s\\S]*?admits_reader\\(scope,\\s*\\&Access\\s*\\{\\s*governed\\s*\\}\\)[\\s\\S]*?Told::ErasedImage\\s*\\|\\s*Told::ErasedRemoval\\s*=>\\s*admits_marker,[\\s\\S]*?let\\s*telling\\s*=\\s*version\\.telling\\(ended,\\s*visible,\\s*admits_marker,\\s*event\\.valid_time\\s*==\\s*Interval::ALL\\);[\\s\\S]*?touches\\.push\\(AdapterTouch\\s*\\{\\s*at,\\s*event_key:\\s*receipt,",
@@ -313,7 +313,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/retained_batches.rs"
+        "rust/crates/adapter-feeds/src/retained_batches.rs"
       ],
       "require": {
         "a retained identity comes from a put of the same table and entity": "for \\(_, table, event\\) in written \\{\\s*let name = ids\\.entry\\(\\(table\\.clone\\(\\), event\\.iid\\)\\)\\.or_default\\(\\);\\s*\\*name = batch_step::retain_id\\(name\\.take\\(\\), decoded_id\\(event\\)\\);\\s*\\}\\s*let keys = ids\\.iter\\(\\)\\.filter\\(\\|\\(_, name\\)\\| name\\.is_none\\(\\)\\)\\s*\\.map\\(\\|\\(\\(table, iid\\), _\\)\\| ReadKey::Point \\{ table: table\\.clone\\(\\), iid: \\*iid \\}\\)\\s*\\.collect::<BTreeSet<_>>\\(\\);",
@@ -404,7 +404,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/ordered_reads.rs"
+        "rust/crates/adapter-feeds/src/ordered_reads.rs"
       ],
       "require": {
         "the change-feed snapshot applies erase masking before range filtering": "(?s)pub async fn open\\(.*?rtdb_fold_persisted::read::check_erasure_pending\\(head\\.fold\\(\\), cut\\.basis, &table_list\\)\\.await\\?;.*?let erasures = rtdb_fold_persisted::read::masks\\(head\\.fold\\(\\)\\);.*?pub async fn seek\\(.*?let counts = \\|events: &\\[StoredEvent\\]\\| self\\.visible\\(table, events\\)\\.is_some\\(\\);\\s*let seek = self\\.storage\\.seek_ranges\\(&self\\.head, table, &seeks, &counts, &mut budget\\.0\\)\\.await\\?;.*?pub fn visible<'e>\\(.*?visible\\(events, self\\.cut\\.system_time, \\|event\\|\\s*\\{\\s*rtdb_fold_persisted::erasure::stored_event_slot\\(&self\\.erasures, table, event\\)\\s*\\}\\).*?fn visible\\(.*?let erased_from = SeenRangeErase::of\\(events\\);\\s*events\\.iter\\(\\)\\s*\\.filter\\(\\|event\\| event\\.system_from <= at && event\\.valid_time\\.contains\\(at\\)\\)\\s*\\.map\\(\\|event\\| erased_from\\.judged\\(event, slot\\(event\\)\\)\\)\\s*\\.find_map\\("
@@ -436,7 +436,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a local slot requires its original table visibility and an absent image": "(?s)if cells\\.is_none\\(\\) && admits_local_marker\\(head, commit, request\\).*?slot\\.table != request\\.table \\|\\| !request\\.retains_event\\(at\\.0, slot\\.writer_receipt\\).*?touches\\.binary_search_by_key\\(&\\(at\\.0, slot\\.writer_receipt\\).*?let basis = Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), commit\\.version\\(\\)\\.0\\);\\s*head\\.definition\\(&request\\.table, basis\\).*?!definition\\.dropped && admits_reader\\(&request\\.scope"
@@ -444,7 +444,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a routed marker requires a whole table read and scope and has no competing row image": "(?s)Some\\(scan\\) if request\\.ranges\\.is_empty\\(\\) => \\{.*?if frontier\\.is_some_and\\(\\|end\\| position > end\\)\\s*\\|\\| event\\.table != request\\.table \\|\\| !admits_reader\\(&request\\.scope, &access\\)\\s*\\|\\| unique\\.binary_search_by_key.*?markers\\.push\\(event\\);"
@@ -452,7 +452,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "an owner page that stops early bounds the positioned feed before image materialization": "(?s)let routed = scan\\.as_ref\\(\\)\\.filter\\(\\|scan\\| !scan\\.exhausted\\)\\.and_then\\(\\|scan\\| scan\\.through\\);\\s*let frontier = nomination\\.frontier\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);\\s*nomination\\.frontier = frontier;\\s*let through = frontier\\.map_or\\(through, \\|position\\| position\\.at\\.0\\);.*?collect_touches\\(owner, storage, request, &mut budget, after, after_time, through, through_time,\\s*&nomination, &time, home\\.fold\\(\\), cells\\)"
@@ -460,7 +460,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "the positioned feed scans signed Home addresses from its inclusive receipt with bounded work": "(?s)let examined = requested\\.saturating_add\\(1\\)\\.max\\(2\\);.*?let after = request\\.after_event\\.filter\\(\\|_\\| at\\.0 == request\\.after\\);\\s*commit\\.positioned_writer_rows_from\\(after\\).*?for \\(position, table, access\\) in rows\\.by_ref\\(\\)\\.take\\(examined\\)"
@@ -468,7 +468,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "the signed address supplies a missing event only for its owner table and admitted reader": "(?s)let Some\\(rows\\) = commit\\.positioned_writer_rows_from\\(after\\) else \\{ continue; \\};.*?row\\.table != request\\.table \\|\\| row\\.owner != rtdb_writer::cut_evidence::HOME_OWNER \\|\\| !request\\.retains_event\\(at\\.0, key\\)\\s*\\|\\| cells\\.is_some_and\\(\\|cells\\| !cells\\.contains\\(row\\.cell\\)\\)\\s*\\|\\| !admits_reader\\(&request\\.scope, &Access \\{ governed: row\\.governed \\}\\)\\s*\\|\\| touches\\.binary_search_by_key.*?slot\\.insert\\(Marker \\{ position, table: row\\.table\\.clone\\(\\) \\}\\);"

@@ -77,17 +77,17 @@
     "proof::replica_step::hint_should_advance": "rust/crates/database/src/replica/replica_step.rs",
     "proof::replica_step::target_catch_up_aborts": "rust/crates/database/src/replica/replica_step.rs",
     "proof::replica_step::progress_fenced_ends": "rust/crates/database/src/replica/replica_step.rs",
-    "proof::read_progress_step::replica_progress_changed": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::replica_can_advance": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::cut_progress_can_advance": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::cut_admit_should_wait": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::observes_watched_place": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::router_place_observed": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::applied_touch_wakes": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::gaps_floor_version": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::page_loss_from_tag": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::read_past_erase_retries": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::ancestor_retired_past_read": "rust/crates/database/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::replica_progress_changed": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::replica_can_advance": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::cut_progress_can_advance": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::cut_admit_should_wait": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::observes_watched_place": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::router_place_observed": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::applied_touch_wakes": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::gaps_floor_version": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::page_loss_from_tag": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::read_past_erase_retries": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+    "proof::read_progress_step::ancestor_retired_past_read": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
     "proof::decide_step::place_head_at": "rust/crates/cell/src/decide/decide_step.rs",
     "proof::decide_step::head_stage_tag": "rust/crates/cell/src/decide/decide_step.rs",
     "proof::decide_step::parked_segment_owned": "rust/crates/cell/src/decide/decide_step.rs",
@@ -1090,14 +1090,14 @@
       "defect": "Ignores ended-state change when position is unchanged.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    pos_a != pos_b || ended_a != ended_b\n}",
           "replace": "    pos_a != pos_b\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "replica_progress_changed",
           "category": "postcondition not satisfied"
         }
@@ -1107,14 +1107,14 @@
       "defect": "Reports faulted replica as still able to advance.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    !ended && !has_fault\n}",
           "replace": "    !ended\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "replica_can_advance",
           "category": "postcondition not satisfied"
         }
@@ -1124,14 +1124,14 @@
       "defect": "Reports Fixed cut progress as able to advance.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "        CutProgressKind::Fixed => false,",
           "replace": "        CutProgressKind::Fixed => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "cut_progress_can_advance",
           "category": "postcondition not satisfied"
         }
@@ -1141,14 +1141,14 @@
       "defect": "Waits past deadline when cut is basis-ahead.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    is_basis_ahead && can_advance && before_deadline\n}",
           "replace": "    is_basis_ahead && can_advance\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "cut_admit_should_wait",
           "category": "postcondition not satisfied"
         }
@@ -1158,14 +1158,14 @@
       "defect": "Does not wake on table-wide touch when place is None.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    if wake_is_yes || !has_place {\n        true",
           "replace": "    if wake_is_yes {\n        true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "observes_watched_place",
           "category": "postcondition not satisfied"
         }
@@ -1175,14 +1175,14 @@
       "defect": "Observes router place even when router table is unwatched.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    watches_router_table && observes_place\n}",
           "replace": "    observes_place\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "router_place_observed",
           "category": "postcondition not satisfied"
         }
@@ -1192,14 +1192,14 @@
       "defect": "Wakes witness-only table watcher on a place-scoped touch.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    observes_place || (!has_place && watches_witness_table)\n}",
           "replace": "    observes_place || watches_witness_table\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "applied_touch_wakes",
           "category": "postcondition not satisfied"
         }
@@ -1209,14 +1209,14 @@
       "defect": "Ignores series_floor when higher than meta_floor.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    if meta_floor >= series_floor {\n        meta_floor\n    } else {\n        series_floor\n    }",
           "replace": "    if meta_floor >= series_floor {\n        meta_floor\n    } else {\n        meta_floor\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "gaps_floor_version",
           "category": "postcondition not satisfied"
         }
@@ -1226,14 +1226,14 @@
       "defect": "Ignores erased_since priority in page_loss_from_tag.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    if erased_since {\n        return Some(PageLossTag::Erased);\n    }",
           "replace": "    if erased_since {\n        return None;\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "page_loss_from_tag",
           "category": "postcondition not satisfied"
         }
@@ -1243,14 +1243,14 @@
       "defect": "Retries even when first read succeeded.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "    is_err && is_erased_since\n}",
           "replace": "    is_erased_since\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "read_past_erase_retries",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "Treats retired == read_through as retired past read.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "find": "        (Some(r), Some(t)) => r > t,",
           "replace": "        (Some(r), Some(t)) => r >= t,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
           "function": "ancestor_retired_past_read",
           "category": "postcondition not satisfied"
         }

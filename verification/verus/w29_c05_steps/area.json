@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--edition",
@@ -31,14 +31,14 @@
     "proof::retention_w29_step::receipt_stays": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::raises_frozen_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::pin_restores": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::adapter_read_w29_step::splits_places": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::keeps_primary_walk": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::leaves_id_order": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::asks_presence": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::needs_evaluator": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::obliges_entries": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::named_position": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
-    "proof::adapter_read_w29_step::answers_columns": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::splits_places": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::keeps_primary_walk": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::leaves_id_order": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::asks_presence": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::needs_evaluator": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::obliges_entries": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::named_position": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
+    "proof::adapter_read_w29_step::answers_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::laws::no_page_marks_its_pool_twice": "verification/verus/w29_c05_steps/laws.rs",
     "proof::laws::a_later_page_marks_nothing": "verification/verus/w29_c05_steps/laws.rs",
     "proof::laws::a_listing_goes_on_where_it_began": "verification/verus/w29_c05_steps/laws.rs",
@@ -324,14 +324,14 @@
       "defect": "Splits the count of a reader who sees all.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    !whole && !rows && places != 1\n",
           "replace": "    !rows && places != 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "splits_places",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Gives a recorded page to a secondary index.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    primary && (recorded || resumed)\n",
           "replace": "    primary && resumed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "keeps_primary_walk",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Takes any index for one in the order of ids.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    primary && !single_run\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "leaves_id_order",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Answers a page of many rows as one row.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    !ancestry && limit == 1 && bare && !resumed\n",
           "replace": "    !ancestry && bare && !resumed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "asks_presence",
           "category": "postcondition not satisfied"
         }
@@ -392,14 +392,14 @@
       "defect": "Counts a recorded answer without its inputs.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    !in_ranges && (capped || (recorded && complete))\n",
           "replace": "    !in_ranges && capped\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "needs_evaluator",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "Takes the entries of a legal hold for its obligation.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    recorded && !(labelled || hold || ancestry)\n",
           "replace": "    recorded && !(labelled || ancestry)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "obliges_entries",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "Takes zero for a position.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    if version == 0 { None } else { Some(version) }\n",
           "replace": "    Some(version)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "named_position",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "Drops the cursor of a page that stops inside its section.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "find": "    preferred && !inside\n",
           "replace": "    preferred\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w29_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
           "function": "answers_columns",
           "category": "postcondition not satisfied"
         }

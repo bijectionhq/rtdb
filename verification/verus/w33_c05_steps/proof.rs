@@ -6,7 +6,7 @@ mod finish_step;
 mod lapse_w33_step;
 #[path = "../../../rust/crates/writer/src/recovery/recovery_w33_step.rs"]
 mod recovery_w33_step;
-#[path = "../../../rust/crates/database/src/feeds/adapter_changes_w33_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs"]
 mod adapter_changes_w33_step;
 #[path = "../../../rust/crates/geometry/src/predicates/box_relation_w33_step.rs"]
 mod box_relation_w33_step;

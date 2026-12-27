@@ -810,7 +810,7 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/database/src/delivery/egress.rs::one_streams_lapsed_answer_leaves_another_stream_of_its_connection_open"
     },
-    "rust/crates/database/src/feeds/feed.rs::poll_attachment": {
+    "rust/crates/adapter-feeds/src/feeds/feed.rs::poll_attachment": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/host/tests/session_serving.rs::a_waiting_change_page_answers_when_the_next_write_applies"
     },
@@ -2019,9 +2019,9 @@
       "reason": "compiled only under a test feature (rust/crates/crypto/src/lib.rs:9)"
     },
     {
-      "prefix": "rust/crates/database/src/feeds/adapter_read/engine_equivalence.rs",
+      "prefix": "rust/crates/host/tests/engine_equivalence/mod.rs",
       "tier": "out-of-scope",
-      "reason": "compiled only under a test feature (rust/crates/database/src/feeds/adapter_read.rs, on mod engine_equivalence)"
+      "reason": "compiled only under a test feature (rust/crates/adapter-feeds/src/feeds/adapter_read.rs, on mod engine_equivalence)"
     },
     {
       "prefix": "rust/crates/engine-memory/src/",

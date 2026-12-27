@@ -14,7 +14,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::read::{AdmittedCut, ReadCut};
 
-use super::read_capture::CapturedHead;
+use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {

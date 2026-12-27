@@ -951,7 +951,7 @@ static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
         through: u64::MAX, writer_epoch: u64::MAX, terminal: true, after: after.clone(),
     };
     let watermark = proto::PendingRowDuesWatermark { selection_digest, through: u64::MAX, after };
-    let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;
+    let overhead = rtdb_adapter_feeds::read_tokens::PENDING_DUES_TOKEN_OVERHEAD + 1;
     (cursor.encoded_len() + overhead, watermark.encoded_len() + overhead)
 });
 

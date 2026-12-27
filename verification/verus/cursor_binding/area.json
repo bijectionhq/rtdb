@@ -7,7 +7,7 @@
     "rust/crates/typed/src/query/spatial_join.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/read.rs",
-    "rust/crates/database/src/feeds/adapter_read/strict_scan.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs",
     "rust/crates/value/src/coord/cut.rs",
     "rust/crates/value/src/coord/line.rs",
     "rust/crates/value/src/place/key.rs",

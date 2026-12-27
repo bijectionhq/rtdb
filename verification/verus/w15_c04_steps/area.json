@@ -2,7 +2,7 @@
   "summary": "Pure decisions for read footprints, ordered reads, SQL index claims, receipt births, timer histograms and class balancing.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
-    "rust/crates/database/src/ordered_reads.rs",
+    "rust/crates/adapter-feeds/src/ordered_reads.rs",
     "rust/crates/sql-indexes/src/common.rs",
     "rust/crates/cell-registers/src/records/principal_receipt_births.rs",
     "rust/crates/telemetry/src/metrics/histogram.rs",
@@ -29,15 +29,15 @@
     "proof::footprint_step::stands_at": "rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs",
     "proof::footprint_step::is_unjudged": "rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs",
     "proof::footprint_step::entering": "rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs",
-    "proof::ordered_reads_step::shown_at": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::issued_here": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::shared_line": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::image_follows": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::only_answer": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::asked": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::cut_time": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::cut_retired": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
-    "proof::ordered_reads_step::notice_has_image": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::shown_at": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::issued_here": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::shared_line": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::image_follows": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::only_answer": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::asked": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::cut_time": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::cut_retired": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
+    "proof::ordered_reads_step::notice_has_image": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
     "proof::common_step::declares": "rust/crates/sql-indexes/src/common/common_step.rs",
     "proof::common_step::fixed_tag": "rust/crates/sql-indexes/src/common/common_step.rs",
     "proof::common_step::fixed_form": "rust/crates/sql-indexes/src/common/common_step.rs",
@@ -316,14 +316,14 @@
       "defect": "Shows a version that an erase took.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "    system_from <= cut && !erased\n",
           "replace": "    system_from <= cut\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "shown_at",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Takes every boundary for one of the own log.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "        false\n    }\n}",
           "replace": "        true\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "issued_here",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Forgets that the own log of a fork lies on its line.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "Some(through) => own || version <= through,",
           "replace": "Some(through) => version <= through,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "shared_line",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Leaves out the image after an erase from another line.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "    exact || !shared\n",
           "replace": "    exact\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "image_follows",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Loses the answer to the seek.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "{ None } else { Some(0) }",
           "replace": "{ None } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "only_answer",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Reads the first position where the latest cut was asked for.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "None => Asked::Latest,",
           "replace": "None => Asked::Exact(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "asked",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Puts a history without a commit after the versions before the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "None => i64::MIN,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "cut_time",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Calls each refusal at a named position a retired cut.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "Some(_) => outside,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "cut_retired",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Repeats the image for a boundary that an ancestor recorded before the fork.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "find": "image_follows(exact, shared_line(own, through, version))",
           "replace": "image_follows(exact, own)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/ordered_reads/ordered_reads_step.rs",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs",
           "function": "notice_has_image",
           "category": "postcondition not satisfied"
         }

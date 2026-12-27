@@ -1953,7 +1953,7 @@ Consumers compare against their actual registration and authenticated route, req
 The adapter decoder checks structural shape and callers use `InterestChange::check_transition` against their selection and group.
 A consumer that needs the independently opened writer row, including its sparse representation or local origin, must still establish those facts.
 
-The [hosted range reader](../../rust/crates/database/src/feeds/adapter_changes.rs) uses retained history at the admitted floor and the immediately older edit at this address.
+The [hosted range reader](../../rust/crates/adapter-feeds/src/feeds/adapter_changes.rs) uses retained history at the admitted floor and the immediately older edit at this address.
 Both point and range feeds open [retained versions](../../rust/crates/fold-persisted/src/persisted/read_set/feed.rs) even at head, including closed files and cold runs under the same read admission.
 The head-only file set can omit an overwritten predecessor or the last put naming a deleted key.
 A point tombstone ends earlier coverage.
@@ -2008,7 +2008,7 @@ The database applies historical visibility and valid-time slicing and projects t
 Each original range keeps its own ledger erase, repair images and receipt identities, with the same latest erasure for a shared key.
 A new page, scope, placement or request starts again. No change receipt replaces independent exact-cut writer confirmation.
 
-For unrestricted debug observations only, [DatabaseFiles](../../rust/crates/database/src/read_files.rs) records completion, refusal and cancellation under `rtdb::operator::physical_read`.
+For unrestricted debug observations only, [DatabaseFiles](../../rust/crates/adapter-feeds/src/read_files.rs) records completion, refusal and cancellation under `rtdb::operator::physical_read`.
 The pool view counts live directory and header bytes examined, routed files, visited pages, decoded Arrow bytes including cache hits, and transfers seen through the view.
 Selected row visits precede decode admission. Separate identity and history byte estimates count owned events before clipping and masking, including mask probes and encoded admission.
 Unmeasurable events have a separate count. Retained history charges cover the result, keys and entries. Discarded history charges include abandoned partial reads.

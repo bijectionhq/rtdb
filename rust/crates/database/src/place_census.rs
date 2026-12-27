@@ -14,7 +14,7 @@ use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef}, rtdb
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
 
-use crate::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens};
+use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens};
 
 fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
     let (tag, fields) = stamp_step::cap_fields(cap.map(|cap| {
@@ -49,8 +49,8 @@ fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
 
 fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &ScopeFilter) -> Result<(TableRef, u64)> {
     let name = table.table_ref();
-    let found = head.fold().meta.definition_at_version(&name, cut.basis.version());
-    let access = scope.for_table(crate::scope_filter::scope_column_at_cut(head, &name, cut.basis).is_some());
+    let found = head.state().meta.definition_at_version(&name, cut.basis.version());
+    let access = scope.for_table(rtdb_adapter_feeds::scope_filter::scope_column_at_cut(head, &name, cut.basis).is_some());
     match hosted::select_table(found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All) {
         hosted::Selection::Unknown => Err(rtdb_typed::read::unknown_table(table)),
         hosted::Selection::Restricted => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED,
@@ -80,13 +80,13 @@ pub(crate) async fn page(
     };
     // R81: the caller's live named hold as home's head records it; a placed database's owners must each keep the same one.
     let hold = hold_name.map(|name| {
-        let held = head.fold().meta.pin(&name).map(|pin| (pin.time.0, pin));
+        let held = head.state().meta.pin(&name).map(|pin| (pin.time.0, pin));
         let pin = hosted::retained_pin(held, head.history_floor().0);
         let floor = head.floor_version();
         named_hold(name, pin, floor)
     }).transpose()?;
     let page = {
-        let open = rtdb_fold_persisted::read::open(head.fold(), cut, std::slice::from_ref(&name)).await?;
+        let open = rtdb_fold_persisted::read::open(head.state(), cut, std::slice::from_ref(&name)).await?;
         let window = if let Some(hold) = &hold {
             census.held_window(resume.as_ref(), hold, limit)?
         } else {

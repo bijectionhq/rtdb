@@ -95,7 +95,7 @@ use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_database::feeds::AdapterReadEvidence;
+use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use rtdb_attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
@@ -1311,7 +1311,7 @@ impl Node {
     /// A read of exactly `at` with `evidence` and no query, as an adapter asks for a cut.
     pub async fn adapter_read_at(
         &self, db: Db, writer_epoch: u64, at: u64, evidence: AdapterReadEvidence,
-    ) -> Result<rtdb_database::feeds::AdapterRows> {
+    ) -> Result<rtdb_adapter_feeds::feeds::AdapterRows> {
         let database = self.attached(db)?;
         let adapter = database.serving().placed();
         adapter.adapter_scope(writer_epoch, Some(self.pool.as_str())).await?;

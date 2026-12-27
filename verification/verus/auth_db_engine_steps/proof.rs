@@ -12,7 +12,7 @@ pub mod witness_step;
 #[path = "../../../rust/crates/keys/src/keyrings/keyrings_step.rs"]
 pub mod keyrings_step;
 
-#[path = "../../../rust/crates/database/src/feeds/adapter_read_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs"]
 pub mod adapter_read_step;
 
 mod laws;

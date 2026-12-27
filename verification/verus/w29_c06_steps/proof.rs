@@ -8,7 +8,7 @@ mod fence_evidence_w29_step;
 mod submit_w29_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs"]
 mod submission_w29_step;
-#[path = "../../../rust/crates/database/src/feeds/adapter_changes_w29_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/adapter_changes_w29_step.rs"]
 mod adapter_changes_w29_step;
 
 mod laws;

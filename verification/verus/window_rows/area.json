@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/read/primary.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--cfg",

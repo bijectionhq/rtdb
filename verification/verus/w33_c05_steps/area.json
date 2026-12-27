@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/memory/relations/finish.rs",
     "rust/crates/domain/src/lapse.rs",
     "rust/crates/writer/src/recovery.rs",
-    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/geometry/src/predicates/box_relation.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
@@ -28,10 +28,10 @@
     "proof::lapse_w33_step::before_preparation": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
     "proof::lapse_w33_step::attach_window": "rust/crates/domain/src/lapse/lapse_w33_step.rs",
     "proof::recovery_w33_step::unheld": "rust/crates/writer/src/recovery/recovery_w33_step.rs",
-    "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
-    "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
-    "proof::adapter_changes_w33_step::reached": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
-    "proof::adapter_changes_w33_step::passes_owner": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::floor_is_known": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::reads_erased_row": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::reached": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
+    "proof::adapter_changes_w33_step::passes_owner": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
     "proof::box_relation_w33_step::boxes_meet": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
     "proof::box_relation_w33_step::covered_by_latitude": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
     "proof::box_relation_w33_step::part_holds": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
@@ -252,14 +252,14 @@
       "defect": "A raised floor below the bound counts as the floor.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "find": "Some(at) => unbounded || at >= floor",
           "replace": "Some(at) => unbounded || at <= floor"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "function": "floor_is_known",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "An erase of another owner's row is read.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "find": "Some(held) => held && at > since",
           "replace": "Some(_) => at > since"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "function": "reads_erased_row",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "An erase past the page is named.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "find": "if at <= through { Some(at) } else { None }",
           "replace": "if at <= through { Some(at) } else { Some(through) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "function": "reached",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "A range that ends in another owner's cells counts as held.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "find": "erased && (!first || !last)",
           "replace": "erased && !first && !last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_w33_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs",
           "function": "passes_owner",
           "category": "postcondition not satisfied"
         }

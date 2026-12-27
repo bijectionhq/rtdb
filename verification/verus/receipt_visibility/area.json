@@ -46,9 +46,9 @@
     "rust/crates/tx-contract/src/receipt.rs"
   ],
   "required_functions": {
-    "proof::image_step::image": "rust/crates/database/src/scope_filter/image_step.rs",
-    "proof::image_step::drop_query": "rust/crates/database/src/scope_filter/image_step.rs",
-    "proof::image_step::named_drop": "rust/crates/database/src/scope_filter/image_step.rs",
+    "proof::image_step::image": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+    "proof::image_step::drop_query": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
+    "proof::image_step::named_drop": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
     "proof::prefix_suffices": "verification/verus/receipt_visibility/proof.rs",
     "proof::exact_stop": "verification/verus/receipt_visibility/proof.rs",
@@ -289,14 +289,14 @@
       "defect": "A labelled table ends the feed of a fresh follower even if it never held a visible row.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "find": "if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }",
           "replace": "DropQuery::CheckBatch"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "function": "drop_query",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "A missing batch name is treated as an affirmative match.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "find": "matches!(named, Some(true))",
           "replace": "!matches!(named, Some(false))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "function": "named_drop",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "A put leaving the scope discloses its new body to the predecessor reader.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "find": "Operation::Put(_) if visible => Image::Keep,",
           "replace": "Operation::Put(_) if visible || predecessor => Image::Keep,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/scope_filter/image_step.rs",
+          "file": "rust/crates/adapter-feeds/src/scope_filter/image_step.rs",
           "function": "image",
           "category": "postcondition not satisfied"
         }

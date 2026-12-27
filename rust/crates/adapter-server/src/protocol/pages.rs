@@ -16,7 +16,7 @@ use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{En
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
-    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
+    rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
@@ -262,7 +262,7 @@ async fn project_change_window<A>(
             let (place, id) = if any_place || matches!(touch.change, AdapterChange::Schema) { (&[][..], &[][..]) } else {
                 rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?
             };
-            let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
+            let into_row = |valid, cells, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget| {
                 touch.row(def.ok_or_else(incomplete)?, valid, cells, columns.as_ref(), budget)
                     .map(Arc::new).map_err(|error| {
                         if error.is_memory_exhausted() {
@@ -270,7 +270,7 @@ async fn project_change_window<A>(
                         } else { incomplete() }
                     })
             };
-            let row_change = |action, budget: &mut rtdb_database::read_files::ReadBudget| {
+            let row_change = |action, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget| {
                 let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells, budget)).collect::<Outcome<Vec<_>>>()?;
                 Ok::<_, Reason>(HostedChange::Row(RowChange {
                     table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
@@ -546,9 +546,9 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
 
 /// The live hold that a pinned feed reads under, or why the page is refused.
 pub fn live_hold(
-    database: DatabaseId, hold: rtdb_database::read_capture::FeedHold,
+    database: DatabaseId, hold: rtdb_adapter_feeds::read_capture::FeedHold,
 ) -> Result<rtdb_index_witness::witness::PlaceCensusHold, Reason> {
-    use rtdb_database::read_capture::FeedHold;
+    use rtdb_adapter_feeds::read_capture::FeedHold;
     match hold {
         FeedHold::Live(hold) => Ok(hold),
         FeedHold::Lapsed => Err(Reason::FeedPinLapsed(proto::Empty {})),
@@ -559,7 +559,7 @@ pub fn live_hold(
     }
 }
 
-pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> proto::ChangesRestored {
+pub(crate) fn restore_marker(restore: rtdb_adapter_feeds::feeds::ExpiredRestore) -> proto::ChangesRestored {
     carried::restored_message(RestoredForm {
         cap: restore.cap,
         at: restore.at,
@@ -692,7 +692,7 @@ fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
 /// `witnesses` holds the sealed dependency of each answer, or is absent for a read that asked for none.
 pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
-    witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_database::read_tokens::ReadTokens,
+    witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
     let opening = evidence_opening(evidence.as_ref())?;
     let edep_evidence = edep::encode(read.custody_edep, opening, read.cut.basis.position())
@@ -742,7 +742,7 @@ fn answers_section_rows(answer: &TypedAnswer) -> bool {
 
 /// The sealed cursor of an answer whose section goes on.
 async fn section_resume(
-    answer: &TypedAnswer, cut: &proto::Cut, tokens: &rtdb_database::read_tokens::ReadTokens,
+    answer: &TypedAnswer, cut: &proto::Cut, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<Option<proto::SectionCursor>> {
     use rtdb_typed::query::Answer;
     let (Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. }) = &answer.answer else { return Ok(None) };
@@ -895,7 +895,7 @@ pub fn birth_cut_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_v
 
 /// Encodes both strict scan evidence forms without an independent cut anchor.
 pub fn strict_scan_evidence(
-    read: &AdapterRows, scan: &rtdb_database::feeds::ScanPage,
+    read: &AdapterRows, scan: &rtdb_adapter_feeds::feeds::ScanPage,
 ) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_frame_evidence::certificate::{Invalid, SealedFrame};
@@ -977,8 +977,8 @@ mod tests {
     #[derive(Default)]
     struct Recording(
         Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>,
-        Vec<rtdb_database::feeds::AdapterTouch>,
-        Vec<rtdb_database::feeds::events::Marker>,
+        Vec<rtdb_adapter_feeds::feeds::AdapterTouch>,
+        Vec<rtdb_adapter_feeds::feeds::events::Marker>,
     );
 
     #[async_trait::async_trait]
@@ -996,9 +996,9 @@ mod tests {
                 .chain([(through, Timestamp(7))]).collect();
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
-                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
         async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
@@ -1055,8 +1055,8 @@ mod tests {
         let keyed = KeyedSelection::new(selection("items", &[b"home"]).table, b"home".to_vec(), range, true).unwrap();
         interests.register_target(21, Target::Keyed(keyed), 21, None).unwrap();
         let receipt = [7; 32];
-        let marker = rtdb_database::feeds::events::Marker {
-            position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: receipt },
+        let marker = rtdb_adapter_feeds::feeds::events::Marker {
+            position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(2), key: receipt },
             table: TableRef::new("app", "items"),
         };
         let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
@@ -1094,8 +1094,8 @@ mod tests {
             async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
         }
 
-        let marker = rtdb_database::feeds::events::Marker {
-            position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: [7; 32] },
+        let marker = rtdb_adapter_feeds::feeds::events::Marker {
+            position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(2), key: [7; 32] },
             table: TableRef::new("app", "items"),
         };
         let source = Unsigned(Recording(Mutex::default(), Vec::new(), vec![marker]));
@@ -1144,7 +1144,7 @@ mod tests {
         let (start, end) = rtdb_value::place::place_key_range(place).unwrap();
         let point = rtdb_value::place::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
-        let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
+        let erase = |ordinal, key, end| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
@@ -1176,7 +1176,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_that_names_no_row_reaches_every_interest_of_a_table_read_whole() {
-        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+        let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [1; 32], key: Vec::new(), change: AdapterChange::Erase { end: None },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
@@ -1207,7 +1207,7 @@ mod tests {
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
-            let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
+            let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None, admission: None,
                 at: 1,
                 event_key: [id; 32],
@@ -1220,9 +1220,9 @@ mod tests {
             }).collect();
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
         async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
@@ -1263,7 +1263,7 @@ mod tests {
             let cells = rtdb_value::ordered::StructFields::from([(
                 rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
             )]);
-            let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None, admission: None,
                 at: 1, event_key: [1; 32], key: rtdb_value::place::row_key(b"home", b"one"),
                 change: AdapterChange::Delete, before: vec![(Interval::ALL, cells)], visible, withheld: false, latest_erasure: None,
@@ -1280,7 +1280,7 @@ mod tests {
     async fn full_interests_share_an_image_across_the_page() {
         let place = b"home";
         let id = b"one";
-        let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
+        let touch = |at, change, before| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: Some(rtdb_value::coord::Cut::new([1; 16], at)), admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
@@ -1345,7 +1345,7 @@ mod tests {
                 ]);
                 let mut after = cells.clone();
                 after.insert("title".into(), Stored::Utf8("desk".into()));
-                let touch = rtdb_database::feeds::AdapterTouch {
+                let touch = rtdb_adapter_feeds::feeds::AdapterTouch {
                     at: 1, event_key: [7; 32], key: rtdb_value::place::row_key(b"home", b"id"),
                     change: AdapterChange::Put { cells: after, valid: Interval::ALL },
                     before: if self.masked { Vec::new() } else { vec![(Interval::ALL, cells)] },
@@ -1612,7 +1612,7 @@ mod tests {
         let mut interests = InterestIndex::default();
         interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"idle"]), ScopeFilter::Unrestricted, None).unwrap();
-        let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
+        let touches = (1..=2).map(|key| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
@@ -1640,7 +1640,7 @@ mod tests {
         use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
         use rtdb_domain::tenant::ActorKey;
 
-        let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
+        let touch = |key, change, visible| rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
@@ -1717,13 +1717,13 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ScopeFilter::Unrestricted, None).unwrap();
         interests.register_scoped(3, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
-        let named = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+        let named = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
             origin: PutOrigin::Unstated, transition_cut: None, admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedRemoval, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
-        let unnamed = Recording(Mutex::default(), Vec::new(), vec![rtdb_database::feeds::events::Marker {
-            position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
+        let unnamed = Recording(Mutex::default(), Vec::new(), vec![rtdb_adapter_feeds::feeds::events::Marker {
+            position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
             table: TableRef::new("app", "items"),
         }]);
 
@@ -1758,8 +1758,8 @@ mod tests {
             interests.register_scoped(id, selection("items", &[]), ScopeFilter::Unrestricted, None).unwrap();
         }
         interests.register_scoped(3, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
-        let marker = rtdb_database::feeds::events::Marker {
-            position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [7; 32] },
+        let marker = rtdb_adapter_feeds::feeds::events::Marker {
+            position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(1), key: [7; 32] },
             table: TableRef::new("app", "items"),
         };
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
@@ -1801,21 +1801,21 @@ mod tests {
             assert_eq!(request.scan_events, Some(1));
             let (through_event, markers) = match request.after_event {
                 None => (Some([2; 32]), Vec::new()),
-                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_database::feeds::events::Marker {
-                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [3; 32] },
+                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_adapter_feeds::feeds::events::Marker {
+                    position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(1), key: [3; 32] },
                     table: request.table,
                 }]),
-                Some(key) if key == [3; 32] => (None, vec![rtdb_database::feeds::events::Marker {
-                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
+                Some(key) if key == [3; 32] => (None, vec![rtdb_adapter_feeds::feeds::events::Marker {
+                    position: rtdb_adapter_feeds::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
                     table: request.table,
                 }]),
                 _ => panic!("unexpected source cursor"),
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: rtdb_database::read_capture::OwnerReadEvidence::genesis(),
+                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
+                memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
         async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
@@ -1824,7 +1824,7 @@ mod tests {
     #[tokio::test]
     async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
         use rtdb_typed::interest::PlaceFamilyRows;
-        use rtdb_database::feeds::AdapterTouch;
+        use rtdb_adapter_feeds::feeds::AdapterTouch;
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
@@ -1892,7 +1892,7 @@ mod tests {
     #[test]
     fn an_expired_cursor_reports_the_restore_marker_and_a_marker_without_a_time_says_so() {
         use proto::refusal::{Reason, cursor_expired::Restores};
-        use rtdb_database::feeds::ExpiredRestore;
+        use rtdb_adapter_feeds::feeds::ExpiredRestore;
         use rtdb_history::lineage::RestoreMark;
         use rtdb_value::timestamp::Timestamp;
 

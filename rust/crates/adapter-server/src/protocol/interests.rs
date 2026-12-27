@@ -26,7 +26,7 @@ mod recheck_step;
 mod witness_step;
 mod witnesses;
 
-use rtdb_database::read_progress::{FeedWatch, WatchChange};
+use rtdb_adapter_feeds::read_progress::{FeedWatch, WatchChange};
 use place::{Shape, TablePostings, destinations, pinned};
 use posting_step::{Found, concerned, delist, enlist, no_table, only_places, unlisted};
 use read_step::{each_tested, takes_every_row};
@@ -34,7 +34,7 @@ use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_database::feeds::PlaceRows;
+use rtdb_adapter_feeds::feeds::PlaceRows;
 use rtdb_typed::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -426,7 +426,7 @@ impl<A> InterestIndex<A> {
     /// answered; `woken` is the node clock, which selects only witnesses whose recheck must be rescheduled.
     #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
     pub fn witness_candidates<'a>(
-        &'a self, activity: &rtdb_database::read_progress::FeedActivity,
+        &'a self, activity: &rtdb_adapter_feeds::read_progress::FeedActivity,
         ordered: rtdb_value::timestamp::Timestamp, judged: Option<rtdb_value::timestamp::Timestamp>, woken: WallTime,
     ) -> impl Iterator<Item = (InterestId, &'a rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &'a ScopeFilter)> + use<'a, A> {
         self.witnesses.candidates(activity, ordered, judged, woken).into_iter().map(move |id| {

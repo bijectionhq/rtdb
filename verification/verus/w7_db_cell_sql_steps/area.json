@@ -2,7 +2,7 @@
   "summary": "Pure Verus-verified decision steps and state machines carved out of database (serving, adapter_changes), adapter-api (typed), cell (agent/residency), and sql-syntax (parser).",
   "caller_sources": [
     "rust/crates/database/src/serving.rs",
-    "rust/crates/database/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/sql-syntax/src/budget.rs",
@@ -28,16 +28,16 @@
     "proof::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::witness_cause_time_source": "rust/crates/database/src/serving/serving_step.rs",
-    "proof::adapter_changes_step::keyed_scan_limit": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::unsigned_erase_requires_check": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::keyed_receipt_within_window": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::owner_cursor_past_complete": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::nomination_signed_eligible": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::nomination_wanted_limit": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::window_range_nonempty": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::batch_time_source": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::owner_time_fallback": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::keyed_scan_limit": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::unsigned_erase_requires_check": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::keyed_receipt_within_window": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::owner_cursor_past_complete": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::nomination_signed_eligible": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::nomination_wanted_limit": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::window_range_nonempty": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::batch_time_source": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::owner_time_fallback": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
+    "proof::adapter_changes_step::erased_label_reader_may_have_read": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
     "proof::typed_step::prepare_index_admitted": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_owner_len_valid": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
@@ -357,14 +357,14 @@
       "defect": "Keyed scan limit returns requested value above maximum.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    match requested {\n        Some(n) if n <= maximum => n,\n        _ => maximum,\n    }",
           "replace": "    match requested {\n        Some(n) => n,\n        None => maximum,\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "keyed_scan_limit",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Unsigned erase check fails to skip erases already named by a route.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    erase_at > after && erase_at <= through && !already_checked && !named_by_route\n}",
           "replace": "    erase_at > after && erase_at <= through && !already_checked\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "unsigned_erase_requires_check",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Keyed receipt filter ignores frontier bound.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    pos_at <= through && !past_frontier && retains_event\n}",
           "replace": "    pos_at <= through && retains_event\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "keyed_receipt_within_window",
           "category": "postcondition not satisfied"
         }
@@ -408,14 +408,14 @@
       "defect": "Owner cursor check rejects cursor equal to complete.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    after > complete\n}",
           "replace": "    after >= complete\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "owner_cursor_past_complete",
           "category": "postcondition not satisfied"
         }
@@ -425,14 +425,14 @@
       "defect": "Signed nomination admits placed history.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    same_basis && !placed && is_typed_table && !is_instant_series && !activity_uncertain\n}",
           "replace": "    same_basis && is_typed_table && !is_instant_series && !activity_uncertain\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "nomination_signed_eligible",
           "category": "postcondition not satisfied"
         }
@@ -442,14 +442,14 @@
       "defect": "Signed nomination lookahead drops the +2 sentinel buffer.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    if base <= usize::MAX - 2 {\n        base + 2\n    } else {\n        usize::MAX\n    }",
           "replace": "    base"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "nomination_wanted_limit",
           "category": "postcondition not satisfied"
         }
@@ -459,14 +459,14 @@
       "defect": "Window range check rejects single-point [x, x] range.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    first <= through\n}",
           "replace": "    first < through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "window_range_nonempty",
           "category": "postcondition not satisfied"
         }
@@ -476,14 +476,14 @@
       "defect": "Batch time lookup misses CurrentCut shortcut.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    } else if position == current_pos {\n        BatchTimeSource::CurrentCut\n    } else if position > head_pos && position <= ordering_pos {",
           "replace": "    } else if position > head_pos && position <= ordering_pos {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "batch_time_source",
           "category": "postcondition not satisfied"
         }
@@ -493,14 +493,14 @@
       "defect": "Missing unretained version degrades to fallback timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    } else if version == head_pos {\n        OwnerTimeOutcome::UseFallbackMin\n    } else {\n        OwnerTimeOutcome::MissingUnretained\n    }",
           "replace": "    } else {\n        OwnerTimeOutcome::UseFallbackMin\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "owner_time_fallback",
           "category": "postcondition not satisfied"
         }
@@ -510,14 +510,14 @@
       "defect": "Non-label reader incorrectly reports label may_have_read.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "find": "    is_label_reader && (reads || may_read)\n}",
           "replace": "    reads || may_read\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
           "function": "erased_label_reader_may_have_read",
           "category": "postcondition not satisfied"
         }

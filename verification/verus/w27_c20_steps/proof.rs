@@ -4,7 +4,7 @@
 mod read_only_step;
 #[path = "../../../rust/crates/maintenance/src/jobs/domain/cold_erasure_step.rs"]
 mod cold_erasure_step;
-#[path = "../../../rust/crates/database/src/feeds/definitions_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/definitions_step.rs"]
 mod definitions_step;
 #[path = "../../../rust/crates/native-api/src/grpc/capabilities_step.rs"]
 mod capabilities_step;

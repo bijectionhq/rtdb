@@ -9,7 +9,7 @@
     "rust/crates/typed/src/seek.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/recorded_answer.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/format/src/ordered_index_key.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
     "rust/crates/sql-indexes/src/ordered.rs",

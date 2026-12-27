@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/adapter-api/src/typed/changes/changes_step.rs"]
 mod changes_step;
-#[path = "../../../rust/crates/database/src/read_tokens/read_tokens_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_tokens/read_tokens_step.rs"]
 mod read_tokens_step;
 #[path = "../../../rust/crates/typed/src/filter/cells/cells_step.rs"]
 mod cells_step;

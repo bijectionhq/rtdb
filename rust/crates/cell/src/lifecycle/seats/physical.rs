@@ -281,7 +281,8 @@ impl Seats {
     async fn capture_instants<'a>(
         &self, seat: &Seat, id: &'a [u8],
     ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
-        use rtdb_database::{feeds::AdapterReadEvidence, serving::HostedDatabase};
+        use rtdb_database::serving::HostedDatabase;
+        use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
         use rtdb_domain::scope::ScopeFilter;
         use tokio_util::sync::CancellationToken;

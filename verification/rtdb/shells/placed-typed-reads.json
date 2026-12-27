@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "forbid": {
         "the section sources of a placed read order nothing: they concatenate the owners' sections (SHARD-v2 typed reads, R34)": "^impl (?:Owner)?SectionSource for DurableSections<'_> \\{(?:(?!^\\})[\\s\\S])*?(?:\\.sort|sort_by|BinaryHeap|\\.cmp\\(|fn merge)",
@@ -99,7 +99,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_changes.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "each version's touch is emitted once, whichever streams hold it (SHARD-v2 typed reads)": "\\.any\\(\\|held\\|\\s+\\*held\\s+==\\s+touch\\)"

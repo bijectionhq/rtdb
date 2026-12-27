@@ -79,7 +79,7 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_identity::network_caps::{CellChannel, RelaySession};
-use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
+use rtdb_database::delivery::adapter::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
@@ -3169,7 +3169,7 @@ mod tests {
         let overtaken = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
             .with_attachment_access(AttachmentAccess::Open)
             .adapter_read_columnar(
-                Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted,
+                Vec::new(), None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted,
                 &CancellationToken::new(), false,
             ).await.unwrap();
         assert_eq!(overtaken.rows.cut.basis.position(), answered);
@@ -3429,7 +3429,7 @@ mod tests {
         let outcome = direct.adapter_read_columnar_bounded(
             vec![real_query.clone()],
             None,
-            rtdb_database::feeds::AdapterReadEvidence::None,
+            rtdb_adapter_feeds::feeds::AdapterReadEvidence::None,
             &rtdb_domain::scope::ScopeFilter::Unrestricted,
             &CancellationToken::new(),
             mismatch_report.clone(),

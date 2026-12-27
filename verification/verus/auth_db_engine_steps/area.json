@@ -1,12 +1,12 @@
 {
-  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, dr-recovery/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
+  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, dr-recovery/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and adapter-feeds/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
   "caller_sources": [
     "rust/crates/auth/src/lib.rs",
     "rust/crates/trust/src/principal/mod.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/family_state.rs",
     "rust/crates/keys/src/keyrings.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--edition",
@@ -57,25 +57,25 @@
     "proof::keyrings_step::closed_floor_or_zero": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::leaf_puncture_merge_is_whole": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::publication_publish_active": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-    "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::zone_map_label_stable": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::zone_map_valid_range_active": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::place_window_complete": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::memo_leases_admitted": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::active_erasure_fast_path": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::hll_distinct_gate": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::clamp_hll_estimate": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::column_distinct_eligible": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::column_distinct_counts_available": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::column_distinct_sketches_usable": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::selectivity_bps_from_ndv": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::slice_budget_limit": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::consume_slice_budget": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::wire_origin_is_staged": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::columnar_filter_needed": "rust/crates/database/src/feeds/adapter_read_step.rs",
-    "proof::adapter_read_step::columnar_batch_part_kept": "rust/crates/database/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::definitions_cache_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::cached_defs_entry_valid": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::definitions_memo_has_room": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::zone_map_label_stable": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::zone_map_valid_range_active": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::place_window_complete": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::memo_leases_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::active_erasure_fast_path": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::hll_distinct_gate": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::clamp_hll_estimate": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_eligible": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_counts_available": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::column_distinct_sketches_usable": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::selectivity_bps_from_ndv": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::slice_budget_limit": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::consume_slice_budget": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::wire_origin_is_staged": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::columnar_filter_needed": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+    "proof::adapter_read_step::columnar_batch_part_kept": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
     "proof::laws::cidr_prefix_v4_fits_v6": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::laws::disabled_modes_refuse_password_route": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::laws::parked_advance_is_strict_and_monotone": "verification/verus/auth_db_engine_steps/laws.rs",
@@ -804,14 +804,14 @@
       "defect": "Definitions cache ignores buggify miss flag.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    memoizable && !buggify_miss\n}",
           "replace": "{\n    memoizable\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "definitions_cache_admitted",
           "category": "postcondition not satisfied"
         }
@@ -821,14 +821,14 @@
       "defect": "Cached definitions skip lease admission check.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "    } else {\n        !leases_empty && generation_matches && all_leases_admit\n    }",
           "replace": "    } else {\n        !leases_empty && generation_matches\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "cached_defs_entry_valid",
           "category": "postcondition not satisfied"
         }
@@ -838,14 +838,14 @@
       "defect": "Memo allows unbounded growth.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    map_len < max_entries || contains_key\n}",
           "replace": "{\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "definitions_memo_has_room",
           "category": "postcondition not satisfied"
         }
@@ -855,14 +855,14 @@
       "defect": "Zone-map label stability ignores definition change.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    col_matches && vis_matches && !def_changed\n}",
           "replace": "{\n    col_matches && vis_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "zone_map_label_stable",
           "category": "postcondition not satisfied"
         }
@@ -872,14 +872,14 @@
       "defect": "Valid range filter applied on SelectAll.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    has_valid_time && !is_select_all\n}",
           "replace": "{\n    has_valid_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "zone_map_valid_range_active",
           "category": "postcondition not satisfied"
         }
@@ -889,14 +889,14 @@
       "defect": "Place window admits length == wanted truncation.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "Some(w) => length < w,",
           "replace": "Some(w) => length <= w,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "place_window_complete",
           "category": "postcondition not satisfied"
         }
@@ -906,14 +906,14 @@
       "defect": "Memo leases admitted when resident leases are empty.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    tries_empty || (has_resident && !leases_empty)\n}",
           "replace": "{\n    tries_empty || has_resident\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "memo_leases_admitted",
           "category": "postcondition not satisfied"
         }
@@ -923,14 +923,14 @@
       "defect": "Closed units with live segments skip Active.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "} else if has_live_segments {\n        ActiveErasureCheck::Active",
           "replace": "} else if has_live_segments {\n        ActiveErasureCheck::Inactive"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "active_erasure_fast_path",
           "category": "postcondition not satisfied"
         }
@@ -940,14 +940,14 @@
       "defect": "HLL gate accepts stale sketches when live > flushed.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "} else if flushed == 0 || live > flushed {\n        HllDistinctGate::Stale",
           "replace": "} else if flushed == 0 {\n        HllDistinctGate::Stale"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "hll_distinct_gate",
           "category": "postcondition not satisfied"
         }
@@ -957,14 +957,14 @@
       "defect": "HLL clamp returns 0 on zero estimate.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "if estimate < 1 {\n        1",
           "replace": "if estimate < 1 {\n        0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "clamp_hll_estimate",
           "category": "postcondition not satisfied"
         }
@@ -974,14 +974,14 @@
       "defect": "Column distinct allows historical cut.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "        && cut_matches_head\n        && !has_active_erasure\n}",
           "replace": "        && !has_active_erasure\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "column_distinct_eligible",
           "category": "postcondition not satisfied"
         }
@@ -991,14 +991,14 @@
       "defect": "Counts availability ignores live rows.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    has_flushed || live > 0 || has_definitions\n}",
           "replace": "{\n    has_flushed || has_definitions\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "column_distinct_counts_available",
           "category": "postcondition not satisfied"
         }
@@ -1008,14 +1008,14 @@
       "defect": "Dropped empty sketches treated as usable.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    !(sketches_dropped && hlls_empty)\n}",
           "replace": "{\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "column_distinct_sketches_usable",
           "category": "postcondition not satisfied"
         }
@@ -1025,14 +1025,14 @@
       "defect": "Selectivity floors at 0 instead of 1 bps.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "if raw < 1 {\n        1",
           "replace": "if raw < 1 {\n        0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "selectivity_bps_from_ndv",
           "category": "postcondition not satisfied"
         }
@@ -1042,14 +1042,14 @@
       "defect": "Slice budget drops 1024 headroom.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "if plan_limit <= usize::MAX - 1024 {\n        plan_limit + 1024\n    } else {\n        usize::MAX\n    }",
           "replace": "plan_limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "slice_budget_limit",
           "category": "postcondition not satisfied"
         }
@@ -1059,14 +1059,14 @@
       "defect": "Consume slice budget does not decrement remaining.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "Some(remaining - 1)",
           "replace": "Some(remaining)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "consume_slice_budget",
           "category": "postcondition not satisfied"
         }
@@ -1076,14 +1076,14 @@
       "defect": "Nonzero origin treated as staged.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    origin_pos == 0\n}",
           "replace": "{\n    origin_pos != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "wire_origin_is_staged",
           "category": "postcondition not satisfied"
         }
@@ -1093,14 +1093,14 @@
       "defect": "Filter skipped when set_bits != output_end.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    set_bits != output_end\n}",
           "replace": "{\n    set_bits == output_end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "columnar_filter_needed",
           "category": "postcondition not satisfied"
         }
@@ -1110,14 +1110,14 @@
       "defect": "Drops initial empty schema batch when parts is empty.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "find": "{\n    parts_empty || num_rows > 0\n}",
           "replace": "{\n    num_rows > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
           "function": "columnar_batch_part_kept",
           "category": "postcondition not satisfied"
         }

@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/memory/relations.rs",
     "rust/crates/typed/src/purge.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
     "--edition",
@@ -21,8 +21,8 @@
     "proof::purge_w31_step::local_settled": "rust/crates/typed/src/purge_w31_step.rs",
     "proof::swap_w31_step::links_metadata": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
     "proof::swap_w31_step::records_landing": "rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs",
-    "proof::adapter_read_w31_step::has_ancestry": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
-    "proof::adapter_read_w31_step::counted_on": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+    "proof::adapter_read_w31_step::has_ancestry": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
+    "proof::adapter_read_w31_step::counted_on": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
     "proof::laws::a_line_without_a_time_is_owed": "verification/verus/w31_c05_steps/laws.rs",
     "proof::laws::no_counted_time_follows_the_report": "verification/verus/w31_c05_steps/laws.rs",
     "proof::laws::a_line_that_stands_stands_later": "verification/verus/w31_c05_steps/laws.rs"
@@ -151,14 +151,14 @@
       "defect": "Overlooks the caps of the forks.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
           "find": "!no_ancestors || !no_caps",
           "replace": "!no_ancestors"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
           "function": "has_ancestry",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Drops what does not fit under the greatest value.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
           "find": "{ held + more } else { u64::MAX }",
           "replace": "{ held + more } else { held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w31_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w31_step.rs",
           "function": "counted_on",
           "category": "postcondition not satisfied"
         }

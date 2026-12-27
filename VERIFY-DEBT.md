@@ -972,6 +972,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(cell): isolate TLS-free register families from certified control protocols (unverified)**
   Owes cell records, register protocol, IAM policy and membership tests plus a locked dependency-tree audit and the affected static and proof gates.
+
+- **refactor(database): extract passive typed reads and change feeds (unverified)**
+  Owes adapter feeds page and scope tests, database read admission and replica tests, and host typed engine equivalence scenarios and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

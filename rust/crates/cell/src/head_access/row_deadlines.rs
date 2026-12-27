@@ -13,7 +13,7 @@ use {
 use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, SILENT_DATABASES, entry_left, page_ends}};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
-use rtdb_database::read_tokens::ReadTokens;
+use rtdb_adapter_feeds::read_tokens::ReadTokens;
 use {rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, UnsupportedKind}}, rtdb_domain::scope::ScopeFilter};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -134,7 +134,7 @@ impl SealedChangesReader {
 
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
-fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
+fn row_cell_at_head(head: &rtdb_adapter_feeds::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
     Ok(match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
@@ -146,7 +146,7 @@ fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rt
 }
 
 /// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home.
-fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> Result<u32> {
+fn due_coordinate(head: &rtdb_adapter_feeds::read_capture::CapturedHead, row: &RowAddress) -> Result<u32> {
     Ok(row_deadlines_step::coordinate_or_home(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate()))
 }
 
@@ -807,8 +807,8 @@ fn changed() -> Anomaly {
 const ROW_DEADLINE_VISIBILITY_READ_BYTES: u64 = 64 << 20;
 
 async fn row_is_visible(
-    head: &rtdb_database::read_capture::CapturedHead,
-    storage: &rtdb_database::read_files::DatabaseFiles,
+    head: &rtdb_adapter_feeds::read_capture::CapturedHead,
+    storage: &rtdb_adapter_feeds::read_files::DatabaseFiles,
     row: &RowAddress,
     scope: Option<&ScopeFilter>,
 ) -> Result<bool> {
@@ -823,8 +823,8 @@ pub(super) enum RowCheck<'a> {
 /// Whether the row's current version under this head's masks is one the requested check admits. A row whose version was deleted,
 /// expired or erased has none.
 pub(super) async fn row_event_stands(
-    head: &rtdb_database::read_capture::CapturedHead,
-    storage: &rtdb_database::read_files::DatabaseFiles,
+    head: &rtdb_adapter_feeds::read_capture::CapturedHead,
+    storage: &rtdb_adapter_feeds::read_files::DatabaseFiles,
     row: &RowAddress,
     check: RowCheck<'_>,
 ) -> Result<bool> {
@@ -833,7 +833,7 @@ pub(super) async fn row_event_stands(
     let mut through = row.row_key.clone();
     through.push(0);
     let bounds = [(row.row_key.clone(), Some(through.clone()))];
-    let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
+    let mut budget = rtdb_adapter_feeds::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
     let histories = storage.range_histories(head, current, &row.table, &bounds, &mut budget).await?;
     for (key, events) in histories.range(&row.table, &row.row_key, &through)? {
         if key != &row.row_key { continue; }
@@ -844,7 +844,7 @@ pub(super) async fn row_event_stands(
 }
 
 fn visible_event_stands(
-    head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress,
+    head: &rtdb_adapter_feeds::read_capture::CapturedHead, row: &RowAddress,
     event: &rtdb_format::event::StoredEvent, check: RowCheck<'_>,
 ) -> bool {
     use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
@@ -852,7 +852,7 @@ fn visible_event_stands(
 
     let RowCheck::Typed(scope) = check else { return true };
     let Some(cells) = event.operation.document() else { return false };
-    scope.is_none_or(|scope| rtdb_database::scope_filter::readable_row_image(head, &row.table, event, scope))
+    scope.is_none_or(|scope| rtdb_adapter_feeds::scope_filter::readable_row_image(head, &row.table, event, scope))
         && row_deadlines_step::typed_row(
             matches!(cells.get(COUNT), Some(Value::I64(_))),
             matches!(cells.get(PLACE), Some(Value::Binary(_))),
@@ -867,8 +867,8 @@ fn visible_event_stands(
 /// which say when the deadline was armed. Where the masks left rows of old erases in the ledger, `asked` reads those of the table
 /// first: without them a deadline would end that stands, or stand though it ended.
 pub(super) async fn deadline_has_ended(
-    head: &rtdb_database::read_capture::CapturedHead,
-    storage: &rtdb_database::read_files::DatabaseFiles,
+    head: &rtdb_adapter_feeds::read_capture::CapturedHead,
+    storage: &rtdb_adapter_feeds::read_files::DatabaseFiles,
     row: &RowAddress, role: &str, seen_at: i64, asked: &WholeHeads, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
     use rtdb_history::row_deadline::ended_slot::has_ended;
@@ -877,7 +877,7 @@ pub(super) async fn deadline_has_ended(
     let state = whole.as_deref().unwrap_or(head.state());
     let Some(folded) = state.erased_deadline_row(row)? else { return Ok(false) };
     let current = head.cut();
-    let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
+    let mut budget = rtdb_adapter_feeds::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
     let entries = folded_entries(head, storage, &folded, &mut budget).await?;
     // The folded table holds every arm that stands.
     let Some(armed_at) = armed_instant(entries, &folded, role) else { return Ok(true) };
@@ -893,9 +893,9 @@ type FoldedEntry = (rtdb_history::row_deadline::armings::SlotWrite, rtdb_history
 
 /// The entries of the folded deadline table that say what became of the slots of `folded`.
 async fn folded_entries(
-    head: &rtdb_database::read_capture::CapturedHead,
-    storage: &rtdb_database::read_files::DatabaseFiles,
-    folded: &rtdb_history::row_deadline::armings::FoldedRow, budget: &mut rtdb_database::read_files::ReadBudget,
+    head: &rtdb_adapter_feeds::read_capture::CapturedHead,
+    storage: &rtdb_adapter_feeds::read_files::DatabaseFiles,
+    folded: &rtdb_history::row_deadline::armings::FoldedRow, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget,
 ) -> Result<Vec<FoldedEntry>> {
     let table = rtdb_row_deadlines::row_deadlines_table();
     let ranges = rtdb_row_deadlines::folded_row_ranges(folded);
@@ -942,7 +942,7 @@ mod tests {
     #[tokio::test]
     async fn a_masked_newer_version_never_uncovers_an_earlier_row() {
         use std::sync::Arc;
-        use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+        use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles};
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
         use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
@@ -992,7 +992,7 @@ mod tests {
     #[tokio::test]
     async fn a_deadline_ends_when_its_row_comes_to_show_an_erased_version() {
         use std::sync::Arc;
-        use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
+        use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles};
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
         use rtdb_history::row_deadline::armings::FoldedRow;

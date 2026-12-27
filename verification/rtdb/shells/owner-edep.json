@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
         "R103 a read joins the owner value at its cut with the admitted mask": "(?s)pub fn covers_at\\(&self, cut: Version\\) -> impl Iterator<Item = u64> \\{\\s*self\\.owner\\.edep_at\\(cut\\).into_iter\\(\\).chain\\(self\\.mask_covers\\(\\)\\)\\s*\\}.*?Ok\\(self\\.covers_at\\(cut\\).max\\(\\)\\)"

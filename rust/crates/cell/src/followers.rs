@@ -561,7 +561,7 @@ mod tests {
 
         // Wait briefly so the follower settles into its caught-up wait_after backoff window.
         let initial_cut = follower.head().unwrap().cut().basis.position();
-        assert!(rtdb_database::read_capture::CapturedHead::from(follower.head().unwrap()).contains_table(&TableRef::new("public", "initial")));
+        assert!(rtdb_adapter_feeds::read_capture::CapturedHead::from(follower.head().unwrap()).contains_table(&TableRef::new("public", "initial")));
 
         // An unverified / mismatched push for another database never advances this follower.
         let wrong_db = DatabaseId::from(Uuid::from_u128(0x999));
@@ -582,7 +582,7 @@ mod tests {
         let admitted = follower.admitted(committed.basis.position(), deadline).await.unwrap();
         let wake_latency = started.elapsed();
 
-        assert!(rtdb_database::read_capture::CapturedHead::from(admitted.clone()).contains_table(&TableRef::new("public", "pushed_live")));
+        assert!(rtdb_adapter_feeds::read_capture::CapturedHead::from(admitted.clone()).contains_table(&TableRef::new("public", "pushed_live")));
         assert!(admitted.cut().basis.position() >= committed.basis.position());
         assert!(
             wake_latency < Duration::from_millis(200),
@@ -641,7 +641,7 @@ mod tests {
         let deadline = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(2));
         let admitted = follower.admitted(final_cut.basis.position(), deadline).await.unwrap();
         assert!(admitted.cut().basis.position() >= target_cut.position());
-        assert!(rtdb_database::read_capture::CapturedHead::from(admitted).contains_table(&TableRef::new("public", "after_lag")));
+        assert!(rtdb_adapter_feeds::read_capture::CapturedHead::from(admitted).contains_table(&TableRef::new("public", "after_lag")));
 
         // Dropping both subscribers releases the replica task and allows idle cleanup without blocking.
         drop(follower);

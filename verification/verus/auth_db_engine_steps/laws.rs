@@ -1,6 +1,6 @@
 //! End-to-end laws over the pure decision modules carved out of `auth/src/lib.rs`,
 //! `dr-recovery/src/family_head/recovery/{witness,family_state}.rs`, `keys/src/keyrings.rs`,
-//! and `database/src/feeds/adapter_read.rs`.
+//! and `adapter-feeds/src/feeds/adapter_read.rs`.
 
 use crate::auth_step::*;
 use crate::keyrings_step::*;

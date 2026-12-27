@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/footprint/footprint_step.rs"]
 mod footprint_step;
-#[path = "../../../rust/crates/database/src/ordered_reads/ordered_reads_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs"]
 mod ordered_reads_step;
 #[path = "../../../rust/crates/sql-indexes/src/common/common_step.rs"]
 mod common_step;

@@ -6,8 +6,8 @@
     "rust/crates/erasure/src/passes/erasure/patch.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/value/src/keyed.rs",
-    "rust/crates/database/src/feeds/adapter_read.rs",
-    "rust/crates/database/src/feeds/adapter_read/strict_scan.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
+    "rust/crates/adapter-feeds/src/feeds/adapter_read/strict_scan.rs"
   ],
   "flags": [
     "--edition",
@@ -45,22 +45,22 @@
     "proof::laws::a_changed_digest_rejects_the_descriptor": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::missed_erase_search": "verification/verus/w19_c03_steps/laws.rs",
-    "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::flushed_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::scan_oid": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::scan_page": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::scan_resume": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::holds_rows": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::lost_sketches": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::distinct_keys": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::has_values": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::ends_before": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::sums_sections": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::batch_size": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::next_least": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::is_spent": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::resumes_inside": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
-    "proof::plan_page_step::told_nanos": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::withheld": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::flushed_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_oid": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_page": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::scan_resume": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::holds_rows": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::lost_sketches": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::distinct_keys": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::has_values": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::ends_before": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::sums_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::batch_size": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::next_least": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::is_spent": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::resumes_inside": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+    "proof::plan_page_step::told_nanos": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
     "proof::laws::an_open_page_fetches": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_batch_stays_within_the_work": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::a_batch_grows_with_its_least": "verification/verus/w19_c03_steps/laws.rs",
@@ -77,14 +77,14 @@
       "defect": "A table that changed since the selected cut lends its current identifier to the old scan.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "Some(oid) if !changed => Some(oid)",
           "replace": "Some(oid) => Some(oid)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_oid",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "A scan continues even when the last window reaches its requested end.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "if cell == end => (next, None)",
           "replace": "if cell == end => (next, next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_page",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "The page resumes at the requested limit, dropping an unfinished suffix even on an unbounded scan.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "(Some(_), _) => (next, next)",
           "replace": "(Some(_), _) => (next, requested)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_page",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
       "defect": "A terminal cursor opens another scan.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "(next as u128) < end",
           "replace": "(next as u128) <= end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_resume",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "The cursor repeats the first cell.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "next > start && (next as u128)",
           "replace": "next >= start && (next as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_resume",
           "category": "postcondition not satisfied"
         }
@@ -162,14 +162,14 @@
       "defect": "A cursor from another read resumes in the window.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "bound && next > start &&",
           "replace": "next > start &&"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "scan_resume",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +589,14 @@
       "defect": "Tells the statistics of a governed table.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    if !unrestricted || governed {\n",
           "replace": "    if !unrestricted {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "withheld",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +606,14 @@
       "defect": "Counts a row where the catalog holds nothing.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "flushed_rows",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Overlooks the rows of the segments.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    flushed || live > 0\n",
           "replace": "    flushed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "holds_rows",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +640,14 @@
       "defect": "Overlooks the sketches that an inherited erase hides.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    (rows > 0 && !held) || (dropped && empty)\n",
           "replace": "    dropped && empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "lost_sketches",
           "category": "postcondition not satisfied"
         }
@@ -657,14 +657,14 @@
       "defect": "Asks the sketch of an empty table.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    } else if rows == 0 {\n",
           "replace": "    } else if unique && rows == 0 {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "distinct_keys",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +674,14 @@
       "defect": "Overlooks a column with one value.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    distinct > 0\n",
           "replace": "    distinct > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "has_values",
           "category": "postcondition not satisfied"
         }
@@ -691,14 +691,14 @@
       "defect": "Ends a page that shows nothing.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    unbounded && shown\n",
           "replace": "    unbounded\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "ends_before",
           "category": "postcondition not satisfied"
         }
@@ -708,14 +708,14 @@
       "defect": "Sums sections whose entries carry labels.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    in_ranges && !labelled\n",
           "replace": "    in_ranges\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "sums_sections",
           "category": "postcondition not satisfied"
         }
@@ -725,14 +725,14 @@
       "defect": "Fetches no candidate to look ahead.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "        limit - held + 1\n",
           "replace": "        limit - held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "batch_size",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +742,14 @@
       "defect": "Never raises the least batch.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "{ 512 } else { most }",
           "replace": "{ 1 } else { most }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "next_least",
           "category": "postcondition not satisfied"
         }
@@ -759,14 +759,14 @@
       "defect": "Examines one candidate more than the page may.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    examined >= work\n",
           "replace": "    examined > work\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "is_spent",
           "category": "postcondition not satisfied"
         }
@@ -776,14 +776,14 @@
       "defect": "Goes on inside a section after a full page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "    !full && spent && stopped\n",
           "replace": "    spent && stopped\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "resumes_inside",
           "category": "postcondition not satisfied"
         }
@@ -793,14 +793,14 @@
       "defect": "States no time for a duration past the receipt.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "find": "{ nanos as u64 } else { u64::MAX }",
           "replace": "{ nanos as u64 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
           "function": "told_nanos",
           "category": "postcondition not satisfied"
         }

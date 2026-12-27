@@ -3,17 +3,17 @@ mod fixtures;
 use std::collections::BTreeSet;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::retained_batches::read_applied_batches;
+use rtdb_adapter_feeds::retained_batches::read_applied_batches;
 use fixtures::fold::FlushedDocs;
 use rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, id::{EntityId, TableRef}, timestamp::Timestamp};
 
-use rtdb_database::feeds::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
+use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
 /// record at 10, which the head has folded, through `until`.
-async fn page_from_the_cap(until: u64) -> rtdb_database::feeds::ChangePage {
+async fn page_from_the_cap(until: u64) -> rtdb_adapter_feeds::feeds::ChangePage {
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) })), database.storage());
     let memory = MemoryBudget::new(1 << 20);
@@ -77,7 +77,7 @@ async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
 }
 
 /// The docs head restored to batch 2 by the record at 10, which has two later commits, read over a table no batch wrote.
-async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrder) -> rtdb_value::error::Result<rtdb_database::feeds::ChangePage> {
+async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrder) -> rtdb_value::error::Result<rtdb_adapter_feeds::feeds::ChangePage> {
     let database = FlushedDocs::without_the_later_file().await;
     let head = database.restored(Some(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(120) }));
     let memory = MemoryBudget::new(1 << 20);
@@ -92,7 +92,7 @@ async fn page_over_the_restore(after: u64, until: Option<u64>, order: ChangeOrde
 
 #[tokio::test]
 async fn a_page_that_a_restore_holds_back_never_says_that_it_is_whole() {
-    use rtdb_database::feeds::Reach;
+    use rtdb_adapter_feeds::feeds::Reach;
     for until in [Some(12), None] {
         let page = page_over_the_restore(1, until, ChangeOrder::Ascending).await.unwrap();
         assert_eq!((page.restored, page.through.position(), page.coverage.reach()), (None, 2, Reach::More));
@@ -107,7 +107,7 @@ async fn a_page_that_a_restore_holds_back_never_says_that_it_is_whole() {
 
 #[tokio::test]
 async fn a_descending_page_over_a_restore_is_refused_and_each_side_of_it_is_read_alone() {
-    use rtdb_database::feeds::Reach;
+    use rtdb_adapter_feeds::feeds::Reach;
     for (after, until) in [(1, Some(12)), (1, None), (2, Some(5))] {
         let refused = page_over_the_restore(after, until, ChangeOrder::Descending).await.err().unwrap();
         assert_eq!(refused.code.name, "rtdb/feed-restored");
@@ -123,7 +123,7 @@ async fn a_descending_page_over_a_restore_is_refused_and_each_side_of_it_is_read
 /// of the cap, and a cursor from before the restore would pass over each new batch until the count came back to it.
 #[tokio::test]
 async fn a_scoped_cursor_that_a_restore_undid_is_refused_and_no_number_is_given_twice() {
-    use rtdb_database::feeds::Reach;
+    use rtdb_adapter_feeds::feeds::Reach;
     use rtdb_session::ServingScope;
     let database = FlushedDocs::without_the_later_file().await;
     let head = database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }));
@@ -174,7 +174,7 @@ async fn applied_batches_charge_the_callers_memory_budget_and_refuse_when_it_is_
 
 #[tokio::test]
 async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
-    use rtdb_database::read_capture::resolve;
+    use rtdb_adapter_feeds::read_capture::resolve;
     use rtdb_attachment::read_selector::ReadSelector;
 
     let database = FlushedDocs::without_the_later_file().await;

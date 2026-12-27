@@ -351,7 +351,7 @@ These are the files that the rule leaves out and that have no row above.
 | File | Where | Form | Question | Verdict | Why |
 | --- | --- | --- | --- | --- | --- |
 | `columnar/src/values.rs`, `value/src/list_value.rs`, `sql-indexes/src/spatial.rs` | decoders of a value in memory | `.ok().flatten()` | Does the value have this form? | cannot fail | Nothing is read. A value of another form takes the general path. |
-| `database/src/ordered_reads.rs`, `fold-persisted/src/persisted/read_set/feed.rs` | `boundaries`, `erased` | `named_rows().ok().flatten()` | Which rows do the held ledgers name? | cannot fail | The ledgers were loaded before, and the reader is refused without them. |
+| `adapter-feeds/src/ordered_reads.rs`, `fold-persisted/src/persisted/read_set/feed.rs` | `boundaries`, `erased` | `named_rows().ok().flatten()` | Which rows do the held ledgers name? | cannot fail | The ledgers were loaded before, and the reader is refused without them. |
 | `query-scan/src/scan_tasks.rs` | the task queue | `advance().ok().flatten()` | Is another task ready? | safe | The next call meets the same error and returns it. |
 | `read-tiers/src/disk_cache.rs`, `unit-store/src/unit_store.rs` | cached and joined reads | `.ok().flatten()` | Does the cache hold it? | safe | The store is read. |
 | `fold-persisted/src/index.rs` | the probe of a file | `if let Ok` | Is there a decoded copy? | safe | The file is read as usual. |

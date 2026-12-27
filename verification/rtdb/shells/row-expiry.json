@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "the typed row seek defaults to the cut's time": "live_at\\.unwrap_or\\(self\\.cut\\.system_time\\)",

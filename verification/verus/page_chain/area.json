@@ -1,35 +1,35 @@
 {
   "summary": "Which events of the change order a feed page holds, when it opens, and which erases it notes. `page_span` leaves no event between two pages, and cuts a page only where another event follows. `Cursor::opening` opens a page only where every history that it reads is whole after its cursor, and passes over no restore. `note` keeps each erase of a page, and `all_named` refuses the reading by name where an erase took the name of a row. Premise by reading: `open_window` fills `Cursor` from the heads and the store, the scans of `local_slot_frontier` give the events after the start in order, and the loops of `collect_touches` and `project_row_touches` ask `due` and `reached` for each receipt.",
   "caller_sources": [
-    "rust/crates/database/src/feeds/adapter_changes.rs",
-    "rust/crates/database/src/feeds/definitions.rs"
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/definitions.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::page_span::schema_receipt": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::same_declaration": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::schema_receipt": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::same_declaration": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "proof::laws::an_unchanged_presentation_cannot_hide_a_new_declaration": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_schema_event_between_whole_commits": "verification/verus/page_chain/laws.rs",
-    "proof::page_span::generation_end": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::known_without_definition": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::schema_touch": "rust/crates/database/src/feeds/page_span.rs",
+    "proof::page_span::generation_end": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::known_without_definition": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::schema_touch": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
     "proof::laws::drops_commute": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_drop_remains_visible_without_a_registered_definition": "verification/verus/page_chain/laws.rs",
-    "proof::page_span::due": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::opening::Cursor::opening": "rust/crates/database/src/feeds/opening.rs",
-    "proof::opening::later": "rust/crates/database/src/feeds/opening.rs",
-    "proof::opening::floor_of": "rust/crates/database/src/feeds/opening.rs",
-    "proof::opening::shows": "rust/crates/database/src/feeds/opening.rs",
-    "proof::opening::last_passed": "rust/crates/database/src/feeds/opening.rs",
-    "proof::noted_erases::NotedErase::with": "rust/crates/database/src/feeds/noted_erases.rs",
-    "proof::noted_erases::note": "rust/crates/database/src/feeds/noted_erases.rs",
-    "proof::noted_erases::all_named": "rust/crates/database/src/feeds/noted_erases.rs",
+    "proof::page_span::due": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::definition_index": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::reached": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::end_of": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::page_span::last_of_page": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+    "proof::opening::Cursor::opening": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+    "proof::opening::later": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+    "proof::opening::floor_of": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+    "proof::opening::shows": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+    "proof::opening::last_passed": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+    "proof::noted_erases::NotedErase::with": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+    "proof::noted_erases::note": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+    "proof::noted_erases::all_named": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
     "proof::laws::no_event_falls_between_two_pages": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_page_without_a_last_event_takes_its_commit_whole": "verification/verus/page_chain/laws.rs",
     "proof::laws::an_open_page_reads_whole_histories": "verification/verus/page_chain/laws.rs",
@@ -41,96 +41,96 @@
     "feed_schema_skips_start": {
       "defect": "A schema event from before the page start is repeated.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
         "replace": "if reached(end, at, &receipt)"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
     },
     "feed_schema_skips_end": {
       "defect": "A schema event beyond the page end reaches the reader.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "if due(start, at, &receipt) && reached(end, at, &receipt)",
         "replace": "if due(start, at, &receipt)"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
     },
     "feed_schema_loses_receipt": {
       "defect": "A lane checks a whole commit instead of the selected schema receipt.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "Some(WriterChangeCursor::event(at, receipt))",
         "replace": "Some(WriterChangeCursor::commit(at))"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "schema_receipt", "category": "postcondition not satisfied"}]
     },
     "feed_declaration_ignores_generation": {
       "defect": "A recreated table keeps the old declaration.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "old == new && dropped == gone && same_visibility",
         "replace": "dropped == gone && same_visibility"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
     },
     "feed_declaration_ignores_drop": {
       "defect": "The reader misses a change of drop status.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "old == new && dropped == gone && same_visibility",
         "replace": "old == new && same_visibility"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
     },
     "feed_declaration_ignores_visibility": {
       "defect": "A visibility-only change is silently suppressed.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "old == new && dropped == gone && same_visibility",
         "replace": "old == new && dropped == gone"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "same_declaration", "category": "postcondition not satisfied"}]
     },
     "feed_definition_repeats_drop": {
       "defect": "A later definition retaining the generation stamp truncates the page a second time.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "if generation == at { start.holds_until(at, end) }",
         "replace": "if generation <= at { start.holds_until(at, end) }"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "generation_end", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "generation_end", "category": "postcondition not satisfied"}]
     },
     "feed_unknown_treated_as_drop": {
       "defect": "A table without a registered definition or a recorded drop answers as known.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "matches!(dropped, Some(true))",
         "replace": "!matches!(dropped, Some(false))"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "known_without_definition", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "known_without_definition", "category": "postcondition not satisfied"}]
     },
     "feed_visibility_change_suppressed": {
       "defect": "A declaration change that preserves row shape emits no schema event.",
       "mutate": [{
-        "file": "rust/crates/database/src/feeds/page_span.rs",
+        "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
         "find": "Some(same_declaration) => !same_declaration,",
         "replace": "Some(_same_declaration) => false,"
       }],
-      "expect": [{"file": "rust/crates/database/src/feeds/page_span.rs", "function": "schema_touch", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/adapter-feeds/src/feeds/page_span.rs", "function": "schema_touch", "category": "postcondition not satisfied"}]
     },
     "feed_definition_missed": {
       "defect": "The page ignores the newest applicable definition.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "if history[i].0 <= version { return Some(i); }",
           "replace": "if history[i].0 <= version { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "definition_index",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "A page does not owe the receipt that it starts at, so another interest loses it.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "Some(!matches!(compare(receipt.as_slice(), taken.as_slice()), Ordering::Less))",
           "replace": "Some(matches!(compare(receipt.as_slice(), taken.as_slice()), Ordering::Greater))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "due",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "A page does not hold the receipt that it ends with.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "Some(last) => !matches!(compare(last.as_slice(), receipt.as_slice()), Ordering::Less)",
           "replace": "Some(last) => matches!(compare(last.as_slice(), receipt.as_slice()), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "reached",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "A page that leaves events of its last commit out ends as if it held the commit.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "Some((at, receipt)) => WriterChangeCursor::event(at, receipt)",
           "replace": "Some((at, _receipt)) => WriterChangeCursor::commit(at)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "end_of",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "A page that leaves one event out ends as if it held all.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "                Some(_) => Some(event),",
           "replace": "                Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "last_of_page",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "A page that leaves nothing out names a last event.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "find": "                None => None,\n            };",
           "replace": "                None => Some(event),\n            };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
           "function": "last_of_page",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A cursor below the first whole version opens a page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if after < self.floor || unnamed {",
           "replace": "if unnamed {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "A cursor inside a commit whose erases name no row opens a page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if after < self.floor || unnamed {",
           "replace": "if after < self.floor {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "A page opens after a record that showed copies which no change names.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "        if let Some(shown) = self.shown { return Opening::Untold(shown); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "A page opens at a cursor that a restore undid.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if !self.start.finishes(Some(cap)) { return Opening::Restored(mark); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "A cursor after the last version opens an empty page.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if after > self.seen { Opening::Ahead } else { Opening::Open { ends_here } }",
           "replace": "Opening::Open { ends_here }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "The floor of one history lowers that of another.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "Some(other) if other > one => other",
           "replace": "Some(other) if other < one => other"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "later",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "The floor of a feed leaves out the last version whose erases name no row.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "later(later(later(later(least, series), Some(owner)), Some(home)), named)",
           "replace": "{ let _ = named; later(later(later(least, series), Some(owner)), Some(home)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "floor_of",
           "category": "postcondition not satisfied"
         }
@@ -344,14 +344,14 @@
       "defect": "A page that starts inside a commit counts as one that shows no more of it.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if start.inside { start.after <= end } else { start.after < end }",
           "replace": "start.after < end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "shows",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "The last version before the time floor counts as one that still stands.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "find": "if first == 0 { 0 } else { first - 1 }",
           "replace": "if first < 2 { 0 } else { first - 2 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/opening.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
           "function": "last_passed",
           "category": "postcondition not satisfied"
         }
@@ -378,14 +378,14 @@
       "defect": "A second erase at a version drops the repair that the first one asks for.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "find": "repair: self.repair || other.repair",
           "replace": "repair: other.repair"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -395,14 +395,14 @@
       "defect": "A second erase at a version replaces the first one.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "find": "Some(held) => (*held).with(erase)",
           "replace": "Some(_) => erase"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "function": "note",
           "category": "postcondition not satisfied"
         }
@@ -412,14 +412,14 @@
       "defect": "The page reads by name although no history names one of the erased rows.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "find": "                }\n            }\n            return false;",
           "replace": "                }\n            }\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/feeds/noted_erases.rs",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
           "function": "all_named",
           "category": "postcondition not satisfied"
         }

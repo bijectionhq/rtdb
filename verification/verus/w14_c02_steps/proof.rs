@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/database/src/read_files/read_files_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_files/read_files_step.rs"]
 mod read_files_step;
 #[path = "../../../rust/crates/database/src/handle_step.rs"]
 mod handle_step;

@@ -21,7 +21,7 @@ use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
 use crate::lifecycle::placed_caller::covers_pool;
-use rtdb_database::read_capture::{CapturedHead, UnopenedHead};
+use rtdb_adapter_feeds::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_attachment::access::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};

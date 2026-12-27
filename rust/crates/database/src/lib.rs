@@ -11,23 +11,15 @@
 pub mod attached;
 pub mod confirmed_head;
 pub mod errors;
-pub mod feeds;
 pub mod serving;
 pub mod replica;
 
 pub mod delivery;
 pub mod held_read;
 pub mod history;
-pub mod ordered_reads;
 mod place_census;
-pub mod read_capture;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod read_capture_step;
-pub mod read_files;
 pub mod read_progress;
-pub mod read_tokens;
 pub mod resolution;
-pub mod retained_batches;
 pub mod transaction;
 
 mod adapter;
@@ -38,7 +30,7 @@ mod head_choice;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_source;
 mod read;
-pub use read::{MinCut, ReadAdmission};
+pub use read::MinCut;
 #[cfg(test)]
 mod read_residency_tests;
 mod view_cache;
@@ -55,15 +47,8 @@ use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, RuntimeBundle,
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use self::{
-    confirmed_head::ConfirmedHead,
-    handle_step::SeatHead,
-    head_choice::{Health, health, retained_cut},
-    head_source::Source,
-    read_capture::UnopenedHead,
-    read_progress::{AppliedProgress, MirrorEvidence},
-    view_cache::FreshViewCoalescer,
-};
+use self::{confirmed_head::ConfirmedHead, handle_step::SeatHead, head_choice::{Health, health, retained_cut}, head_source::Source, read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
+use rtdb_adapter_feeds::read_capture::UnopenedHead;
 use rtdb_attachment::read_selector::ReadSelector;
 
 /// Rechecks the current scope of a pool reader against its placement authority.
@@ -90,7 +75,7 @@ pub struct DatabaseHandle {
     lineage_keys: rtdb_keys::lineage::LineageKeys,
     monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     wall: Arc<dyn logkeeper_effects::WallClock>,
-    tokens: self::read_tokens::ReadTokens,
+    tokens: rtdb_adapter_feeds::read_tokens::ReadTokens,
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
@@ -215,7 +200,7 @@ impl DatabaseHandle {
         let wall = writes.wall();
         let features = writes.write_features();
         let buffers = writes.buffers();
-        let tokens = self::read_tokens::ReadTokens::new(
+        let tokens = rtdb_adapter_feeds::read_tokens::ReadTokens::new(
             Uuid::from_bytes(database_id), writes.token_keys(), buffers.object_store().ephemeral_custody(),
             Arc::clone(buffers.object_store().keys().entropy()), lineage_keys.object_names().clone(),
         );
@@ -234,10 +219,10 @@ impl DatabaseHandle {
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.writes.record_facts() }
     pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.wall) }
-    pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
+    pub fn files(&self) -> rtdb_adapter_feeds::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
-    pub fn read_tokens(&self) -> self::read_tokens::ReadTokens {
+    pub fn read_tokens(&self) -> rtdb_adapter_feeds::read_tokens::ReadTokens {
         self.tokens.clone()
     }
     /// Conservative X-7 keeper clock uncertainty bounds (`policy_floor ∪ observed_clock_bounds`)

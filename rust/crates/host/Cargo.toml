@@ -96,6 +96,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-adapter-feeds.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-reclaim.workspace = true
@@ -186,6 +187,8 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-index-witness.workspace = true
+rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-guidance.workspace = true
 rtdb-index.workspace = true
 rtdb-buggify.workspace = true

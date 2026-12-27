@@ -23,7 +23,7 @@
       "paths": [
         "rust/crates/database/src/serving.rs",
         "rust/crates/database/src/read.rs",
-        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
         "rust/crates/session/src/serving/multi.rs",
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
+        "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
         "a source's head opens to rows only inside the crate that admits reads": "pub struct UnopenedHead\\(CapturedHead\\);",

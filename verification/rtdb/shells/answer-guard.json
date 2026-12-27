@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "the admitted mask covers each held component": "(?s)self\\.recorded_answers\\.iter\\(\\)\\.chain\\(self\\.fuse_records\\.values\\(\\)\\.flatten\\(\\)\\)\\.flatten\\(\\).*?head\\.fold\\(\\)\\.check_answer_erasure\\(answer\\.erasure\\(\\), answer\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;.*?handles\\.insert\\(answer\\.record_parts\\(\\)\\?\\.0\\);.*?self\\.custody = Some\\(tokens\\.reserve_answers\\(admission, handles\\)\\.await\\?\\);.*?if let Some\\(batch\\) = &self\\.custody \\{ tokens\\.confirm_answers\\(batch\\)\\.await\\?; \\}"
@@ -175,7 +175,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
         "hosted count redemption authenticates both tokens charges custody and checks their binding": "(?s)async fn open_count_answer.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), GuardToken::open\\(&request\\.handle\\)\\?\\)\\.await\\?;.*?open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.answer_recipe\\)\\.await\\?;.*?let retained = self\\.answers\\.redeem\\(handle\\)\\.await\\?;.*?budget\\.charge\\(retained\\.len\\(\\)\\.saturating_mul\\(4\\) as u64\\)\\?;.*?RecordedAnswer::open_recorded\\(handle, &retained, &recipe\\)"
@@ -183,7 +183,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "hosted count redemption checks erasure before the shared scoped page": "(?s)let observation = tokens\\.open_count_answer\\(request, &mut admission\\)\\.await\\?;\\s*head\\.fold\\(\\)\\.check_answer_erasure\\(observation\\.erasure\\(\\), observation\\.witness\\(\\)\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut admission, scope, query, cut, answer, observation, request,"
@@ -323,7 +323,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
         "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*self\\.answers\\.home\\.hold\\(admission, handle, body\\)\\.await\\?;\\s*let sealed = GuardToken::sealed\\(issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?\\)\\.encode\\(\\);\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
@@ -340,7 +340,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
         "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), GuardToken::open\\(token\\)\\?\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.extend\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\?;\\s*let check_erasure = \\|erasure: &AnswerErasure, at: Version\\| head\\.check_answer_erasure\\(erasure, at\\);.*?RecordedAnswer::open_live_witness\\(\\s*handle, &body, recipe\\.as_ref\\(\\)\\.map\\(\\|recipe\\| recipe\\.as_slice\\(\\)\\), check_erasure,\\s*\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), head\\.incarnation\\(\\), scope\\)\\?;",
@@ -625,7 +625,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)read::TypedPages::plan\\(queries\\)\\s*\\.with_max_page_bytes\\(max_page_bytes\\)\\s*\\.evaluate\\(\\s*&mut source, &mut admission, &definitions, cut, scope,.*?result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;"
@@ -650,7 +650,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens/custody.rs"
+        "rust/crates/adapter-feeds/src/read_tokens/custody.rs"
       ],
       "require": {
         "Hosted custody returns the authenticated whole answer and refuses a placed manifest": "impl AnswerHolds for AnswerCustody \\{\\s*async fn redeem\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let body = self\\.home\\.get\\(handle\\)\\.await\\?;\\s*if !is_recorded_body\\(&body\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(body\\)"
@@ -668,7 +668,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
         "The writer binds the same custody used to return followed answers": "pub\\(crate\\) fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_held_answer_witness\\([\\s\\S]*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), GuardToken::open\\(token\\)\\?\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;"

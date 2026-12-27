@@ -9,7 +9,13 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Du
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
-use crate::read_progress::AppliedProgress;
+/// Progress of the attachment whose applied cut bounds a change page.
+#[async_trait::async_trait]
+pub trait AttachmentProgress: Send {
+    fn mark_seen(&mut self);
+    async fn changed(&mut self, until: Instant) -> Result<()>;
+}
+
 use crate::read_capture::CapturedHead;
 use crate::read_files::{DatabaseFiles, StandingRows};
 use crate::ordered_reads::{EraseLine, RangeErasures};
@@ -55,8 +61,8 @@ impl Changes {
     }
 
     /// Reads one held page per observed applied position until the request can answer or its wait expires.
-    pub async fn poll_attachment<Answer: AsRef<ChangePage>, Page>(
-        &self, watch: impl Future<Output = AppliedProgress>, now: impl Fn() -> Instant,
+    pub async fn poll_attachment<Answer: AsRef<ChangePage>, Page, Progress: AttachmentProgress>(
+        &self, watch: impl Future<Output = Progress>, now: impl Fn() -> Instant,
         cancellation: &CancellationToken, interrupted: impl FnOnce() -> Anomaly, mut read: impl FnMut() -> Page,
     ) -> Result<Answer>
     where

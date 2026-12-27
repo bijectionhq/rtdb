@@ -97,7 +97,7 @@ impl Seats {
         let reader = self.databases.opener().recorded_reader_at_head(log, head).await?;
         let folded = reader.applied_frontier().await?;
         if !folded.holds_full_history {
-            return Err(Anomaly::from_code(rtdb_database::errors::BASIS_UNRETAINED,
+            return Err(Anomaly::from_code(rtdb_adapter_feeds::errors::BASIS_UNRETAINED,
                 "Terminal sealing requires a parked head whose full history is held by Home"));
         }
         Ok(())

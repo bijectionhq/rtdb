@@ -568,7 +568,7 @@ async fn read_keyed_page_with_closings<Fut: Future<Output = Result<Timestamp>> +
 
 /// Reads a keyed feed on a never-placed history under the ordinary feed's floor and restore bounds. A feed that stands
 /// before the signed line gets the changes that the line can name, and `named_by` says what is missing before them.
-pub(crate) async fn read_adapter_keyed_changes(
+pub async fn read_adapter_keyed_changes(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
     keyed: &KeyedSelection,
 ) -> Result<AdapterChanges> {
@@ -2166,7 +2166,7 @@ async fn restored_window<Fut: Future<Output = Result<Timestamp>> + Send>(
 
 /// The ordinary feed cursor, restore and floor rules, with no row data. `scopes` are those the feed's reader reads under.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn read_adapter_progress(
+pub async fn read_adapter_progress(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     scopes: &[&ScopeFilter],
 ) -> Result<AdapterChanges> {

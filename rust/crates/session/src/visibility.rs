@@ -1,4 +1,4 @@
-use rtdb_database::scope_filter::image_step::{self, DropQuery};
+use rtdb_adapter_feeds::scope_filter::image_step::{self, DropQuery};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 use page_step::ScopedErase;
@@ -6,20 +6,20 @@ use page_step::ScopedErase;
 mod visibility_w35_step;
 use visibility_w35_step::{Asked, PageCap};
 
-use rtdb_database::retained_batches::{AppliedBatch, FeedHistory};
+use rtdb_adapter_feeds::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_database::read_capture::CapturedHead;
+use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_database::scope_filter::{admit_scoped, event_visible, scoped_batch_rows, scope_column_at_cut};
-use rtdb_database::read_files::{DatabaseFiles, ScopedCut};
+use rtdb_adapter_feeds::scope_filter::{admit_scoped, event_visible, scoped_batch_rows, scope_column_at_cut};
+use rtdb_adapter_feeds::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_domain::scope::ScopeFilter;
 use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_attachment::read_selector::ReadSelector;
 
 use crate::AdmittedQuery;
-use rtdb_database::feeds::{ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FeedStop, PageEnd, cursor_expired, first_stop, page_end, table_dropped};
+use rtdb_adapter_feeds::feeds::{ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FeedStop, PageEnd, cursor_expired, first_stop, page_end, table_dropped};
 
 #[derive(Clone)]
 pub struct ServingScope {
@@ -68,7 +68,7 @@ impl ServingScope {
     ) -> Result<(AdmittedQuery, Basis)> {
         let (read, cut, raw) =
             admit_scoped(head, storage, memory, &self.labels, self.receipt_namespace, self.hold, at, now).await?;
-        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ScopeFilter::scoped(self.labels.clone()) };
+        let query = AdmittedQuery { read: read.into(), cut, claim: None, reader_scope: ScopeFilter::scoped(self.labels.clone()) };
         Ok((query, raw))
     }
 
@@ -139,8 +139,8 @@ impl ServingScope {
         let after = request.after.map(position).transpose()?;
         let until = request.until.map(position).transpose()?;
         match visibility_w35_step::asked(after, until, head.position()) {
-            Asked::Inverted => Err(Anomaly::from_code(rtdb_database::errors::CHANGE_RANGE, "The change interval is inverted")),
-            Asked::Ahead => Err(Anomaly::from_code(rtdb_database::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied")),
+            Asked::Inverted => Err(Anomaly::from_code(rtdb_adapter_feeds::errors::CHANGE_RANGE, "The change interval is inverted")),
+            Asked::Ahead => Err(Anomaly::from_code(rtdb_adapter_feeds::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied")),
             Asked::After(after) => Ok((head, after, until)),
         }
     }

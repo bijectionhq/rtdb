@@ -273,7 +273,7 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
+        "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
       ],
       "require": {
         "decoded definitions are used again only while every lease under them runs": "pool\\.budget\\(\\)\\.fill_generation\\(\\) == entry\\.fill_generation\\s*\\&\\& entry\\.leases\\.iter\\(\\)\\.all\\(\\|\\(key, lease\\)\\| lease\\.admits\\(pool, key\\)\\)"

@@ -16,12 +16,8 @@ use std::sync::Arc;
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::{
-    DatabaseHandle, ReadAdmission, ScopeFilter as ViewScope,
-    read_progress::InflightBasis,
-    read_capture::StatelessAnalyticalReader,
-    serving::HostedDatabase,
-};
+use rtdb_database::{DatabaseHandle, ScopeFilter as ViewScope, read_progress::InflightBasis, serving::HostedDatabase};
+use rtdb_adapter_feeds::{read::ReadAdmission, read_capture::StatelessAnalyticalReader};
 use rtdb_log::PoolLog;
 use rtdb_store::register::Pool;
 use {rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Result}}, rtdb_domain::scope::ScopeFilter};
@@ -197,7 +193,7 @@ impl CutViews {
         let masked = view.admission().mask(&head);
         let inflight = InflightBasis::of(&masked);
         let isolated = handle.files().isolated_for_analytics(self.cache_bytes);
-        let admitted = rtdb_database::read_capture::admit(&masked, &isolated, selector).await?;
+        let admitted = rtdb_adapter_feeds::read_capture::admit(&masked, &isolated, selector).await?;
         view.admission().require_cut(admitted.cut().basis.position())?;
         let reader = match basis {
             Some(_) => {
@@ -313,7 +309,7 @@ mod tests {
         let (hosted, view) = views.open_cut_view(db_id, HeadSelector::Latest).await.unwrap().into_hosted(Arc::clone(&analytical_memory));
         let hosted = hosted.with_serving_role(rtdb_database::serving::ServingRole::StatelessAnalytical);
         assert!(hosted.is_stateless_analytical());
-        assert_eq!(hosted.require_writable().unwrap_err().code, rtdb_database::errors::FOLLOWER_SOURCE);
+        assert_eq!(hosted.require_writable().unwrap_err().code, rtdb_adapter_feeds::errors::FOLLOWER_SOURCE);
         assert_eq!(hosted.local_writer_epoch().await, None);
         assert!(!hosted.handle().follows() && !hosted.handle().is_seat());
         assert!(hosted.handle().follower_runtime().unwrap().is_none());

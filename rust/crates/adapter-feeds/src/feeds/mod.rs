@@ -8,7 +8,7 @@ mod join_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_step;
 #[cfg(any(test, feature = "test-support"))]
-pub use adapter_read::engine_equivalence;
+pub use adapter_read::{decode_wire_batch_to_rows, read_typed_columnar_with_zone_map_stats};
 mod adapter_changes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_changes_step;
@@ -41,12 +41,13 @@ pub mod events {
 }
 
 pub use rtdb_typed::changes::{Coverage, Reach};
-pub use feed::{BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired, table_dropped, table_images};
-pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRows, ScanPage, plan_join_order_at, read_definition, read_typed};
+pub use feed::{AttachmentProgress, BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired, table_dropped, table_images};
+pub use adapter_read::{AdapterReadEvidence, AdapterRows, ScanPage, plan_join_order_at, read_definition, read_typed};
 pub use definitions::{FeedDefinition, read_feed_definition};
 pub(crate) use definitions::read_applied_feed_definition;
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, applied_position, end_below_floor, ExpiredRestore, LineClock, MissedRestores, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};
 pub use page_end::{FeedStop, PageEnd, first_stop, page_end};
-pub(crate) use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
-pub(crate) use join_read::read_join_at;
-pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress, readable, valid_slice};
+pub use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
+pub use join_read::read_join_at;
+pub use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress};
+pub(crate) use adapter_changes::{readable, valid_slice};

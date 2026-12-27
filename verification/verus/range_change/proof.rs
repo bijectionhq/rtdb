@@ -25,7 +25,7 @@ pub mod changes {
     pub use crate::told::{RemovalSeen, names_series};
 }
 
-#[path = "../../../rust/crates/database/src/feeds/range_change.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/feeds/range_change.rs"]
 mod range_change;
 
 mod laws;

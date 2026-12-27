@@ -2,7 +2,7 @@
   "summary": "Pure Verus-verified state machines and decision steps carved out of read-tiers (disk_cache), database (read_capture), adapter-server (cell/heads/route, protocol/decode/cell, cell/heads/route/owner_feed), and maintenance (jobs/domain).",
   "caller_sources": [
     "rust/crates/read-tiers/src/disk_cache.rs",
-    "rust/crates/database/src/read_capture.rs",
+    "rust/crates/adapter-feeds/src/read_capture.rs",
     "rust/crates/adapter-server/src/cell/heads/route.rs",
     "rust/crates/maintenance/src/jobs/domain.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
@@ -31,14 +31,14 @@
     "proof::disk_cache_step::recovered_entry_replaces": "rust/crates/read-tiers/src/disk_cache_step.rs",
     "proof::disk_cache_step::record_block_offset": "rust/crates/read-tiers/src/disk_cache_step.rs",
     "proof::disk_cache_step::keep_buffered_matches": "rust/crates/read-tiers/src/disk_cache_step.rs",
-    "proof::read_capture_step::residency_within_budget": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::pin_precedes_time": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::pin_above_floor": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::erasure_digest_matches": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::feed_hold_same_bound": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::needs_left_rows_reload": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::needs_residency_load": "rust/crates/database/src/read_capture_step.rs",
-    "proof::read_capture_step::floor_check_action": "rust/crates/database/src/read_capture_step.rs",
+    "proof::read_capture_step::residency_within_budget": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::pin_precedes_time": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::pin_above_floor": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::erasure_digest_matches": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::feed_hold_same_bound": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::needs_left_rows_reload": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::needs_residency_load": "rust/crates/adapter-feeds/src/read_capture_step.rs",
+    "proof::read_capture_step::floor_check_action": "rust/crates/adapter-feeds/src/read_capture_step.rs",
     "proof::route_step::birth_generation_unchanged": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::capability_name_matches": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::confirmed_or_end_checks_capability": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
@@ -358,14 +358,14 @@
       "defect": "residency_within_budget rejects exact budget equality.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn residency_within_budget(loading: usize, budget: usize) -> bool {\n    loading <= budget\n}",
           "replace": "pub fn residency_within_budget(loading: usize, budget: usize) -> bool {\n    loading < budget\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "residency_within_budget",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "pin_precedes_time uses <= instead of <.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn pin_precedes_time(pin_time: i64, limit_time: i64) -> bool {\n    pin_time < limit_time\n}",
           "replace": "pub fn pin_precedes_time(pin_time: i64, limit_time: i64) -> bool {\n    pin_time <= limit_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "pin_precedes_time",
           "category": "postcondition not satisfied"
         }
@@ -392,14 +392,14 @@
       "defect": "pin_above_floor rejects pin at exact floor time.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {\n    pin_time >= floor_time\n}",
           "replace": "pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {\n    pin_time > floor_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "pin_above_floor",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "erasure_digest_matches ignores missing actual digest.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn erasure_digest_matches(has_actual: bool, digests_equal: bool) -> bool {\n    has_actual && digests_equal\n}",
           "replace": "pub fn erasure_digest_matches(has_actual: bool, digests_equal: bool) -> bool {\n    digests_equal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "erasure_digest_matches",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "feed_hold_same_bound rejects unbound holds.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn feed_hold_same_bound(has_bound: bool, matches_bound: bool) -> bool {\n    !has_bound || matches_bound\n}",
           "replace": "pub fn feed_hold_same_bound(has_bound: bool, matches_bound: bool) -> bool {\n    matches_bound\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "feed_hold_same_bound",
           "category": "postcondition not satisfied"
         }
@@ -443,14 +443,14 @@
       "defect": "needs_left_rows_reload skips reload for single left table.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn needs_left_rows_reload(left_count: usize) -> bool {\n    left_count > 0\n}",
           "replace": "pub fn needs_left_rows_reload(left_count: usize) -> bool {\n    left_count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "needs_left_rows_reload",
           "category": "postcondition not satisfied"
         }
@@ -460,14 +460,14 @@
       "defect": "needs_residency_load skips single unresident table.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "pub fn needs_residency_load(unresident_count: usize) -> bool {\n    unresident_count > 0\n}",
           "replace": "pub fn needs_residency_load(unresident_count: usize) -> bool {\n    unresident_count > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "needs_residency_load",
           "category": "postcondition not satisfied"
         }
@@ -477,14 +477,14 @@
       "defect": "floor_check_action maps undone to ReturnBasisAhead.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "find": "    } else if undone {\n        FloorAction::ReturnUndone",
           "replace": "    } else if undone {\n        FloorAction::ReturnBasisAhead"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/read_capture_step.rs",
+          "file": "rust/crates/adapter-feeds/src/read_capture_step.rs",
           "function": "floor_check_action",
           "category": "postcondition not satisfied"
         }

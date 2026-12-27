@@ -1,4 +1,4 @@
-use rtdb_database::feeds::{ChangePage, Changes};
+use rtdb_adapter_feeds::feeds::{ChangePage, Changes};
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;

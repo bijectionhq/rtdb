@@ -733,7 +733,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
 async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     use rtdb_database::DatabaseHandle;
     use rtdb_attachment::read_bound::ReadConsistency;
-    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
     use tokio_util::sync::CancellationToken;
 
@@ -794,7 +794,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_database::{DatabaseHandle, read_progress::{FeedAdvance, InflightBasis}};
     use rtdb_attachment::read_bound::ReadConsistency;
-    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
     use rtdb_typed::query::Answer;
     use tokio_util::sync::CancellationToken;
@@ -884,7 +884,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), None, DecisionScope::unrestricted())
         .await.unwrap();
-    let watch = rtdb_database::read_progress::FeedWatch::default();
+    let watch = rtdb_adapter_feeds::read_progress::FeedWatch::default();
     let reached = attachment.placed().adapter_wait_applied(
         stale.cut().basis.position(), None, None, Some(stale.cut().system_time), &watch, None, &cancellation,
     ).await.unwrap();

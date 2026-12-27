@@ -2,9 +2,9 @@ use rtdb_adapter_api::evidence::edep;
 use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
-use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
+use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_feed_definition, read_sealed_registry_window};
-use rtdb_database::read_capture::CapturedHead;
+use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_frame_evidence::certificate::Selection;
 use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_domain::cell::CellRange;

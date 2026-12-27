@@ -957,7 +957,7 @@ async fn a_filtered_loss_signs_the_selected_time_before_the_parent_checkpoint() 
 async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
     use rtdb_adapter_api::evidence::certificate::verify_birth_cut;
     use rtdb_adapter_server::protocol::{fields, pages};
-    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_writer::cut_evidence::INHERITED_THROUGH;
 
     let cell = Cell::new();
@@ -5068,7 +5068,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_erase() {
     use rtdb_cell_due::due_runner::FireOutcome;
-    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
+    use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_value::coord::Cut;
 
     let cell = Cell::new();

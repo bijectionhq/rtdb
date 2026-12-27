@@ -145,6 +145,50 @@ impl From<&CapturedHead> for UnopenedHead {
 }
 
 impl UnopenedHead {
+    pub fn descent(&self) -> (&[rtdb_fold_core::ancestry::Ancestor], Option<[u8; 16]>) {
+        let meta = &self.0.fold().meta;
+        (meta.ancestors(), meta.succeeds_loss())
+    }
+
+    pub fn feed_window(&self, observed: u64) -> (u64, bool, bool) {
+        let state = self.0.fold();
+        (state.ordering_position(), state.meta.placed(), state.meta.restored_after(observed))
+    }
+
+    pub async fn feed_time(&self, storage: &DatabaseFiles, position: u64) -> Result<rtdb_value::timestamp::Timestamp> {
+        Ok(storage.recorded_time(&self.0, position).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN))
+    }
+
+    pub fn router_rows_changed(&self, after: u64) -> bool {
+        crate::read_progress::router_rows_changed(self.0.fold(), after)
+    }
+
+    pub async fn router_places(&self, storage: &DatabaseFiles, after: u64, through: u64) -> Result<BTreeSet<(TableRef, Vec<u8>)>> {
+        rtdb_fold_persisted::router_rows::changed_router_places(
+            self.0.fold(), storage.engine_files(), Version(after), self.0.cut(), Version(through),
+        ).await
+    }
+
+    pub fn keyed_history(&self) -> (bool, bool) {
+        let meta = &self.0.fold().meta;
+        (meta.placed(), meta.index().addresses_signed_from().is_some())
+    }
+
+    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_typed::model::TableName) -> Result<rtdb_typed::model::Defined> {
+        crate::feeds::read_definition(&self.0, storage, table).await
+    }
+
+    pub async fn feed_definition(
+        &self, storage: &DatabaseFiles, table: &rtdb_typed::model::TableName, after: u64, inside: bool,
+    ) -> Result<crate::feeds::FeedDefinition> {
+        crate::feeds::read_applied_feed_definition(&self.0, storage, table, (after, inside)).await
+    }
+
+    pub fn place_row(&self, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
+        rtdb_tx::typed::placer::place_row(self.0.fold(), table, key)
+    }
+
+
     pub fn cut(&self) -> Cut { self.0.cut() }
 
     /// The applied Home position, including control records beyond the row cut.
@@ -191,7 +235,7 @@ impl UnopenedHead {
     }
 
     /// The head of a database that neither forks nor succeeds another, whose own folded erases are its whole family closure.
-    pub(crate) fn opened_alone(&self) -> Option<CapturedHead> {
+    pub fn opened_alone(&self) -> Option<CapturedHead> {
         let meta = &self.0.0.meta;
         let masks = Arc::clone(self.0.0.snapshot().lineage_erasures());
         (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| CapturedHead(self.0.0.for_readers(masks)))
@@ -537,7 +581,7 @@ fn check_selector_floor(head: &CapturedHead, cut: Basis, floor: Basis) -> Result
 }
 
 /// The read asked for `asked`, before the `floor` that its session must see. Both are in the coordinates of the caller.
-pub(crate) fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
+pub fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
     Anomaly::from_code(crate::errors::SNAPSHOT_BEFORE_FLOOR, "The snapshot is before a transaction that this session must see")
         .with_context("position", asked.position().into())
         .with_context("floor", floor.position().into())
@@ -824,3 +868,30 @@ fn test_cover(version: u64) -> rtdb_fold_persisted::history::custody_edep::Custo
     use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
     CustodyEdep(version)
 }
+
+/// One version of the database line for all witnesses on a feed page.
+pub struct AdapterWitnessHead {
+    head: CapturedHead,
+    cut: Cut,
+}
+
+
+
+impl AdapterWitnessHead {
+    pub fn at_time(head: CapturedHead, system_time: rtdb_value::timestamp::Timestamp) -> Self {
+        Self { cut: Cut { system_time, ..head.cut() }, head }
+    }
+
+    pub fn captured(&self) -> &CapturedHead { &self.head }
+
+    pub fn cut(&self) -> Cut { self.cut }
+
+    pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.head.state().snapshot().lineage_keys() }
+
+    pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
+
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
+        self.head.fold().check_answer_erasure(erasure, at)
+    }
+}
+

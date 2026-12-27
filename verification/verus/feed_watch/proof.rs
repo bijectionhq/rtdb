@@ -3,11 +3,11 @@
 mod laws;
 #[path = "../../../rust/crates/value/src/stretch.rs"]
 pub mod stretch;
-#[path = "../../../rust/crates/database/src/read_progress/watched.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_progress/watched.rs"]
 mod watched;
-#[path = "../../../rust/crates/database/src/read_progress/watch_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_progress/watch_step.rs"]
 mod watch_step;
-#[path = "../../../rust/crates/database/src/read_progress/wake_step.rs"]
+#[path = "../../../rust/crates/adapter-feeds/src/read_progress/wake_step.rs"]
 mod wake_step;
 
 fn main() {}
