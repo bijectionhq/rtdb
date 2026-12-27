@@ -7,16 +7,16 @@ use vstd::prelude::*;
 verus! {
 
 /// Only a call that takes no place among the concurrent calls is bounded by the watch scope, and no relay carries it.
-proof fn no_relay_carries_a_watch(route: admission_step::Route, public: bool)
+proof fn no_relay_carries_a_watch(route: admission_step::Route)
     requires admission_step::relayed_route(route),
-    ensures !(admission_step::seated(route, public) is Watch),
+    ensures !(admission_step::seated(route) is Watch),
 {
 }
 
 /// A call that waits for its login is never one that nobody logs in for.
-proof fn a_public_call_never_waits_for_a_login(route: admission_step::Route, public: bool)
-    requires admission_step::seated(route, public) is AfterLogin,
-    ensures !public, !(route is Watch),
+proof fn a_public_call_never_waits_for_a_login(route: admission_step::Route)
+    requires admission_step::seated(route) is AfterLogin,
+    ensures !(route is Public), !(route is FamilyMember), !(route is Watch),
 {
 }
 

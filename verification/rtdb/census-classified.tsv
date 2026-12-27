@@ -19932,20 +19932,28 @@ rust/crates/grpc-flight/src/flight/dictionary.rs	field	shell	Visits schema field
 rust/crates/grpc-flight/src/flight/dictionary.rs	find	shell	Returns the field selected by names_dictionary or visits its Arrow children.
 rust/crates/grpc-flight/src/flight/dictionary.rs	find_child	shell	Enumerates Arrow child fields in schema order and descends through the value type of a dictionary.
 rust/crates/grpc/src/admission.rs	actor_shares	shell	one_actor decides between one share and equal shares
+rust/crates/grpc/src/admission.rs	admission	shell	uses seat to order permit acquisition and login, reserves header memory and puts the routes_answers decision into the admission
 rust/crates/grpc/src/admission.rs	admit	shell	boxes the service behind the layer
 rust/crates/grpc/src/admission.rs	call	shell	admits the call and runs its handler until its end
 rust/crates/grpc/src/admission.rs	carrying	shell	puts the admission into the request and meters its body by the memory that admitted it
+rust/crates/grpc/src/admission.rs	check_capacity	shell	passes the available permit count to has_capacity and renders the full status on refusal
 rust/crates/grpc/src/admission.rs	drop	shell	one cancellation
 rust/crates/grpc/src/admission.rs	ends_by_node_time	shell	tells whether the time of the node ends the call
 rust/crates/grpc/src/admission.rs	entered	shell	runs the admission until the end of the call
+rust/crates/grpc/src/admission.rs	full	shell	encodes the concurrent-call limit as a connection overload
 rust/crates/grpc/src/admission.rs	header_space	shell	folds header_bytes over the headers
+rust/crates/grpc/src/admission.rs	identified	shell	takes and drops the pending permit and memory reservation under their shared lock
+rust/crates/grpc/src/admission.rs	initial_place	shell	binds seat and watch_refused to the listener memory scopes, semaphore and capacity check
 rust/crates/grpc/src/admission.rs	log_in	shell	runs the login that the presented chain or credentials name
 rust/crates/grpc/src/admission.rs	memory_refused	shell	names the refusal of the watch scope where is_watch says so
+rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and reports its connection overload
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
 rust/crates/grpc/src/admission.rs	new	shell	builds the places, shares and memory scopes of one listener; nameless_places sizes the public ones
 rust/crates/grpc/src/admission.rs	of	shell	reads the admission from the extensions of the request
 rust/crates/grpc/src/admission.rs	origin_for	shell	refuses a connection by stray_member and relay_refused; the test of another pool stays inline, as the ingress rule pins its text
-rust/crates/grpc/src/admission.rs	share_of	shell	takes a place of the actor unless is_watch says so
+rust/crates/grpc/src/admission.rs	pending	shell	checks capacity, acquires a public place and holds it with the header_space reservation until identification or drop
+rust/crates/grpc/src/admission.rs	place	shell	tries the listener semaphore and maps acquisition failure to full
+rust/crates/grpc/src/admission.rs	share	shell	takes the principal receipt namespace share and maps exhaustion to a connection overload
 rust/crates/grpc/src/admission.rs	stopped	shell	maps the stop of a call to its status
 rust/crates/grpc/src/attempt.rs	from	shell	one arm for each variant; encodes the typed error and passes the status on
 rust/crates/grpc/src/attempt.rs	judged	shell	one arm for each variant; the types leave each end one place in the answer

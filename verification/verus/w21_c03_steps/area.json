@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::admission_step::routes_answers": "rust/crates/grpc/src/admission_step.rs",
+    "proof::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::relay_refused": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
     "proof::admission_step::is_watch": "rust/crates/grpc/src/admission_step.rs",
@@ -57,6 +59,40 @@
     "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs"
   },
   "controls": {
+    "grpc_isolated_watch_goes_direct": {
+      "defect": "An isolated watch loses the routed answer fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "forward || isolated_watch",
+          "replace": "forward && !isolated_watch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "routes_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_last_permit_refused": {
+      "defect": "Refuses login while one concurrent place is still available.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    available != 0",
+          "replace": "    available > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "function": "has_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_overwide_prefix_is_not_clipped": {
       "defect": "The caller splits past the end of the candidates.",
       "mutate": [
@@ -334,8 +370,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "        Seat::Now\n",
-          "replace": "        Seat::AfterLogin\n"
+          "find": "Route::Public | Route::FamilyMember => Seat::Now,",
+          "replace": "Route::Public | Route::FamilyMember => Seat::AfterLogin,"
         }
       ],
       "expect": [

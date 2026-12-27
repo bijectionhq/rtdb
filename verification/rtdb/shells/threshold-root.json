@@ -34,7 +34,7 @@
         "rust/crates/grpc/src/admission.rs"
       ],
       "require": {
-        "a public call is admitted before any credential or chain is read": "async fn admission\\((?:(?!Credentials::parse|login::capability_chain)[\\s\\S])*?let public = matches!\\(route, Route::Public \\| Route::FamilyMember\\);(?:(?!Credentials::parse|login::capability_chain)[\\s\\S])*?if public \\{\\s*return\\s+Ok\\(Entered::Public\\(PublicCall\\s*\\{\\s*memory:\\s*Arc::clone\\(memory\\),\\s*decoded:\\s*DecodeMemory::new\\(memory\\),\\s*scope:\\s*scope\\(permit\\)\\s*\\}\\)\\);\\s*\\}\\s*let\\s+credentials\\s*=\\s*Credentials::parse\\(headers\\)\\?;"
+        "a public call is admitted before any credential or chain is read": "async fn admission\\((?:(?!Credentials::parse|login::capability_chain)[\\s\\S])*?let seat = admission_step::seat\\(route\\);(?:(?!Credentials::parse|login::capability_chain)[\\s\\S])*?if let Seat::Now = seat \\{\\s*return\\s+Ok\\(Entered::Public\\(PublicCall\\s*\\{\\s*memory:\\s*Arc::clone\\(memory\\),\\s*decoded:\\s*DecodeMemory::new\\(memory\\),\\s*scope:\\s*scope\\(permit\\)\\s*\\}\\)\\);\\s*\\}\\s*let\\s+credentials\\s*=\\s*Credentials::parse\\(headers\\)\\?;"
       }
     },
     {

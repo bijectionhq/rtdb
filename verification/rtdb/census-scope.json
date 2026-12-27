@@ -1021,10 +1021,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/format/src/trie/metadata.rs::selection_checks_content_in_input_order_and_compares_only_initial_matches"
     },
-    "rust/crates/grpc/src/admission.rs::admission": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/grpc/src/admission.rs::a_call_ends_at_its_deadline_and_a_write_never_answers_that_it_did_not_apply"
-    },
     "rust/crates/grpc/src/admission.rs::poll_ready": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/grpc/src/admission.rs::one_actor_leaves_places_for_another"

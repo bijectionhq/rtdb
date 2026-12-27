@@ -61403,12 +61403,14 @@
     },
     "rust/crates/grpc": {
       "required": {
+        "rtdb_grpc::admission::admission_step::has_capacity": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::header_bytes": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::is_stranger": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::is_watch": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::nameless_places": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::one_actor": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::relay_refused": "rust/crates/grpc/src/admission_step.rs",
+        "rtdb_grpc::admission::admission_step::routes_answers": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::seat": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::stray_member": "rust/crates/grpc/src/admission_step.rs",
         "rtdb_grpc::admission::admission_step::watch_refused": "rust/crates/grpc/src/admission_step.rs",
@@ -61483,6 +61485,18 @@
           "file": "rust/crates/grpc/src/traffic_lane_step.rs",
           "find": "Some(parsed) => parsed,",
           "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
+        },
+        "grpc_isolated_watch_goes_direct": {
+          "function": "rtdb_grpc::admission::admission_step::routes_answers",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "forward || isolated_watch",
+          "replace": "forward && !isolated_watch"
+        },
+        "grpc_last_permit_refused": {
+          "function": "rtdb_grpc::admission::admission_step::has_capacity",
+          "file": "rust/crates/grpc/src/admission_step.rs",
+          "find": "    available != 0",
+          "replace": "    available > 1"
         },
         "w19_c19_status_page_context": {
           "function": "rtdb_grpc::status::status_step::page_context",
@@ -61697,8 +61711,8 @@
         "w21_c03_admission_seat": {
           "function": "rtdb_grpc::admission::admission_step::seat",
           "file": "rust/crates/grpc/src/admission_step.rs",
-          "find": "        Seat::Now\n",
-          "replace": "        Seat::AfterLogin\n"
+          "find": "Route::Public | Route::FamilyMember => Seat::Now,",
+          "replace": "Route::Public | Route::FamilyMember => Seat::AfterLogin,"
         },
         "w21_c03_admission_stray_member": {
           "function": "rtdb_grpc::admission::admission_step::stray_member",

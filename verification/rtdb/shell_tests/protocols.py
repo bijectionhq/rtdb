@@ -939,10 +939,10 @@ class ProtocolsShellTests(ShellCase):
             "backend.for_pool(pool_name(request.pool)?)", ('backend.for_pool(Pool::new("other"))',))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
-            "let public = matches!(route, Route::Public | Route::FamilyMember);",
-            ("let _early = Credentials::parse(headers)?;\n        let public = matches!(route, Route::Public | Route::FamilyMember);",
-             "let _chain = login::capability_chain(headers)?;\n        let public = matches!(route, Route::Public | Route::FamilyMember);",
-             "let public = matches!(route, Route::Public | Route::FamilyMember) && headers.is_empty();"))
+            "let seat = admission_step::seat(route);",
+            ("let _early = Credentials::parse(headers)?;\n        let seat = admission_step::seat(route);",
+             "let _chain = login::capability_chain(headers)?;\n        let seat = admission_step::seat(route);",
+             "let seat = admission_step::seat(Route::Ordinary);"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",

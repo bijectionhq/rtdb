@@ -205,7 +205,7 @@ impl CallLimits {
     pub fn logins(&self) -> &LoginPlaces { &self.logins }
 
     pub fn check_capacity(&self) -> Result<(), Status> {
-        if self.permits.available_permits() == 0 { Err(full()) } else { Ok(()) }
+        if admission_step::has_capacity(self.permits.available_permits()) { Ok(()) } else { Err(full()) }
     }
 
     pub fn place(&self) -> Result<OwnedSemaphorePermit, Status> {
@@ -221,6 +221,10 @@ impl CallLimits {
     fn nameless(&self) -> Result<OwnedSemaphorePermit, Status> {
         Arc::clone(&self.nameless).try_acquire_owned()
             .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent calls without a caller are in use")))
+    }
+
+    fn nameless_place(&self, route: Route) -> Result<Option<OwnedSemaphorePermit>, Status> {
+        admission_step::is_stranger(route).then(|| self.nameless()).transpose()
     }
 
     /// A protocol that must decode before authenticating holds this place until it can identify the caller.
@@ -315,30 +319,35 @@ impl AdmissionLayer {
         AdmittedService(BoxCloneSyncService::new(self.layer(service)), S::NAME)
     }
 
+    fn initial_place(
+        &self, seat: Seat, origin: &RequestOrigin, routed: bool,
+    ) -> Result<(&Arc<MemoryBudget>, Option<OwnedSemaphorePermit>), Status> {
+        let inner = &self.0;
+        Ok(match seat {
+            Seat::Watch if admission_step::watch_refused(origin.proof.is_keyed(), origin.relayed, routed) =>
+                return Err(Status::permission_denied("A watch session requires a direct TLS client certificate")),
+            Seat::Watch => (&inner.watch_memory, None),
+            Seat::Now => (&inner.memory, Some(inner.limits.place()?)),
+            // Nobody is logged in for a call that could not run.
+            Seat::AfterLogin => { inner.limits.check_capacity()?; (&inner.memory, None) }
+        })
+    }
+
     async fn admission(&self, headers: &http::HeaderMap, origin: Option<&RequestOrigin>, route: Route) -> Result<Entered, Status> {
         let inner = &self.0;
         let origin = self.origin_for(origin, route)?;
         let delivery_route = headers.get(DELEGATION_HEADER);
-        // Neither names a caller here: a pool member carries its authority in the request itself.
-        let public = matches!(route, Route::Public | Route::FamilyMember);
-        let place = || inner.limits.place();
-        let (memory, permit) = match admission_step::seat(route, public) {
-            Seat::Watch if admission_step::watch_refused(origin.proof.is_keyed(), origin.relayed, delivery_route.is_some()) =>
-                return Err(Status::permission_denied("A watch session requires a direct TLS client certificate")),
-            Seat::Watch => (&inner.watch_memory, None),
-            Seat::Now => (&inner.memory, Some(place()?)),
-            // Nobody is logged in for a call that could not run.
-            Seat::AfterLogin => { inner.limits.check_capacity()?; (&inner.memory, None) }
-        };
+        let seat = admission_step::seat(route);
+        let (memory, permit) = self.initial_place(seat, &origin, delivery_route.is_some())?;
         let reservation = memory.reserve(header_space(headers)).map_err(|error| memory_refused(route, error))?;
-        let nameless = admission_step::is_stranger(route).then(|| inner.limits.nameless()).transpose()?;
+        let nameless = inner.limits.nameless_place(route)?;
         let scope = |permit| Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
             _permit: permit,
             _nameless: nameless,
         });
-        if public {
+        if let Seat::Now = seat {
             return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope: scope(permit) }));
         }
         let credentials = Credentials::parse(headers)?;
@@ -346,10 +355,15 @@ impl AdmissionLayer {
         let logging_in = self.log_in(&origin, credentials, chain);
         let principal = inner.cancellation.run_until_cancelled(inner.limits.logins().run(origin.remote, logging_in)).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
-        let share = (!admission_step::is_watch(route)).then(|| inner.limits.share(&principal).map(Arc::new)).transpose()?;
-        let permit = share.is_some().then(place).transpose()?;
+        let (share, permit) = if let Seat::AfterLogin = seat {
+            (Some(Arc::new(inner.limits.share(&principal)?)), Some(inner.limits.place()?))
+        } else {
+            (None, None)
+        };
         let scope = scope(permit);
-        let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
+        let routed_delivery = admission_step::routes_answers(
+            delivery_route.map(|value| (value == "forward", value == ISOLATED_WATCH_FORWARD)),
+        );
         Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope, end: None, _share: share }))
     }
 

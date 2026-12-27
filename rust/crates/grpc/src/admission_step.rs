@@ -32,6 +32,7 @@ pub enum Route {
 
 /// When a call takes its place among the concurrent calls.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Seat {
     /// Never: a watch session is bounded by its own memory scope.
     Watch,
@@ -47,8 +48,8 @@ pub(crate) open spec fn relayed_route(route: Route) -> bool {
     route is Read || route is Writer || route is OwnerChanges || route is FamilyMember
 }
 
-pub(crate) open spec fn seated(route: Route, public: bool) -> Seat {
-    if route is Watch { Seat::Watch } else if public { Seat::Now } else { Seat::AfterLogin }
+pub(crate) open spec fn seated(route: Route) -> Seat {
+    if route is Watch { Seat::Watch } else if route is Public || route is FamilyMember { Seat::Now } else { Seat::AfterLogin }
 }
 
 pub(crate) open spec fn capped(bytes: int) -> int {
@@ -111,15 +112,32 @@ pub(crate) fn watch_refused(keyed: bool, relayed: bool, routed: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == seated(route, public),
+    ensures out == seated(route),
 ))]
-pub(crate) fn seat(route: Route, public: bool) -> Seat {
-    if is_watch(route) {
-        Seat::Watch
-    } else if public {
-        Seat::Now
-    } else {
-        Seat::AfterLogin
+pub(crate) fn seat(route: Route) -> Seat {
+    match route {
+        Route::Watch => Seat::Watch,
+        Route::Public | Route::FamilyMember => Seat::Now,
+        Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges => Seat::AfterLogin,
+    }
+}
+
+/// A capacity check before login reserves nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> available > 0,
+))]
+pub(crate) fn has_capacity(available: usize) -> bool {
+    available != 0
+}
+
+/// A forward or isolated-watch marker makes the gateway responsible for the answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (marker is Some && marker != Some((false, false))),
+))]
+pub(crate) fn routes_answers(marker: Option<(bool, bool)>) -> bool {
+    match marker {
+        Some((forward, isolated_watch)) => forward || isolated_watch,
+        None => false,
     }
 }
 
@@ -146,4 +164,30 @@ pub(crate) fn header_bytes(bytes: usize, name: usize, value: usize) -> usize {
 ))]
 pub(crate) fn one_actor(chains: bool, one_account: bool) -> bool {
     !chains && one_account
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_watch_skips_the_concurrent_call_limit() {
+        assert!(matches!(seat(Route::Watch), Seat::Watch));
+        for route in [Route::FamilyMember, Route::Public] {
+            assert!(matches!(seat(route), Seat::Now));
+        }
+        for route in [Route::Ordinary, Route::Read, Route::Writer, Route::OwnerChanges] {
+            assert!(matches!(seat(route), Seat::AfterLogin));
+        }
+        assert!(!has_capacity(0));
+        assert!(has_capacity(1));
+    }
+
+    #[test]
+    fn either_forwarding_marker_routes_answers() {
+        assert!(!routes_answers(None));
+        assert!(!routes_answers(Some((false, false))));
+        assert!(routes_answers(Some((true, false))));
+        assert!(routes_answers(Some((false, true))));
+    }
 }
