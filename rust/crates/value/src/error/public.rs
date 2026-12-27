@@ -23,6 +23,7 @@ pub const INVALID_ARG_BINARY: Detail = Detail(10);
 pub const UNKNOWN_BASIS: Detail = Detail(11);
 pub const TABLE: Detail = Detail(16);
 pub const MISSING_OBJECT: Detail = Detail(17);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const ASSERT_FAILED: Detail = Detail(24);
 pub const PREPARED_QUERY_OUT_OF_DATE: Detail = Detail(25);
 pub const KEY_CONFLICT: Detail = Detail(27);
@@ -35,15 +36,20 @@ pub const CORRUPT_OBJECT: Detail = Detail(45);
 pub const INVALID_PREDICATE: Detail = Detail(51);
 pub const PIN_CONFLICT: Detail = Detail(52);
 pub const OUT_OF_WINDOW: Detail = Detail(53);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const CUT_RETIRED: Detail = Detail(55);
 pub const CUT_UNSEALABLE: Detail = Detail(56);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const INCOMPLETE_HISTORY: Detail = Detail(57);
 pub const OUT_OF_SCOPE: Detail = Detail(58);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const WRITER_EPOCH_STALE: Detail = Detail(61);
 pub const QUARANTINED: Detail = Detail(62);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const NAME_TAKEN: Detail = Detail(63);
 pub const KEY_LOST: Detail = Detail(68);
 pub const REGRESSED: Detail = Detail(69);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const OUTCOME_UNKNOWN: Detail = Detail(72);
 pub const NOT_DISPOSED: Detail = Detail(74);
 pub const NOT_ENDED: Detail = Detail(75);
@@ -73,16 +79,21 @@ pub const POOL_CLOSED: Detail = Detail(122);
 pub const GRANT_ROOT_ROTATION_STALE: Detail = Detail(123);
 pub const GRANT_ROOT_ROTATION_NOT_AUTHORIZED: Detail = Detail(124);
 pub const PROTECTED_ROW_UNREADABLE: Detail = Detail(125);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const INVALID_READ_WITNESS: Detail = Detail(126);
 pub const ERASED_AGGREGATE_FIELD: Detail = Detail(127);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const CAPACITY_EXCEEDED: Detail = Detail(129);
 pub const CONSTRAINT_ABOVE_WRITER: Detail = Detail(130);
 pub const GENERATION_ENDED: Detail = Detail(132);
 pub const STAGING_EXHAUSTED: Detail = Detail(134);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const DUPLICATE: Detail = Detail(136);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const UNIT_ERASED_SINCE_DECISION: Detail = Detail(137);
 pub const ERASURE_BEHIND: Detail = Detail(138);
 pub const ERASE_STAGING_HELD: Detail = Detail(139);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const GENERATION_BELOW_FLOOR: Detail = Detail(142);
 pub const FENCE_VALUE_CHANGED: Detail = Detail(145);
 pub const FENCES_UNCONFIRMED: Detail = Detail(146);
@@ -112,6 +123,7 @@ pub const FENCE_REBUILD_UNKNOWN: Detail = Detail(191);
 pub const FENCE_REBUILD_CONFLICT: Detail = Detail(192);
 pub const FORK_ID_SPENT: Detail = Detail(196);
 pub const RESTORE_GIVEN_UP: Detail = Detail(197);
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub const ID_TAKEN: Detail = Detail(198);
 pub const BIRTH_ENDED_UNBORN: Detail = Detail(199);
 pub const NO_BIRTH_POOL: Detail = Detail(202);

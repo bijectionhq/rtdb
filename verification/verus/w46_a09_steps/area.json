@@ -23,7 +23,8 @@
     "proof::laws::selected_detail_is_reported": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::overload_keeps_its_dimension": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::extend_from_table": "verification/verus/w46_a09_steps/laws.rs",
-    "proof::laws::reuse_preserves_birth": "verification/verus/w46_a09_steps/laws.rs"
+    "proof::laws::reuse_preserves_birth": "verification/verus/w46_a09_steps/laws.rs",
+    "proof::class::classify": "rust/crates/value/src/error/class.rs"
   },
   "controls": {
     "w46-a09-error-identity": {
@@ -141,6 +142,23 @@
         {
           "file": "rust/crates/writer-retention/src/retention_w46_step.rs",
           "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "value-class-guard": {
+      "defect": "Loses the guard failure action on a rejected assertion or witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/class.rs",
+          "find": "return Class::GuardFailed;",
+          "replace": "return Class::Conflict;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/class.rs",
+          "function": "classify",
           "category": "postcondition not satisfied"
         }
       ]

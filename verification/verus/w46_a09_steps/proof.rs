@@ -15,6 +15,8 @@ pub const ROW_PAGE_UNBOUNDED: &str = "rtdb.read/row-page-unbounded";
 
 #[path = "../../../rust/crates/value/src/error_w46_step.rs"]
 mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/class.rs"]
+mod class;
 #[path = "../../../rust/crates/typed-memory/src/durable_w46_step.rs"]
 mod durable_w46_step;
 #[path = "../../../rust/crates/writer-retention/src/retention_w46_step.rs"]

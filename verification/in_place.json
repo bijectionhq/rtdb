@@ -109075,6 +109075,7 @@
         "rtdb_value::error::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
         "rtdb_value::error::carriage_step::diagnostic_fields": "rust/crates/value/src/error/carriage_step.rs",
         "rtdb_value::error::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
+        "rtdb_value::error::class::classify": "rust/crates/value/src/error/class.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::same_detail": "rust/crates/value/src/error/code.rs",
@@ -115309,6 +115310,13 @@
           "file": "rust/crates/value/src/zone.rs",
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
+        },
+        "value-class-guard": {
+          "function": "rtdb_value::error::class::classify",
+          "file": "rust/crates/value/src/error/class.rs",
+          "find": "return Class::GuardFailed;",
+          "replace": "return Class::Conflict;",
+          "defect": "Loses the guard failure action on a rejected assertion or witness."
         }
       }
     },

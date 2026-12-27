@@ -10845,6 +10845,7 @@ rust/crates/value/src/error.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Publi
 rust/crates/value/src/error/after_apply.rs	w27_c14_steps	verus	keep	r-w1-core	W27-C14: Writer turns, post-apply failures, birth timers, loss refusals, Standing evidence and witness registers. (w27_c14_steps)	inferred	active
 rust/crates/value/src/error/after_apply_step.rs	w27_c14_steps	verus	keep	r-w1-core	W27-C14: Writer turns, post-apply failures, birth timers, loss refusals, Standing evidence and witness registers. (w27_c14_steps)	design	active
 rust/crates/value/src/error/carriage_step.rs	w15_c09_steps	verus	keep	r-w1-core	W15-C09: Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk. (w15_c09_steps)	design	active
+rust/crates/value/src/error/class.rs	w46_a09_steps	verus	keep	r-w1-core	Public details override the caller action of the underlying refusal kind.	design	active
 rust/crates/value/src/error/code.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/value/src/error/code.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/code.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active

@@ -1,7 +1,13 @@
 //! Stable caller actions. Storage and placement details stay with the producer.
-use super::{Anomaly, ConflictKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, public};
+use super::{error_w46_step::has_detail, kind::{ConflictKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal}, public};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+use ErrorClass as Class;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[repr(i32)]
 pub enum ErrorClass {
     Conflict = 1,
@@ -21,21 +27,28 @@ pub enum ErrorClass {
     UnknownOutcome = 15,
 }
 
-impl Anomaly {
-    pub fn class(&self) -> ErrorClass {
-        use ErrorClass as Class;
-        match self.code.detail {
-            Some(public::ASSERT_FAILED | public::INVALID_READ_WITNESS) => return Class::GuardFailed,
-            Some(public::DUPLICATE) => return Class::UniqueViolation,
-            Some(public::CAPACITY_EXCEEDED) => return Class::CounterBound,
-            Some(public::NAME_TAKEN | public::ID_TAKEN) => return Class::AlreadyExists,
-            Some(public::WRITER_EPOCH_STALE) => return Class::Unavailable,
-            Some(public::CUT_RETIRED | public::INCOMPLETE_HISTORY | public::GENERATION_BELOW_FLOOR) => return Class::RetainedFloorViolated,
-            Some(public::UNIT_ERASED_SINCE_DECISION) => return Class::Erased,
-            Some(public::OUTCOME_UNKNOWN) => return Class::UnknownOutcome,
-            _ => {}
-        }
-        match &self.kind {
+#[cfg(verus_keep_ghost)]
+verus! {
+/// Only these public details refine the action of the underlying kind.
+pub(super) open spec fn caller_action(detail: Option<public::Detail>, kind: &Kind) -> ErrorClass {
+    if detail == Some(public::ASSERT_FAILED) || detail == Some(public::INVALID_READ_WITNESS) {
+        Class::GuardFailed
+    } else if detail == Some(public::DUPLICATE) {
+        Class::UniqueViolation
+    } else if detail == Some(public::CAPACITY_EXCEEDED) {
+        Class::CounterBound
+    } else if detail == Some(public::NAME_TAKEN) || detail == Some(public::ID_TAKEN) {
+        Class::AlreadyExists
+    } else if detail == Some(public::WRITER_EPOCH_STALE) {
+        Class::Unavailable
+    } else if detail == Some(public::CUT_RETIRED) || detail == Some(public::INCOMPLETE_HISTORY) || detail == Some(public::GENERATION_BELOW_FLOOR) {
+        Class::RetainedFloorViolated
+    } else if detail == Some(public::UNIT_ERASED_SINCE_DECISION) {
+        Class::Erased
+    } else if detail == Some(public::OUTCOME_UNKNOWN) {
+        Class::UnknownOutcome
+    } else {
+        match kind {
             Kind::Incorrect(IncorrectKind::LimitExceeded(_) | IncorrectKind::RowPageUnbounded) => Class::LimitExceeded,
             Kind::Incorrect(_) | Kind::Unsupported(_) => Class::InvalidRequest,
             Kind::Forbidden(_) | Kind::Conflict(ConflictKind::BirthPoolUncovered) => Class::Unauthorized,
@@ -50,5 +63,49 @@ impl Anomaly {
             Kind::Conflict(_) => Class::Conflict,
             Kind::Busy(_) => Class::Overloaded,
         }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == caller_action(detail, kind)))]
+pub(super) fn classify(detail: Option<public::Detail>, kind: &Kind) -> ErrorClass {
+    if has_detail(detail, public::ASSERT_FAILED) || has_detail(detail, public::INVALID_READ_WITNESS) {
+        return Class::GuardFailed;
+    }
+    if has_detail(detail, public::DUPLICATE) {
+        return Class::UniqueViolation;
+    }
+    if has_detail(detail, public::CAPACITY_EXCEEDED) {
+        return Class::CounterBound;
+    }
+    if has_detail(detail, public::NAME_TAKEN) || has_detail(detail, public::ID_TAKEN) {
+        return Class::AlreadyExists;
+    }
+    if has_detail(detail, public::WRITER_EPOCH_STALE) {
+        return Class::Unavailable;
+    }
+    if has_detail(detail, public::CUT_RETIRED) || has_detail(detail, public::INCOMPLETE_HISTORY) || has_detail(detail, public::GENERATION_BELOW_FLOOR) {
+        return Class::RetainedFloorViolated;
+    }
+    if has_detail(detail, public::UNIT_ERASED_SINCE_DECISION) {
+        return Class::Erased;
+    }
+    if has_detail(detail, public::OUTCOME_UNKNOWN) {
+        return Class::UnknownOutcome;
+    }
+    match kind {
+        Kind::Incorrect(IncorrectKind::LimitExceeded(_) | IncorrectKind::RowPageUnbounded) => Class::LimitExceeded,
+        Kind::Incorrect(_) | Kind::Unsupported(_) => Class::InvalidRequest,
+        Kind::Forbidden(_) | Kind::Conflict(ConflictKind::BirthPoolUncovered) => Class::Unauthorized,
+        Kind::NotFound(NotFoundKind::NotRetained) | Kind::Conflict(ConflictKind::EraseRetired) => Class::RetainedFloorViolated,
+        Kind::NotFound(NotFoundKind::KeyExpired) |
+        Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace | ConflictKind::RetryUnverifiable { .. }) |
+        Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) => Class::UnknownOutcome,
+        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone) => Class::NotFound,
+        Kind::Conflict(ConflictKind::RankedContinuationStale | ConflictKind::ReadExpired) => Class::CursorExpired,
+        Kind::Conflict(ConflictKind::Erased { .. } | ConflictKind::StagedErased { .. }) => Class::Erased,
+        Kind::Conflict(ConflictKind::Fenced) | Kind::Route(_) | Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Fault(_) => Class::Unavailable,
+        Kind::Conflict(_) => Class::Conflict,
+        Kind::Busy(_) => Class::Overloaded,
     }
 }

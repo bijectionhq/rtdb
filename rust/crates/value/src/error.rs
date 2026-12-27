@@ -19,6 +19,7 @@ pub mod public;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
 pub use key::Key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod class;
 pub use class::ErrorClass;
 mod after_apply;
@@ -367,6 +368,8 @@ impl Anomaly {
 }
 
 impl Anomaly {
+    pub fn class(&self) -> ErrorClass { class::classify(self.code.detail, &self.kind) }
+
     /// The public cause, independent of the name used by its producer.
     pub fn has_detail(&self, detail: public::Detail) -> bool { error_w46_step::has_detail(self.code.detail, detail) }
 
