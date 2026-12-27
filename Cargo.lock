@@ -4216,8 +4216,8 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
+ "rtdb-domain",
  "rtdb-effects",
- "rtdb-log",
  "rtdb-value",
  "tokio",
 ]
@@ -5415,6 +5415,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-columnar",
  "rtdb-delivery",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-eval",
  "rtdb-fold-core",

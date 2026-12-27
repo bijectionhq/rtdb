@@ -7,10 +7,11 @@ use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, R
 use crate::recovery::{Withdrawn, Won};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_log::{DatabaseLog, FreshProbe, region_answer::RegionServed, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::{CommittedTip, SealedFrame},
+use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::{CommittedTip, SealedFrame},
     writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
+use rtdb_domain::region_answer::RegionServed;
 use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_typed::submit::HistoryWindow;

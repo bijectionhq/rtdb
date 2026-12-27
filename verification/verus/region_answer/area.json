@@ -10,8 +10,8 @@
     "laws"
   ],
   "required_functions": {
-    "proof::region_answer::region_answer": "rust/crates/log/src/region_answer.rs",
-    "proof::region_answer::admit_region": "rust/crates/log/src/region_answer.rs",
+    "proof::region_answer::region_answer": "rust/crates/domain/src/region_answer.rs",
+    "proof::region_answer::admit_region": "rust/crates/domain/src/region_answer.rs",
     "proof::laws::a_replaced_cell_never_answers": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_observation_ends": "verification/verus/region_answer/laws.rs",
     "proof::laws::an_unwitnessed_node_answers_nothing": "verification/verus/region_answer/laws.rs",
@@ -24,14 +24,14 @@
       "defect": "A cell that may have been replaced hands out the evidence that clears an answer.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "find": "        None | Some(RegionAnswer::Served) => Ok(RegionServed(())),",
           "replace": "        None | Some(RegionAnswer::Served | RegionAnswer::Unwitnessed) => Ok(RegionServed(())),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "function": "admit_region",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A region cut off from the witness answers for ever, also after it was replaced.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "find": "    } else if witnessed && age_us < lives_us {",
           "replace": "    } else if witnessed {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "function": "region_answer",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A region answers under an older observation after a newer one found it replaced.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "find": "    if replaced {\n",
           "replace": "    if replaced && !witnessed {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "function": "region_answer",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "A node that never reached the witness answers.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "find": "    } else if witnessed && age_us < lives_us {",
           "replace": "    } else if age_us < lives_us {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/region_answer.rs",
+          "file": "rust/crates/domain/src/region_answer.rs",
           "function": "region_answer",
           "category": "postcondition not satisfied"
         }

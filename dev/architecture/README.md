@@ -117,6 +117,7 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 Its `claim` module owns the `ClaimReads` accumulator for one transaction's reads.
 Its `claim::evidence` module owns the claim that a query's caller carries and the evidence behind it. `rtdb-unit-store` seals and opens the token.
 Its `cell` module owns the ownership key of a row (`Cell`) and the ranges over it, `pool::need` what still needs a pool that is asked to retire, and `erase_observation` what a caller may conclude from the erase dependency beside an answer.
+Its `region_answer` module owns whether a cell in regional recovery may answer, and `RegionServed`, the evidence of it. `rtdb-log` alone calls `admit_region`, over what the cell's write fence says, and `rtdb-delivery` and the readers only take the value.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
 It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
@@ -268,7 +269,7 @@ Filesystem and cloud providers are [Provider leaves](#11-provider-leaves), named
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-delivery -> rtdb-blob` for held-read authority.
+- `rtdb-delivery -> rtdb-blob` for held-read authority. It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys`, `rtdb-store-fs`, `rtdb-embedded` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.

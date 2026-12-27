@@ -64,7 +64,7 @@ pub fn region_answer(replaced: bool, witnessed: bool, age_us: u64, lives_us: u64
         out is Ok <==> region is None || region == Some(RegionAnswer::Served),
         out is Err ==> region == Some(out->Err_0),
 ))]
-pub(crate) fn admit_region(region: Option<RegionAnswer>) -> Result<RegionServed, RegionAnswer> {
+pub fn admit_region(region: Option<RegionAnswer>) -> Result<RegionServed, RegionAnswer> {
     match region {
         None | Some(RegionAnswer::Served) => Ok(RegionServed(())),
         Some(refused) => Err(refused),

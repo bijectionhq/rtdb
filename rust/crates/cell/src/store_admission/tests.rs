@@ -99,7 +99,8 @@ async fn an_observation_serves_no_check_past_its_life() {
 
 #[tokio::test]
 async fn the_region_loss_enrollment_must_hold_as_well() {
-    use rtdb_log::{database_scope::RegionCoverage, region_answer::RegionAnswer};
+    use rtdb_domain::region_answer::RegionAnswer;
+    use rtdb_log::database_scope::RegionCoverage;
 
     struct Lost;
 

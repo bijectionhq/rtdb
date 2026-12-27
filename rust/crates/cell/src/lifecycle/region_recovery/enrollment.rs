@@ -22,7 +22,8 @@ use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
-use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};
+use rtdb_domain::region_answer::{RegionAnswer, region_answer};
+use rtdb_log::database_scope::RegionCoverage;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 

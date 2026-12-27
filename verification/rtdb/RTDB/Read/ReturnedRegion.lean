@@ -2,7 +2,7 @@
 A region is lost, its cell is replaced elsewhere, and then the region comes back. The replacement has ordered erases by then
 that no log of the old cell holds. A node of the old cell learns of the replacement only from the recovery witness.
 
-The shipped decision is `rust/crates/log/src/region_answer.rs`; `cell/src/lifecycle/region_recovery/enrollment.rs` keeps
+The shipped decision is `rust/crates/domain/src/region_answer.rs`; `cell/src/lifecycle/region_recovery/enrollment.rs` keeps
 the observations. Premises, and who discharges them:
 
 * `linear`: a read of the witness begun at or after the commit of the fence finds the generation retired. The witness is a

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{DeliveryGrant, RegionServed, RelayWitness};
+use rtdb_domain::region_answer::RegionServed;
+use super::{DeliveryGrant, RelayWitness};
 use crate::feeds::AdapterReadDelivery;
 
 #[path = "cleared_step.rs"]

@@ -19,6 +19,7 @@ verus = [
     "rtdb-catalog/verus",
     "rtdb-columnar/verus",
     "rtdb-delivery/verus",
+    "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
@@ -37,6 +38,7 @@ verus = [
 [dependencies]
 bijection-effects.workspace = true
 rtdb-delivery.workspace = true
+rtdb-domain.workspace = true
 rtdb-index.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-keys.workspace = true

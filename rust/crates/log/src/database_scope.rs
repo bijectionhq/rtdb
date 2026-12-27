@@ -20,7 +20,7 @@ use crate::{CellLimits, deadline::{RootsStep, RowDeadlineRoots}, given_up::Given
 use crate::head_annex::{Control, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
-use crate::region_answer::{RegionAnswer, RegionServed, admit_region};
+use rtdb_domain::region_answer::{RegionAnswer, RegionServed, admit_region};
 use crate::recovery_history::SegmentShipper;
 use crate::served::ClaimKeeper;
 
@@ -542,7 +542,7 @@ pub trait CellWriteFence: Send + Sync {
 
     /// Whether a node may answer reads in a cell enrolled in regional recovery. `None` when the fence holds no such
     /// enrollment, so that no replacement of the cell exists or can be made.
-    fn region(&self) -> Option<crate::region_answer::RegionAnswer> { None }
+    fn region(&self) -> Option<RegionAnswer> { None }
 
     /// What a loss of the region would leave of `database` ([`crate::uncovered`]). `None` when the cell ships no
     /// recovery image, so that a loss leaves nothing.
@@ -550,7 +550,7 @@ pub trait CellWriteFence: Send + Sync {
 }
 
 /// Refuses every read of a cell that another region replaced, or that may have been replaced since its node last reached the
-/// recovery witness ([`crate::region_answer`]). A cell without regional recovery always passes.
+/// recovery witness ([`rtdb_domain::region_answer`]). A cell without regional recovery always passes.
 fn require_region(fence: Option<&dyn CellWriteFence>) -> Result<RegionServed> {
     admit_region(fence.and_then(|fence| fence.region())).map_err(|refused| match refused {
         RegionAnswer::Replaced => Anomaly::from_code(

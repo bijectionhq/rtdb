@@ -570,7 +570,7 @@ impl InflightBasis {
 /// provably began with enough margin to finish delivery before the deadline (X-7, per answer).
 pub(crate) async fn check_erased_since(
     database: &crate::DatabaseHandle, basis: &InflightBasis,
-) -> Result<rtdb_log::region_answer::RegionServed> {
+) -> Result<rtdb_domain::region_answer::RegionServed> {
     use rtdb_erase_ledger::retirement;
     let writes = &database.writes;
     let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;

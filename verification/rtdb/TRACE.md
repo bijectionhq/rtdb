@@ -1614,7 +1614,7 @@ The table says what is registered. A run record says what passed.
 | [`refused_files`](../verus/refused_files/area.json) | 11 | 16 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
 | [`refused_read`](../verus/refused_read/area.json) | 6 | 11 | `rust/crates/log/src/database_scope/history_step.rs` |
 | [`regex_work`](../verus/regex_work/area.json) | 18 | 23 | `rust/crates/lang/src/regex_work.rs` |
-| [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/log/src/region_answer.rs` |
+| [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/domain/src/region_answer.rs` |
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/typed/src/query/region_end.rs` |
 | [`region_pass`](../verus/region_pass/area.json) | 23 | 22 | `rust/crates/cell/src/lifecycle/region_recovery/loss_step.rs`, `rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs` |
 | [`regional_succession`](../verus/regional_succession/area.json) | 2 | 2 | `rust/crates/keys/src/family_head/recovery/succession_step.rs` |

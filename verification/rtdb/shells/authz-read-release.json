@@ -569,7 +569,7 @@
         "rust/crates/session/src/serving/viewed_query_delivery.rs"
       ],
       "require": {
-        "a statement over a cut view judges every delivery against the erases that followed its capture": "async fn check\\(&self, _: &CancellationToken\\) -> Result<rtdb_database::delivery::RegionServed> \\{\\s*self\\.source\\.check_erased_since\\(&self\\.inflight\\)\\.await\\s*\\}"
+        "a statement over a cut view judges every delivery against the erases that followed its capture": "async fn check\\(&self, _: &CancellationToken\\) -> Result<rtdb_domain::region_answer::RegionServed> \\{\\s*self\\.source\\.check_erased_since\\(&self\\.inflight\\)\\.await\\s*\\}"
       }
     },
     {

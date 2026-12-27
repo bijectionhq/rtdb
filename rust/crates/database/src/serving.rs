@@ -116,7 +116,7 @@ pub(crate) struct SpeculativeReadRelease {
 }
 
 impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
-    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<crate::delivery::RegionServed>> + Send + '_>> {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<rtdb_domain::region_answer::RegionServed>> + Send + '_>> {
         Box::pin(async {
             let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
             if current.family_closure().read_fingerprint() != self.mask {
@@ -571,7 +571,7 @@ impl HostedDatabase {
     /// Returns the evidence that the cell's region still answers, which clears one delivery.
     pub async fn check_erased_since(
         &self, basis: &InflightBasis, cancellation: &CancellationToken,
-    ) -> Result<crate::delivery::RegionServed> {
+    ) -> Result<rtdb_domain::region_answer::RegionServed> {
         cancellation.run_until_cancelled(self.handle.check_erased_since(basis)).await.ok_or_else(interrupted)?
     }
 

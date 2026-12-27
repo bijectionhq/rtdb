@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bijection_effects::Tick;
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_log::region_answer::RegionServed;
+use rtdb_domain::region_answer::RegionServed;
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::read_capture::{CapturedHead, UnopenedHead};

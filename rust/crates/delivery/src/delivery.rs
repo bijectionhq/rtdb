@@ -19,7 +19,7 @@ use rtdb_effects::relay::RelayWitness;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use rtdb_blob::{HeldView, ReadLease};
-pub use rtdb_log::region_answer::RegionServed;
+use rtdb_domain::region_answer::RegionServed;
 
 use crate::delivery_step::{self, WallComparison, WallPick};
 use crate::window_step::{Span, time_left};

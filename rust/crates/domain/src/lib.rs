@@ -19,6 +19,8 @@ pub mod placement;
 pub mod pool;
 pub mod principal_revocation;
 pub mod publication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod region_answer;
 pub mod rendezvous;
 pub mod revision;
 pub mod tenant;

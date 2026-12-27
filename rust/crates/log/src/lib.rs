@@ -35,8 +35,6 @@ pub mod segment_step;
 pub mod limits;
 pub mod refusal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod region_answer;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod uncovered;
 pub mod restorable_floor;
 pub mod recovery_history;

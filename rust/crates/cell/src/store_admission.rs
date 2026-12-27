@@ -140,7 +140,7 @@ impl CellWriteFence for StoreAdmission {
         Some(step::newest_ceiling((*self.observed.borrow()).map(|observed| observed.append_ceiling)))
     }
 
-    fn region(&self) -> Option<rtdb_log::region_answer::RegionAnswer> {
+    fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> {
         self.enrollment.as_ref().and_then(|enrollment| enrollment.region())
     }
 

@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_database::attached::{LocalCatalog, AttachmentGeneration};
-use rtdb_database::delivery::RegionServed;
+use rtdb_domain::region_answer::RegionServed;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_value::error::Result;
 use tokio::time::Instant;
