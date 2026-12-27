@@ -178,3 +178,21 @@ pub fn resolver_context_matches(
 ) -> bool {
     same_features && same_epoch && same_authority && same_visibility && same_retention && same_erasure_bound
 }
+
+/// An adapter can supply an upper time bound internally. Explicit request bounds still require a fresh decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !requested_lower && (if adapter { !effective_lower && !requested_upper } else { open_window }),
+))]
+pub fn rebind_window(adapter: bool, effective_lower: bool, open_window: bool, requested_lower: bool, requested_upper: bool) -> bool {
+    if adapter { !(effective_lower || requested_lower || requested_upper) } else { open_window && !requested_lower }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> context && at == mark && window))]
+pub fn rebind_snapshot(context: bool, at: u64, mark: u64, window: bool) -> bool {
+    context && window && at == mark
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> retained <= room))]
+pub fn rebound_fits(retained: u64, room: u64) -> bool {
+    retained <= room
+}

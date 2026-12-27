@@ -161,7 +161,10 @@
     "proof::laws::predicate_disclosure_depends_on_the_operation": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::exchange_keeps_recorded_facts": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::hosted_step::prepared_by": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
-    "proof::hosted_step::term_mismatch": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs"
+    "proof::hosted_step::term_mismatch": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
+    "proof::speculation_step::rebind_window": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::rebind_snapshot": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::rebound_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
   },
   "controls": {
     "a_foreign_parent_sees_the_fork": {
@@ -2370,6 +2373,57 @@
         {
           "file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
           "function": "term_mismatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_rebind_window": {
+      "defect": "Allows an adapter with an explicit upper bound to rebind.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "!(effective_lower || requested_lower || requested_upper)",
+          "replace": "!(effective_lower || requested_lower)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "rebind_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_rebind_snapshot": {
+      "defect": "Reuses reads from a different snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "context && window && at == mark",
+          "replace": "context && window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "rebind_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_rebound_fits": {
+      "defect": "Rejects an exact fit after rebinding.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "    retained <= room\n}",
+          "replace": "    retained < room\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "rebound_fits",
           "category": "postcondition not satisfied"
         }
       ]

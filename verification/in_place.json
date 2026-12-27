@@ -124516,6 +124516,9 @@
         "rtdb_writer::speculation::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::prefetch_preresolved_eligible": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::read_head_uses_durable": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::rebind_snapshot": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::rebind_window": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::rebound_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::receipt_reads_expired": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::require_after_decided_valid": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::resolver_context_matches": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -128789,6 +128792,27 @@
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "find": "    !same_cut && !needs_task\n}",
           "replace": "    !same_cut\n}"
+        },
+        "writer_rebind_snapshot": {
+          "function": "rtdb_writer::speculation::speculation_step::rebind_snapshot",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "context && window && at == mark",
+          "replace": "context && window",
+          "defect": "Reuses reads from a different snapshot."
+        },
+        "writer_rebind_window": {
+          "function": "rtdb_writer::speculation::speculation_step::rebind_window",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "!(effective_lower || requested_lower || requested_upper)",
+          "replace": "!(effective_lower || requested_lower)",
+          "defect": "Allows an adapter with an explicit upper bound to rebind."
+        },
+        "writer_rebound_fits": {
+          "function": "rtdb_writer::speculation::speculation_step::rebound_fits",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "    retained <= room\n}",
+          "replace": "    retained < room\n}",
+          "defect": "Rejects an exact fit after rebinding."
         },
         "writer_recovery_cursor_after_drops_increment": {
           "function": "rtdb_writer::pipeline::writer::recovery::cursor::after",

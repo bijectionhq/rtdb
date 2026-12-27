@@ -673,6 +673,20 @@ impl SpeculativeHead {
         self.unpublished(identity, frame, prepared, Some(footprint), Some(request))
     }
 
+    fn serial_preresolved_eligible(
+        &self, resolved: &PreResolved, reads: &ReadSet, request: &GuardedWrite, write: WriteContext<'_>,
+        epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
+    ) -> bool {
+        let window = rtdb_tx::time_window::TimeWindow::of(request);
+        let allowed = speculation_step::rebind_window(
+            request.adapter.is_some(), window.not_before.is_some(), window == rtdb_tx::time_window::TimeWindow::OPEN,
+            request.window.not_before.is_some(), request.window.before.is_some(),
+        );
+        speculation_step::rebind_snapshot(
+            resolved.context.matches(write, epoch, &self.durable), reads.cut().basis.position(), resolved.mark.position, allowed,
+        ) && self.preresolved_placement_ok(resolved, reads, request, staging_room)
+    }
+
     /// Validate every dependency against the retained suffix before consuming the provisional append.
     /// The caller has already checked the acknowledged retry ledger and excluded local turns.
     #[allow(clippy::too_many_arguments)]
@@ -680,27 +694,12 @@ impl SpeculativeHead {
         &self, resolved: PreResolved, reads: &mut ReadSet, request: &GuardedWrite, request_matched: bool,
         context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
     ) -> Result<Option<UnpublishedDecision>> {
-        let PreResolved { mark, keys, context: original, append } = resolved;
-        let predecessor = self.predecessor();
-        let meta = self.meta();
-        let snapshot = self.durable.head().snapshot();
-        let window = rtdb_tx::time_window::TimeWindow::of(request);
-        let window_disallowed = if request.adapter.is_some() {
-            window.not_before.is_some() || request.window.not_before.is_some() || request.window.before.is_some()
-        } else {
-            window != rtdb_tx::time_window::TimeWindow::OPEN || request.window.not_before.is_some()
-        };
-        if !original.matches(context.write, epoch, &self.durable)
-            || reads.cut().basis.position() != mark.position
-            || meta.placed() || !append.catalog_matches(meta)
-            || append.write().tables().keys().any(|table| !snapshot.placement(table).is_home())
-            || keys.iter().any(|key| !reads.contains(key))
-            || append.write().retained_batch_bytes() > staging_room
-            || window_disallowed || request.uses_erasure()
-            || request.publication_live_until().is_some() || request.fence_read_count().is_some()
-        {
+        if !self.serial_preresolved_eligible(&resolved, reads, request, context.write, epoch, staging_room) {
             return Ok(None);
         }
+        let PreResolved { mark, append, .. } = resolved;
+        let predecessor = self.predecessor();
+        let meta = self.meta();
         let namespace = context.write.authority.map(|scope| scope.receipt_namespace);
         let identity = TxKey { namespace, key: request.key.clone() };
         let premise = WindowPremise {
@@ -722,7 +721,7 @@ impl SpeculativeHead {
             else { return Ok(None) };
         // The check reports the incident. The request is decided afresh where its moved record may not be appended.
         let Ok((prepared, footprint)) = moved.checked_after(&self.moved_over()) else { return Ok(None) };
-        if prepared.write().retained_batch_bytes() > staging_room { return Ok(None); }
+        if !speculation_step::rebound_fits(prepared.write().retained_batch_bytes(), staging_room) { return Ok(None); }
         self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)
     }
 
