@@ -86,7 +86,11 @@
     "proof::laws::redemption_is_exclusive": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::merging_consumes_the_database": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::like_actions_are_disjoint": "verification/verus/w20_c15_steps/laws.rs",
-    "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs"
+    "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs",
+    "proof::count_contributors_step::settled_lookahead": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::needs_continuation": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::cursor_address": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::selected_commit": "rust/crates/typed/src/count_contributors_step.rs"
   },
   "controls": {
     "decimal_root_forgets_relocation": {
@@ -845,6 +849,74 @@
         {
           "file": "verification/verus/w20_c15_steps/laws.rs",
           "function": "slot_and_parameter_compose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_settled_lookahead": {
+      "defect": "Ends the walk on a full page without seeing the next occurrence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "staged > limit - committed",
+          "replace": "staged >= limit - committed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "settled_lookahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_needs_continuation": {
+      "defect": "Drops an unresolved suffix when every selected row fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "!exhausted || taken < selected",
+          "replace": "taken < selected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "needs_continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_cursor_address": {
+      "defect": "Accepts a cursor with only one nonempty key component.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "place != 0 && id != 0",
+          "replace": "place != 0 || id != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "cursor_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_selected_commit": {
+      "defect": "Includes an occurrence superseded by the overlay.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "matches_row && past && !shadowed",
+          "replace": "matches_row && past"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "function": "selected_commit",
           "category": "postcondition not satisfied"
         }
       ]

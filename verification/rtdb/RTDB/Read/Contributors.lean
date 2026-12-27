@@ -409,6 +409,29 @@ theorem off_page_ceiling :
 
 namespace Cursor
 
+def lookahead (committed staged limit : Nat) : Prop := limit < committed + staged
+
+def needsContinuation (exhausted : Bool) (selected taken : Nat) : Prop :=
+  exhausted = false ∨ taken < selected
+
+theorem settled_prefix_continues {committed staged limit taken : Nat}
+    (seen : lookahead committed staged limit) (fits : taken ≤ limit) (exhausted : Bool) :
+    needsContinuation exhausted (committed + staged) taken :=
+  Or.inr (Nat.lt_of_le_of_lt fits seen)
+
+def cursorAddress (place id : Nat) : Prop := 0 < place ∧ 0 < id
+
+def selectedCommit (matched shadowed past : Bool) : Prop :=
+  matched = true ∧ shadowed = false ∧ past = true
+
+theorem no_shadowed_commit (matched past : Bool) : ¬ selectedCommit matched true past := by
+  simp [selectedCommit]
+
+theorem address_has_both_parts (place id : Nat) :
+    cursorAddress place id ↔ place ≠ 0 ∧ id ≠ 0 := by
+  unfold cursorAddress
+  omega
+
 def spend (remaining cost : Nat) : Option Nat :=
   if cost ≤ remaining then some (remaining - cost) else none
 

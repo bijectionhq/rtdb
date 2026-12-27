@@ -44,6 +44,31 @@ theorem link_progress (after : Option Nat) (returned count : Nat) (next : Option
   delta progress RTDB.Read.Contributors.Cursor.progress
   cases after <;> cases next <;> simp [and_assoc] <;> omega
 
+theorem link_settled_lookahead (committed staged limit : Nat) :
+    settled_lookahead committed staged limit ↔ RTDB.Read.Contributors.Cursor.lookahead committed staged limit := by
+  unfold settled_lookahead RTDB.Read.Contributors.Cursor.lookahead
+  omega
+
+theorem link_needs_continuation (exhausted : Bool) (selected taken : Nat) :
+    needs_continuation exhausted selected taken ↔
+      RTDB.Read.Contributors.Cursor.needsContinuation exhausted selected taken := by
+  cases exhausted <;> simp [needs_continuation, RTDB.Read.Contributors.Cursor.needsContinuation]
+
+theorem link_cursor_address (place id : Nat) :
+    cursor_address place id ↔ RTDB.Read.Contributors.Cursor.cursorAddress place id := by
+  simp [cursor_address, RTDB.Read.Contributors.Cursor.cursorAddress]
+
+theorem link_selected_commit (matched shadowed past : Bool) :
+    selected_commit matched shadowed past ↔ RTDB.Read.Contributors.Cursor.selectedCommit matched shadowed past := by
+  cases shadowed <;> simp [selected_commit, RTDB.Read.Contributors.Cursor.selectedCommit, and_assoc]
+
+#print axioms link_settled_lookahead
+#print axioms link_needs_continuation
+#print axioms link_cursor_address
+#print axioms link_selected_commit
+#print axioms RTDB.Read.Contributors.Cursor.settled_prefix_continues
+#print axioms RTDB.Read.Contributors.Cursor.no_shadowed_commit
+#print axioms RTDB.Read.Contributors.Cursor.address_has_both_parts
 #print axioms link_progress
 #print axioms RTDB.Read.Contributors.Cursor.progress_iff
 #print axioms link_spend

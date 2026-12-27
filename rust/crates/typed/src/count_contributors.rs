@@ -168,6 +168,35 @@ pub async fn page<S: SectionSource>(
     source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ScopeFilter, query: &Query,
     cut: TimedCut, answer: &TypedAnswer, observation: &RecordedAnswer, request: &Request,
 ) -> Result<Page> {
+    let (count, delivered, resume) = admit_replay(defined, scope, query, cut, answer, observation, request)?;
+    let table_ref = query.predicate.table.table_ref();
+    let visibility = source.visibility_column(&table_ref);
+    let access = scope.for_table(visibility.is_some());
+    let lower = frontier(query.section_after.as_ref());
+    let upper = frontier(resume);
+    let order = if lower.is_some() || upper.is_some() {
+        let labels = step::cursor_labels(visibility, match access {
+            RowAccess::All => step::Scope::All,
+            RowAccess::Labels(labels) => step::Scope::Labels(labels),
+            RowAccess::Hidden => step::Scope::Hidden,
+        }).map_err(|()| AnswerReadToken::invalid())?;
+        let plan = seek::aggregate_index(&defined.def, query, labels).ok_or_else(AnswerReadToken::invalid)?;
+        Some(seek::ordered_indexes(&defined.def).find(|(name, _)| *name == plan.name)
+            .ok_or_else(AnswerReadToken::invalid)?.1)
+    } else {
+        None
+    };
+    let selection = Selection {
+        query, observation, table: table_ref, visibility, access, after: request.after.as_ref(), order, lower, upper,
+    };
+    let (selected, exhausted) = selection.read(source, defined, budget).await?;
+    finish_page(selected, exhausted, count, delivered, visibility, request, budget)
+}
+
+fn admit_replay<'a>(
+    defined: &Defined, scope: &ScopeFilter, query: &Query, cut: TimedCut,
+    answer: &'a TypedAnswer, observation: &RecordedAnswer, request: &Request,
+) -> Result<(u64, u64, Option<&'a SectionCursor>)> {
     let witness = observation.witness();
     if witness.cut() != cut { return Err(AnswerReadToken::invalid()); }
     let original = Query { section_after: observation.query().section_after.clone(), ..query.clone() };
@@ -182,90 +211,124 @@ pub async fn page<S: SectionSource>(
         Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume } => (*count, resume.as_ref()),
         _ => return Err(AnswerReadToken::invalid()),
     };
-    let after = request.after.as_ref();
+    let delivered = start_count(count, request.after.as_ref())?;
+    Ok((count, delivered, resume))
+}
+
+fn start_count(count: u64, after: Option<&Position>) -> Result<u64> {
     if let Some(after) = after {
-        let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| !place.is_empty() && !id.is_empty());
+        let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| step::cursor_address(place.len(), id.len()));
         if !row_key { return Err(AnswerReadToken::invalid()); }
     }
-    let delivered = cursor::initial(count, after.map(|at| at.delivered)).ok_or_else(AnswerReadToken::invalid)?;
-    let table = &query.predicate.table;
-    let table_ref = table.table_ref();
-    let visibility = source.visibility_column(&table_ref);
-    let access = scope.for_table(visibility.is_some());
-    let lower = frontier(query.section_after.as_ref());
-    let upper = frontier(resume);
-    let order = if lower.is_some() || upper.is_some() {
-        let labels = match access {
-            RowAccess::All => None,
-            RowAccess::Labels(labels) => Some((visibility.ok_or_else(AnswerReadToken::invalid)?, labels)),
-            RowAccess::Hidden => return Err(AnswerReadToken::invalid()),
-        };
-        let plan = seek::aggregate_index(&defined.def, query, labels).ok_or_else(AnswerReadToken::invalid)?;
-        Some(seek::ordered_indexes(&defined.def).find(|(name, _)| *name == plan.name)
-            .ok_or_else(AnswerReadToken::invalid)?.1)
-    } else {
-        None
-    };
-    let past = |row: &Row| after.is_none_or(|after| after.precedes(row));
-    let mut selected: Vec<Selected> = Vec::new();
-    // Whether every selected row after the cursor has been seen.
-    let mut exhausted = true;
-    if access != RowAccess::Hidden {
-        let collect = |selected: &mut Vec<Selected>, version, row: Row, origin| {
-            let readable = row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.scope_label(column)));
-            cursor::collect(selected, row, readable,
-                |row| query.predicate.matches(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())) && past(row),
-                |row| in_fragment(row, order, lower, upper),
-                || committed(observation, &table_ref, version, origin),
-            )
-        };
+    cursor::initial(count, after.map(|at| at.delivered)).ok_or_else(AnswerReadToken::invalid)
+}
+
+/// One scoped fragment of the held count. Both row sources use its bounds and cursor.
+struct Selection<'a> {
+    query: &'a Query,
+    observation: &'a RecordedAnswer,
+    table: TableRef,
+    visibility: Option<&'a str>,
+    access: RowAccess<'a>,
+    after: Option<&'a Position>,
+    order: Option<&'a [String]>,
+    lower: Option<&'a [u8]>,
+    upper: Option<&'a [u8]>,
+}
+
+impl Selection<'_> {
+    fn past(&self, row: &Row) -> bool {
+        self.after.is_none_or(|after| after.precedes(row))
+    }
+
+    fn collect(&self, selected: &mut Vec<Selected>, (version, (row, origin)): (VersionId, crate::read::AdapterRow)) -> Result<()> {
+        let readable = row.live_at(self.observation.witness().cut().system_time.0)
+            && self.access.admits(self.visibility.and_then(|column| row.scope_label(column)));
+        cursor::collect(selected, row, readable,
+            |row| step::selected_commit(
+                self.query.predicate.matches(row),
+                !self.query.staged.is_empty() && self.query.staged.edits(&row.key()),
+                self.past(row),
+            ),
+            |row| in_fragment(row, self.order, self.lower, self.upper),
+            || committed(self.observation, &self.table, version, origin),
+        )
+    }
+
+    fn staged(&self, budget: &mut impl Admission) -> Result<Vec<Row>> {
         let mut staged = Vec::new();
-        for row in admitted_staged_rows(&query.staged, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
-            if !past(row) || !in_fragment(row, order, lower, upper)? { continue; }
+        let time = self.observation.witness().cut().system_time;
+        for row in admitted_staged_rows(&self.query.staged, time, self.access, self.visibility) {
+            if !self.query.predicate.matches(row) || !self.past(row) { continue; }
+            if !in_fragment(row, self.order, self.lower, self.upper)? { continue; }
             budget.charge(row.held_bytes() as u64)?;
             staged.push(row.clone());
         }
         staged.sort_unstable_by(|left, right| primary_cmp(false, &left.key(), left.valid.from, (&right.key(), Some(right.valid.from))));
-        if crate::read::query_posting(query).is_some() {
-            // A unit's rows can lie at any place: replay them all and keep those after the cursor.
-            for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
-                collect(&mut selected, version, row, origin)?;
-            }
-        } else {
-            let places = observation.selected_places(source, budget).await?;
-            let mut ranges = place_ranges(&places, after.map(|after| after.key.as_slice()));
-            while !ranges.is_empty() {
-                let (rows, settled) = {
-                    let mut walk = PrimaryWalk::new(&ranges, WALK_KEYS)?;
-                    let window = source.primary_rows(defined, &mut walk, query.predicate.valid, Some(cut.system_time), budget).await?;
-                    let settled = if walk.unresolved()? {
-                        Some(walk.frontier().ok_or_else(AnswerReadToken::invalid)?.to_vec())
-                    } else {
-                        None
-                    };
-                    (window.into_rows(), settled)
-                };
-                for (version, (row, origin)) in rows {
-                    collect(&mut selected, version, row, origin)?;
-                }
-                let Some(settled) = settled else { break };
-                // Every candidate through the settled key is known: the walk's and the staged overlay's.
-                let overlay = staged.partition_point(|row| row.key().as_slice() <= settled.as_slice());
-                if selected.len().saturating_add(overlay) > PAGE_OCCURRENCES {
-                    staged.truncate(overlay);
-                    exhausted = false;
-                    break;
-                }
-                ranges = owed_ranges(&ranges, &settled, false);
-            }
-        }
-        selected.extend(staged.into_iter().map(|row| (row, None)));
+        Ok(staged)
     }
+
+    async fn read<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget,
+    ) -> Result<(Vec<Selected>, bool)> {
+        let mut selected = Vec::new();
+        if self.access == RowAccess::Hidden { return Ok((selected, true)); }
+        let mut staged = self.staged(budget)?;
+        let exhausted = if crate::read::query_posting(self.query).is_some() {
+            // A unit's rows can lie at any place, so replay the entire unit.
+            for row in self.observation.admitted_data_rows(source, defined, budget).await? {
+                self.collect(&mut selected, row)?;
+            }
+            true
+        } else {
+            self.walk(source, defined, budget, &mut selected, &mut staged).await?
+        };
+        selected.extend(staged.into_iter().map(|row| (row, None)));
+        Ok((selected, exhausted))
+    }
+
+    async fn walk<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget, selected: &mut Vec<Selected>, staged: &mut Vec<Row>,
+    ) -> Result<bool> {
+        let places = self.observation.selected_places(source, budget).await?;
+        let mut ranges = place_ranges(&places, self.after.map(|after| after.key.as_slice()));
+        while !ranges.is_empty() {
+            let Some(settled) = self.window(source, defined, budget, &ranges, selected).await? else { break };
+            let overlay = staged.partition_point(|row| row.key().as_slice() <= settled.as_slice());
+            if step::settled_lookahead(selected.len(), overlay, PAGE_OCCURRENCES) {
+                staged.truncate(overlay);
+                return Ok(false);
+            }
+            ranges = owed_ranges(&ranges, &settled, false);
+        }
+        Ok(true)
+    }
+
+    async fn window<S: SectionSource>(
+        &self, source: &S, defined: &Defined, budget: &mut S::Budget, ranges: &[RowRange], selected: &mut Vec<Selected>,
+    ) -> Result<Option<Vec<u8>>> {
+        let mut walk = PrimaryWalk::new(ranges, WALK_KEYS)?;
+        let time = self.observation.witness().cut().system_time;
+        let window = source.primary_rows(defined, &mut walk, self.query.predicate.valid, Some(time), budget).await?;
+        let settled = if walk.unresolved()? {
+            Some(walk.frontier().ok_or_else(AnswerReadToken::invalid)?.to_vec())
+        } else {
+            None
+        };
+        for row in window.into_rows() { self.collect(selected, row)?; }
+        Ok(settled)
+    }
+}
+
+fn finish_page(
+    mut selected: Vec<Selected>, exhausted: bool, count: u64, delivered: u64, visibility: Option<&str>,
+    request: &Request, budget: &mut impl Admission,
+) -> Result<Page> {
     selected.sort_unstable_by(|left, right| primary(left).cmp(&primary(right)));
     let (taken, bytes) = cursor::fill(&selected, PAGE_BYTES as u64, |selected| {
         measure(selected, visibility, &request.columns)
     })?.ok_or_else(AnswerReadToken::invalid)?;
-    let more = !exhausted || taken < selected.len();
+    let more = step::needs_continuation(exhausted, selected.len(), taken);
     if bytes != 0 { budget.charge(bytes)?; }
     let mut contributors = Vec::with_capacity(taken);
     for (row, occurrence) in selected.into_iter().take(taken) {
@@ -273,7 +336,7 @@ pub async fn page<S: SectionSource>(
         let columns = row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)).collect();
         contributors.push(Contributor { id: row.id, place: row.place, label, units: row.units, valid: row.valid, columns, occurrence });
     }
-    let prior = after.map(|at| (at.key.as_slice(), at.valid_from));
+    let prior = request.after.as_ref().map(|at| (at.key.as_slice(), at.valid_from));
     let next = match cursor::finish(count, delivered, prior, &contributors, more, |item| {
         (rtdb_value::place::row_key(&item.place, &item.id), item.valid.from)
     }) {
@@ -350,6 +413,16 @@ mod tests {
 
     fn at(row: &Row, delivered: u64) -> Position {
         Position { key: row.key(), valid_from: row.valid.from, delivered }
+    }
+
+    #[test]
+    fn a_full_prefix_needs_one_more_occurrence_before_the_walk_stops() {
+        assert!(!step::settled_lookahead(PAGE_OCCURRENCES - 1, 1, PAGE_OCCURRENCES));
+        assert!(step::settled_lookahead(PAGE_OCCURRENCES - 1, 2, PAGE_OCCURRENCES));
+        assert!(step::settled_lookahead(usize::MAX, 1, usize::MAX));
+        assert!(!step::selected_commit(true, true, true));
+        assert!(step::needs_continuation(false, 1, 1));
+        assert!(!step::cursor_address(1, 0));
     }
 
     #[test]

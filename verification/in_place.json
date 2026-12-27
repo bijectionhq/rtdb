@@ -113403,12 +113403,16 @@
         "rtdb_typed::count_contributors::ascent::listed": "rust/crates/typed/src/count_contributors/ascent.rs",
         "rtdb_typed::count_contributors::ascent::one_more_key": "rust/crates/typed/src/count_contributors/ascent.rs",
         "rtdb_typed::count_contributors::count_contributors_step::bind_labels": "rust/crates/typed/src/count_contributors_step.rs",
+        "rtdb_typed::count_contributors::count_contributors_step::cursor_address": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::cursor_labels": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::decode_frames": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::frame_bytes": "rust/crates/typed/src/count_contributors_step.rs",
+        "rtdb_typed::count_contributors::count_contributors_step::needs_continuation": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::primary_key": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::push_frame": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::redemption": "rust/crates/typed/src/count_contributors_step.rs",
+        "rtdb_typed::count_contributors::count_contributors_step::selected_commit": "rust/crates/typed/src/count_contributors_step.rs",
+        "rtdb_typed::count_contributors::count_contributors_step::settled_lookahead": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::count_contributors_step::sole_exact": "rust/crates/typed/src/count_contributors_step.rs",
         "rtdb_typed::count_contributors::cursor::admits_page": "rust/crates/typed/src/count_contributors/cursor.rs",
         "rtdb_typed::count_contributors::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
@@ -125323,6 +125327,30 @@
           "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
           "find": "moves(net) || !same_contributors",
           "replace": "moves(net)"
+        },
+        "typed_settled_lookahead": {
+          "function": "rtdb_typed::count_contributors::count_contributors_step::settled_lookahead",
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "staged > limit - committed",
+          "replace": "staged >= limit - committed"
+        },
+        "typed_needs_continuation": {
+          "function": "rtdb_typed::count_contributors::count_contributors_step::needs_continuation",
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "!exhausted || taken < selected",
+          "replace": "taken < selected"
+        },
+        "typed_cursor_address": {
+          "function": "rtdb_typed::count_contributors::count_contributors_step::cursor_address",
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "place != 0 && id != 0",
+          "replace": "place != 0 || id != 0"
+        },
+        "typed_selected_commit": {
+          "function": "rtdb_typed::count_contributors::count_contributors_step::selected_commit",
+          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "find": "matches_row && past && !shadowed",
+          "replace": "matches_row && past"
         }
       }
     },

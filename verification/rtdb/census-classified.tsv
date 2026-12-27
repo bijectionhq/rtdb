@@ -37182,17 +37182,27 @@ rust/crates/typed/src/client_write.rs	put_reach	shell	Projects the bound variant
 rust/crates/typed/src/client_write.rs	reach	shell	Dispatches each mutation to its table action or its non-table class.
 rust/crates/typed/src/client_write.rs	typed_may	shell	Supplies the named table owner to the typed permission step.
 rust/crates/typed/src/client_write.rs	unit_name	shell	Recognizes receipt and dated binding names in priority order.
+rust/crates/typed/src/count_contributors.rs	admit_replay	shell	checks the supplied cut and captured selection, resolves projection columns and obtains the delivered count from initial
+rust/crates/typed/src/count_contributors.rs	collect	shell	supplies visibility, selected_commit, fragment and custody callbacks to cursor::collect
 rust/crates/typed/src/count_contributors.rs	committed	shell	Binds the committed origin to the version held in erasure custody.
+rust/crates/typed/src/count_contributors.rs	finish_page	shell	projects and charges the prefix chosen by cursor::fill and translates cursor::finish into the continuation
 rust/crates/typed/src/count_contributors.rs	framed	shell	Delegates measured frame admission to cursor::whole.
 rust/crates/typed/src/count_contributors.rs	frames	shell	Encodes projected contributors and compares their measured charge to the page.
 rust/crates/typed/src/count_contributors.rs	frontier	shell	Projects an aggregate cursor endpoint.
 rust/crates/typed/src/count_contributors.rs	in_fragment	shell	Obtains the ordered key for the fragment bounds check.
 rust/crates/typed/src/count_contributors.rs	measure	shell	Projects the selected row for the existing frame charge calculation.
 rust/crates/typed/src/count_contributors.rs	open	shell	Checks the whole frame budget before decoding contributors in order.
+rust/crates/typed/src/count_contributors.rs	page	shell	binds the admitted replay to scoped fragment bounds and hands its selected occurrences to finish_page
+rust/crates/typed/src/count_contributors.rs	past	shell	applies the exclusive position comparison when the request resumes
 rust/crates/typed/src/count_contributors.rs	place_ranges	shell	Builds place key ranges and seeks them with owed_ranges before sorting.
 rust/crates/typed/src/count_contributors.rs	query_at	shell	Checks the authenticated witness and compares the echoed query components before restoring the count shape.
+rust/crates/typed/src/count_contributors.rs	read	shell	routes visible reads to unit replay or place walks and attaches staged rows without a committed occurrence
 rust/crates/typed/src/count_contributors.rs	rebind_cursor	shell	Binds scoped labels to an aggregate index and refreshes the cursor context.
 rust/crates/typed/src/count_contributors.rs	redemption	shell	Finds a contributor shape and delegates batch admission to redemption.
+rust/crates/typed/src/count_contributors.rs	staged	shell	filters admitted overlay rows through the predicate and fragment, charges them and sorts with primary_cmp
+rust/crates/typed/src/count_contributors.rs	start_count	shell	checks the split cursor address with cursor_address and obtains its starting ordinal from initial
+rust/crates/typed/src/count_contributors.rs	walk	shell	advances the place ranges from the settled key and truncates staged input at settled_lookahead
+rust/crates/typed/src/count_contributors.rs	window	shell	fetches one primary window, obtains its unresolved frontier and sends its rows to collect
 rust/crates/typed/src/count_contributors/row.rs	bytes	shell	reads a length-prefixed slice
 rust/crates/typed/src/count_contributors/row.rs	charge	shell	runs the canonical writer on a counting frame
 rust/crates/typed/src/count_contributors/row.rs	collection	shell	reads counted items and descends one level for lists and structs
