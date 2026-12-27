@@ -22231,7 +22231,7 @@ rust/crates/keys/src/keyrings/keyring.rs	create	shell	offers one keyring; ring_s
 rust/crates/keys/src/keyrings/keyring.rs	edited_payload	shell	Opens the base keyring, applies the caller edit and seals only when the keyring changed under page-successors.
 rust/crates/keys/src/keyrings/keyring.rs	family_gone	shell	asks both regions for the tombstone of a punctured family key
 rust/crates/keys/src/keyrings/keyring.rs	gone_whole	shell	asks each puncture whether it contains the object
-rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	reads one keyring of the primary region and lists its names; ring_step::look decides
+rust/crates/keys/src/keyrings/keyring.rs	inventory	shell	reads the settled keyring and lists its names and the subset still open
 rust/crates/keys/src/keyrings/keyring.rs	is_punctured	shell	Forwards the leaf and its arguments to rotation::is_punctured
 rust/crates/keys/src/keyrings/keyring.rs	jitter	shell	draws two bytes; keyring_step::wait_bound and wait_millis decide the wait
 rust/crates/keys/src/keyrings/keyring.rs	keep	shell	words an error as unsettled while a send has no answer; MutationSends decides
@@ -22257,7 +22257,7 @@ rust/crates/keys/src/keyrings/keyring.rs	retire	shell	passes the retirement of o
 rust/crates/keys/src/keyrings/keyring.rs	seal	shell	fetches the lineage key and passes it to format::seal
 rust/crates/keys/src/keyrings/keyring.rs	sealed_without_seeds	shell	seals an empty keyring, or none where the family key is gone
 rust/crates/keys/src/keyrings/keyring.rs	send_update	shell	Constructs the guarded swap or keep request, records send outcomes through acknowledged and delegates unanswered sends to resolve_update under page-successors.
-rust/crates/keys/src/keyrings/keyring.rs	settle	shell	commits the kept revision; ring_step::look decides
+rust/crates/keys/src/keyrings/keyring.rs	settle	shell	commits the kept revision and maps held_state to the settlement result
 rust/crates/keys/src/keyrings/keyring.rs	successor_for	shell	Forwards the leaf and its arguments to rotation::successor_for
 rust/crates/keys/src/keyrings/keyring.rs	successors	shell	rotation::successors decides
 rust/crates/keys/src/keyrings/keyring.rs	update	shell	Drives the compare-and-swap loop through check_base, edited_payload, send_update and wait_before_retry under page-successors.
