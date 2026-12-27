@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::*;
-use crate::image_export::ExportCut;
+use rtdb_dr_export::image_export::ExportCut;
 use crate::test_support::{Cell, DATABASE};
 
 const REPLACEMENT: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
@@ -53,7 +53,7 @@ fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
 async fn committed_cut(cell: &Cell) -> ExportCut {
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.unwrap();
-    cell.storage.committed_cut(log, head).await.unwrap()
+    crate::image_export_tests::exporter(&cell.storage).committed_cut(log, head).await.unwrap()
 }
 
 /// The certified image of the source at `at`, as the replacement Cell's builder opens it from the shipped objects.
@@ -67,7 +67,7 @@ async fn image_objects(
 ) -> (CertificateBody, Vec<zeroize::Zeroizing<Vec<u8>>>) {
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.unwrap();
-    let exported = cell.storage.export_image(log, head, at).await.unwrap();
+    let exported = crate::image_export_tests::exporter(&cell.storage).export_image(log, head, at).await.unwrap();
     let base = ImageBase {
         database: DATABASE,
         position: exported.base.position,
@@ -1227,7 +1227,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
         if let Some((issuer, position, effect)) = &sealed { image.apply_closure(*issuer, *position, effect).unwrap(); }
         let cell = partner().await;
         let born = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await;
-        assert_eq!(born.as_ref().err().map(|refused| refused.code.clone()), (!admitted).then_some(crate::errors::RECOVERY_ERASE_UNSEALED));
+        assert_eq!(born.as_ref().err().map(|refused| refused.code.clone()), (!admitted).then_some(rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED));
         // The import writes no birth: its caller does, `ImportedRoots::bear` in rtdb-cell.
         assert!(birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().is_none(), "admitted: {admitted}");
     }

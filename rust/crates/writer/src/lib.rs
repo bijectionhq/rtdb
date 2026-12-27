@@ -13,7 +13,8 @@ pub mod errors;
 pub mod exact_mirror;
 pub mod incidents;
 pub mod flush_cut;
-pub mod image_export;
+#[cfg(test)]
+mod image_export_tests;
 pub mod opener;
 #[cfg(test)]
 mod parked_floor_tests;

@@ -1096,3 +1096,15 @@ mod tests {
         }
     }
 }
+
+/// The open erases that the certified `image` names, for which its replacement will answer. Refused where the closures that the
+/// replacement is born under do not hold one of them: its own files would then hold the erased rows and serve them.
+pub fn answered_erases(image: &rtdb_dr_recovery::family_head::recovery::image::CertifiedImage) -> Result<Vec<rtdb_erase_ledger::carried::CarriedErase>> {
+    use rtdb_erase_ledger::carried::{ImageErases, Unmasked};
+
+    ImageErases::decode(&image.base().open_erases)?.answered(image.database(), image.closures()).map_err(|Unmasked { issuer, position }| {
+        Anomaly::from_code(rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED, format!(
+            "The image names an open erase of {issuer} at version {position} that its family head does not hold, so a replacement would show the erased rows",
+        ))
+    })
+}

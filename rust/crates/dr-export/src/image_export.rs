@@ -12,16 +12,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures::StreamExt;
-use logkeeper_contract::{Head, Lsn, Versioned};
+use rtdb_log::physical::{Head, Lsn, Versioned};
 use rtdb_catalog::page_names::{database_id, root_name};
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, reachable_pages},
     durable_roots::{ColdRoot, newest_replay_base},
 };
 use rtdb_recovery_proof::HeldRows;
-use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageRecord, ImageSuffix, ImageUnit};
+use rtdb_dr_recovery::family_head::recovery::image::{ImageRecord, ImageSuffix, ImageUnit};
 use rtdb_blob::key::ObjectKey;
-use rtdb_erase_ledger::carried::{CarriedErase, ImageErases, Unmasked, WholeRows};
+use rtdb_erase_ledger::carried::WholeRows;
 use rtdb_log::{DatabaseLog, segment_log::{ScanError, SegmentLog}};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_value::{
@@ -34,7 +34,7 @@ use rtdb_value::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::DatabaseOpener;
+use rtdb_tx::replay::source::{ReplaySource, ReplayStorage};
 use cut_step::{Verdict, certify, contribution};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -64,16 +64,6 @@ pub struct ExportedBase {
     pub units: Vec<ImageUnit>,
 }
 
-/// The open erases that the certified `image` names, for which its replacement will answer. Refused where the closures that the
-/// replacement is born under do not hold one of them: its own files would then hold the erased rows and serve them.
-pub fn answered_erases(image: &CertifiedImage) -> Result<Vec<CarriedErase>> {
-    ImageErases::decode(&image.base().open_erases)?.answered(image.database(), image.closures()).map_err(|Unmasked { issuer, position }| {
-        Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
-            "The image names an open erase of {issuer} at version {position} that its family head does not hold, so a replacement would show the erased rows",
-        ))
-    })
-}
-
 /// The base closure and the committed batches above it, through exactly the cut.
 pub struct ExportedHistory {
     pub base: ExportedBase,
@@ -96,20 +86,31 @@ impl ExportedHistory {
     }
 }
 
-impl DatabaseOpener {
+/// Borrows the storage of a single source. Each scan opens a fresh reader.
+pub struct Exporter<'a, S: ReplaySource> {
+    source: &'a S,
+    storage: ReplayStorage<'a>,
+    incidents: &'a dyn rtdb_observe::IncidentSink,
+}
+
+impl<'a, S: ReplaySource> Exporter<'a, S> {
+    pub fn new(source: &'a S, incidents: &'a dyn rtdb_observe::IncidentSink) -> Self {
+        Self { source, storage: source.storage(), incidents }
+    }
+
     /// Exports `log`'s database at exactly `at` from durable state, opening a reader seat at the checked `head`.
     pub async fn export_image(&self, log: DatabaseLog, head: Versioned<Head>, at: ExportCut) -> Result<ExportedHistory> {
         let database = log.database();
         // The reader below serves the records above an older root, or refuses.
-        let (image, damaged) = newest_replay_base(self.store(), database, Some(at.position)).await?.or_older();
+        let (image, damaged) = newest_replay_base(self.storage.store, database, Some(at.position)).await?.or_older();
         let image = image.ok_or_else(|| damaged.unwrap_or_else(|| unrooted("The database has no root at or below the recovery cut")))?;
-        crate::recovery::check_replay_base(&log, &image)?;
+        self.source.check_replay_base(&log, &image)?;
         let ColdRoot::Root(root) = image.decode()? else {
             return Err(unrooted("The recovery cut lies below the database's first root of its own"));
         };
         let publish = &root.root_publish;
-        let reader = self.reader_state_at_head(log.clone(), head.clone(), self.store().as_ref()).await?;
-        let db_log = reader.segment_log();
+        let reader = self.source.open_reader(log.clone(), head.clone()).await?;
+        let db_log = reader.as_ref();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         if !export_step::is_committed(committed.0, at.position.0) {
             return Err(uncommitted());
@@ -174,16 +175,16 @@ impl DatabaseOpener {
     /// the certificate says it with the version of the newest such erase.
     async fn export_open_erases(&self, database: Uuid, at: Version) -> Result<(Zeroizing<Vec<u8>>, Option<u64>)> {
         let open = rtdb_erase_ledger::carried::open_erases(
-            self.store(), self.domain_name(), self.masking_marks(), database, at, self.settings().erase_ledger_bytes,
+            self.storage.store, self.storage.domain, self.storage.masking_marks, database, at, self.storage.erase_ledger_bytes,
         ).await?;
-        if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents().record(incident); }
+        if let Some(incident) = not_covered(database, at, &open.whole_rows) { self.incidents.record(incident); }
         Ok((Zeroizing::new(open.encoded), open.whole_rows.last().map(|erase| erase.position)))
     }
 
     /// Whether the erase that `database` committed at `position` has its receipt, so that a new image names it no more.
     pub async fn erase_has_receipt(&self, database: Uuid, position: u64) -> Result<bool> {
-        let receipt = match self.masking_marks() {
-            Some(marks) => marks.purge_archive(self.store()).read(database, position).await,
+        let receipt = match self.storage.masking_marks {
+            Some(marks) => marks.purge_archive(self.storage.store).read(database, position).await,
             None => Ok(None),
         };
         export_step::receipt_status(receipt)
@@ -210,13 +211,13 @@ impl DatabaseOpener {
     /// reader seat of its own from durable state. An export at this cut then reaches it exactly.
     pub async fn committed_cut(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<ExportCut> {
         let database = log.database();
-        let reader = self.reader_state_at_head(log.clone(), head, self.store().as_ref()).await?;
-        let db_log = reader.segment_log();
+        let reader = self.source.open_reader(log.clone(), head).await?;
+        let db_log = reader.as_ref();
         let committed = db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         // The cut is the committed position whichever root answers, and the export reads the records above that root.
-        let (image, damaged) = newest_replay_base(self.store(), database, Some(committed)).await?.or_older();
+        let (image, damaged) = newest_replay_base(self.storage.store, database, Some(committed)).await?.or_older();
         let image = image.ok_or_else(|| damaged.unwrap_or_else(|| unrooted("The database has no root at or below its committed position")))?;
-        crate::recovery::check_replay_base(&log, &image)?;
+        self.source.check_replay_base(&log, &image)?;
         let ColdRoot::Root(root) = image.decode()? else {
             return Err(unrooted("The committed position lies below the database's first root of its own"));
         };
@@ -242,29 +243,29 @@ impl DatabaseOpener {
     async fn closure(
         &self, database: Uuid, base: ObjectRef, published: Published, roots: BTreeSet<(RootLsn, [u8; 32])>,
     ) -> Result<Vec<ImageUnit>> {
-        let names = self.object_names(database).await?;
-        let store = std::sync::Arc::clone(self.store());
-        let cache = std::sync::Arc::clone(self.page_cache());
+        let names = self.source.object_names(database).await?;
+        let store = std::sync::Arc::clone(self.storage.store);
+        let cache = std::sync::Arc::clone(self.storage.page_cache);
         let Published { files: mut keys, mut manifests } = published;
         for (through, digest) in roots {
             let root = ObjectRef { name: root_name(database_id(database), through), digest };
-            let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec());
+            let pages = reachable_pages(root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec);
             futures::pin_mut!(pages);
             while let Some(key) = pages.next().await {
                 keys.insert(key?);
             }
             let catalog = BoundedCatalog::install(
-                root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.head_codec(),
+                root, std::sync::Arc::clone(&store), names.clone(), std::sync::Arc::clone(&cache), self.storage.head_codec,
             ).await?;
-            if let Some(head) = catalog.head_image_with(self.head_codec(), &self.head_codec().inventory()?)? {
+            if let Some(head) = catalog.head_image_with(self.storage.head_codec, &self.storage.head_codec.inventory()?)? {
                 manifests.extend(head.archived_manifests().map(|summary| (summary.manifest_key.clone(), summary.clone())));
             }
         }
         for (key, summary) in manifests {
-            keys.extend(summary.open(&store, &self.settings().memory).await?.referenced_objects()?);
+            keys.extend(summary.open(&store, self.storage.memory).await?.referenced_objects()?);
             keys.insert(key);
         }
-        let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.head_codec());
+        let files = BoundedCatalog::reachable_files(base, std::sync::Arc::clone(&store), names, cache, self.storage.head_codec);
         futures::pin_mut!(files);
         while let Some(descriptor) = files.next().await {
             for name in descriptor?.object_names() {
@@ -318,10 +319,10 @@ fn collect_publications(
 fn not_covered(database: Uuid, at: Version, whole_rows: &[WholeRows]) -> Option<rtdb_observe::Incident> {
     let newest = whole_rows.last()?.position;
     let ends = whole_rows.iter().map(|erase| erase.erase_by).max()?;
-    tracing::error!(metric = crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, %database, at = at.0, open = whole_rows.len(), newest, erase_by = ends.0,
+    tracing::error!(metric = rtdb_dr_recovery::family_head::recovery::image::RECOVERY_IMAGE_NOT_COVERED_TOTAL, %database, at = at.0, open = whole_rows.len(), newest, erase_by = ends.0,
         "No import accepts the recovery image of this database, because an erase of whole rows is open");
     Some(rtdb_observe::Incident::new(
-        crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED.name,
+        rtdb_dr_recovery::family_head::recovery::image::RECOVERY_IMAGE_NOT_COVERED_TOTAL, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED.name,
         format!("The data is copied through version {}, but a loss of the region now can't be recovered until {} erases of whole rows \
             have ended, the newest at version {newest}. The last of them has to end by {} (microseconds since 1970), unless a hold \
             keeps it. The first image after their receipts covers this database again", at.0, whole_rows.len(), ends.0),

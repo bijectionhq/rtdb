@@ -619,3 +619,7 @@ mod tests {
         assert_eq!(backend.reads.load(Ordering::SeqCst), 1);
     }
 }
+
+fn exporter(opener: &rtdb_writer::DatabaseOpener) -> rtdb_dr_export::image_export::Exporter<'_, rtdb_writer::DatabaseOpener> {
+    rtdb_dr_export::image_export::Exporter::new(opener, opener.incidents().as_ref())
+}

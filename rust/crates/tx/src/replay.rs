@@ -16,6 +16,8 @@
 //!   after the opening once, and each decision above the image moved the cut of the head to itself.
 //!   [`Committed::replayed`] gives the first as evidence, and a writer serves only with it.
 
+pub mod source;
+
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -3938,7 +3940,9 @@ mod stream_index_tests {
 
 #[cfg(test)]
 mod idle_witness_replay_tests {
-    use std::sync::Arc;
+    pub mod source;
+
+use std::sync::Arc;
 
     use logkeeper_contract::{
         ClockBounds, ED25519, IdentitySignature, IdentitySigner, KeeperId, Lsn, NodeId,

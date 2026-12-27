@@ -48,7 +48,7 @@ use rtdb_value::{
 use logkeeper_contract::Lsn;
 use rtdb_log::RootBasis;
 
-use crate::image_export::answered_erases;
+use crate::recovery::answered_erases;
 use super::{Projection, Selection, WriterCore};
 
 /// The bytes a staged image's buffer pool reads its pages and files through.
@@ -238,7 +238,7 @@ fn require_sealed_erase(image: &CertifiedImage, erase: &rtdb_catalog::OwedNotice
             && import_step::complete(erase.units().iter().position(|unit| !closure.erase.units.contains(unit)))
     });
     if import_step::accept(need, found) { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::RECOVERY_ERASE_UNSEALED, format!(
+    Err(Anomaly::from_code(rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED, format!(
         "The image holds an erase at version {} that its family head does not, so the other databases of the family would show its rows",
         erase.at().0,
     )))

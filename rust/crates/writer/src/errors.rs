@@ -34,21 +34,6 @@ pub const ERASE_UNFINISHED: Code = public::ERASURE_PENDING.named("rtdb/erase-unf
 /// retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
-/// A recovery export names a cut below the database's first root of its own: retried after its first flush.
-pub const RECOVERY_UNROOTED: Code = Code::new("rtdb.writer/recovery-unrooted", Kind::Unavailable(UnavailableKind::Unavailable));
-/// A recovery export names a cut the keepers have not committed.
-pub const RECOVERY_UNCOMMITTED: Code = Code::new("rtdb.writer/recovery-uncommitted", Kind::Unavailable(UnavailableKind::Unavailable));
-/// The committed log no longer reaches exactly the recovery cut above its root.
-pub const RECOVERY_CUT_UNREACHABLE: Code =
-    public::INCOMPLETE_HISTORY.named("rtdb.writer/recovery-cut-unreachable");
-/// The record at a recovery cut was written under another writer tenure than the cut names.
-pub const RECOVERY_WRITER_EPOCH: Code =
-    Code::new("rtdb.writer/recovery-writer-epoch", Kind::Conflict(ConflictKind::Fenced));
-/// A recovery image holds an erase in its suffix, or names an open one, that the family head does not hold. Nothing would tell
-/// the other databases of the family, which can hold the erased rows too, and below the base root the replacement would serve
-/// them itself. So no replacement is born from the image.
-pub const RECOVERY_ERASE_UNSEALED: Code =
-    public::INCOMPLETE_HISTORY.named("rtdb.writer/recovery-erase-unsealed");
 /// A fresh attempt under a key a definite refusal fenced while the placements it freed would still hold: never applied,
 /// so no freed placement is recorded by a later retry (RTDB.Core.PinSettlement `freed_placement_never_recorded`).
 pub const PIN_REQUEST_REFUSED: Code = public::KEY_CONFLICT.named("rtdb.writer/pin-request-refused");

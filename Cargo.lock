@@ -3909,6 +3909,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-database",
  "rtdb-domain",
+ "rtdb-dr-export",
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -4428,6 +4429,27 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-dr-export"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "rtdb-blob",
+ "rtdb-catalog",
+ "rtdb-dr-recovery",
+ "rtdb-erase-ledger",
+ "rtdb-fold-persisted",
+ "rtdb-log",
+ "rtdb-observe",
+ "rtdb-recovery-proof",
+ "rtdb-tx",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tracing",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -6750,6 +6772,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-cow-tree",
  "rtdb-domain",
+ "rtdb-dr-export",
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-erase-ledger",

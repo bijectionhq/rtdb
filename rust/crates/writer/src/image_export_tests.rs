@@ -1,7 +1,12 @@
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 
-use super::*;
+use futures::StreamExt;
+use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
+use rtdb_fold_persisted::durable_roots::ColdRoot;
+use rtdb_log::{DatabaseLog, physical::Lsn};
+use rtdb_value::{coord::{Cut, WriterEpoch}, error::Result, timestamp::Timestamp};
+use crate::DatabaseOpener;
 use crate::test_support::{Cell, DATABASE};
 
 fn put(key: u8, id: i64, text: &str) -> GuardedWrite {
@@ -39,31 +44,8 @@ async fn epoch_at(cell: &Cell, at: Lsn) -> WriterEpoch {
 async fn export(cell: &Cell, at: ExportCut) -> Result<ExportedHistory> {
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.map_err(rtdb_log::log_anomaly)?;
-    cell.storage.export_image(log, head, at).await
+    exporter(&cell.storage).export_image(log, head, at).await
 }
-
-#[test]
-fn the_receipt_lookup_distinguishes_absence_from_a_failed_read() {
-    use export_step::receipt_status;
-    assert_eq!(receipt_status::<u64, u8>(Ok(Some(0))), Ok(true));
-    assert_eq!(receipt_status::<u64, u8>(Ok(None)), Ok(false));
-    assert_eq!(receipt_status::<u64, u8>(Err(9)), Err(9));
-}
-
-#[test]
-fn suffix_chunks_keep_every_record_in_order_without_an_empty_tail() {
-    for count in [0, 1, SUFFIX_RECORDS, SUFFIX_RECORDS + 1, 2 * SUFFIX_RECORDS] {
-        let end = u64::try_from(count).unwrap();
-        let records = (0..end).map(|position| ImageRecord {
-            position, version: position, system_time: Timestamp::MIN, batch: Zeroizing::new(Vec::new()),
-        }).collect();
-        let chunks = split(DATABASE, records);
-        assert_eq!(chunks.len(), count.div_ceil(SUFFIX_RECORDS));
-        assert!(chunks.iter().all(|chunk| chunk.database == DATABASE && (1..=SUFFIX_RECORDS).contains(&chunk.records.len())));
-        assert!(chunks.iter().flat_map(|chunk| chunk.records.iter().map(|record| record.position)).eq(0..end));
-    }
-}
-
 
 #[tokio::test]
 async fn an_export_refuses_a_cut_the_keepers_have_not_committed() {
@@ -78,11 +60,11 @@ async fn an_export_refuses_a_cut_the_keepers_have_not_committed() {
     let writer_epoch = epoch_at(&cell, committed).await;
     let above = ExportCut { position: Lsn(committed.0 + 1), recorded_time: tail.system_time, writer_epoch };
     let refused = export(&cell, above).await.err().expect("an uncommitted cut is refused");
-    assert_eq!(refused.code, crate::errors::RECOVERY_UNCOMMITTED);
+    assert_eq!(refused.code, rtdb_dr_export::errors::RECOVERY_UNCOMMITTED);
 
     let wrong_time = ExportCut { position: committed, recorded_time: Timestamp(tail.system_time.0 + 1), writer_epoch };
     let refused = export(&cell, wrong_time).await.err().expect("a cut recorded at another time is refused");
-    assert_eq!(refused.code, crate::errors::RECOVERY_CUT_UNREACHABLE);
+    assert_eq!(refused.code, rtdb_dr_export::errors::RECOVERY_CUT_UNREACHABLE);
 }
 
 #[tokio::test]
@@ -94,7 +76,7 @@ async fn an_export_below_the_first_root_is_refused_until_the_database_flushes() 
     let position = cell.committed(DATABASE).await;
     let at = ExportCut { position, recorded_time: first.system_time, writer_epoch: epoch_at(&cell, position).await };
     let refused = export(&cell, at).await.err().expect("a cut with no root of its own is refused");
-    assert_eq!(refused.code, crate::errors::RECOVERY_UNROOTED);
+    assert_eq!(refused.code, rtdb_dr_export::errors::RECOVERY_UNROOTED);
 }
 
 #[tokio::test]
@@ -153,7 +135,7 @@ async fn an_export_refuses_a_cut_whose_record_another_writer_tenure_wrote() {
     assert_eq!(export(&cell, held).await.unwrap().through(), (position.0, tail.system_time));
     let other = ExportCut { writer_epoch: WriterEpoch(writer_epoch.0 + 1), ..held };
     let refused = export(&cell, other).await.err().expect("a cut named under another tenure is refused");
-    assert_eq!(refused.code, crate::errors::RECOVERY_WRITER_EPOCH);
+    assert_eq!(refused.code, rtdb_dr_export::errors::RECOVERY_WRITER_EPOCH);
 }
 
 #[tokio::test]
@@ -173,7 +155,7 @@ async fn an_export_at_its_root_position_still_checks_the_cut_records_writer_epoc
     assert!(exported.suffix.is_empty());
     assert_eq!(exported.through(), (position.0, root.root_publish.t_through));
     let other = ExportCut { writer_epoch: WriterEpoch(writer_epoch.0 + 1), ..at };
-    assert_eq!(export(&cell, other).await.err().unwrap().code, crate::errors::RECOVERY_WRITER_EPOCH);
+    assert_eq!(export(&cell, other).await.err().unwrap().code, rtdb_dr_export::errors::RECOVERY_WRITER_EPOCH);
 }
 
 #[tokio::test]
@@ -188,7 +170,7 @@ async fn a_census_cut_is_the_committed_cut_an_export_reaches_exactly() {
 
     let log = cell.logs.observer(DATABASE);
     let head = log.head().await.map_err(rtdb_log::log_anomaly).unwrap();
-    let census = cell.storage.committed_cut(log, head).await.unwrap();
+    let census = exporter(&cell.storage).committed_cut(log, head).await.unwrap();
     assert_eq!(census, ExportCut { position, recorded_time: tail.system_time, writer_epoch: epoch_at(&cell, position).await });
     assert_eq!(export(&cell, census).await.unwrap().through(), (position.0, tail.system_time));
 }
@@ -207,7 +189,7 @@ impl crate::CertifyPark for ParkExport {
         let tenure = image.evidence.verify(self.log.verifier.as_ref()).unwrap();
         assert_eq!(tenure.segment_key, image.signer.public_key());
         assert!(tenure.holds(image.root.through));
-        let exported = self.cell.export_park_image(&self.log, image.root).await?;
+        let exported = exporter(&self.cell).export_park_image(&self.log, image.root).await?;
         assert!(exported.suffix.is_empty());
         assert!(!exported.base.units.is_empty());
         assert_eq!(exported.base.position, image.root.through.0);
@@ -247,24 +229,6 @@ async fn park_exports_the_final_cut_under_its_tenure_and_wake_then_write_changes
     assert!(old.2 < new.2);
 }
 
-/// Unrun.
-#[test]
-fn an_image_with_an_open_erase_of_whole_rows_is_told_with_its_newest_one() {
-    assert!(not_covered(DATABASE, Version(9), &[]).is_none());
-    let open = [(3, 90), (7, 80)].map(|(position, erase_by)| WholeRows { position, erase_by: Timestamp(erase_by) });
-    let told = not_covered(DATABASE, Version(9), &open).unwrap();
-    assert_eq!(told.kind, crate::incidents::RECOVERY_IMAGE_NOT_COVERED_TOTAL);
-    assert_eq!(told.database, Some(DATABASE.to_string()));
-    assert!(told.detail.contains("version 9") && told.detail.contains("2 erases") && told.detail.contains("version 7")
-        && told.detail.contains("end by 90 "), "{}", told.detail);
-}
-
-#[test]
-fn the_last_possible_root_still_scans_its_tenure_record() {
-    use super::export_step::scan_from;
-
-    assert_eq!(scan_from(u64::MAX, u64::MAX), u64::MAX);
-    assert_eq!(scan_from(u64::MAX - 1, u64::MAX), u64::MAX);
-    assert_eq!(scan_from(3, 7), 4);
-    assert_eq!(scan_from(0, 0), 0);
+pub(crate) fn exporter(opener: &crate::DatabaseOpener) -> rtdb_dr_export::image_export::Exporter<'_, crate::DatabaseOpener> {
+    rtdb_dr_export::image_export::Exporter::new(opener, opener.incidents().as_ref())
 }

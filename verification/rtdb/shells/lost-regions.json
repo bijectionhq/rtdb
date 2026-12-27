@@ -107,10 +107,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/image_export.rs"
+        "rust/crates/dr-export/src/image_export.rs"
       ],
       "require": {
-        "an image that no import accepts is told to an operator when it is made": "if let Some\\(incident\\) = not_covered\\(database, at, &open\\.whole_rows\\) \\{ self\\.incidents\\(\\)\\.record\\(incident\\); \\}\\s*Ok\\(\\(Zeroizing::new\\(open\\.encoded\\), open\\.whole_rows\\.last\\(\\)\\.map\\(\\|erase\\| erase\\.position\\)\\)\\)",
+        "an image that no import accepts is told to an operator when it is made": "if let Some\\(incident\\) = not_covered\\(database, at, &open\\.whole_rows\\) \\{ self\\.incidents\\.record\\(incident\\); \\}\\s*Ok\\(\\(Zeroizing::new\\(open\\.encoded\\), open\\.whole_rows\\.last\\(\\)\\.map\\(\\|erase\\| erase\\.position\\)\\)\\)",
         "an image names the open erases of its source at its own cut, or is not made": "let \\(open_erases, open_erase\\) = self\\.export_open_erases\\(database, version\\)\\.await\\?;\\s*let history = ExportedHistory \\{[\\s\\S]*?let \\(open_erases, open_erase\\) = self\\.export_open_erases\\(database, publish\\.frontier\\)\\.await\\?;"
       }
     },
@@ -124,10 +124,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/image_export.rs"
+        "rust/crates/writer/src/recovery.rs"
       ],
       "require": {
-        "an open erase is answered for only where the closures of the image hold it": "ImageErases::decode\\(&image\\.base\\(\\)\\.open_erases\\)\\?\\.answered\\(image\\.database\\(\\), image\\.closures\\(\\)\\)\\.map_err\\(\\|Unmasked \\{ issuer, position \\}\\| \\{\\s*Anomaly::from_code\\(crate::errors::RECOVERY_ERASE_UNSEALED,"
+        "an open erase is answered for only where the closures of the image hold it": "ImageErases::decode\\(&image\\.base\\(\\)\\.open_erases\\)\\?\\.answered\\(image\\.database\\(\\), image\\.closures\\(\\)\\)\\.map_err\\(\\|Unmasked \\{ issuer, position \\}\\| \\{\\s*Anomaly::from_code\\(rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED,"
       }
     },
     {
@@ -144,7 +144,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/root.rs"
       ],
       "require": {
-        "an import keeps the open erases that its replacement masks, before the birth root": "let open = rtdb_writer::image_export::answered_erases\\(image\\)\\?;[\\s\\S]*?for erase in open \\{ marks\\.carried\\(\\)\\.record\\(source, &erase\\)\\.await\\?; \\}[\\s\\S]*?self\\.keep_open_erases\\(\\*source, image\\)\\.await\\?;[\\s\\S]*?put_birth_root\\("
+        "an import keeps the open erases that its replacement masks, before the birth root": "let open = rtdb_writer::recovery::answered_erases\\(image\\)\\?;[\\s\\S]*?for erase in open \\{ marks\\.carried\\(\\)\\.record\\(source, &erase\\)\\.await\\?; \\}[\\s\\S]*?self\\.keep_open_erases\\(\\*source, image\\)\\.await\\?;[\\s\\S]*?put_birth_root\\("
       }
     },
     {

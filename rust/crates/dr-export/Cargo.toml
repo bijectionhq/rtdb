@@ -1,0 +1,46 @@
+[package]
+name = "rtdb-dr-export"
+description = "RTDB certified recovery image export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = [
+    "rtdb-blob/verus",
+    "rtdb-catalog/verus",
+    "rtdb-dr-recovery/verus",
+    "rtdb-erase-ledger/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-log/verus",
+    "rtdb-observe/verus",
+    "rtdb-recovery-proof/verus",
+    "rtdb-tx/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+]
+
+[dependencies]
+futures.workspace = true
+rtdb-blob.workspace = true
+rtdb-catalog.workspace = true
+rtdb-dr-recovery.workspace = true
+rtdb-erase-ledger.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-log.workspace = true
+rtdb-observe.workspace = true
+rtdb-recovery-proof.workspace = true
+rtdb-tx.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

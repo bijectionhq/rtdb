@@ -892,3 +892,41 @@ mod tests {
         assert_eq!(opener.fair_memory().active_tenants(), 0);
     }
 }
+
+/// Owns the private read seat for the duration of a durable log scan.
+pub struct ReplayReader(WriterCore);
+
+impl AsRef<SegmentLog> for ReplayReader {
+    fn as_ref(&self) -> &SegmentLog { self.0.segment_log() }
+}
+
+#[async_trait::async_trait]
+impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
+    type Reader = ReplayReader;
+
+    fn storage(&self) -> rtdb_tx::replay::source::ReplayStorage<'_> {
+        rtdb_tx::replay::source::ReplayStorage {
+            store: self.store(),
+            domain: self.domain_name(),
+            page_cache: self.page_cache(),
+            head_codec: self.head_codec(),
+            memory: &self.settings().memory,
+            masking_marks: self.masking_marks(),
+            erase_ledger_bytes: self.settings().erase_ledger_bytes,
+        }
+    }
+
+    fn check_replay_base(&self, log: &rtdb_log::DatabaseLog, image: &rtdb_fold_persisted::durable_roots::ColdImage) -> Result<()> {
+        crate::recovery::check_replay_base(log, image)
+    }
+
+    async fn open_reader(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<ReplayReader> {
+        self.reader_state_at_head(log, head, self.store()).await.map(ReplayReader)
+    }
+
+    async fn object_names(&self, database: Uuid) -> Result<rtdb_keys::lineage::ObjectNameKey> {
+        DatabaseOpener::object_names(self, database).await
+    }
+}

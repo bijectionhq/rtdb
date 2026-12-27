@@ -2594,8 +2594,8 @@ async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows
     for (at, id) in [CHILD, UPPER].into_iter().enumerate() {
         let log = cell.logs.observer(id);
         let head = log.head().await.unwrap();
-        let through = cell.storage.committed_cut(cell.logs.observer(id), head.clone()).await.unwrap();
-        let exported = cell.storage.export_image(log, head, through).await.unwrap();
+        let through = crate::image_export_tests::exporter(&cell.storage).committed_cut(cell.logs.observer(id), head.clone()).await.unwrap();
+        let exported = crate::image_export_tests::exporter(&cell.storage).export_image(log, head, through).await.unwrap();
         let named = |file: &rtdb_blob::key::ObjectKey| exported.base.units.iter().any(|unit| unit.name == file.as_str());
         assert!(!files[at].is_empty() && files[at].iter().all(named), "the export has each file of the child");
         assert!(!parents.iter().chain(&files[1 - at]).any(named), "the export has no file of the parent or of the other child");

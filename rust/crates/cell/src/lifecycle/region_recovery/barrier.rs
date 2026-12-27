@@ -148,7 +148,7 @@ impl WitnessBarriers {
                 Ok(Some(Placed { at: BarrierDatabase::from(&cut), parked: Some(cut) }))
             }
             Head::Open { .. } => {
-                let cut = self.databases.opener().committed_cut(log, head.into_head()).await?;
+                let cut = super::exporter(self.databases.opener()).committed_cut(log, head.into_head()).await?;
                 let at = BarrierDatabase {
                     database: db.0,
                     writer_epoch: NonZeroU64::new(cut.writer_epoch.0)
@@ -234,7 +234,7 @@ impl WitnessBarriers {
     /// made now covers the database again. A park is not woken for an erase that is still open.
     async fn uncovering_erase_ended(&self, db: Db, cut: &DatabaseCut) -> Result<bool> {
         match cut.open_erase {
-            Some(erase) => self.databases.opener().erase_has_receipt(db.0, erase).await,
+            Some(erase) => super::exporter(self.databases.opener()).erase_has_receipt(db.0, erase).await,
             None => Ok(false),
         }
     }

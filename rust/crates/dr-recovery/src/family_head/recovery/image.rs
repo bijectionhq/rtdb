@@ -21,6 +21,16 @@
 //! family head after them is applied to the checked image as the family erase its effect encodes
 //! ([`super::family_state::FamilyEraseEffect`]), and the replacement owes each a resolution of its own history.
 
+/// A recovery image holds an erase in its suffix, or names an open one, that the family head does not hold. Nothing would tell
+/// the other databases of the family, which can hold the erased rows too, and below the base root the replacement would serve
+/// them itself. So no replacement is born from the image.
+pub const RECOVERY_ERASE_UNSEALED: rtdb_value::error::Code =
+    rtdb_value::error::public::INCOMPLETE_HISTORY.named("rtdb.writer/recovery-erase-unsealed");
+
+/// Recovery images that no import accepts, because an erase of whole rows has no receipt yet: one for each such image. If the
+/// region is lost meanwhile, the database does not come back.
+pub const RECOVERY_IMAGE_NOT_COVERED_TOTAL: &str = "rtdb_recovery_image_not_covered_total";
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

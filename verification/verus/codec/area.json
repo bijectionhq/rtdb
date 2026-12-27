@@ -16,7 +16,7 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/restore.rs",
     "rust/crates/writer/src/pipeline/fork/import.rs",
-    "rust/crates/writer/src/image_export.rs",
+    "rust/crates/dr-export/src/image_export.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/catalog/src/cold_manifest.rs",
     "rust/crates/catalog/src/unit_set.rs",

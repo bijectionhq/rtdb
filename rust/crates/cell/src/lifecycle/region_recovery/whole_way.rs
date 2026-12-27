@@ -81,7 +81,7 @@ impl BarrierReservation for Barriers {
         for database in DATABASES {
             let log = self.logs.database(database);
             let head = log.head().await.map_err(rtdb_log::log_error)?;
-            let at = self.storage.committed_cut(log, head).await?;
+            let at = super::exporter(&self.storage).committed_cut(log, head).await?;
             databases.push(BarrierDatabase {
                 database, writer_epoch: NonZeroU64::new(at.writer_epoch.0).unwrap(), position: at.position.0,
                 recorded_time: at.recorded_time,

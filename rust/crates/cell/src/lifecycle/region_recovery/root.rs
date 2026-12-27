@@ -88,7 +88,7 @@ impl ImportedRoots {
     /// Records the erases of `source` that had no receipt when its image was made, so that the replacement can answer for them.
     /// The import refused the image if one of them is not masked in the replacement.
     async fn keep_open_erases(&self, source: Uuid, image: &CertifiedImage) -> Result<()> {
-        let open = rtdb_writer::image_export::answered_erases(image)?;
+        let open = rtdb_writer::recovery::answered_erases(image)?;
         if !root_step::needs_marks(open.len()) { return Ok(()); }
         let marks = self.databases.opener().masking_marks()
             .ok_or_else(|| rtdb_erase_ledger::erase_ledger::unmarked_domain(source))?;
@@ -306,8 +306,8 @@ pub(in crate::lifecycle) mod tests {
     async fn certified_with(logs: &CellLogs, open: Option<Vec<u8>>) -> CertifiedImage {
         let storage = logs.storage();
         let head = logs.observer(SOURCE).head().await.unwrap();
-        let at = storage.committed_cut(logs.observer(SOURCE), head.clone()).await.unwrap();
-        let exported = storage.export_image(logs.observer(SOURCE), head, at).await.unwrap();
+        let at = crate::lifecycle::region_recovery::exporter(&storage).committed_cut(logs.observer(SOURCE), head.clone()).await.unwrap();
+        let exported = crate::lifecycle::region_recovery::exporter(&storage).export_image(logs.observer(SOURCE), head, at).await.unwrap();
         let base = ImageBase {
             database: SOURCE,
             position: exported.base.position,
@@ -461,7 +461,7 @@ pub(in crate::lifecycle) mod tests {
         let roots = ImportedRoots::new(rtdb_store::register::Cell::new("cell"), Databases::of(&cell), cell.logs().observer_pool(), DueStore::in_memory(), "node-1".into());
         let kept = cell.storage().masking_marks().unwrap().carried();
         let refused = roots.keep_open_erases(SOURCE, &image(&[1, 2]).await).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_writer::errors::RECOVERY_ERASE_UNSEALED);
+        assert_eq!(refused.code, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED);
         assert_eq!(kept.read(SOURCE, 1).await.unwrap(), None, "nothing is written of a refused image");
         for _ in 0..2 { roots.keep_open_erases(SOURCE, &image(&[1]).await).await.unwrap(); }
         assert_eq!(kept.read(SOURCE, 1).await.unwrap(), Some(erase(1)));

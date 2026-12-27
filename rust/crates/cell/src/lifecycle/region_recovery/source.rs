@@ -1,6 +1,6 @@
 //! The source Cell's plaintext history at exactly its serving or parking cut.
 //!
-//! The writer's durable export supplies the catalog closure and the committed suffix (`rtdb_writer::image_export`),
+//! The durable export supplies the catalog closure and the committed suffix (`rtdb_dr_export::image_export`),
 //! refusing a cut whose record another writer tenure wrote than the barrier names, and
 //! this Cell's Control birth record supplies the database's immutable birth facts, and this Cell's signed founder
 //! entry for the family supplies the stale-work bound a partner Cell re-establishes for the inherited family.
@@ -33,7 +33,8 @@ use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
-use rtdb_writer::{ParkImage, image_export::{ExportCut, ExportedHistory}};
+use rtdb_writer::ParkImage;
+use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
 use uuid::Uuid;
 
 use crate::{databases::WriterDatabases, residency::Residency};
@@ -124,7 +125,7 @@ impl WriterImageSource {
         let cut = ExportCut {
             position: Lsn(at.position), recorded_time: at.recorded_time, writer_epoch: WriterEpoch(at.writer_epoch.get()),
         };
-        let history = self.databases.opener().export_image(log, head, cut).await?;
+        let history = super::exporter(self.databases.opener()).export_image(log, head, cut).await?;
         let authority = self.binding.bind(cell, at.database, Some(bucket_time)).await?;
         let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
         if writer.public_key().raw() != segment.genesis.segment_key.as_slice() {
@@ -145,7 +146,7 @@ impl WriterImageSource {
         let authority = self.binding.bind(self.cell.as_str(), database, None).await?;
         keeper.record(&self.binding.domain, database, epoch, root.through.0, &evidence).await?;
         let writer = Arc::new(WriterTenureSigner::new(signer)?);
-        let history = self.databases.opener().export_park_image(&self.logs.database(database), root).await?;
+        let history = super::exporter(self.databases.opener()).export_park_image(&self.logs.database(database), root).await?;
         if !step::park_matches(history.through().0, root.through.0) {
             return Err(fault("A park image disagrees with the final position of its tenure"));
         }
@@ -155,7 +156,7 @@ impl WriterImageSource {
     async fn assemble(
         &self, writer_epoch: NonZeroU64, history: ExportedHistory, authority: CaptureAuthority, writer: Arc<dyn Signer>,
     ) -> Result<SourceCapture> {
-        let ExportedHistory { base, suffix, deadlines, open_erases, open_erase, held_rows } = history;
+        let ExportedHistory { base, suffix, open_erases, open_erase, held_rows } = history;
         let CaptureAuthority { family, bucket, bucket_time, certified, retired_effects } = authority;
         let birth = self.birth(bucket.database).await?;
         let founder = self.founder(bucket.founder).await?;
@@ -173,7 +174,6 @@ impl WriterImageSource {
             catalog_root: base.catalog_root,
             root_publish: base.root_publish,
             units: base.units,
-            deadlines,
             open_erases,
             birth,
             founder,

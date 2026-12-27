@@ -70,10 +70,6 @@ pub const LOG_SPACE_REFUSED_TOTAL: &str = "rtdb_log_space_refused_total";
 /// Failed shipments of a sealed log segment to recovery history, once the pause between them no longer grows.
 pub const RECOVERY_SHIP_STALLED_TOTAL: &str = "rtdb_recovery_ship_stalled_total";
 
-/// Recovery images that no import accepts, because an erase of whole rows has no receipt yet: one for each such image. If the
-/// region is lost meanwhile, the database does not come back.
-pub const RECOVERY_IMAGE_NOT_COVERED_TOTAL: &str = "rtdb_recovery_image_not_covered_total";
-
 /// Records of a fork that left rows which an ancestor erased out of the totals that keep erased rows, because the evidence of
 /// their counts was gone or too large. Those totals stay too low.
 pub const KEPT_COUNT_LOST_TOTAL: &str = "rtdb_kept_count_lost_total";
@@ -122,7 +118,7 @@ pub const METRICS: [(&str, Code); 28] = [
     (RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED),
     (LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED),
     (RECOVERY_SHIP_STALLED_TOTAL, crate::errors::RECOVERY_SHIP_STALLED),
-    (RECOVERY_IMAGE_NOT_COVERED_TOTAL, crate::errors::RECOVERY_ERASE_UNSEALED),
+    (rtdb_dr_recovery::family_head::recovery::image::RECOVERY_IMAGE_NOT_COVERED_TOTAL, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
     (COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD),

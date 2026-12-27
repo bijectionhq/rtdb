@@ -24,7 +24,7 @@ BANDS = {
     'Index': 'catalog erase-ledger fold-core fold-persisted',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
-    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention',
+    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export',
     'Database serving': 'database adapter-feeds typed-memory embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody',
@@ -88,6 +88,7 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'dr-export': 'tx',
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'cell cell-membership cell-registers',
@@ -186,6 +187,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-dr-export', 'rtdb-writer'): 'Exports read durable history through a private replay seat and cannot reach the serving writer.',
     ('rtdb-writer-retention', 'rtdb-writer'): 'Floor projection reads a captured prefix and cannot reach a live writer.',
     ('rtdb-writer-index', 'rtdb-writer'): 'The staging directory acts on supplied pages and owns no writer seat.',
     ('rtdb-cell-custody', 'rtdb-cell-ingress'): 'Custody implements pool ports and has no client listener.',

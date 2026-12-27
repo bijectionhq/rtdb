@@ -5,7 +5,7 @@
     "rust/crates/fold-persisted/src/erasure.rs",
     "rust/crates/fold-persisted/src/erasure/read_op.rs",
     "rust/crates/writer/src/flush_cut.rs",
-    "rust/crates/writer/src/image_export.rs"
+    "rust/crates/dr-export/src/image_export.rs"
   ],
   "flags": [
     "--edition",
@@ -15,10 +15,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::export_step::receipt_status": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::receipt_status": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::laws::only_a_published_receipt_settles_an_erase": "verification/verus/w19_c01_steps/laws.rs",
-    "proof::image_cut::contribution": "rust/crates/writer/src/image_export/cut_step.rs",
-    "proof::image_cut::certify": "rust/crates/writer/src/image_export/cut_step.rs",
+    "proof::image_cut::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
+    "proof::image_cut::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::laws::the_barrier_gets_its_epoch_only_at_the_cut": "verification/verus/w19_c01_steps/laws.rs",
     "proof::codec_step::format_of": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
     "proof::codec_step::has_tail": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
@@ -42,13 +42,13 @@
     "proof::cut_step::weighing_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::cut_step::is_full": "rust/crates/writer/src/flush_cut/cut_step.rs",
     "proof::cut_step::both_bytes": "rust/crates/writer/src/flush_cut/cut_step.rs",
-    "proof::export_step::scan_from": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::is_committed": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::is_in_root": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::time_after": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::reaches": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
-    "proof::export_step::deadlines_from": "rust/crates/writer/src/image_export/export_step.rs",
+    "proof::export_step::scan_from": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::is_committed": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::is_in_root": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::time_after": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::reaches": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::tenure_of": "rust/crates/dr-export/src/image_export/export_step.rs",
+    "proof::export_step::deadlines_from": "rust/crates/dr-export/src/image_export/export_step.rs",
     "proof::laws::a_retired_cut_never_exports_an_empty_checkpoint": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_leaves_room_for_another": "verification/verus/w19_c01_steps/laws.rs",
     "proof::laws::a_cut_that_is_due_stays_due": "verification/verus/w19_c01_steps/laws.rs",
@@ -64,14 +64,14 @@
       "defect": "A missing receipt settles an erase.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "Ok(None) => Ok(false),",
           "replace": "Ok(None) => Ok(true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "receipt_status",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "An unreadable receipt is reported as absent.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "Err(error) => Err(error),",
           "replace": "Err(error) => Ok(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "receipt_status",
           "category": "postcondition not satisfied"
         }
@@ -146,24 +146,24 @@
     "image_export_no_store_ignores_floor": {
       "defect": "With no deadline store the export treats a retired cut as an empty checkpoint.",
       "mutate": [{
-        "file": "rust/crates/writer/src/image_export/export_step.rs",
+        "file": "rust/crates/dr-export/src/image_export/export_step.rs",
         "find": "if version < kept_from { return Deadlines::Retired; }",
         "replace": "if version < kept_from && store.is_some() { return Deadlines::Retired; }"
       }],
-      "expect": [{"file": "rust/crates/writer/src/image_export/export_step.rs", "function": "deadlines_from", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/dr-export/src/image_export/export_step.rs", "function": "deadlines_from", "category": "postcondition not satisfied"}]
     },
     "image_export_deadlines_from": {
       "defect": "Retained slots with no store are exported as empty.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "None if slots => Deadlines::Unreadable,",
           "replace": "None if slots => Deadlines::Empty,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "deadlines_from",
           "category": "postcondition not satisfied"
         }
@@ -173,14 +173,14 @@
       "defect": "An earlier record supplies the barrier epoch.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "    if at_cut { Some(epoch) } else { prior }",
           "replace": "    Some(epoch)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "tenure_of",
           "category": "postcondition not satisfied"
         }
@@ -190,14 +190,14 @@
       "defect": "A nonempty suffix reports only its base.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "    match last { Some(pair) => pair, None => base }",
           "replace": "    base"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -207,14 +207,14 @@
       "defect": "A timed frame loses its recorded time.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "    match recorded { Some(time) => time, None => prior }",
           "replace": "    prior"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "time_after",
           "category": "postcondition not satisfied"
         }
@@ -224,14 +224,14 @@
       "defect": "The first suffix record is skipped.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "if is_in_root(root, cut) { cut } else { root + 1 }",
           "replace": "cut"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "scan_from",
           "category": "postcondition not satisfied"
         }
@@ -241,14 +241,14 @@
       "defect": "The root at the cut is treated as earlier.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "    cut <= root\n",
           "replace": "    cut < root\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "is_in_root",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "A cut above the committed head is exported.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "find": "    requested <= committed\n",
           "replace": "    requested >= committed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "file": "rust/crates/dr-export/src/image_export/export_step.rs",
           "function": "is_committed",
           "category": "postcondition not satisfied"
         }
