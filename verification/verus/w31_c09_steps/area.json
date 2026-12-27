@@ -25,7 +25,9 @@
     "proof::laws::a_second_route_to_the_same_pool_moves_nothing": "verification/verus/w31_c09_steps/laws.rs",
     "proof::laws::a_current_version_was_current_before": "verification/verus/w31_c09_steps/laws.rs",
     "proof::laws::an_erase_after_the_head_is_after_the_basis": "verification/verus/w31_c09_steps/laws.rs",
-    "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs"
+    "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs",
+    "proof::database_scope_w31_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+    "proof::database_scope_w31_step::names_segment": "rust/crates/log/src/database_scope/database_scope_w31_step.rs"
   },
   "controls": {
     "tx_same_mask": {
@@ -228,6 +230,40 @@
         {
           "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
           "function": "settles_on_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "classify_kept_as_move": {
+      "defect": "Reports a move when the park kept its selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "Self::Kept => None,",
+          "replace": "Self::Kept => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_missing_segment": {
+      "defect": "Allows a reservation probe when no segment is open.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "matches!(open, Some(id) if id == asked)",
+          "replace": "open.is_none() || matches!(open, Some(id) if id == asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "names_segment",
           "category": "postcondition not satisfied"
         }
       ]

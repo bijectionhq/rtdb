@@ -22,7 +22,8 @@
     "proof::tests_beneath::beneath": "rust/crates/plan/src/tests_beneath.rs",
     "proof::tests_beneath::guarded_probe": "rust/crates/plan/src/tests_beneath.rs",
     "proof::laws::a_row_is_listed_where_one_equality_holds": "verification/verus/tests_beneath/laws.rs",
-    "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs"
+    "proof::laws::no_row_of_the_answer_is_left_out": "verification/verus/tests_beneath/laws.rs",
+    "proof::tests_beneath::candidate_slot_step": "rust/crates/plan/src/tests_beneath.rs"
   },
   "controls": {
     "a_volatile_mark_is_split": {
@@ -192,6 +193,23 @@
         {
           "file": "verification/verus/tests_beneath/laws.rs",
           "function": "a_row_is_listed_where_one_equality_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_other_column": {
+      "defect": "Treats every column reference as the candidate slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "matches!(column, Some(id) if id == candidate)",
+          "replace": "column.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "function": "candidate_slot_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -19,7 +19,8 @@
     "proof::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
-    "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs"
+    "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs",
+    "proof::row_need::lowered_output_step": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
     "user_metadata_is_a_stored_payload": {
@@ -173,6 +174,23 @@
         {
           "file": "rust/crates/plan/src/row_need.rs",
           "function": "bounds_fuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_lowered_output": {
+      "defect": "Drops the output identity of a lowered direct copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "if lowered { Some(output) } else { None }\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "function": "lowered_output_step",
           "category": "postcondition not satisfied"
         }
       ]

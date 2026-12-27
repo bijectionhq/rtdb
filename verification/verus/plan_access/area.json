@@ -27,7 +27,9 @@
     "proof::access_step::reads_ended": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::standing_claim": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
-    "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs"
+    "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::retain_original_step": "rust/crates/plan/src/access_step.rs",
+    "proof::access_step::array_cell_step": "rust/crates/plan/src/access_step.rs"
   },
   "controls": {
     "a_list_forgets_its_polarity": {
@@ -269,6 +271,40 @@
         {
           "file": "rust/crates/plan/src/access_step.rs",
           "function": "identity_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_represented_key": {
+      "defect": "Appends the original key even when expansion already represents it.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "if !represented { expanded.push(original); }",
+          "replace": "expanded.push(original);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "retain_original_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_undecodable_key": {
+      "defect": "Treats an undecodable non-null array element as a null key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "find": "Some(id) => Some(Some(id)),\n        None => None,",
+          "replace": "Some(id) => Some(Some(id)),\n        None => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/access_step.rs",
+          "function": "array_cell_step",
           "category": "postcondition not satisfied"
         }
       ]
