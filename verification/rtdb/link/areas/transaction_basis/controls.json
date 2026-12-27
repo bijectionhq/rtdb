@@ -152,5 +152,19 @@
     "find": "spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Fixed,",
     "replace": "spec fn shapes(stands: Stands, auto_commit: bool, to: Declares) -> Shape {\n    match stands {\n        Stands::Pinned | Stands::Staged { .. } | Stands::Failed => match to {\n            Declares::ReadWrite { keyed: true } => Shape::LateKey,\n            _ => Shape::Takes,",
     "theorem": "link_shapes"
+  },
+  {
+    "name": "a_repeat_probe_forgets_the_first_lookup",
+    "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "find": "else { Probe::Repeat }",
+    "replace": "else { Probe::First }",
+    "theorem": "link_status_probe"
+  },
+  {
+    "name": "a_shown_conflict_is_retried",
+    "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "find": "} else {\n        AfterReceipt::Refuses",
+    "replace": "} else {\n        AfterReceipt::ResolvesAgain",
+    "theorem": "link_follows"
   }
 ]

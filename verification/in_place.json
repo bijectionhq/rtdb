@@ -96565,6 +96565,7 @@
         "rtdb_session::connection::write_retry::write_retry_step::send_cause": "rust/crates/session/src/connection/write_retry_step.rs",
         "rtdb_session::connection::write_retry::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
         "rtdb_session::connection::write_retry::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+        "rtdb_session::connection::write_retry::write_retry_w41_step::probe": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
         "rtdb_session::inputs::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
         "rtdb_session::inputs::input_step::bound_page": "rust/crates/session/src/inputs/input_step.rs",
         "rtdb_session::inputs::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
@@ -97198,6 +97199,12 @@
           "file": "rust/crates/session/src/capture/capture_step.rs",
           "find": "watched.held = held;",
           "replace": "watched.held = held; watched.work = None;"
+        },
+        "repeat_probe_marks_prior_use_uncertain": {
+          "function": "rtdb_session::connection::write_retry::write_retry_w41_step::probe",
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "find": "else if resumable { Probe::Repeat }",
+          "replace": "else if resumable { Probe::First }"
         },
         "resolve_commit_async_ignores_explicit": {
           "function": "rtdb_session::session::state::session_state_step::resolve_commit_async",

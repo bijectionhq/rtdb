@@ -31257,14 +31257,19 @@ rust/crates/session/src/connection/placed_write.rs	open_batch_optimistic	shell	W
 rust/crates/session/src/connection/placed_write.rs	open_placed_write	shell	dispatches the supplied mode to its read port and hands the batch's inflight basis to the held read
 rust/crates/session/src/connection/placed_write.rs	resolve	shell	provides the two read ports over one intent to resolve_with_fallback, which consumes the mode and calls resolution_basis
 rust/crates/session/src/connection/placed_write.rs	resolve_with_fallback	shell	take_mode consumes the attempt before I/O, then settled and resolution_basis decide whether to reuse the outcome or open a quorum read
+rust/crates/session/src/connection/write_retry.rs	admit_attempt	shell	Applies probe before budget admission and passes the anchored status and key comparison to retry_status. Only a miss restores the saved standing.
 rust/crates/session/src/connection/write_retry.rs	attributed	shell	compares the key of the receipt with the key that was sent, and leaves any other in doubt
 rust/crates/session/src/connection/write_retry.rs	cause	shell	passes the writer error tags to erase_held and send_cause
 rust/crates/session/src/connection/write_retry.rs	complete_write	shell	dispatches the decision to taken_key or receipt_result and redacts errors
 rust/crates/session/src/connection/write_retry.rs	count	shell	one atomic load
+rust/crates/session/src/connection/write_retry.rs	decide	shell	Reuses the ledger key for the bounded resolution rounds, carries each sent anchor to the next status lookup and loops only when finish_attempt requests another resolution.
 rust/crates/session/src/connection/write_retry.rs	failed_unsent	shell	performs the client status lookup and delegates the comparison verdict
+rust/crates/session/src/connection/write_retry.rs	finish_attempt	shell	Maps a taken key to the attempted anchor. For a receipt, resolves_again and after_receipt decide whether to answer, count a refusal or retry.
 rust/crates/session/src/connection/write_retry.rs	pause_in_doubt	shell	a fault site that yields once in a simulated run
+rust/crates/session/src/connection/write_retry.rs	probe_status	shell	Delays at the simulation site, looks up the anchored slot and passes the optional receipt with its identity comparison to retry_status.
 rust/crates/session/src/connection/write_retry.rs	receipt_result	shell	turns a receipt into the committed or retained abort result
 rust/crates/session/src/connection/write_retry.rs	refuse	shell	counts and reports an interactive serialization conflict
+rust/crates/session/src/connection/write_retry.rs	send_attempt	shell	Consumes the supplied resolution once or obtains a fresh one, guards its claim under the same key and sends it with the admitted provenance, returning its anchor with the submission result.
 rust/crates/session/src/connection/write_retry.rs	serialization_failure	shell	constructs SERIALIZATION_FAILURE for continuing write conflicts
 rust/crates/session/src/connection/write_retry.rs	submit	shell	after_undecided decides what follows a send; one arm for each turn
 rust/crates/session/src/connection/write_retry.rs	taken_key	shell	looks up the anchored receipt and retains the abort after the identity check

@@ -699,6 +699,31 @@ def judgedAt : Bool → Resolution → Judgment
 
 def mayResolveAgain (shown : Bool) : Bool := !shown
 
+inductive StatusProbe where
+  | skip
+  | first
+  | repeatLookup
+
+/-- Only the first lookup of a client key adds doubt about a call before this one. -/
+def statusProbe : Bool → Nat → StatusProbe
+  | false, _ => .skip
+  | true, 0 => .first
+  | true, _ + 1 => .repeatLookup
+
+inductive ReceiptAction where
+  | answer
+  | refuse
+  | retry
+
+def afterReceipt : Bool → Bool → ReceiptAction
+  | false, _ => .answer
+  | true, false => .refuse
+  | true, true => .retry
+
+theorem only_an_unseen_conflict_retries (conflicted shown : Bool) :
+    afterReceipt conflicted (mayResolveAgain shown) = .retry ↔ conflicted = true ∧ shown = false := by
+  cases conflicted <;> cases shown <;> simp [afterReceipt, mayResolveAgain]
+
 /-- Without a binding service only the home slot exists.
 When the service is silent, a receipt must come from the named birth itself. -/
 def homeOnly (anchored : Bool) : Prop := anchored = false
@@ -949,6 +974,7 @@ theorem only_a_new_write_without_draws_may_open_locally (origin : AttemptOrigin)
 #print axioms a_query_fixes_the_characteristics
 #print axioms a_declared_key_is_not_dropped
 #print axioms a_confirmed_commit_carries_the_basis_that_blocks_retry
+#print axioms only_an_unseen_conflict_retries
 #print axioms a_shown_write_cannot_move_on_resolution_or_conflict
 #print axioms returning_keeps_every_observation
 #print axioms a_renewable_read_never_requires_a_new_transaction

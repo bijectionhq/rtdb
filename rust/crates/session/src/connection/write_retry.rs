@@ -4,8 +4,9 @@ mod write_retry_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_retry_w41_step;
 use write_retry_step as step;
-use write_retry_w41_step::{AfterReceipt, after_receipt, in_doubt_unasked};
+use write_retry_w41_step::{AfterReceipt, Probe, after_receipt, probe};
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -181,36 +182,72 @@ async fn decide(
         FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved.ops.anchor(),
         FirstAttempt::None => Place::Home,
     };
-    let mut asked = false;
-    for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
-        let before = if in_doubt_unasked(submitting.key().resumable(), asked) { submitting.unasked() } else { submitting.standing() };
-        submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
-        if submitting.key().resumable() {
-            // Status names a slot, not the submitted intent. Only the writer's
-            // comparison can attribute its outcome to this request.
-            if rtdb_buggify::buggify!("session::delay_retry_status") {
-                rtdb_effects::yield_now().await;
-            }
-            let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
-            let observed = rtdb_tx_contract::receipt_status::optional_receipt(status)
-                .map(|receipt| receipt.map(|receipt| receipt.key == key));
-            match step::retry_status(observed) {
+    let attempts = Attempts { writer, namespace, fingerprint, admitted, clocks, memory, cancellation };
+    for round in 0..MAX_UNREAD_RE_RESOLUTIONS {
+        attempts.admit_attempt(submitting, &key, anchor, round).await?;
+        let (at, outcome) = attempts.send_attempt(submitting, &key, &mut first, fresh).await?;
+        anchor = at;
+        if let ControlFlow::Break(decided) = finish_attempt(outcome, anchor, read, conflicts)? {
+            return Ok((key, decided));
+        }
+    }
+    Err(serialization_failure())
+}
+
+/// The writer, authority and resources shared by every resolution of one submission.
+struct Attempts<'a> {
+    writer: &'a dyn Writer,
+    namespace: &'a [u8; 32],
+    fingerprint: [u8; 32],
+    admitted: Option<&'a PermitProvenance>,
+    clocks: SubmitClocks<'a>,
+    memory: &'a Arc<MemoryBudget>,
+    cancellation: &'a CancellationToken,
+}
+
+impl Attempts<'_> {
+    async fn admit_attempt(&self, submitting: &mut Submitting, key: &RetryIdentity, anchor: Place, round: u32) -> Result<()> {
+        let before = match probe(submitting.key().resumable(), round) {
+            Probe::Skip => None,
+            Probe::First => Some(submitting.unasked()),
+            Probe::Repeat => Some(submitting.standing()),
+        };
+        submitting.admit(self.clocks.wall, self.clocks.monotonic, self.cancellation)?;
+        if let Some(before) = before {
+            match self.probe_status(key, anchor).await {
                 step::RetryStatus::WrongKey => return Err(wrong_receipt()),
                 step::RetryStatus::Occupied => { submitting.unasked(); }
                 step::RetryStatus::Missed => submitting.missed(before),
                 step::RetryStatus::Unknown(error) => return Err(error.with_prior_use_unknown()),
             }
-            asked = true;
         }
+        Ok(())
+    }
+
+    async fn probe_status(&self, key: &RetryIdentity, anchor: Place) -> step::RetryStatus<Anomaly> {
+        // Status names a slot. Only the writer's comparison can attribute its outcome to this request.
+        if rtdb_buggify::buggify!("session::delay_retry_status") {
+            rtdb_effects::yield_now().await;
+        }
+        let status = self.writer.tx_status_at(key, *self.namespace, anchor, self.cancellation).await;
+        let observed = rtdb_tx_contract::receipt_status::optional_receipt(status)
+            .map(|receipt| receipt.map(|receipt| receipt.key == *key));
+        step::retry_status(observed)
+    }
+
+    async fn send_attempt(
+        &self, submitting: &mut Submitting, key: &RetryIdentity, first: &mut FirstAttempt, fresh: &mut dyn ResolveAttempt,
+    ) -> Result<(Place, Option<Receipt>)> {
+        let Self { writer, namespace, fingerprint, admitted, clocks, memory, cancellation } = *self;
         let started = clocks.monotonic.now();
-        let resolved = match std::mem::replace(&mut first, FirstAttempt::None) {
+        let resolved = match std::mem::replace(first, FirstAttempt::None) {
             FirstAttempt::Read(resolved) | FirstAttempt::Unread(resolved) => resolved,
             FirstAttempt::None => match fresh.resolve().await {
                 Ok(resolved) => resolved,
                 Err(error) => return Err(failed_unsent(writer, submitting.key(), namespace, error, cancellation).await.into_anomaly()),
             },
         };
-        anchor = resolved.ops.anchor();
+        let anchor = resolved.ops.anchor();
         let request = resolved.ops.guarded(key.clone(), resolved.claim, fingerprint, memory)?
             .with_receipt_namespace(*namespace)
             .with_visibility(resolved.visibility)
@@ -219,23 +256,22 @@ async fn decide(
         if rtdb_buggify::buggify!("session::race_guarded_submit") {
             rtdb_effects::yield_now().await;
         }
-        let outcome = submit(writer, submitting, &key, request, clocks, cancellation).await;
+        let outcome = submit(writer, submitting, key, request, clocks, cancellation).await;
         tracing::debug!(target: "rtdb::session::commit",
             resolve_us = resolved_at.saturating_duration_since(started).as_micros() as u64,
             decide_us = clocks.monotonic.now().saturating_duration_since(resolved_at).as_micros() as u64);
-        match outcome? {
-            None => return Ok((key, Decided::TakenKey(anchor))),
-            Some(receipt) => {
-                let conflicted = matches!(receipt.outcome, Outcome::Otherwise { .. });
-                match after_receipt(conflicted, crate::txn::basis::resolves_again(read)) {
-                    AfterReceipt::Answers => return Ok((key, Decided::Receipt(receipt))),
-                    AfterReceipt::Refuses => return Err(conflicts.refuse()),
-                    AfterReceipt::ResolvesAgain => {}
-                }
-            }
-        }
+        Ok((anchor, outcome?))
     }
-    Err(serialization_failure())
+}
+
+fn finish_attempt(outcome: Option<Receipt>, anchor: Place, read: bool, conflicts: &InteractiveConflicts) -> Result<ControlFlow<Decided>> {
+    let Some(receipt) = outcome else { return Ok(ControlFlow::Break(Decided::TakenKey(anchor))); };
+    let conflicted = matches!(receipt.outcome, Outcome::Otherwise { .. });
+    match after_receipt(conflicted, crate::txn::basis::resolves_again(read)) {
+        AfterReceipt::Answers => Ok(ControlFlow::Break(Decided::Receipt(receipt))),
+        AfterReceipt::Refuses => Err(conflicts.refuse()),
+        AfterReceipt::ResolvesAgain => Ok(ControlFlow::Continue(())),
+    }
 }
 
 fn wrong_receipt() -> Anomaly {

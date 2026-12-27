@@ -2,7 +2,7 @@ import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
 /-! The contracts in `session/src/capture/capture_step.rs`, `session/src/txn/basis.rs`, `session/src/connection/placed_write/found_step.rs` and
-`session/src/key_births/settle_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
+`session/src/key_births/settle_step.rs` plus `session/src/connection/write_retry/write_retry_w41_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
 
 namespace RTDB.Link.transaction_basis
 
@@ -179,6 +179,24 @@ theorem link_resolves_again_spec (shown : Bool) :
     resolves_again_spec shown ↔ ExplicitSession.mayResolveAgain shown = true := by
   cases shown <;> simp [resolves_again_spec, ExplicitSession.mayResolveAgain]
 
+def probeOf : ExplicitSession.StatusProbe → Probe
+  | .skip => .Skip
+  | .first => .First
+  | .repeatLookup => .Repeat
+
+theorem link_status_probe (resumable : Bool) (round : Nat) :
+    status_probe resumable round = probeOf (ExplicitSession.statusProbe resumable round) := by
+  cases resumable <;> cases round <;> simp [status_probe, probeOf, ExplicitSession.statusProbe]
+
+def receiptActionOf : ExplicitSession.ReceiptAction → AfterReceipt
+  | .answer => .Answers
+  | .refuse => .Refuses
+  | .retry => .ResolvesAgain
+
+theorem link_follows (conflicted unread : Bool) :
+    follows conflicted unread = receiptActionOf (ExplicitSession.afterReceipt conflicted unread) := by
+  cases conflicted <;> cases unread <;> simp [follows, receiptActionOf, ExplicitSession.afterReceipt]
+
 theorem link_heard (failure : Option ExplicitSession.Failure) (request : ExplicitSession.Request) :
     heard (failure.map failureOf) (requestOf request) = replyOf (ExplicitSession.replyTo failure request) := by
   cases failure with
@@ -242,6 +260,8 @@ theorem link_key_after_miss (history : Option ExplicitSession.ReceiptHistory) :
 #print axioms link_resolution_of
 #print axioms link_judged
 #print axioms link_resolves_again_spec
+#print axioms link_status_probe
+#print axioms link_follows
 #print axioms link_heard
 #print axioms link_zone_moved
 #print axioms link_rows_of
