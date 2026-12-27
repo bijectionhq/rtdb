@@ -151,6 +151,8 @@ enum Resource {
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
     AllHeadAnnexes,
+    /// The directory of every pool of the cell, `dir/<cell>/*`: the heads and deltas of the pool views.
+    AllPoolDirectories,
     /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
     DomainHeadAnnexes,
@@ -334,7 +336,7 @@ fn node_protected() -> Vec<Resource> {
 fn bucket_statements() -> Vec<Statement> {
     let mut statements = vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
-        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes], Condition::Unconditional),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects, Resource::AllHeadAnnexes, Resource::AllPoolDirectories], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
     ];
@@ -451,7 +453,8 @@ impl Resource {
                 let binding = concrete_binding(locator.scope, facts, pool);
                 vec![locator.path(binding, str::to_owned)]
             }
-            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => self.keeper_paths(facts),
+            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::AllPoolDirectories | Self::DomainHeadAnnexes | Self::DomainHeads
+                | Self::Hints => self.keeper_paths(facts),
         }
     }
 
@@ -463,6 +466,7 @@ impl Resource {
         match self {
             Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],
             Self::AllHeadAnnexes => vec![cell_prefixes(Part::Id(&cell)).head_annexes.pattern()],
+            Self::AllPoolDirectories => vec![cell_prefixes(Part::Id(&cell)).directories.pattern()],
             Self::DomainHeadAnnexes => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).head_annexes.pattern()],
             Self::DomainHeads => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).heads.pattern()],
             Self::Hints => vec![cell_prefixes(Part::Id(&cell)).hints.pattern()],
@@ -627,8 +631,8 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
-        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::DomainHeadAnnexes | Resource::DomainHeads
-            | Resource::Hints => keeper_expression(resource, arn),
+        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::AllPoolDirectories | Resource::DomainHeadAnnexes
+            | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, arn),
     }
 }
 
@@ -640,6 +644,7 @@ fn keeper_expression(resource: &Resource, arn: bool) -> String {
     match resource {
         Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),
         Resource::AllHeadAnnexes => one(cell_prefixes(cell).head_annexes.pattern()),
+        Resource::AllPoolDirectories => one(cell_prefixes(cell).directories.pattern()),
         Resource::DomainHeadAnnexes => one(domain_prefixes(cell, domain).head_annexes.pattern()),
         Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern()),
         Resource::Hints => one(cell_prefixes(cell).hints.pattern()),

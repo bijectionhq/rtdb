@@ -196,12 +196,22 @@ fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_a
 }
 
 #[test]
-fn the_bucket_denies_every_unconditional_register_or_head_put() {
+fn the_bucket_denies_every_unconditional_register_head_or_pool_directory_put() {
     let deny = statement(&section(None, "bucket"), "DenyUnconditionalWrites");
     assert_eq!(deny["Effect"], json!("Deny"));
     assert_eq!(deny["Principal"], json!("*"));
     assert_eq!(strings(&deny["Action"]), ["s3:PutObject"]);
-    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*"), format!("{REGISTERS}/head-annex/*")]);
+    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*"), format!("{REGISTERS}/head-annex/*"),
+        format!("{REGISTERS}/dir/c1/*")]);
+    let scope = logkeeper_contract::Scope {
+        cell: logkeeper_contract::CellId::new("c1").unwrap(),
+        pool: logkeeper_contract::PoolId::new(
+            logkeeper_contract::DomainId::new("d1").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap(),
+        ),
+    };
+    for key in [logkeeper::locator::directory_head_key(&scope), logkeeper::locator::directory_delta_key(&scope, 1)] {
+        assert!(covers(&format!("{REGISTERS}/dir/c1/*"), &format!("{REGISTERS}/{key}")), "{key}");
+    }
     assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
 }
 

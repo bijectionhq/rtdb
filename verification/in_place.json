@@ -31403,13 +31403,8 @@
         "rtdb_deploy::providers::recovery::read_step::session_seconds": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::recovery::read_step::unread": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::registers::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::hex_digit": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::hex_pair": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::high": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::low": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::registers::registers_step::read_failure": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::registers::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::tag_length": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::standing_step::hand_off_at": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::next_change": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs",
@@ -31942,30 +31937,6 @@
           "find": "    !reserved",
           "replace": "    reserved"
         },
-        "w22_c18_registers_hex_digit": {
-          "function": "rtdb_deploy::providers::registers::registers_step::hex_digit",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    if n < 10 { 48 + n } else { 87 + n }",
-          "replace": "    if n < 10 { 48 + n } else { 55 + n }"
-        },
-        "w22_c18_registers_hex_pair": {
-          "function": "rtdb_deploy::providers::registers::registers_step::hex_pair",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    (hex_digit(high(byte)), hex_digit(low(byte)))",
-          "replace": "    (hex_digit(low(byte)), hex_digit(high(byte)))"
-        },
-        "w22_c18_registers_high": {
-          "function": "rtdb_deploy::providers::registers::registers_step::high",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    byte / 16",
-          "replace": "    byte % 16"
-        },
-        "w22_c18_registers_low": {
-          "function": "rtdb_deploy::providers::registers::registers_step::low",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    byte % 16",
-          "replace": "    byte / 16"
-        },
         "w22_c18_registers_read_failure": {
           "function": "rtdb_deploy::providers::registers::registers_step::read_failure",
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
@@ -31977,12 +31948,6 @@
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
           "find": "    !same_registers",
           "replace": "    same_registers"
-        },
-        "w22_c18_registers_tag_length": {
-          "function": "rtdb_deploy::providers::registers::registers_step::tag_length",
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    bytes * 2",
-          "replace": "    bytes"
         },
         "w24_c12_key_home_bucket_conflict": {
           "function": "rtdb_deploy::providers::key_home::key_home_step::bucket_conflict",

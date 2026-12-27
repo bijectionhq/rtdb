@@ -127,18 +127,11 @@ async fn controls(
     Ok(opened.registers)
 }
 
-/// Read the raw files published by local Logkeeper servers in their configured hint directory.
+/// Reads the hints that local Logkeeper servers publish in their hint directory, and writes nothing.
+///
+/// A server stores each hint as a raw file under its key (`logkeeper-server`'s private `hints::FileObjects`).
+/// `keyhome::FileKeyBucket`, which holds the heads, names its files `<key>.obj` and would report every hint absent.
 struct LocalHints(std::path::PathBuf);
-
-fn hint_tag(digest: &[u8]) -> logkeeper::Tag {
-    let mut tag = String::with_capacity(step::tag_length(digest.len()));
-    for &byte in digest {
-        let (high, low) = step::hex_pair(byte);
-        tag.push(char::from(high));
-        tag.push(char::from(low));
-    }
-    logkeeper::Tag(tag)
-}
 
 fn hint_error(key: &str, error: std::io::Error) -> std::result::Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError> {
     use std::io::ErrorKind;
@@ -158,8 +151,8 @@ impl logkeeper::Objects for LocalHints {
                 .map_err(|error| logkeeper::RegisterError::Failed(error.to_string()))?;
             match tokio::fs::read(self.0.join(key.as_str())).await {
                 Ok(data) => {
-                    let digest = logkeeper_contract::root_digest(&data);
-                    Ok(Some((data.into(), hint_tag(&digest))))
+                    let tag = logkeeper::Tag(logkeeper_contract::hex_of(&logkeeper_contract::root_digest(&data)));
+                    Ok(Some((data.into(), tag)))
                 }
                 Err(error) => hint_error(key.as_str(), error),
             }
@@ -180,7 +173,22 @@ mod iam_parity;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper::Objects as _;
     use rtdb_store::register::RegisterStore;
+
+    #[tokio::test]
+    async fn a_hint_published_as_a_raw_file_is_read_under_its_key_and_no_other_is_invented() {
+        let directory = tempfile::tempdir().unwrap();
+        let key = "hint/c1/_admission";
+        std::fs::create_dir_all(directory.path().join("hint/c1")).unwrap();
+        std::fs::write(directory.path().join(key), b"raw").unwrap();
+        let hints = LocalHints(directory.path().to_owned());
+        let (bytes, tag) = hints.get(key).await.unwrap().unwrap();
+        assert_eq!(bytes, "raw");
+        assert_eq!(tag, logkeeper::Tag(logkeeper_contract::hex_of(&logkeeper_contract::root_digest(b"raw"))));
+        assert!(hints.get("hint/c1/_keepers/none").await.unwrap().is_none());
+        assert!(hints.put_if(key, bytes, logkeeper::Condition::Absent).await.is_err());
+    }
 
     #[tokio::test]
     async fn policy_input_reads_each_durable_binding_and_refuses_an_unbound_pool() {

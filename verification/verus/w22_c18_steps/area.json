@@ -74,11 +74,6 @@
     "proof::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::registers_step::read_failure": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::tag_length": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::high": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::low": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::hex_digit": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::hex_pair": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::laws::replica_requires_all_reviews": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::coverage_never_changes_the_issuer_position": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::a_single_position_exhausts_both_searches": "verification/verus/w22_c18_steps/laws.rs",
@@ -86,8 +81,7 @@
     "proof::laws::separators_cannot_start_packed_numbers": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::extending_a_scan_keeps_both_intervals": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::an_unlistable_pool_requires_cell_wide_access": "verification/verus/w22_c18_steps/laws.rs",
-    "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs",
-    "proof::laws::every_tag_byte_has_two_lowercase_hex_digits": "verification/verus/w22_c18_steps/laws.rs"
+    "proof::laws::an_exclusive_pool_is_covered": "verification/verus/w22_c18_steps/laws.rs"
   },
   "controls": {
     "local_receipt_predates_memory": {
@@ -1061,91 +1055,6 @@
         {
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
           "function": "read_failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_tag_length": {
-      "defect": "Reserves only one digit per byte.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    bytes * 2",
-          "replace": "    bytes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "tag_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_high": {
-      "defect": "Uses the low digit first.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    byte / 16",
-          "replace": "    byte % 16"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "high",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_low": {
-      "defect": "Repeats the high digit.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    byte % 16",
-          "replace": "    byte / 16"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "low",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_hex_digit": {
-      "defect": "Writes uppercase letters in a lowercase tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    if n < 10 { 48 + n } else { 87 + n }",
-          "replace": "    if n < 10 { 48 + n } else { 55 + n }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "hex_digit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c18_registers_hex_pair": {
-      "defect": "Swaps the two hexadecimal digits.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    (hex_digit(high(byte)), hex_digit(low(byte)))",
-          "replace": "    (hex_digit(low(byte)), hex_digit(high(byte)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "hex_pair",
           "category": "postcondition not satisfied"
         }
       ]

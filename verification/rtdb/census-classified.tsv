@@ -10174,7 +10174,6 @@ rust/crates/deploy/src/providers/registers.rs	controls	shell	binds the S3 client
 rust/crates/deploy/src/providers/registers.rs	data_pool	shell	parses the pool and applies the reserved keeper exception through data_pool
 rust/crates/deploy/src/providers/registers.rs	get	shell	validates the object key and reads the local hint with its digest tag
 rust/crates/deploy/src/providers/registers.rs	hint_error	shell	translates the read_failure decision into absence or the typed register error
-rust/crates/deploy/src/providers/registers.rs	hint_tag	shell	writes the ordered hex_pair digits into the local hint tag
 rust/crates/deploy/src/providers/registers.rs	move_domain_media	shell	checks register identity through refuse_move and delegates the move to control records
 rust/crates/deploy/src/providers/registers.rs	pool_domains	shell	checks the pool names and passes them to bound_domains; open callees: register_store (deploy/src/providers.rs), bound_domains (this file)
 rust/crates/deploy/src/providers/registers.rs	put_if	shell	returns the refusal for writes to locally published keeper hints
