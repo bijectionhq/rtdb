@@ -56,6 +56,17 @@ fn a_closed_key_blocks_resend_even_in_a_malformed_status() {
 }
 
 #[test]
+fn an_unread_detail_preserves_expiry_without_supplying_a_hint() {
+    let expired = status(Some(ErrorKind::NotFoundKeyExpired), Reason::Unauthorized(Default::default()));
+    let mut unread = Status::with_details(Code::Unknown, "refused", vec![0x80].into());
+    *unread.metadata_mut() = expired.metadata().clone();
+    for operation in [Operation::Read, Operation::MayHaveApplied] {
+        assert!(admit(&unread, operation).into_hint().is_none());
+        assert!(matches!(admit(&unread, operation).decision(), Decision::KeyExpired));
+    }
+}
+
+#[test]
 fn metadata_retains_custody_of_an_unverifiable_position() {
     assert_eq!(super::step::receipt_position(Some(Some(0)), Some(u64::MAX)), Some(0));
     assert_eq!(super::step::receipt_position(Some(None), Some(0)), None);

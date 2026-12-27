@@ -30,6 +30,8 @@ class ProtocolsShellTests(ShellCase):
             ("key failures precede effect admission and an unresolved kind stays open",
              "error_reports_fork_state(&error), unresolved,", "error_reports_fork_state(&error), false,"),
             ("status routes use the decoded header and detail of this operation",
+             "step::unread_detail(error.as_ref().is_some_and(key_is_closed))", "step::unread_detail(false)"),
+            ("status routes use the decoded header and detail of this operation",
              "select_route(status, operation == Operation::Read, error.as_ref(), reply.as_ref())",
              "select_route(status, true, error.as_ref(), reply.as_ref())"),
             ("metadata order follows key closure after checking protobuf fields",

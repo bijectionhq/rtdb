@@ -196,6 +196,15 @@ pub(super) enum Route {
     Unanswered,
 }
 
+/// A malformed refusal cannot settle the request. Key closure still prohibits resend.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if metadata_closed { Route::PreExchange } else { Route::Unanswered },
+))]
+pub(super) fn unread_detail(metadata_closed: bool) -> Route {
+    if metadata_closed { return Route::PreExchange; }
+    Route::Unanswered
+}
+
 /// A missing source is allowed. A lost, repeated or unread source is not an absent one.
 /// This guard precedes both fork decisions and ordinary routing after removing resend authority on closed keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(whole => ensures

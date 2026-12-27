@@ -269,6 +269,7 @@
         "rtdb_adapter_api::status::admission::step::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::select_header": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::unsettled_write_never_takes_the_detail": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -723,6 +724,12 @@
           "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
           "find": "Refusal::NotApplied if !judged => Refusal::MayHaveApplied,",
           "replace": "Refusal::NotApplied if !judged => Refusal::NotApplied,"
+        },
+        "an_unread_detail_suppresses_key_closure": {
+          "function": "rtdb_adapter_api::status::admission::step::unread_detail",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "if metadata_closed { return Route::PreExchange; }",
+          "replace": "if metadata_closed { return Route::Unanswered; }"
         },
         "another_challenge_passes": {
           "function": "rtdb_adapter_api::evidence::observation::Asked::judge",

@@ -56,7 +56,13 @@ pub enum Decision {
 
 pub fn admit(status: &Status, operation: Operation) -> Evidence {
     let error = ingress_error(status);
-    let reply = super::decode_refusal(status).ok().flatten();
+    let reply = match super::decode_refusal(status) {
+        Ok(reply) => reply,
+        Err(_) => {
+            let route = step::unread_detail(error.as_ref().is_some_and(key_is_closed));
+            return Evidence { operation, route, error, reply: None };
+        }
+    };
     let route = select_route(status, operation == Operation::Read, error.as_ref(), reply.as_ref());
     Evidence { operation, route, error, reply }
 }
