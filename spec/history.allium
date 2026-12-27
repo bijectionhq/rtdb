@@ -361,6 +361,9 @@
 -- A parent record without a bound cannot serve as timed birth evidence.
 -- If the recorded birth has no archived copy, restore can use the original signed batch while the log retains it.
 -- A definitively retired original leaves the birth evidence missing.
+-- An embedded read carries its timed cut. The base judge checks database and position.
+-- Local admission also opens the issuing database's read token bound to the position
+-- and system time and requires the exact retained stamp. Neither check asserts quorum durability.
 -- An embedded read, fork or restore opens its version through History on one admitted in-memory prefix.
 -- SerialHistory (rtdb.allium) orders a historical read on its own line at confirmation, even when ExactCut names an earlier position.
 -- RecoveredImage.Placement.named_prefix splits the installed items at that physical position before projecting owner events, including when a checkpoint spans the cut.

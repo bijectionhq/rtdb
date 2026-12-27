@@ -1060,6 +1060,15 @@ Keep a random secret and unique nonzero scope outside each directory.
 Authentication detects mix-ups, corruption and substitution across scopes, but cannot detect rollback to an older valid image of the same directory.
 This mechanism provides no replication, external key rotation, recovery of external authority or secure removal of backups and old filesystem blocks.
 
+## Embedded read evidence
+
+The base [certificate judge](../../rust/crates/history/src/certificate.rs)
+checks the embedded database and position. The local writer's `admit_read`
+also checks the exact retained stamp and opens an engine-issued cut token
+under its private read key. The token binds the position and system time to
+this database, including the genesis placeholder. It authenticates a cut.
+It carries no proof of answer contents, remote replication or disk sync.
+
 ## Embedded byte values
 
 An embedding can store bytes and opaque labels in binary columns on the

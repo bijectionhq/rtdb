@@ -3019,10 +3019,22 @@ fn an_embedded_read_proves_no_frame_and_judges_through_the_one_verifier() {
     let count = Query { shape: Shape::Count, ..text() };
     let read = complete(db.read(&[count, query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     assert!(matches!(&read.result.answers[1].answer, Answer::Fused { page, .. } if page.rows.len() == 1));
-    assert_eq!(read.evidence, CutEvidence::Embedded);
+    assert_eq!(read.evidence, CutEvidence::Embedded { cut: read.cut });
+    assert_eq!(db.admit_read(&read).unwrap(), read.cut);
     let mut state = ClientState::default();
     let verdict = judge(&read.evidence, [1; 16], read.cut.basis.position(), &Selection::default(), &ReadKind::Head, &mut state, None);
-    assert_eq!(verdict, Ok(Verdict::Embedded));
+    assert_eq!(verdict, Ok(Verdict::Embedded { cut: read.cut }));
+    let mut other = MemoryDatabase::create([1; 16], [8; 32]);
+    apply(&mut other, 1, vec![definition()]);
+    apply(&mut other, 2, vec![put(1, "fox", b"unit/subject")]);
+    assert_eq!(other.cut(), read.cut);
+    assert!(other.admit_read(&read).is_err());
+    let mut changed = read;
+    changed.cut.system_time = Timestamp(changed.cut.system_time.0.wrapping_add(1));
+    assert!(db.admit_read(&changed).is_err());
+    changed.cut = db.cut();
+    changed.cut_token.clear();
+    assert!(db.admit_read(&changed).is_err());
     assert_eq!(state, ClientState::default());
 }
 

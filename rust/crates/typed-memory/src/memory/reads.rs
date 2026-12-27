@@ -19,7 +19,30 @@ enum AnswerTarget<'a> {
     Journal(&'a mut Option<Vec<u8>>),
 }
 
+struct ReadCutToken;
+
+impl TokenPayload for ReadCutToken {
+    const PURPOSE: &'static str = "rtdb.read/embedded-cut/v1";
+    const MAX_BYTES: usize = 8;
+    fn invalid() -> Anomaly { DerivedReadToken::invalid() }
+}
+
 impl MemoryDatabase {
+    /// Local issuance binds the database, position and exact timestamp,
+    /// including the placeholder at genesis. This does not sign answer bytes
+    /// or establish replicated durability.
+    pub fn admit_read(&self, read: &MemoryRead) -> Result<TimedCut> {
+        use rtdb_history::certificate::{ClientState, ReadKind, Selection, Verdict, judge};
+        let position = read.cut.basis.position();
+        let verdict = judge(&read.evidence, self.id, position, &Selection::default(), &ReadKind::Head,
+            &mut ClientState::default(), None).map_err(|why| why.anomaly())?;
+        let Verdict::Embedded { cut } = verdict else { return Err(ReadCutToken::invalid()); };
+        if read.cut != cut || !self.admits_stamp(cut) { return Err(ReadCutToken::invalid()); }
+        let time = TokenSealer::new(self.id).open::<ReadCutToken>(position, &self.key, &read.cut_token)?;
+        if time.as_slice() != cut.system_time.0.to_be_bytes() { return Err(ReadCutToken::invalid()); }
+        Ok(cut)
+    }
+
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
     /// statistics without exposing raw table counts or sketches outside the engine.
     pub fn plan_join_order(
@@ -246,6 +269,9 @@ impl MemoryDatabase {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
         })?;
         let cut = TimedCut { basis: basis.cut(), system_time: basis.recorded_time().unwrap_or(Timestamp::MIN) };
+        let cut_token = TokenSealer::new(self.id).seal::<ReadCutToken>(
+            cut.basis.position(), &self.key, &cut.system_time.0.to_be_bytes(),
+        )?.into_bytes();
         let state = basis.into_coverage().as_ref();
         let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -297,7 +323,7 @@ impl MemoryDatabase {
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
                 cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
-                custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,
+                custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded { cut }, cut_token,
             });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
@@ -347,7 +373,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded { cut }, cut_token })
     }
 
     pub async fn read(

@@ -941,7 +941,13 @@ mod tests {
 
     #[test]
     fn the_embedded_database_judges_through_the_same_verifier() {
-        let verdict = judge(&CutEvidence::Embedded, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut HistoryState::default());
-        assert_eq!(verdict.unwrap(), Verdict::Embedded);
+        let cut = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: rtdb_value::timestamp::Timestamp(17),
+        };
+        let check = |database, position| judge(&CutEvidence::Embedded { cut }, database, position,
+            &Selection::default(), &ReadKind::Head, &mut HistoryState::default());
+        assert_eq!(check([1; 16], 7).unwrap(), Verdict::Embedded { cut });
+        assert!(check([2; 16], 7).is_err());
+        assert!(check([1; 16], 8).is_err());
     }
 }

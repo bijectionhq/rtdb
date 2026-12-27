@@ -154,8 +154,9 @@ pub struct MemoryRead {
     /// Erasure-family dependency of this retained cut and its applied masks.
     pub custody_edep: Option<u64>,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_history::certificate::judge`, R79 §3.3):
-    /// always [`CutEvidence::Embedded`], one stream and no log, so no frame by construction (N = 1).
+    /// always [`CutEvidence::Embedded`]. Use [`MemoryDatabase::admit_read`] to check local issuance.
     pub evidence: CutEvidence,
+    cut_token: Vec<u8>,
 }
 
 impl MemoryRead {

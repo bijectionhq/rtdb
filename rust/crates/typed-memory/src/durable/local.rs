@@ -191,6 +191,12 @@ impl LocalDatabase {
         }
     }
 
+    /// Recheck a read under the live writer, including its private cut token.
+    pub fn admit_read(&self, read: &MemoryRead) -> io::Result<Result<TimedCut, Anomaly>> {
+        self.ready()?;
+        Ok(self.database().admit_read(read))
+    }
+
     /// Read at a retained cut and keep any recorded answers for later guards.
     /// A durable writer syncs their bodies before returning their handles.
     pub async fn read(

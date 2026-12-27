@@ -469,8 +469,9 @@ pub struct VerifiedOwnerPage {
 pub enum CutEvidence {
     /// A single-log database's anchor frame at `v` under its Exact seal.
     SingleLog { frame: Box<SealedFrame> },
-    /// The embedded database: one stream and no log, so no frame by construction (N = 1).
-    Embedded,
+    /// The native coordinate of an embedded read. The issuing engine also
+    /// checks its local cut token. This evidence has no replicated frame.
+    Embedded { cut: rtdb_value::coord::TimedCut },
 }
 
 /// What [`judge`] established.
@@ -479,7 +480,9 @@ pub enum Verdict {
     Certified(Verified),
     /// Home's frame at `v`, at log position `at`.
     SingleLog { at: u64 },
-    Embedded,
+    /// Coordinate agreement only. Local admission also requires the retained
+    /// stamp and the key of the issuing embedded database.
+    Embedded { cut: rtdb_value::coord::TimedCut },
 }
 
 /// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
@@ -496,8 +499,12 @@ pub fn judge(
             Route::Frame => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
             Route::Downgrade => Err(Invalid::Downgrade),
         },
-        CutEvidence::Embedded if step::embedded_allowed(owner, scan) => Ok(Verdict::Embedded),
-        CutEvidence::Embedded => Err(Invalid::Downgrade),
+        CutEvidence::Embedded { cut } => {
+            if !step::embedded_allowed(owner, scan) { return Err(Invalid::Downgrade); }
+            if cut.basis.database_id() != database { return Err(Invalid::Identity); }
+            if cut.basis.position() != v { return Err(Invalid::Judge); }
+            Ok(Verdict::Embedded { cut: *cut })
+        },
     }
 }
 
