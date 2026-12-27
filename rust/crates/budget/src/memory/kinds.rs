@@ -16,7 +16,7 @@ pub struct Counts {
     pub(super) one_read: bool,
     /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
     /// None of our code runs under the lock of the semaphore, so a panic leaves its permits whole. tokio states this
-    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which Bijection enables.
+    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which the workspace enables through `full`.
     pub(super) reserve: OnceLock<AssertUnwindSafe<Arc<Semaphore>>>,
 }
 
