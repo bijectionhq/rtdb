@@ -42443,45 +42443,59 @@ rust/crates/writer/src/pipeline/restore.rs	visible_restore	shell	thin async I/O 
 rust/crates/writer/src/pipeline/restore.rs	visible_stamped_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	word	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/seat.rs	begin_parking	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	branch_prefix	shell	Uses take_reusable_prewarmed with matching masking and verifies the won branch for a prefix above the opening.
 rust/crates/writer/src/pipeline/seat.rs	catch_up_look	shell	Replays the predecessor first and lets settle_suffix defer only a fenced suffix.
 rust/crates/writer/src/pipeline/seat.rs	census_fence	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	check_root_basis	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	clean_prefix	shell	Requests reusable prewarmed state only for the masking frontier admitted by warm_candidate.
 rust/crates/writer/src/pipeline/seat.rs	fail	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	fenced_claim	shell	puts one fixed error and its text together; its caller has already refused; open callees: segment_log_error (log/src/segment_log.rs)
 rust/crates/writer/src/pipeline/seat.rs	finish_open_reader	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	finish_roll_attempt	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	finish_rolled_in_place	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	first_record	shell	Stores a required empty birth and turns prepare_birth_append or segment_opening into the first log record.
 rust/crates/writer/src/pipeline/seat.rs	generation	shell	reads the generation and refuses another epoch
 rust/crates/writer/src/pipeline/seat.rs	hand_off	shell	passes the call on with its own arguments; open callees: leave_seat (this file)
 rust/crates/writer/src/pipeline/seat.rs	handle_roll_error	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	hold_birth_erases	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	hydrate_reader	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	install_opening	shell	Installs observed state, validates the birth basis and executes the opening work selected from founder and claim evidence.
+rust/crates/writer/src/pipeline/seat.rs	install_seat	shell	Binds the leased writer to its log, append capacity, cell fence, archive limit and witnessed time before opening the seat.
+rust/crates/writer/src/pipeline/seat.rs	lease_writer	shell	Observes the won head, acquires the checked lease, derives grant admission and opens the authenticated root with opened_from and clean_wake.
 rust/crates/writer/src/pipeline/seat.rs	load_fork_parent_image	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	look	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	needs_reseal	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	observe_head	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	occupy	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	open_prefix	shell	Creates keys and resets the recorded cut for reusable state or reads the selected cold root.
 rust/crates/writer/src/pipeline/seat.rs	open_reader	shell	Opens the selected live or parked root, seats the requested walk and hydrates through the bound chosen by resolve_reader_through.
 rust/crates/writer/src/pipeline/seat.rs	open_seat	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	open_terminal_reader	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	open_writer	shell	Checks quota and quarantine, leases the head and runs the required loads, replay and park settlement before starting the proven serving claim.
 rust/crates/writer/src/pipeline/seat.rs	open_writer_with_grant	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	opened_checkpoint	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	owe_erases_over_replayed_files	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	parked_image	shell	Asks the parent root store for an image only for a sealed head.
+rust/crates/writer/src/pipeline/seat.rs	preload_ledgers	shell	Applies preload_own_ledgers_eligible, reads loss links and refreshes the leased ledgers, deferring a missing mark to replay recovery.
 rust/crates/writer/src/pipeline/seat.rs	prepare_birth_append	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	prepare_empty_loss_birth	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	prepare_imported_birth	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	prewarmed_through	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	read_branch	shell	Fixes the policy, joins the claim and census reads, and opens checked branch state or the cold root.
+rust/crates/writer/src/pipeline/seat.rs	read_reservation_policy	shell	Fetches controlled reservation limits for the current database, leaving fixed policy alone.
+rust/crates/writer/src/pipeline/seat.rs	read_wake	shell	Joins the clean prefix, head claim, limits, census, and ledger reads and propagates their results in protocol order.
 rust/crates/writer/src/pipeline/seat.rs	reader_recorded_cut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	ready_mut	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	reoccupy	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	replace_passed_root	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	replay_opening	shell	Runs archive recovery, checked replay and ledger refresh as directed by opening_step::work and repeats refresh after restoring a missing mark.
 rust/crates/writer/src/pipeline/seat.rs	require_reader_head	shell	Projects the decoded end into reader_head and maps its verdict to the split or gone anomaly.
 rust/crates/writer/src/pipeline/seat.rs	require_replay_from	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	reseal_forced	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	resolve_reader_through	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	restore_root_history	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	restrict	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
+rust/crates/writer/src/pipeline/seat.rs	resume_history	shell	Resumes witnessed time, checks epoch_admitted and restores erase obligations and root observations before retaining rolled evidence.
 rust/crates/writer/src/pipeline/seat.rs	resume_root_observations	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	roll	shell	thin seat-lifecycle wrapper delegating cold-put, preload, fork-basis, parked-drop, and reseal decisions to seat_step
 rust/crates/writer/src/pipeline/seat.rs	roll_due	shell	gives back what it holds

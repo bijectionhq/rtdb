@@ -98,3 +98,20 @@ mod tests {
         assert!(!passed_over(7, None));
     }
 }
+
+/// A pre-seal look can stand without a branch check only on a clean wake at the same masking frontier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (clean && looked == selected)))]
+pub(super) fn warm_candidate(clean: bool, looked: u64, selected: u64) -> bool {
+    clean && looked == selected
+}
+
+/// Only a database without ancestors or a loss predecessor may rely on its own preloaded ledgers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (no_ancestors && !succeeds_loss)))]
+pub(super) fn founder(no_ancestors: bool, succeeds_loss: bool) -> bool {
+    no_ancestors && !succeeds_loss
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (replayed <= tenure)))]
+pub(super) fn epoch_admitted(replayed: u64, tenure: u64) -> bool {
+    replayed <= tenure
+}

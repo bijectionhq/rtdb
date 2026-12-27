@@ -15,7 +15,7 @@ mod machine;
 mod recovery_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recovery_w36_step;
-pub(in crate::pipeline) use cursor::Serving;
+pub(in crate::pipeline) use cursor::{Claim as HeadClaim, Opening as LogOpening, Serving};
 
 use rtdb_value::error::public;
 use {logkeeper_contract::BatchSeal, logkeeper_proto::{Cause, Unknown, UnknownCause, WriteFailure}};

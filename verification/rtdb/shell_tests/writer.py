@@ -1568,7 +1568,7 @@ class WriterShellTests(ShellCase):
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
              "self.require_prefix()?.pending_fork().ok_or_else", "other.pending_fork().ok_or_else"),
             ("restore-scales", "the writer signs the inherited version of its authenticated cold birth",
-             "self.db_log.set_fork_birth(origin, staged);", "self.db_log.set_fork_birth(other, staged);"),
+             "self.db_log.set_fork_birth(origin);", "self.db_log.set_fork_birth(other);"),
             ("registered-retained-roots", "an unprojected birth replays the exact parent catalog from its own retained reference",
              "Ok((head, selected))", "Ok((head, estimated))"),
             ("registered-retained-roots", "a projected birth pairs the inherited version with its recorded image time",
@@ -3315,7 +3315,7 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (publication, "roots::journals(root.at.0, root_publish.through.0,", "roots::journals(root.at.0, root_publish.through.0 - 1,"),
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
-            (branch, "prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking)", "prewarmed_root.as_ref().filter(|_| true)"),
+            (branch, "prewarmed_root.filter(|opening| opening.last_masking == root.last_masking)", "prewarmed_root.filter(|_| true)"),
             (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!root.owed.is_empty()"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!previous.owed().is_empty()"),
@@ -3954,7 +3954,7 @@ class WriterShellTests(ShellCase):
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "self.database.hold_birth_erases(cold)?;", ("", "self.database.hold_birth_erases(cold).ok();"),
+            "self.database.hold_birth_erases(lease.base.root())?;", ("", "self.database.hold_birth_erases(lease.base.root()).ok();"),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
@@ -3982,7 +3982,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "if self.database.require_prefix()?.epoch > writer_epoch.epoch {", ("if false {",),
+            "if !opening_step::epoch_admitted(self.database.require_prefix()?.epoch.0, writer_epoch.epoch.0) {", ("if false {",),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",

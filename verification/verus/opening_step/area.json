@@ -14,7 +14,10 @@
     "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs",
     "proof::cut_step::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::cut_step::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
-    "proof::laws::root_at_cut": "verification/verus/opening_step/laws.rs"
+    "proof::laws::root_at_cut": "verification/verus/opening_step/laws.rs",
+    "proof::opening_step::warm_candidate": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+    "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
     "a_clean_wake_skips_the_log": {
@@ -137,6 +140,57 @@
         {
           "file": "rust/crates/dr-export/src/image_export/cut_step.rs",
           "function": "contribution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_warm_candidate": {
+      "defect": "Reuse a pre-seal look after the masking frontier changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    clean && looked == selected\n",
+          "replace": "    clean || looked == selected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "warm_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_founder": {
+      "defect": "Treat a loss successor as a founder.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    no_ancestors && !succeeds_loss\n",
+          "replace": "    no_ancestors\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_epoch_admitted": {
+      "defect": "Refuse a prefix replayed at its own tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    replayed <= tenure\n",
+          "replace": "    replayed < tenure\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "function": "epoch_admitted",
           "category": "postcondition not satisfied"
         }
       ]

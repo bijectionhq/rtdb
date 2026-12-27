@@ -116121,7 +116121,10 @@
         "rtdb_writer::pipeline::seat::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
         "rtdb_writer::pipeline::seat::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
         "rtdb_writer::pipeline::seat::opening_step::clean_wake": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+        "rtdb_writer::pipeline::seat::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+        "rtdb_writer::pipeline::seat::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+        "rtdb_writer::pipeline::seat::opening_step::warm_candidate": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::work": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::phase::Health::prefix": "rust/crates/writer/src/pipeline/seat/view.rs",
         "rtdb_writer::pipeline::seat::phase::Health::split_ready": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -120126,6 +120129,13 @@
           "replace": "if admits_idle(writes, false)",
           "defect": "Admit a genesis record as an idle beacon."
         },
+        "writer_epoch_admitted": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::epoch_admitted",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    replayed <= tenure\n",
+          "replace": "    replayed < tenure\n",
+          "defect": "Refuse a prefix replayed at its own tenure."
+        },
         "writer_erase_room_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::erase_room",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
@@ -120152,6 +120162,13 @@
           "find": "    limit >= time && cap >= version\n}",
           "replace": "    cap >= version\n}",
           "defect": "Imports a fold newer than the certified time."
+        },
+        "writer_founder": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::founder",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    no_ancestors && !succeeds_loss\n",
+          "replace": "    no_ancestors\n",
+          "defect": "Treat a loss successor as a founder."
         },
         "writer_frame_expected": {
           "function": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected",
@@ -120534,6 +120551,13 @@
           "find": "    matches!(verified, Some(true))",
           "replace": "    verified.is_some()",
           "defect": "Opens a wake checkpoint whose seal failed verification."
+        },
+        "writer_warm_candidate": {
+          "function": "rtdb_writer::pipeline::seat::opening_step::warm_candidate",
+          "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
+          "find": "    clean && looked == selected\n",
+          "replace": "    clean || looked == selected\n",
+          "defect": "Reuse a pre-seal look after the masking frontier changes."
         },
         "writer_wave_capacity_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity",

@@ -561,6 +561,22 @@ impl WriterCore {
     }
 }
 
+struct WriterLease {
+    root: ColdImage,
+    base: rtdb_fold_persisted::durable_roots::Opened<ColdRoot>,
+    start: super::writer::LogOpening,
+    writer_epoch: AppendAuthority,
+    clean_cold: bool,
+}
+
+struct LoadedHead {
+    state: Committed,
+    claim: super::writer::HeadClaim,
+    ledgers_preloaded: bool,
+    census_fence: Timestamp,
+    opening: Option<WriterOpening>,
+}
+
 impl SeatLifecycle<'_> {
     fn require_reader_head(head: &Versioned<Head>) -> Result<()> {
         if rtdb_log::ended::head_end(head).map_err(log_anomaly)?.is_some() {
@@ -813,6 +829,49 @@ impl SeatLifecycle<'_> {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,
                 "An active writer reopens only through a fresh database"));
         }
+        let lease = self.lease_writer(won).await?;
+        let prewarmed_root = self.database.seat.opening_root.take();
+        self.database.seat.writer_opening = None;
+        self.database.clear_exact_mirror();
+        let looked = self.clean_prefix(&lease, prewarmed_root.as_ref());
+        // A clean wake can use the parallel ledger refresh as its only refresh.
+        // Changing the birth set afterwards would invalidate the merged masks.
+        self.database.hold_birth_erases(lease.base.root())?;
+        let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        let census_fence = census_fence(
+            self.database.options.census_fence_reader.clone(),
+            rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
+        );
+        let observed = self.database.db_log.observe();
+        let loaded = if lease.clean_cold {
+            self.read_wake(&lease, &log, looked, census_fence).await?
+        } else {
+            self.read_branch(&lease, &log, prewarmed_root.as_ref(), census_fence).await?
+        };
+        let LoadedHead { state, claim, ledgers_preloaded, census_fence, opening } = loaded;
+        let through = Lsn(claim.head());
+        let opening = self.install_opening(&lease, state, observed, through, ledgers_preloaded, opening).await?;
+        let (first, birth_at) = self.first_record(&lease).await?;
+        let WriterLease { writer_epoch, start, .. } = lease;
+        // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
+        // Finish the park after the claim checks and before installing append authority.
+        self.database.flush_writer().give_up_parked(writer_epoch).await?;
+        // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
+        let serving = self.database.require_prefix()?.replayed()
+            .and_then(|replayed| claim.opens(start)?.serving(replayed))
+            .ok_or_else(rtdb_log::no_writer)?;
+        self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
+        self.database.start_fence_open()?;
+        let state = self.database.require_prefix()?;
+        let version = state.stream.version(state.head)?;
+        self.database.open_automatic_expiry().await?;
+        self.database.bound_reclaim.restart();
+        self.database.bound_seed.restart();
+        self.database.seat.writer_opening = opening;
+        Ok(version)
+    }
+
+    async fn lease_writer(&mut self, won: Won) -> Result<WriterLease> {
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
         let Won { log, writer, version: _, root, tail } = won;
         let empty_tail = tail.is_empty();
@@ -833,8 +892,11 @@ impl SeatLifecycle<'_> {
         let clean_cold = clean_wake(
             empty_tail, opened.0, observed.head.value.recorded().0, matches!(segment.genesis.predecessor, Predecessor::Segment { .. }),
         );
-        // Also when an earlier writer sealed the woken segment and its own open was refused.
-        let woken = start.parked();
+        self.install_seat(log, writer, writer_epoch, opened)?;
+        Ok(WriterLease { root, base, start, writer_epoch, clean_cold })
+    }
+
+    fn install_seat(&mut self, log: DatabaseLog, writer: Seat, writer_epoch: AppendAuthority, opened: Lsn) -> Result<()> {
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
@@ -848,121 +910,129 @@ impl SeatLifecycle<'_> {
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
         self.database.seat.phase.open_seat(super::seat::SeatOpened { authority: writer_epoch, at: opened })?;
-        let prewarmed_root = self.database.seat.opening_root.take();
-        self.database.seat.writer_opening = None;
-        let mut opening = None;
-        self.database.clear_exact_mirror();
+        Ok(())
+    }
+
+    fn clean_prefix(&mut self, lease: &WriterLease, prewarmed_root: Option<&OpeningRoot>) -> Option<Committed> {
+        let (cold, opened, writer_epoch) = (lease.base.root(), lease.root.through, lease.writer_epoch);
         // A look before the seal of a clean wake read this very root, and no record can stand above it.
-        let looked = match &prewarmed_root {
-            Some(opening) if clean_cold && opening.last_masking == root.last_masking => take_reusable_prewarmed(
+        match prewarmed_root {
+            Some(opening) if opening_step::warm_candidate(lease.clean_cold, opening.last_masking.0, lease.root.last_masking.0) => take_reusable_prewarmed(
                 &mut self.database.seat.phase, Some(opening.root.root()), cold, opened, opened, writer_epoch.epoch,
             ),
             _ => None,
-        };
-        // A clean wake can use the parallel ledger refresh as its only refresh.
-        // Changing the birth set afterwards would invalidate the merged masks.
-        self.database.hold_birth_erases(cold)?;
-        let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        let census_fence = census_fence(
-            self.database.options.census_fence_reader.clone(),
-            rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
-        );
-        let observed = self.database.db_log.observe();
-        let (state, claim, ledgers_preloaded, census_fence) = if clean_cold {
-            let db_id = self.database.options.database;
-            let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
-            let db_reg = rtdb_store::register::Db(db_id);
-            let reservation_reader = match &self.database.options.reservation_policy {
-                crate::ReservationPolicy::Controlled(reader) => Some(Arc::clone(reader)),
-                crate::ReservationPolicy::Fixed(_) => None,
-            };
-            let preload_own_ledgers = seat_step::preload_own_ledgers_eligible(cold.depth(), cold.lost().is_some());
-            let store = Arc::clone(&self.database.store);
-            let erasure_reader = Arc::clone(&self.database.erasure_reader);
-            let state_fut = async {
-                match looked {
-                    Some(mut state) => {
-                        self.database.create_keys().await?;
-                        state.set_recorded_cut(None);
-                        Ok(state)
-                    }
-                    None => Committed::from_cold(
-                        db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base,
-                    ).await,
-                }
-            };
-            let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-            let policy_fut = bijection_effects::join2(
-                async {
-                    match reservation_reader {
-                        Some(reader) => reader.read(&cell, db_reg).await.map(Some),
-                        None => Ok(None),
-                    }
-                },
-                census_fence,
-            );
-            let ledger_fut = async {
-                if !preload_own_ledgers {
-                    return Ok(false);
-                }
-                let lost = rtdb_unit_store::lineage::loss_links(store.as_ref(), [db_id]).await?;
-                let chain = rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost);
-                super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
-                match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
-                    Ok(_) => Ok::<bool, Anomaly>(true),
-                    // This writer puts a lost mark back once its prefix is installed.
-                    Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
-                    Err(error) => Err(error),
-                }
-            };
-            // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, (limits, census_fence)), ledgers_preloaded) = bijection_effects::join2(
-                bijection_effects::join3(state_fut, claim_fut, policy_fut), ledger_fut,
-            ).await;
-            let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
-            let ledgers_preloaded = ledgers_preloaded?;
-            if let Some(limits) = limits {
-                self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
+        }
+    }
+
+    async fn read_reservation_policy(&self, log: &DatabaseLog) -> Result<Option<crate::ReservationPolicy>> {
+        let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy else { return Ok(None) };
+        let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
+        let database = rtdb_store::register::Db(self.database.options.database);
+        let limits = reader.read(&cell, database).await?;
+        Ok(Some(crate::ReservationPolicy::Fixed(limits)))
+    }
+
+    async fn read_wake(
+        &mut self, lease: &WriterLease, log: &DatabaseLog, looked: Option<Committed>,
+        census_fence: impl std::future::Future<Output = Result<Timestamp>>,
+    ) -> Result<LoadedHead> {
+        let (cold, writer_epoch) = (lease.base.root(), lease.writer_epoch);
+        let state_fut = self.open_prefix(&lease.base, looked);
+        let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
+        let policy_fut = bijection_effects::join2(self.read_reservation_policy(log), census_fence);
+        let ledger_fut = self.preload_ledgers(cold);
+        // Every load runs to its end; the first failure in this order is the one reported.
+        let ((state, claim, (limits, census_fence)), ledgers_preloaded) = bijection_effects::join2(
+            bijection_effects::join3(state_fut, claim_fut, policy_fut), ledger_fut,
+        ).await;
+        let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
+        let ledgers_preloaded = ledgers_preloaded?;
+        if let Some(policy) = limits { self.database.options.reservation_policy = policy; }
+        Ok(LoadedHead { state, claim, ledgers_preloaded, census_fence, opening: None })
+    }
+
+    async fn open_prefix(
+        &self, base: &rtdb_fold_persisted::durable_roots::Opened<ColdRoot>, prefix: Option<Committed>,
+    ) -> Result<Committed> {
+        let db_id = self.database.options.database;
+        match prefix {
+            Some(mut state) => {
+                self.database.create_keys().await?;
+                state.set_recorded_cut(None);
+                Ok(state)
             }
-            (state, claim, ledgers_preloaded, census_fence)
-        } else {
-            if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
-                let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
-                let database = rtdb_store::register::Db(self.database.options.database);
-                let limits = reader.read(&cell, database).await?;
-                self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
-            }
-            let (claim, census_fence) = bijection_effects::join2(
-                claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
-            ).await;
-            let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
-            let through = Lsn(claim.head());
-            let own_look = prewarmed_root.as_ref().is_some_and(|opening| opening.looked);
-            let prewarmed = match take_reusable_prewarmed(
-                &mut self.database.seat.phase,
-                prewarmed_root.as_ref().filter(|opening| opening.last_masking == root.last_masking).map(|opening| opening.root.root()),
-                cold,
-                opened,
-                through,
-                writer_epoch.epoch,
-            ) {
-                Some(prefix) if prefix.head == opened || prefix.verify_branch_prefix(&self.database.db_log).await? => Some(prefix),
-                Some(_) | None => None,
-            };
-            let state = match prewarmed {
-                Some(mut state) => {
-                    self.database.create_keys().await?;
-                    state.set_recorded_cut(None);
-                    if !own_look { opening = Some(WriterOpening::Prewarmed(state.head)); }
-                    state
-                }
-                None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &base).await?,
-            };
-            (state, claim, false, census_fence)
-        };
+            None => Committed::from_cold(
+                db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, base,
+            ).await,
+        }
+    }
+
+    async fn preload_ledgers(&self, cold: &ColdRoot) -> Result<bool> {
+        let db_id = self.database.options.database;
+        let preload_own_ledgers = seat_step::preload_own_ledgers_eligible(cold.depth(), cold.lost().is_some());
+        let store = Arc::clone(&self.database.store);
+        let erasure_reader = Arc::clone(&self.database.erasure_reader);
+        if !preload_own_ledgers {
+            return Ok(false);
+        }
+        let lost = rtdb_unit_store::lineage::loss_links(store.as_ref(), [db_id]).await?;
+        let chain = rtdb_unit_store::lineage::through_losses(db_id, Vec::new(), &lost);
+        super::erasure::leave_settled_rows(&erasure_reader, store.as_ref(), &chain, cold).await;
+        match erasure_reader.refresh(std::future::ready(Ok(chain)), rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await {
+            Ok(_) => Ok::<bool, Anomaly>(true),
+            // This writer puts a lost mark back once its prefix is installed.
+            Err(error) if error.code == rtdb_erase_ledger::errors::MASKING_MARK_MISSING => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn read_branch(
+        &mut self, lease: &WriterLease, log: &DatabaseLog, prewarmed_root: Option<&OpeningRoot>,
+        census_fence: impl std::future::Future<Output = Result<Timestamp>>,
+    ) -> Result<LoadedHead> {
+        let writer_epoch = lease.writer_epoch;
+        if let Some(policy) = self.read_reservation_policy(log).await? {
+            self.database.options.reservation_policy = policy;
+        }
+        let (claim, census_fence) = bijection_effects::join2(
+            claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
+        ).await;
+        let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);
         let through = Lsn(claim.head());
+        let own_look = prewarmed_root.is_some_and(|opening| opening.looked);
+        let prewarmed = self.branch_prefix(lease, prewarmed_root, through).await?;
+        let opening = prewarmed.as_ref().filter(|_| !own_look).map(|state| WriterOpening::Prewarmed(state.head));
+        let state = self.open_prefix(&lease.base, prewarmed).await?;
+        Ok(LoadedHead { state, claim, ledgers_preloaded: false, census_fence, opening })
+    }
+
+    async fn branch_prefix(
+        &mut self, lease: &WriterLease, prewarmed_root: Option<&OpeningRoot>, through: Lsn,
+    ) -> Result<Option<Committed>> {
+        let (cold, root, writer_epoch) = (lease.base.root(), &lease.root, lease.writer_epoch);
+        let opened = root.through;
+        let prewarmed = match take_reusable_prewarmed(
+            &mut self.database.seat.phase,
+            prewarmed_root.filter(|opening| opening.last_masking == root.last_masking).map(|opening| opening.root.root()),
+            cold,
+            opened,
+            through,
+            writer_epoch.epoch,
+        ) {
+            Some(prefix) if prefix.head == opened || prefix.verify_branch_prefix(&self.database.db_log).await? => Some(prefix),
+            Some(_) | None => None,
+        };
+        Ok(prewarmed)
+    }
+
+    async fn install_opening(
+        &mut self, lease: &WriterLease, state: Committed, observed: rtdb_log::segment_log::Observed,
+        through: Lsn, ledgers_preloaded: bool, mut opening: Option<WriterOpening>,
+    ) -> Result<Option<WriterOpening>> {
+        let (root, cold, clean_cold) = (&lease.root, lease.base.root(), lease.clean_cold);
+        let opened = root.through;
         // The preload took the database for a founder. A root of its own does not say that it succeeds a loss, its fold does.
-        let founder = { let meta = &state.transactions.head().meta; meta.ancestors().is_empty() && meta.succeeds_loss().is_none() };
+        let founder = { let meta = &state.transactions.head().meta; opening_step::founder(meta.ancestors().is_empty(), meta.succeeds_loss().is_some()) };
         let work = work(Reached {
             clean: clean_cold, opened: opened.0, through: through.0, preloaded: ledgers_preloaded, founder,
         });
@@ -979,6 +1049,13 @@ impl SeatLifecycle<'_> {
                 digest: root.root_publish.root,
             });
         }
+        self.replay_opening(lease, through, work).await?;
+        self.resume_history(lease).await?;
+        Ok(opening)
+    }
+
+    async fn replay_opening(&mut self, lease: &WriterLease, through: Lsn, work: opening_step::Work) -> Result<()> {
+        let (cold, opened, writer_epoch) = (lease.base.root(), lease.root.through, lease.writer_epoch);
         if work.archive {
             self.database.recover_archive_prefix(opened).await?;
         }
@@ -997,21 +1074,32 @@ impl SeatLifecycle<'_> {
         if self.database.erasure().put_silent_mark_back(writer_epoch).await {
             self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;
         }
+        Ok(())
+    }
+
+    async fn resume_history(&mut self, lease: &WriterLease) -> Result<()> {
+        let (root, opened, writer_epoch) = (&lease.root, lease.root.through, lease.writer_epoch);
+        let woken = lease.start.parked();
         let replayed = self.database.require_prefix()?;
         self.database.seat.witnessed.resume(replayed.witnessed, replayed.witnessed_bound());
-        if self.database.require_prefix()?.epoch > writer_epoch.epoch {
+        if !opening_step::epoch_admitted(self.database.require_prefix()?.epoch.0, writer_epoch.epoch.0) {
             return Err(rtdb_log::no_writer());
         }
         self.database.owe_erases_over_replayed_files()?;
-        self.database.restore_root_history(&root, woken)?;
+        self.database.restore_root_history(root, woken)?;
         self.database.resume_root_observations().await?;
         self.database.replace_passed_root(opened)?;
         let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
         self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
+        Ok(())
+    }
+
+    async fn first_record(&mut self, lease: &WriterLease) -> Result<(Option<FirstRecord>, Option<Lsn>)> {
+        let (root, cold, opened) = (&lease.root, lease.base.root(), lease.root.through);
         let unwritten = self.database.require_prefix()?.head == opened;
         if seat_step::empty_birth_needs_put(matches!(cold, ColdRoot::Empty { .. }), unwritten) {
             // An empty birth has no inherited catalog to register before it opens.
-            rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
+            rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, root, None).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
         // An unwritten birth appends its genesis first, whose birth root is the basis at the boundary its segment may
@@ -1024,22 +1112,7 @@ impl SeatLifecycle<'_> {
             },
         };
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
-        // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
-        // Finish the park after the claim checks and before installing append authority.
-        self.database.flush_writer().give_up_parked(writer_epoch).await?;
-        // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
-        let serving = self.database.require_prefix()?.replayed()
-            .and_then(|replayed| claim.opens(start)?.serving(replayed))
-            .ok_or_else(rtdb_log::no_writer)?;
-        self.database.start_writer(writer_epoch, serving, census_fence, first, birth_at).await?;
-        self.database.start_fence_open()?;
-        let state = self.database.require_prefix()?;
-        let version = state.stream.version(state.head)?;
-        self.database.open_automatic_expiry().await?;
-        self.database.bound_reclaim.restart();
-        self.database.bound_seed.restart();
-        self.database.seat.writer_opening = opening;
-        Ok(version)
+        Ok((first, birth_at))
     }
 
     async fn load_fork_parent_image(
