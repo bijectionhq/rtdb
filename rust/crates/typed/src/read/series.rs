@@ -202,7 +202,50 @@ pub fn select<S: Seek, A: Admission>(
     resident(select_with(&Local, query, lower_bound, time, access, visibility, closed, budget, purpose))
 }
 
+/// Track only this operation's admissions, even when the parent account is shared.
+/// Failed or cancelled operations return all outstanding bytes to the caller.
+pub(crate) struct Pending<'a, A: Admission> {
+    parent: &'a mut A,
+    held: u64,
+}
+
+impl<'a, A: Admission> Pending<'a, A> {
+    pub(crate) fn new(parent: &'a mut A) -> Self { Self { parent, held: 0 } }
+    pub(crate) fn retain(mut self) -> u64 { std::mem::take(&mut self.held) }
+}
+
+impl<A: Admission> Admission for Pending<'_, A> {
+    fn admit(&mut self, bytes: u64) -> Result<()> {
+        self.parent.admit(bytes)?;
+        self.held += bytes;
+        Ok(())
+    }
+    fn charged(&self) -> u64 { self.parent.charged() }
+    fn release(&mut self, bytes: u64) {
+        self.held -= bytes;
+        self.parent.release(bytes);
+    }
+    fn ceiling(&mut self) -> &mut Option<u64> { self.parent.ceiling() }
+    fn headroom(&self) -> Option<u64> { self.parent.headroom() }
+}
+
+impl<A: Admission> Drop for Pending<'_, A> {
+    fn drop(&mut self) { if self.held != 0 { self.parent.release(self.held); } }
+}
+
 pub async fn select_with<S: Seek, A: Admission>(
+    values: &impl Values,
+    query: &Query, lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
+    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    closed: impl Fn(&KeyId) -> bool, budget: &mut A, purpose: Purpose,
+) -> Result<Selection> {
+    let mut pending = Pending::new(budget);
+    let selected = scan(values, query, lower_bound, time, access, visibility, closed, &mut pending, purpose).await?;
+    pending.retain();
+    Ok(selected)
+}
+
+async fn scan<S: Seek, A: Admission>(
     values: &impl Values,
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
@@ -252,7 +295,18 @@ pub async fn select_with<S: Seek, A: Admission>(
         // Only the nearest visible frame before the support can cross its left edge.
         let prior = (plan.input == crate::series_query::Input::Frames)
             .then(|| from.checked_sub(1)).flatten().map(|hi| (i64::MIN, hi, true));
-        for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten() {
+        let indexed = if purpose == Purpose::Replay && let Some(index) = source.as_ref().and_then(Seek::index) {
+            let predecessor = prior.and_then(|(_, hi, _)|
+                index.predecessor(overlay, hi, time, access, visibility, place, &closed));
+            if let Some(at) = predecessor {
+                budget.charge((160 + place.len() + id.len()) as u64)?;
+                boundaries.insert(key.clone(), vec![at]);
+            }
+            stream = index.cover(overlay, predecessor.unwrap_or(from), to - 1, time, access, visibility,
+                place, &closed, &mut erasure, budget)?;
+            true
+        } else { false };
+        for (mut lo, mut hi, reverse) in [prior, Some((from, to - 1, false))].into_iter().flatten().filter(|_| !indexed) {
             while lo <= hi {
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
@@ -399,8 +453,10 @@ pub async fn select_with<S: Seek, A: Admission>(
                         }
                         if deliver {
                             if let Some((id, len)) = reference {
-                                budget.charge(len.saturating_mul(2))?;
+                                let extra = values.load_scratch(len);
+                                budget.charge(len.saturating_mul(2).saturating_add(extra))?;
                                 let payload = values.load(id, len).await?;
+                                budget.release(extra);
                                 row.columns.insert("value".into(), Value::Binary(payload.to_vec()));
                                 drop(payload);
                                 budget.release(len);
@@ -547,6 +603,18 @@ mod tests {
         q.shape = shape(Operator::Buckets { edges: vec![-2, 0, 2], span: 1, measures: vec![SeriesMeasure::Sum("x".into())] });
         let result = read(&q, Purpose::Record);
         assert_eq!(result.digest, read(&q, Purpose::Replay).digest);
+        let indexed = IndexedTimeline::from_timeline(live.clone());
+        struct EvidenceOnly<'a>(&'a range::Index);
+        impl Seek for EvidenceOnly<'_> {
+            fn index(&self) -> Option<&range::Index> { Some(self.0) }
+            fn seek<'a>(&'a mut self, _: &'a Reduction, _: i64, _: i64, _: bool, _: &mut u64,
+                _: &mut impl Admission) -> Result<Option<(Version, &'a Sample)>> { panic!("decoded during replay") }
+        }
+        let replay = select(&q, |key| Some((key.clone(), EvidenceOnly(&indexed.index))), Timestamp(0),
+            RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay).unwrap();
+        assert_eq!(replay.digest, result.digest);
+        assert_eq!(replay.erasure, result.erasure);
+        assert_eq!(replay.boundaries, result.boundaries);
         let groups = result.groups.unwrap();
         assert_eq!(groups[0].measures, [Value::Float64(crate::model::F64(5.))]);
         assert_eq!(groups[1].measures, [Value::Float64(crate::model::F64(15.))]);

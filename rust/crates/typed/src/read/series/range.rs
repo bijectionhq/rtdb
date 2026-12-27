@@ -197,6 +197,33 @@ impl Node {
         }
     }
 
+    fn policy(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>, place: &[u8],
+        closed: &impl Fn(&KeyId) -> bool) -> Judged {
+        let listed = matches!(access, RowAccess::Labels(_));
+        let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), node.label.is_some(), listed) {
+            Asked::Nobody => Some(access.admits(None)),
+            Asked::Place => Some(access.admits(Some(place))),
+            Asked::Each => None,
+            Asked::Run => Some(access.admits(node.label.as_deref())),
+        };
+        let closed = self.units.as_ref().map(|units| range_step::asks_units(admitted) && units.iter().any(closed));
+        judged(Run { admitted, closed, earliest: self.earliest, latest: self.latest }, time.0)
+    }
+
+    fn last(&self, overlay: &Reduction, lo: i64, hi: i64, policy: &impl Fn(&Node) -> Judged) -> Option<i64> {
+        let span = self.piece.span;
+        let (lo, hi) = (lo.max(span.lo), hi.min(span.hi));
+        if lo > hi { return None; }
+        overlay.next_gap(lo, hi)?;
+        match policy(self) {
+            Judged::Unseen => return None,
+            Judged::Seen if hi == span.hi && !overlay.masks(hi) => return Some(hi),
+            Judged::Seen | Judged::Mixed => {}
+        }
+        let (left, right) = self.children.as_ref()?;
+        right.last(overlay, lo, hi, policy).or_else(|| left.last(overlay, lo, hi, policy))
+    }
+
     fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[KeyId]) -> Result<Visit>) -> Result<()> {
         if gap.excludes(self.piece.span) || !stands(self.latest, time.0) { return Ok(()); }
         if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
@@ -264,6 +291,16 @@ impl Index {
         Ok(())
     }
 
+    /// Locate the sole frame that can extend across the support boundary.
+    /// Only the subsequent cover takes custody, including that frame exactly once.
+    pub(super) fn predecessor(&self, overlay: &Reduction, hi: i64, time: Timestamp, access: RowAccess<'_>,
+        visibility: Option<&str>, place: &[u8], closed: impl Fn(&KeyId) -> bool) -> Option<i64> {
+        let staged = overlay.append.range(..=hi).rev().find_map(|(&at, row)|
+            super::visible(row, time, access, visibility, place, &closed).then_some(at));
+        self.0.as_ref().and_then(|root| root.last(overlay, staged.unwrap_or(i64::MIN), hi,
+            &|node| node.policy(time, access, visibility, place, &closed))).or(staged)
+    }
+
     /// The caller has already admitted every staged put and retained its units.
     /// Custody belongs to this selection alone, under one fixed closure mask.
     /// Admission failure discards the entire selection, including any partial union.
@@ -277,16 +314,7 @@ impl Index {
         let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
         self.gaps(window, overlay, time, |node, units| {
-            let listed = matches!(access, RowAccess::Labels(_));
-            let admitted = match range_step::asked(visibility.is_some(), visibility == Some(PLACE), node.label.is_some(), listed) {
-                Asked::Nobody => Some(access.admits(None)),
-                Asked::Place => Some(access.admits(Some(place))),
-                Asked::Each => None,
-                Asked::Run => Some(access.admits(node.label.as_deref())),
-            };
-            // The units of a withheld run do not matter.
-            let closed = range_step::asks_units(admitted) && units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit));
-            match judged(Run { admitted, closed: Some(closed), earliest: node.earliest, latest: node.latest }, time.0) {
+            match node.policy(time, access, visibility, place, &|unit| !erasure.contains_unit(unit) && closed(unit)) {
                 Judged::Unseen => return Ok(Visit::Done),
                 Judged::Mixed => return Ok(Visit::Descend),
                 Judged::Seen => {}

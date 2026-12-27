@@ -33,7 +33,7 @@ impl InstantSeriesManifest {
         &self, origin: Version, sample: &mut Sample, charge: impl FnOnce(u64) -> Result<()>,
     ) -> Result<()> {
         if let Some((id, len)) = self.reference(origin, sample)? {
-            charge(len.saturating_mul(2))?;
+            charge(len.saturating_mul(2).saturating_add(self.load_scratch(len)))?;
             sample.value = self.load(id, len).await?.to_vec();
         }
         Ok(())

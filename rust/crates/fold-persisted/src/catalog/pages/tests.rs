@@ -577,7 +577,10 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
     let mut feed = loaded.instant_series().events[&Version(1)][0].1.clone();
     let Op::Put(row) = &mut feed.op else { panic!() };
-    loaded.instant_series().materialize(Version(1), row, |_| Ok(())).await?;
+    loaded.instant_series().materialize(Version(1), row, |bytes| {
+        assert_eq!(bytes, 600_000 + (256 << 10));
+        Ok(())
+    }).await?;
     assert_eq!(row.value, vec![7; 300_000]);
     let replacement = InstantSeriesDelta {
         version: Version(2), registrations: vec![],
@@ -633,8 +636,12 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     let replay = cold.instant_series().select_samples(&tail, Version(1), Timestamp(1), RowAccess::All, None,
         |_| false, &mut Workspace::unlimited(), Purpose::Replay)?;
     assert_eq!(replay.digest, actual.digest);
+    use rtdb_typed::read::Admission;
+    let mut budget = Workspace::unlimited();
     assert!(cold.instant_series().read_samples(&query(SeriesDirection::Ascending), Version(1), Timestamp(1),
-        RowAccess::All, None, |_| false, &mut Workspace::unlimited(), Purpose::Page).await.is_err());
+        RowAccess::All, None, |_| false, &mut budget, Purpose::Page).await.is_err());
+    assert_eq!(budget.charged(), 0);
+    assert!(budget.peak() >= 600_000 + (256 << 10));
     Ok(())
 }
 
