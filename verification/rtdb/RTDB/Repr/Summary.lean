@@ -219,8 +219,6 @@ theorem catalog_widening_preserves_the_ends_of_time :
 #print axioms summarize_derived_covers
 #print axioms summary_conservative
 #print axioms summarized_erase_has_all_valid_time
-#print axioms summarized_erasure_scope_covers
-#print axioms per_iid_scope_summary_keeps_unrelated_age_separate
 #print axioms Bounds.catalog_valid_time_covers
 #print axioms catalog_valid_times_preserve_summary_coverage
 #print axioms catalog_widening_preserves_the_ends_of_time

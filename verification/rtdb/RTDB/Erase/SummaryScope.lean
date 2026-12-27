@@ -47,4 +47,7 @@ theorem per_iid_scope_summary_keeps_unrelated_age_separate :
   · intro dirty
     exact (Nat.lt_irrefl 2) dirty.2
 
+#print axioms summarized_erasure_scope_covers
+#print axioms per_iid_scope_summary_keeps_unrelated_age_separate
+
 end RTDB.Repr.Summary
