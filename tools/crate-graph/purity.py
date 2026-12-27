@@ -45,7 +45,7 @@ PURE = {
 # The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
 # deciding crates of the other bands.
 DECIDING = PURE | {name for name, band in ideal.MAP.items() if band == 'Write path'} | {f'rtdb-{name}' for name in (
-    'adapter-server', 'auth', 'blob', 'cell', 'cell-due', 'cow-tree', 'database', 'delivery', 'flight-sql', 'fork-staging',
+    'adapter-feeds', 'adapter-server', 'auth', 'blob', 'cell', 'cell-due', 'cow-tree', 'database', 'delivery', 'flight-sql', 'fork-staging',
     'grpc', 'grpc-flight', 'identity', 'keys', 'lineage', 'log', 'pgwire', 'reclaim', 'reclaim-ledger', 'session', 'store', 'trust',
 )}
 HASH_ALLOWANCE = re.compile(

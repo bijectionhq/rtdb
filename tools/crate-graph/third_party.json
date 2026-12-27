@@ -4,6 +4,7 @@
   "argon2": ["auth"],
   "aws-lc-rs": ["crypto"],
   "bcrypt": ["auth"],
+  "p256": ["crypto"],
   "sha2": "*",
   "subtle": ["auth", "crypto", "keys", "seal"]
  },
@@ -51,7 +52,7 @@
   "arrow-arith": ["eval"],
   "arrow-cast": ["eval"],
   "arrow-ord": ["eval", "typed-engine"],
-  "arrow-select": ["arrow-ipc", "columnar", "database", "format", "typed-engine"],
+  "arrow-select": ["adapter-feeds", "arrow-ipc", "columnar", "format", "typed-engine"],
   "bigdecimal": ["lang", "value", "xtql"],
   "chrono": [],
   "crc32fast": [],
@@ -68,10 +69,10 @@
  },
  "L-held": {
   "allocator-api2": ["budget"],
-  "arrow-array": ["arrow-ipc", "catalog", "client-api", "columnar", "cow-tree", "database", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value", "writer"],
-  "arrow-buffer": ["arrow-ipc", "columnar", "cow-tree", "database", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "index", "index-witness", "ipc", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "text-epochs", "tx", "typed-engine", "typed-model", "value"],
+  "arrow-array": ["adapter-feeds", "arrow-ipc", "catalog", "client-api", "columnar", "cow-tree", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value", "writer"],
+  "arrow-buffer": ["adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "fold-persisted", "format", "grpc-flight", "index", "index-witness", "ipc", "pg-codec", "query", "query-operators", "query-scan", "resolve", "session", "text-epochs", "tx", "typed-engine", "typed-model", "value"],
   "arrow-data": ["arrow-ipc", "columnar", "format", "ipc", "query-scan"],
-  "arrow-schema": ["arrow-ipc", "columnar", "cow-tree", "database", "eval", "file-rewrite", "flight-sql", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value"],
+  "arrow-schema": ["adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "flight-sql", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value"],
   "bytes": "*",
   "imbl": ["catalog", "database", "fold-persisted", "history", "index", "text-epochs", "value"],
   "indexmap": ["value"],
@@ -83,10 +84,10 @@
   "event-listener": ["fold-persisted"],
   "futures": ["adapter-server", "blob", "cell", "cell-due", "client-api", "database", "delivery", "erase-ledger", "erasure", "flight-sql", "fold-persisted", "grpc", "keys", "log", "maintenance", "query", "query-scan", "reclaim-ledger", "row-deadlines", "session", "sql-indexes", "tx", "writer"],
   "futures-util": [],
-  "parking_lot": ["adapter-server", "blob", "catalog", "cell", "cell-due", "cow-tree", "database", "delivery", "eval", "fold-persisted", "identity", "keys", "log", "query", "query-scan", "session", "typed-engine"],
-  "tokio": ["adapter-server", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "session", "store", "trust", "writer"],
+  "parking_lot": ["adapter-feeds", "adapter-server", "blob", "catalog", "cell", "cell-due", "cow-tree", "database", "delivery", "eval", "fold-persisted", "identity", "keys", "log", "query", "query-scan", "session", "typed-engine"],
+  "tokio": ["adapter-feeds", "adapter-server", "auth", "blob", "cell", "cell-due", "database", "delivery", "erasure", "flight-sql", "fork-staging", "grpc", "grpc-flight", "identity", "keys", "lineage", "log", "maintenance", "pgwire", "query-operators", "session", "store", "trust", "writer"],
   "tokio-stream": ["adapter-server", "grpc"],
-  "tokio-util": ["adapter-server", "auth", "blob", "catalog", "cell", "cell-due", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "writer"]
+  "tokio-util": ["adapter-feeds", "adapter-server", "auth", "blob", "catalog", "cell", "cell-due", "database", "erasure", "flight-sql", "fold-persisted", "grpc", "identity", "maintenance", "pgwire", "query", "query-operators", "query-scan", "resolve", "session", "trust", "writer"]
  },
  "L-transport": {
   "arrow-flight": ["flight-sql", "grpc-flight"],
@@ -122,7 +123,7 @@
   "tempfile": []
  },
  "L-observe": {
-  "tracing": ["adapter-server", "auth", "cell", "cell-due", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
+  "tracing": ["adapter-feeds", "adapter-server", "auth", "cell", "cell-due", "database", "erase-ledger", "erasure", "fold-persisted", "gc", "identity", "log", "maintenance", "pgwire", "query", "reclaim-ledger", "session", "trust", "tx", "writer"]
  },
  "L-fixture": {
   "ts-rs": ["geometry"]

@@ -25,7 +25,7 @@ BANDS = {
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
-    'Database serving': 'database typed-memory embedded',
+    'Database serving': 'database adapter-feeds typed-memory embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
@@ -132,7 +132,8 @@ USES = {
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
-    'database': 'typed-engine',  # It serves the typed storage port over persisted pages.
+    'adapter-feeds': 'typed-engine',  # It serves the typed storage port over persisted pages.
+    'database': 'adapter-feeds query typed-engine',  # ResolutionBatch shares the transaction's ClaimReads with the session.
     'typed-memory': 'derivation typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look',
@@ -140,17 +141,17 @@ USES = {
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-registers',
     'cell-due': 'cell-records cell-registers cell-membership',
-    'cell': 'cell-bridge cell-records cell-registers cell-membership cell-due database head-look seal-history typed-engine',
+    'cell': 'adapter-feeds cell-bridge cell-records cell-registers cell-membership cell-due database head-look seal-history typed-engine',
     'auth': 'outbound trust',
-    'session': 'database trust',
+    'session': 'adapter-feeds database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'adapter-feeds cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
-    'flight-sql': 'delivery grpc grpc-flight lang',
+    'flight-sql': 'adapter-feeds delivery grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc-flight': 'grpc',
     'grpc': 'delivery net reclaim',  # Stream transport and the plaintext hold bound for egress.
-    'native-api': 'delivery grpc grpc-flight trust',
+    'native-api': 'adapter-feeds delivery grpc grpc-flight trust',
     'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',

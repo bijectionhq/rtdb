@@ -93,6 +93,20 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
 
+    def test_captured_reads_remain_deciding_and_behind_database_serving(self):
+        feeds = 'rtdb-adapter-feeds'
+        self.assertEqual(ideal.MAP[feeds], 'Database serving')
+        self.assertIn(feeds, third_party.purity.DECIDING)
+        self.assertIn(feeds, ideal.LOGKEEPER_QUARANTINE)
+        self.assertTrue(ideal.permits(feeds, 'rtdb-typed-engine', 'normal'))
+        self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
+        self.assertFalse(ideal.permits(feeds, 'rtdb-query', 'normal'))
+        for consumer in ('database', 'session', 'cell', 'adapter-server', 'flight-sql', 'native-api'):
+            self.assertTrue(ideal.permits(f'rtdb-{consumer}', feeds, 'normal'))
+        for contract in ('client', 'adapter-api', 'tx-contract'):
+            self.assertFalse(ideal.permits(f'rtdb-{contract}', feeds, 'normal'))
+
     def test_cell_crates_depend_toward_records(self):
         contracts = {
             'cell-records': set(),

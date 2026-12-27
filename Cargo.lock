@@ -4004,19 +4004,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-seal-history"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "logkeeper-contract",
- "rtdb-cell-registers",
- "rtdb-history",
- "rtdb-log",
- "rtdb-store",
- "rtdb-value",
-]
-
-[[package]]
 name = "rtdb-cell-membership"
 version = "0.1.0"
 dependencies = [
@@ -4392,6 +4379,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-deploy-config"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+ "serde",
+ "serde_yaml",
+]
+
+[[package]]
 name = "rtdb-derivation"
 version = "0.1.0"
 dependencies = [
@@ -4403,15 +4399,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
-]
-
-[[package]]
-name = "rtdb-deploy-config"
-version = "0.1.0"
-dependencies = [
- "rtdb-value",
- "serde",
- "serde_yaml",
 ]
 
 [[package]]
@@ -6141,6 +6128,19 @@ dependencies = [
  "subtle",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-seal-history"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "logkeeper-contract",
+ "rtdb-cell-registers",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-store",
+ "rtdb-value",
 ]
 
 [[package]]
