@@ -55,6 +55,16 @@ A statement that is signed as raw bytes has its context in the `raw` group of `S
 `dev/lint-signing-domains.py` refuses a difference between the file and the sources in either direction, and code that checks a raw signature that it does not name.
 `tools/crate-graph/domain_tags.py` refuses a tag of a digest, a code or a derived key that begins another tag or a signing context.
 
+== The topology contract
+
+`contracts/topology.json` publishes the Terraform module that a consumer applies, its outputs, and the invariants that the module holds.
+A consumer outside this repository reads that file and no Terraform source.
+An invariant has the name of the weakness that it keeps out, and `enforced` says that `dev/lint-topology-contract.py` holds it to the sources.
+When you add or remove an output or an invariant, change its entry in the same commit.
+When you change a statement or a setting that an invariant rests on, change the rule in the script too: it compares the text.
+The script also refuses a bucket, a listener or a launch template that it does not know.
+The tests of the module judge what Terraform makes of the text.
+
 == Moving the Logkeeper pin
 
 `Cargo.toml` decides which Logkeeper commit RTDB uses, and every other pin site must name the same commit.

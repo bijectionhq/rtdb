@@ -1,0 +1,153 @@
+{
+  "schema": "topology-contract/v1",
+  "owner": "rtdb",
+  "about": "Public Terraform module boundary and infrastructure invariants owned by RTDB. Held to source by dev/lint-topology-contract.py.",
+  "modules": [
+    {
+      "id": "rtdb-cell",
+      "module_path": "aws/terraform/rtdb-cell",
+      "outputs": [
+        "ingress_endpoint",
+        "ca_bundle",
+        "operator_endpoint",
+        "alert_rules",
+        "health_outputs",
+        "recovery_partner_endpoint"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "ingress-ends-tls-at-balancer",
+      "module": "rtdb-cell",
+      "summary": "The load balancer of the ingress passes every connection on unopened, so that only the cell's own process ends TLS.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-disk-is-plaintext",
+      "module": "rtdb-cell",
+      "summary": "The root volume of a keeper is encrypted.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-groups-share-a-zone",
+      "module": "rtdb-cell",
+      "summary": "Each keeper group runs in one availability zone of its own, in at least three distinct zones, and its instances name that zone.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-hibernates",
+      "module": "rtdb-cell",
+      "summary": "A keeper's instance cannot hibernate, which would write its memory to a disk.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-keeps-swap",
+      "module": "rtdb-cell",
+      "summary": "A keeper's host has no swap, no core of a crashed process and no image of a crashed kernel, and refuses to start a keeper otherwise.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-lives-twice",
+      "module": "rtdb-cell",
+      "summary": "Nobody stops a keeper's instance through the API and a shutdown terminates it, so that no keeper resumes.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-memory-guard-not-called",
+      "module": "rtdb-cell",
+      "summary": "A keeper's host turns off everything that writes memory to a disk before it starts the keeper.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-metadata-takes-no-token",
+      "module": "rtdb-cell",
+      "summary": "A keeper's instance metadata answers only a request with a session token.",
+      "status": "enforced"
+    },
+    {
+      "id": "keeper-writes-key-objects",
+      "module": "rtdb-cell",
+      "summary": "A keeper writes its hints and directories alone: it only reads segment key objects, removes no object and has no right to a KMS key.",
+      "status": "enforced"
+    },
+    {
+      "id": "key-deletes-allowed",
+      "module": "rtdb-cell",
+      "summary": "Every key bucket denies everyone the removal of a key object and of what the object carries.",
+      "status": "enforced"
+    },
+    {
+      "id": "key-objects-expire",
+      "module": "rtdb-cell",
+      "summary": "No key bucket has a lifecycle rule, and each denies everyone to set one.",
+      "status": "enforced"
+    },
+    {
+      "id": "key-put-is-unconditional",
+      "module": "rtdb-cell",
+      "summary": "Every key bucket denies a put that neither creates an object nor replaces the version that was read.",
+      "status": "enforced"
+    },
+    {
+      "id": "key-versions-allowed",
+      "module": "rtdb-cell",
+      "summary": "Key bucket disables versioning so erased key objects leave no retained prior versions.",
+      "status": "enforced"
+    },
+    {
+      "id": "key-writer-is-anyone",
+      "module": "rtdb-cell",
+      "summary": "Every key bucket denies a put to each principal outside the cell's own writer roles.",
+      "status": "enforced"
+    },
+    {
+      "id": "recovery-deletes-allowed",
+      "module": "rtdb-cell",
+      "summary": "The buckets of recovery images deny everyone the removal of an object and every unconditional put.",
+      "status": "enforced"
+    },
+    {
+      "id": "recovery-versions-allowed",
+      "module": "rtdb-cell",
+      "summary": "The buckets of recovery images have no versioning and no Object Lock, and deny everyone to turn on either.",
+      "status": "enforced"
+    },
+    {
+      "id": "storage-is-public",
+      "module": "rtdb-cell",
+      "summary": "Every bucket of the cell blocks public access lists and public policies.",
+      "status": "enforced"
+    },
+    {
+      "id": "storage-replicates",
+      "module": "rtdb-cell",
+      "summary": "No bucket of the cell has S3 replication, and those of data, keys and recovery images deny everyone to set it.",
+      "status": "enforced"
+    },
+    {
+      "id": "storage-takes-plain-http",
+      "module": "rtdb-cell",
+      "summary": "Every bucket of the cell denies each request that does not come over TLS.",
+      "status": "enforced"
+    },
+    {
+      "id": "witness-regions-coincide",
+      "module": "rtdb-cell",
+      "summary": "The recovery witness has its table, its replica and its witness in three distinct regions.",
+      "status": "enforced"
+    },
+    {
+      "id": "witness-replica-lags",
+      "module": "rtdb-cell",
+      "summary": "The replica of the recovery witness is strongly consistent across regions.",
+      "status": "enforced"
+    },
+    {
+      "id": "witness-table-deletable",
+      "module": "rtdb-cell",
+      "summary": "The table of the recovery witness is protected from deletion.",
+      "status": "enforced"
+    }
+  ]
+}
