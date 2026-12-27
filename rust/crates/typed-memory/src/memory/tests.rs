@@ -17,6 +17,7 @@ mod erased_everywhere;
 mod interests;
 mod pending_due;
 mod relational_reads;
+mod snapshot_edits;
 mod stepped_pages;
 
 fn complete<F: Future>(future: F) -> F::Output {
@@ -14016,7 +14017,7 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
         put_ledger(10, "slice-v1", b"unit/bitemp", 10, Some(50)),
     ]);
     // Overwrite row 1 and write three revisions of the same valid_from=20 slice on ledger row 10 so
-    // raw EventLists strictly exceed materialized_events on both tables.
+    // raw EventLists strictly exceed what a materialized checkpoint keeps on both tables.
     apply(&mut db, 2, vec![
         put(1, "fox v2", b"unit/alpha"),
         put_ledger(10, "slice-v2-a", b"unit/bitemp", 20, Some(40)),

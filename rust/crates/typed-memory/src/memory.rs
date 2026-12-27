@@ -597,9 +597,11 @@ impl EventList {
         }
     }
 
-    fn push(&mut self, event: Event) {
+    fn push(&mut self, event: Event) { self.push_shared(Arc::new(event)); }
+
+    fn push_shared(&mut self, event: Arc<Event>) {
         let envelope = envelope::appended(self.len(), |at| self.block(at), span(event.valid));
-        let slot = HistorySlot { event: Arc::new(event), envelope };
+        let slot = HistorySlot { event, envelope };
         match &mut self.slots {
             EventSlots::Empty => self.slots = EventSlots::Single(slot.event),
             EventSlots::Single(first) => {
@@ -608,6 +610,18 @@ impl EventList {
             }
             EventSlots::Many(slots) => Arc::make_mut(slots).push_back(slot),
         }
+    }
+
+    /// These versions without those at the places `gone`. The rest stay shared, under envelopes of their own.
+    fn without(&self, gone: &BTreeSet<usize>) -> Self {
+        let mut kept = Self { slots: EventSlots::Empty, purged: self.purged };
+        let mut keep = |index: usize, event: &Arc<Event>| if !gone.contains(&index) { kept.push_shared(Arc::clone(event)); };
+        match &self.slots {
+            EventSlots::Empty => {}
+            EventSlots::Single(event) => keep(0, event),
+            EventSlots::Many(slots) => for (index, slot) in slots.iter().enumerate() { keep(index, &slot.event); },
+        }
+        kept
     }
 
     /// Of the `than` newest versions, those that hold an instant of `[from, to)`.
@@ -680,6 +694,15 @@ impl EventList {
                 }
             }
         }
+    }
+}
+
+/// Two lists of the same versions with the same content are equal, shared or not. Shared ones are not read.
+impl PartialEq for EventList {
+    fn eq(&self, other: &Self) -> bool {
+        if self.purged != other.purged || self.len() != other.len() { return false; }
+        if let (EventSlots::Many(left), EventSlots::Many(right)) = (&self.slots, &other.slots) && Arc::ptr_eq(left, right) { return true; }
+        self.iter().zip(other).all(|(left, right)| std::ptr::eq(left, right) || left == right)
     }
 }
 
@@ -1238,7 +1261,7 @@ impl rtdb_typed::changes::ValidTimeIndex for EventList {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Event {
     version: VersionId,
     at: u64,
@@ -1247,7 +1270,7 @@ struct Event {
     operation: EventOperation,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 enum EventOperation {
     Put(Row),
     /// A delete and the units it depends on.
@@ -3158,7 +3181,27 @@ impl Table {
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
     }
 
-    /// Lists the place of a row that the table did not hold.
+    /// Puts `events` in place of the versions that the table holds of the row at `key`, with the entries that find them. The
+    /// versions before `first` are the ones that it holds already. False where a version was recorded before.
+    fn turn_row(&mut self, key: &[u8], events: EventList, first: usize) -> bool {
+        if first == 0 && let Some(held) = self.rows.get(key).cloned() {
+            for event in &held {
+                self.version_keys.remove(&event.version);
+                for digest in event.posted() { self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key)); }
+            }
+        }
+        self.list_place(key);
+        let mut fresh = true;
+        for index in first..events.len() {
+            let event = &events[index];
+            fresh &= self.version_keys.insert(event.version, (key.to_vec(), index)).is_none();
+            self.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, key)));
+        }
+        self.rows.insert(key.to_vec(), events);
+        fresh
+    }
+
+    /// Lists the place of a row, unless a row before it did.
     fn list_place(&mut self, key: &[u8]) {
         if let Some((place, _)) = rtdb_value::place::split_key(key) {
             self.place_directory.entry(rtdb_typed::seek::places_key(place))

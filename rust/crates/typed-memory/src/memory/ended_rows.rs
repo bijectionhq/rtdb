@@ -35,7 +35,7 @@ impl EventList {
 
 impl Table {
     /// Takes the row at `key` and every entry that finds it out of the cut.
-    fn forget(&mut self, key: &[u8]) {
+    pub(super) fn forget(&mut self, key: &[u8]) {
         let Some(events) = self.rows.remove(key) else { return };
         for event in &events {
             self.version_keys.remove(&event.version);

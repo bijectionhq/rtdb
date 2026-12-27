@@ -20,7 +20,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
-use super::{EventOperation, Result, State, Table};
+use super::{EventList, EventOperation, Result, State, Table};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stats_step;
@@ -237,42 +237,125 @@ impl TableStats {
         }
     }
 
-    pub(super) fn encode_full_snapshot(&self, out: &mut impl std::io::Write) -> Result<()> {
-        if self.sketches_dropped {
-            snapshot_write!(out, 0u8);
-            return Ok(());
+    /// Reads a [`StatsStep`]. `prior` are the statistics that it may start from, and `turned` the rows that changed since.
+    pub(super) fn decode_step(input: &mut &[u8], prior: Option<&Self>, table: &Table, turned: &[TurnedRow]) -> Result<Self> {
+        let tag: u8 = snapshot_read!(input);
+        if tag == DROPPED {
+            let mut stats = Self::default();
+            stats.mark_erased();
+            return Ok(stats);
         }
-        let (empty_columns, hll_columns) = (uncounted(&self.columns), sketches(&self.columns));
-        let (empty_composites, hll_composites) = (uncounted(&self.composite_keys), sketches(&self.composite_keys));
-        snapshot_write!(out, (1u8, empty_columns, hll_columns, empty_composites, hll_composites));
-        Ok(())
+        let (columns, composite_keys): (StoredTrackers<String>, StoredTrackers<Vec<String>>) = snapshot_read!(input);
+        let (mut stats, base) = match (tag, prior) {
+            (COUNTED, _) => (Self::rebuild(table, &BTreeSet::new()), None),
+            (TURNED, Some(prior)) => (prior.turned(table, turned), Some(prior)),
+            _ => return Err(super::snapshot::invalid()),
+        };
+        if Self::is_eligible(&table.def.def, &table.visibility) && !stats.sketches_dropped {
+            restore(&mut stats.columns, base.map(|base| &base.columns), columns)?;
+            restore(&mut stats.composite_keys, base.map(|base| &base.composite_keys), composite_keys)?;
+        }
+        Ok(stats)
     }
 
-    pub(super) fn decode_full_snapshot(input: &mut &[u8], table: &Table) -> Result<Self> {
-        let tag: u8 = snapshot_read!(input);
-        match tag {
-            0 => {
-                let mut stats = Self::default();
-                stats.mark_erased();
-                Ok(stats)
+    /// These statistics once each of `rows` went from what it held to what it holds. All that goes is taken first, so that no
+    /// count passes through more keys than it ends with.
+    fn turned(&self, table: &Table, rows: &[TurnedRow]) -> Self {
+        let mut stats = self.clone();
+        if stats.sketches_dropped || !Self::is_eligible(&table.def.def, &table.visibility) { return stats; }
+        if rows.iter().filter_map(|(_, next)| next.as_ref()).flatten().any(|event| matches!(event.operation, EventOperation::Erased)) {
+            stats.mark_erased();
+            return stats;
+        }
+        for events in rows.iter().filter_map(|(prior, _)| prior.as_ref()) {
+            for (row, _) in table.visible(events, |_| false) { stats.remove_row(&table.def.def, &row); }
+        }
+        for events in rows.iter().filter_map(|(_, next)| next.as_ref()) {
+            for (row, _) in table.visible(events, |_| false) { stats.insert_row(&table.def.def, &row); }
+        }
+        stats
+    }
+}
+
+/// What a row held before a commit and holds after it.
+pub(super) type TurnedRow = (Option<EventList>, Option<EventList>);
+
+/// An erase took the statistics.
+const DROPPED: u8 = 0;
+/// They are counted from all rows of the table.
+const COUNTED: u8 = 1;
+/// They follow from those of the cut before, by the rows that changed.
+const TURNED: u8 = 2;
+
+/// How a reader gets the statistics of a table: by counting rows, and by what no count of rows tells it. That is each tracker
+/// without a key, and each sketch.
+pub(super) struct StatsStep<'a> {
+    tag: u8,
+    columns: TrackerStep<'a, String>,
+    composite_keys: TrackerStep<'a, Vec<String>>,
+    keeps: bool,
+}
+
+/// The trackers that count no key, and each sketch by name: all its bytes, or none and the bytes that changed since the cut
+/// before, and whether a deletion made it stale.
+type TrackerStep<'a, K> = (Vec<&'a K>, Vec<(&'a K, &'a [u8], Vec<(u32, u8)>, bool)>);
+type StoredTrackers<K> = (Vec<K>, Vec<(K, Vec<u8>, Vec<(u32, u8)>, bool)>);
+
+impl<'a> StatsStep<'a> {
+    /// `prior` are the statistics of the cut before, unless the table has been defined anew since.
+    pub(super) fn between(prior: Option<&'a TableStats>, next: &'a TableStats) -> Self {
+        if next.sketches_dropped {
+            let keeps = prior.is_some_and(|prior| prior.sketches_dropped);
+            return Self { tag: DROPPED, columns: Default::default(), composite_keys: Default::default(), keeps };
+        }
+        let prior = prior.filter(|prior| !prior.sketches_dropped
+            && leads_to(&prior.columns, &next.columns) && leads_to(&prior.composite_keys, &next.composite_keys));
+        let columns = tracker_step(prior.map(|prior| &prior.columns), &next.columns);
+        let composite_keys = tracker_step(prior.map(|prior| &prior.composite_keys), &next.composite_keys);
+        let told = [columns.0.len(), columns.1.len(), composite_keys.0.len(), composite_keys.1.len()];
+        let keeps = prior.is_some() && told == [0; 4];
+        Self { tag: if prior.is_some() { TURNED } else { COUNTED }, columns, composite_keys, keeps }
+    }
+
+    /// Whether the statistics stay as they are while no row changes.
+    pub(super) fn keeps(&self) -> bool { self.keeps }
+
+    pub(super) fn encode(&self, out: &mut impl std::io::Write) -> Result<()> {
+        snapshot_write!(out, self.tag);
+        if self.tag != DROPPED { snapshot_write!(out, (&self.columns, &self.composite_keys)); }
+        Ok(())
+    }
+}
+
+/// Whether changed rows alone can lead from `prior` to `next`. They take no tracker away, and turn no sketch back into counts.
+fn leads_to<K: Ord>(prior: &imbl::OrdMap<K, KeyTracker>, next: &imbl::OrdMap<K, KeyTracker>) -> bool {
+    prior.iter().all(|(name, tracker)| match (tracker, next.get(name)) {
+        (_, None) | (KeyTracker::Hll { .. }, Some(KeyTracker::Exact { .. })) => false,
+        (_, Some(_)) => true,
+    })
+}
+
+fn tracker_step<'a, K: Ord>(
+    prior: Option<&'a imbl::OrdMap<K, KeyTracker>>, next: &'a imbl::OrdMap<K, KeyTracker>,
+) -> TrackerStep<'a, K> {
+    let (mut uncounted, mut sketches) = (Vec::new(), Vec::new());
+    for (name, tracker) in next {
+        match (tracker, prior.and_then(|prior| prior.get(name))) {
+            (KeyTracker::Exact { counts, .. }, None) if counts.is_empty() => uncounted.push(name),
+            (KeyTracker::Exact { .. }, _) => {}
+            (KeyTracker::Hll { sketch, stale_after_delete }, Some(KeyTracker::Hll { sketch: held, stale_after_delete: stale }))
+                if held.as_bytes().len() == sketch.as_bytes().len() =>
+            {
+                let edits: Vec<_> = (0u32..).zip(held.as_bytes().iter().zip(sketch.as_bytes()))
+                    .filter(|(_, (old, new))| old != new).map(|(index, (_, new))| (index, *new)).collect();
+                if !edits.is_empty() || stale != stale_after_delete { sketches.push((name, Default::default(), edits, *stale_after_delete)); }
             }
-            1 => {
-                let (empty_columns, hll_columns, empty_composites, hll_composites): (
-                    Vec<String>,
-                    Vec<(String, Vec<u8>, bool)>,
-                    Vec<Vec<String>>,
-                    Vec<(Vec<String>, Vec<u8>, bool)>,
-                ) = snapshot_read!(input);
-                let mut stats = Self::rebuild(table, &BTreeSet::new());
-                if Self::is_eligible(&table.def.def, &table.visibility) && !stats.sketches_dropped {
-                    restore(&mut stats.columns, empty_columns, hll_columns)?;
-                    restore(&mut stats.composite_keys, empty_composites, hll_composites)?;
-                }
-                Ok(stats)
+            (KeyTracker::Hll { sketch, stale_after_delete }, _) => {
+                sketches.push((name, sketch.as_bytes(), Vec::new(), *stale_after_delete));
             }
-            _ => Err(super::snapshot::invalid()),
         }
     }
+    (uncounted, sketches)
 }
 
 /// Whether an event is erased, by itself or by a unit that it depends on.
@@ -287,32 +370,23 @@ fn forget(tracker: Option<&mut KeyTracker>, key: Option<u128>) {
     }
 }
 
-/// The names of the trackers that count no key.
-fn uncounted<K: Ord>(trackers: &imbl::OrdMap<K, KeyTracker>) -> Vec<&K> {
-    trackers.iter()
-        .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
-        .map(|(name, _)| name)
-        .collect()
-}
-
-/// The trackers that hold a sketch, by name, with its bytes and whether a deletion made it stale.
-fn sketches<K: Ord>(trackers: &imbl::OrdMap<K, KeyTracker>) -> Vec<(&K, &[u8], bool)> {
-    trackers.iter()
-        .filter_map(|(name, tracker)| match tracker {
-            KeyTracker::Hll { sketch, stale_after_delete } => Some((name, sketch.as_bytes(), *stale_after_delete)),
-            KeyTracker::Exact { .. } => None,
-        })
-        .collect()
-}
-
-/// Gives back what a rebuild from the rows cannot know: the trackers without a key, and those that hold a sketch.
+/// Gives back what no count of rows tells: the trackers without a key, and the sketches. One that `base` holds stands as it
+/// was there, but for the bytes that changed.
 fn restore<K: Clone + Ord>(
-    trackers: &mut imbl::OrdMap<K, KeyTracker>, uncounted: Vec<K>, sketches: Vec<(K, Vec<u8>, bool)>,
+    trackers: &mut imbl::OrdMap<K, KeyTracker>, base: Option<&imbl::OrdMap<K, KeyTracker>>, (uncounted, sketches): StoredTrackers<K>,
 ) -> Result<()> {
+    for (name, tracker) in base.into_iter().flatten() {
+        if matches!(tracker, KeyTracker::Hll { .. }) { trackers.insert(name.clone(), tracker.clone()); }
+    }
     for name in uncounted {
         trackers.entry(name).or_default();
     }
-    for (name, bytes, stale_after_delete) in sketches {
+    for (name, mut bytes, edits, stale_after_delete) in sketches {
+        if bytes.is_empty() {
+            let Some(KeyTracker::Hll { sketch, .. }) = base.and_then(|base| base.get(&name)) else { return Err(super::snapshot::invalid()) };
+            bytes = sketch.as_bytes().to_vec();
+        }
+        for (index, byte) in edits { *bytes.get_mut(index as usize).ok_or_else(super::snapshot::invalid)? = byte; }
         let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
         trackers.insert(name, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
     }

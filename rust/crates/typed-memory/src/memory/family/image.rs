@@ -26,7 +26,7 @@ use super::{
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 16;
+const FORMAT: u16 = 17;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -353,13 +353,13 @@ impl MemoryDatabase {
 }
 
 impl MemoryDatabase {
-    /// Publication and recovery both use the same canonical per-position
-    /// encoder as offline snapshots. A missing position is a deletion.
+    /// Publication and recovery both use the same canonical encoder as offline snapshots. The journal replaces each position on
+    /// its own, so a record is an edit of no other one and holds its cut whole. A missing position is a deletion.
     pub(crate) fn journal_entry(&self, at: u64) -> Result<Option<Vec<u8>>, Anomaly> {
         if !image_w32_step::is_journaled(at, self.retention.floor) { return Ok(None); }
         let entry = self.history.get(&at).ok_or_else(invalid)?;
         let mut bytes = Vec::new();
-        super::super::snapshot::encode_full_entry(entry, &mut bytes)?;
+        super::super::snapshot::encode_cut(None, entry, &mut bytes)?;
         Ok(Some(bytes))
     }
 
