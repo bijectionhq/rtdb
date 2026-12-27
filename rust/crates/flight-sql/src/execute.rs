@@ -923,7 +923,11 @@ impl Service {
         &self, mut native: tokio::sync::MappedMutexGuard<'_, Session>, run: &QueryRun,
         statement: Option<SessionControl<'_>>, options: StatementOptions, call: &Call, token: &CancellationToken,
     ) -> Result<ResultCursor, AttemptError> {
-        let source = run_source(run, statement)?;
+        if let Some(control) = statement
+            && (run.params.is_some() || !control.is_show() || !control.requires_read_transaction())
+        {
+            return Err(invalid_ticket().into());
+        }
         let databases = self.0.node.catalog().database_names();
         let context = Box::pin(native.readmission_for_statement(
             &run.basis.query_basis(databases, run.search_path.clone()), run.basis.exact_cut(), token,
@@ -933,20 +937,19 @@ impl Service {
             .with_narrowed_reader_scope(run.basis.read_filter.as_ref())?
             .with_traffic_lane(call.lane)
             .under_trace_parent(call.trace_parent);
-        let plans = native.shared_plans().cloned();
-        drop(native);
         if !step::scope_allowed(run.basis.reader_scope_digest.map(|expected| context.reader_scope_fingerprint() == expected)) {
             return Err(Status::permission_denied("Caller reader scope does not match the query ticket").into());
         }
-        if let Some(source) = source {
-            let prepared = context.binding().prepare(options, source, plans.as_ref())?;
-            if prepared.is_dml() { return Err(invalid_ticket().into()); }
-            let params = run.params.as_ref()
-                .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
-            Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await
-        } else {
-            context.clock_result().map_err(AttemptError::from)
+        if let Some(control) = statement {
+            return native.inspect_admitted(control, context).map_err(AttemptError::from);
         }
+        let plans = native.shared_plans().cloned();
+        drop(native);
+        let prepared = context.binding().prepare(options, &run.sql, plans.as_ref())?;
+        if prepared.is_dml() { return Err(invalid_ticket().into()); }
+        let params = run.params.as_ref()
+            .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;
+        Box::pin(open_query(&prepared, context, params.as_deref(), self.memory())).await
     }
 
     /// Redeems `ticket` and pulls its first batch. The caller gets the answer's schema only after that, so a restart
@@ -1084,25 +1087,6 @@ fn inline_show(ticket: &Ticket, statement: SessionControl<'_>) -> bool {
     };
     step::inline_inspection(run.params.is_some(), statement.is_show(), statement.requires_read_transaction(),
         matches!(statement.kind(), ControlKind::Show(name) if name.starts_with("rtdb_")))
-}
-
-fn run_source<'a>(run: &'a QueryRun, statement: Option<SessionControl<'_>>) -> Result<Option<&'a str>, Status> {
-    let Some(statement) = statement else { return Ok(Some(&run.sql)); };
-    if run.params.is_some() { return Err(invalid_ticket()); }
-    match statement.kind() {
-        ControlKind::Show(name) => show_source(name),
-        ControlKind::ShowTransactionIsolationLevel => Ok(Some("SELECT 'read committed' AS transaction_isolation")),
-        _ => Err(invalid_ticket()),
-    }
-}
-
-fn show_source(name: &str) -> Result<Option<&'static str>, Status> {
-    match name {
-        "clock_time" => Ok(None),
-        "snapshot_token" => Ok(Some("SELECT SNAPSHOT_TOKEN AS snapshot_token")),
-        "timezone" => Ok(Some("SELECT current_timezone() AS timezone")),
-        _ => Err(invalid_ticket()),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -536,8 +536,12 @@ impl Session {
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let isolation = if control_step::show_isolation_is_serializable(self.state.is_read_write()) { "serializable" } else { "read committed" };
         let context = self.query_context_with(cancellation, true).await?;
+        self.isolation_rows(context)
+    }
+
+    fn isolation_rows(&self, context: Arc<QueryContext>) -> Result<QueryCursor> {
+        let isolation = if control_step::show_isolation_is_serializable(self.state.is_read_write()) { "serializable" } else { "read committed" };
         let reservation = context.memory.reserve(8192)?;
         let mut binder = Binder::default();
         let schema = Schema::new(vec![binder.field("transaction_isolation", None, LogicalType::Scalar(ScalarType::Utf8))?])?;
@@ -555,6 +559,24 @@ impl Session {
 
     async fn show(&mut self, name: &str, checked: bool, cancellation: &CancellationToken) -> Result<QueryCursor> {
         let context = self.show_context(checked, cancellation).await?;
+        self.show_rows(name, checked, context)
+    }
+
+    /// Execute a read-dependent SHOW against the caller's already admitted statement basis.
+    pub fn inspect_admitted(
+        &self, control: SessionControl<'_>, admission: crate::StatementAdmission,
+    ) -> Result<crate::ResultCursor> {
+        self.require_accepted(Some(control), ControlExecutionOptions::default())?;
+        let context = admission.open_read()?.0;
+        match control.0 {
+            ControlStatement::Show { name } if control.requires_read_transaction() =>
+                self.show_rows(name, true, context),
+            ControlStatement::ShowTransactionIsolationLevel => self.isolation_rows(context),
+            _ => return Err(invalid("Expected a read-dependent SHOW")),
+        }.map(crate::ResultCursor::from)
+    }
+
+    fn show_rows(&self, name: &str, checked: bool, context: Arc<QueryContext>) -> Result<QueryCursor> {
         let data = self.collect_show_data(name, checked, &context)?;
         let reservation = context.memory.reserve(data.bound)?;
         let (fields, rows) = self.build_show_rows(name, checked, &context, data)?;
@@ -585,7 +607,7 @@ impl Session {
         match name {
             "snapshot_token" if checked => Ok((vec![(name, text)], vec![vec![Value::Utf8(data.snapshot_token.map_or_else(String::new, |s| s))]])),
             "clock_time" if checked => self.show_clock_time_rows(name, context),
-            "timezone" => Ok((vec![(name, if checked { text } else { text.maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]])),
+            "timezone" => Ok((vec![(name, if checked { text } else { text.maybe() })], vec![vec![Value::Utf8(context.timezone.clone())]])),
             _ => self.build_show_rows_session_or_extra(name, context, data, text),
         }
     }
@@ -599,7 +621,7 @@ impl Session {
     }
 
     fn show_clock_time_rows<'a>(&self, name: &'a str, context: &QueryContext) -> Result<(Vec<(&'a str, LogicalType)>, Vec<Vec<Value>>)> {
-        let zone = Some(self.state.effective_timezone().to_owned());
+        let zone = Some(context.timezone.clone());
         let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() });
         let value = Value::timestamp(context.current_time.as_micros()?.0, TimeUnit::Microsecond, zone)?;
         Ok((vec![(name, ty)], vec![vec![value]]))

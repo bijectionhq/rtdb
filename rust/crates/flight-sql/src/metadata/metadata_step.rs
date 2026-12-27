@@ -1,4 +1,4 @@
-//! What the metadata commands list: how a LIKE pattern moves over a name, which rows the filters leave, and the numbers of
+//! What the metadata commands list: which rows the filters leave, and the numbers of
 //! the `SqlInfo` union.
 
 #![forbid(unsafe_code)]
@@ -7,42 +7,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a LIKE pattern asks for next.
-#[derive(Clone, Copy)]
-pub(super) enum LikeToken {
-    /// `%`: any run of characters.
-    Star,
-    /// `_`: any one character.
-    One,
-    /// This character, written plainly or behind `\`.
-    Literal(char),
-    /// Nothing: the pattern is over.
-    End,
-}
-
-/// How a match goes on at one character of the value.
-#[derive(Clone, Copy)]
-pub(super) enum LikeMove {
-    /// Remember this place, where a star takes no character yet.
-    Star,
-    /// Go on behind the character and behind the token.
-    Both,
-    /// Go back to the last star, which takes one character more.
-    Again,
-    Refused,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
-
-/// The token takes this character of the value, and only it.
-pub(super) open spec fn takes(token: LikeToken, character: char) -> bool {
-    match token {
-        LikeToken::One => true,
-        LikeToken::Literal(asked) => asked == character,
-        _ => false,
-    }
-}
 
 /// A filter that the command left out lets every name through.
 pub open spec fn passes(matched: Option<bool>) -> bool { matched != Some(false) }
@@ -50,88 +16,6 @@ pub open spec fn passes(matched: Option<bool>) -> bool { matched != Some(false) 
 /// The place of a value in the union: the strings are its first child and the bitmasks its fourth.
 pub open spec fn slot(text: bool) -> i8 { if text { 0i8 } else { 3i8 } }
 
-}
-
-/// Whether a character makes the next one of the pattern a literal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> first == Some('\\')))]
-pub(super) fn escapes(first: Option<char>) -> bool {
-    match first {
-        Some(first) => first == '\\',
-        None => false,
-    }
-}
-
-/// The token that a pattern begins with. `second` is the character that an escape takes. An escape at the end stands for
-/// itself.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        first is None ==> out is End,
-        first == Some('%') ==> out is Star,
-        first == Some('_') ==> out is One,
-        first == Some('\\') && second is Some ==> out == LikeToken::Literal(second->0),
-        first == Some('\\') && second is None ==> out == LikeToken::Literal('\\'),
-        first is Some && first->0 != '%' && first->0 != '_' && first->0 != '\\' ==> out == LikeToken::Literal(first->0),
-))]
-pub(super) fn like_token(first: Option<char>, second: Option<char>) -> LikeToken {
-    let Some(first) = first else { return LikeToken::End };
-    if first == '%' {
-        LikeToken::Star
-    } else if first == '_' {
-        LikeToken::One
-    } else if first == '\\' {
-        match second {
-            Some(second) => LikeToken::Literal(second),
-            None => LikeToken::Literal('\\'),
-        }
-    } else {
-        LikeToken::Literal(first)
-    }
-}
-
-/// How the match goes on at `character`, where `star` says that a star stands before this place.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Star <==> token is Star,
-        out is Both <==> takes(token, character),
-        out is Again <==> (!(token is Star) && !takes(token, character) && star),
-        out is Refused <==> (!(token is Star) && !takes(token, character) && !star),
-))]
-pub(super) fn like_move(token: LikeToken, character: char, star: bool) -> LikeMove {
-    let taken = match token {
-        LikeToken::Star => return LikeMove::Star,
-        LikeToken::One => true,
-        LikeToken::Literal(asked) => asked == character,
-        LikeToken::End => false,
-    };
-    if taken {
-        LikeMove::Both
-    } else if star {
-        LikeMove::Again
-    } else {
-        LikeMove::Refused
-    }
-}
-
-/// Whether what is left of a pattern matches the empty rest of a value: it is nothing but stars (`%` is 37).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> forall|i: int| 0 <= i < pattern@.len() ==> #[trigger] pattern@[i] == 37u8,
-))]
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub(super) fn only_stars(pattern: &[u8]) -> bool {
-    let mut at = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            at <= pattern@.len(),
-            forall|i: int| 0 <= i < at ==> #[trigger] pattern@[i] == 37u8,
-        decreases pattern@.len() - at,
-    ))]
-    while at < pattern.len() {
-        if pattern[at] != 37 {
-            return false;
-        }
-        at += 1;
-    }
-    true
 }
 
 /// Whether a filter leaves a name in. `matched` is none where the command has no such filter.

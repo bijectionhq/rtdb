@@ -26,7 +26,8 @@ use rtdb_grpc_flight::arrow as wire;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod metadata_step;
-use metadata_step::{LikeMove, LikeToken};
+use rtdb_lang::like::{LikePatterns, LikeProgram};
+use rtdb_budget::allocation::AllocationScope;
 
 fn catalogs_schema() -> Schema {
     Schema::new(vec![Field::new("catalog_name", DataType::Utf8, false)])
@@ -207,44 +208,15 @@ fn build_catalogs_batch(
     FundedBatch::from_columns(Arc::new(catalogs_schema()), vec![col], row_count).map_err(status)
 }
 
-fn after_first(text: &str) -> &str {
-    let mut chars = text.chars();
-    chars.next();
-    chars.as_str()
-}
-
-/// The token that `pattern` begins with, and the pattern behind it.
-fn next_token(pattern: &str) -> (LikeToken, &str) {
-    let mut characters = pattern.chars();
-    let first = characters.next();
-    let second = if metadata_step::escapes(first) { characters.next() } else { None };
-    (metadata_step::like_token(first, second), characters.as_str())
-}
-
-fn sql_like_matches(mut value: &str, mut pattern: &str) -> bool {
-    // What follows the last star, and the value from the first character that this star has not taken.
-    let mut star: Option<(&str, &str)> = None;
-    while let Some(character) = value.chars().next() {
-        let (token, rest) = next_token(pattern);
-        match metadata_step::like_move(token, character, star.is_some()) {
-            LikeMove::Star => {
-                pattern = rest;
-                star = Some((rest, value));
-            }
-            LikeMove::Both => {
-                value = after_first(value);
-                pattern = rest;
-            }
-            LikeMove::Again => {
-                let Some((after, held)) = star else { return false };
-                value = after_first(held);
-                pattern = after;
-                star = Some((after, value));
-            }
-            LikeMove::Refused => return false,
-        }
-    }
-    metadata_step::only_stars(pattern.as_bytes())
+fn compile_filter<'a>(
+    patterns: &'a mut LikePatterns<'_>, pattern: Option<&str>,
+) -> Result<Option<&'a LikeProgram>, Status> {
+    let Some(pattern) = pattern else { return Ok(None); };
+    patterns.compiled(pattern).map_err(status)?.map(Some).ok_or_else(|| {
+        status(rtdb_value::error::Anomaly::from_code(
+            rtdb_lang::errors::INVALID_PATTERN, "LIKE pattern ends with a dangling escape",
+        ))
+    })
 }
 
 /// Whether `name` is the one that the command asks for, if it asks for one.
@@ -253,15 +225,18 @@ fn is_asked(asked: Option<&str>, name: &str) -> bool {
 }
 
 /// Whether `name` fits the pattern of the command, if it has one.
-fn fits(pattern: Option<&str>, name: &str) -> bool {
-    metadata_step::admits(pattern.map(|pattern| sql_like_matches(name, pattern)))
+fn fits(pattern: Option<&LikeProgram>, name: &str) -> bool {
+    metadata_step::admits(pattern.map(|pattern| pattern.is_match(name)))
 }
 
 /// The database and the name of each schema that holds a table and that the command asks for, in order.
 fn schema_rows(
     catalog: &StatementRead, command: &CommandGetDbSchemas, memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<(String, String)>, Status> {
-    let (asked, pattern) = (command.catalog.as_deref(), command.db_schema_filter_pattern.as_deref());
+    let asked = command.catalog.as_deref();
+    let scope = AllocationScope::new(memory).map_err(status)?;
+    let mut schemas = LikePatterns::new(Some('\\'), false, &scope);
+    let pattern = compile_filter(&mut schemas, command.db_schema_filter_pattern.as_deref())?;
     let mut rows = Vec::new();
     for database in catalog.database_names().filter(|database| is_asked(asked, database)) {
         let names = catalog.table_names(database, memory).map_err(status)?;
@@ -302,7 +277,11 @@ fn table_rows(
     let asked = command.catalog.as_deref();
     let named = command.table_types.iter().any(|kind| kind == "TABLE");
     let wanted = metadata_step::wants_tables(command.table_types.len(), named);
-    let (schemas, names) = (command.db_schema_filter_pattern.as_deref(), command.table_name_filter_pattern.as_deref());
+    let scope = AllocationScope::new(memory).map_err(status)?;
+    let mut schema_patterns = LikePatterns::new(Some('\\'), false, &scope);
+    let mut table_patterns = LikePatterns::new(Some('\\'), false, &scope);
+    let schemas = compile_filter(&mut schema_patterns, command.db_schema_filter_pattern.as_deref())?;
+    let names = compile_filter(&mut table_patterns, command.table_name_filter_pattern.as_deref())?;
     let mut rows = Vec::new();
     for database in catalog.database_names().filter(|database| wanted && is_asked(asked, database)) {
         let tables = catalog.table_names(database, memory).map_err(status)?;
@@ -484,15 +463,22 @@ mod tests {
 
     #[test]
     fn sql_like_pattern_matching_handles_wildcards_and_escapes() {
-        assert!(sql_like_matches("public", "public"));
-        assert!(sql_like_matches("public", "pub%"));
-        assert!(sql_like_matches("public", "%lic"));
-        assert!(sql_like_matches("public", "p_bl_c"));
-        assert!(!sql_like_matches("public", "p_bc"));
-        assert!(sql_like_matches("a%b_c", r"a\%b\_c"));
-        assert!(!sql_like_matches("axb_c", r"a\%b\_c"));
-        assert!(sql_like_matches("", "%"));
-        assert!(!sql_like_matches("", "_"));
+        let memory = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&memory).unwrap();
+        let mut patterns = LikePatterns::new(Some('\\'), false, &scope);
+        assert!(compile_filter(&mut patterns, Some("bad\\")).is_err());
+        assert!(fits(compile_filter(&mut patterns, None).unwrap(), "anything"));
+        let mut matches = |name: &str, pattern: &str| fits(compile_filter(&mut patterns, Some(pattern)).unwrap(), name);
+        assert!(matches("é", "_"));
+        assert!(matches("public", "public"));
+        assert!(matches("public", "pub%"));
+        assert!(matches("public", "%lic"));
+        assert!(matches("public", "p_bl_c"));
+        assert!(!matches("public", "p_bc"));
+        assert!(matches("a%b_c", r"a\%b\_c"));
+        assert!(!matches("axb_c", r"a\%b\_c"));
+        assert!(matches("", "%"));
+        assert!(!matches("", "_"));
     }
 
     #[test]

@@ -8,6 +8,9 @@ use crate::{error::v1::Error, error_codec};
 
 pub mod pool;
 
+/// Database name requested by a Flight SQL session.
+pub const DATABASE_HEADER: &str = "x-rtdb-database";
+
 pub fn grpc_code(kind: &Kind) -> Code {
     Code::from_i32(error_codec::table::grpc_code_number(kind))
 }

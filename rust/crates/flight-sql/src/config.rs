@@ -23,7 +23,7 @@ pub const READ_FILTER_HEADER: &str = "x-rtdb-read-filter";
 const KNOWN_HEADERS: [&str; 12] = [
     rtdb_domain::traffic_lane::HEADER,
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER, READ_FILTER_HEADER,
-    "x-rtdb-database", rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
+    rtdb_wire::grpc::DATABASE_HEADER, rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
     rtdb_wire::grpc::pool::POOL_TARGET_HEADER, rtdb_wire::grpc::pool::DATABASE_TARGET_HEADER,
 ];
 

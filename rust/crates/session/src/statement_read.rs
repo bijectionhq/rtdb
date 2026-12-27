@@ -18,10 +18,10 @@ use rtdb_columnar::{
 };
 use rtdb_domain::claim::footprint::ClaimFootprint;
 pub use rtdb_plan::Schema;
-use rtdb_plan::{Binder, QualifiedTable, TableBinding};
+use rtdb_plan::{QualifiedTable, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
@@ -144,10 +144,6 @@ impl StatementAdmission {
     pub fn with_scan_iid_range(mut self, range: Option<crate::IidRange>) -> Result<Self> {
         self.read = self.read.with_scan_iid_range(range.map(|r| (r.start, r.end)))?;
         Ok(self)
-    }
-
-    pub fn clock_result(self) -> Result<ResultCursor> {
-        self.open_read()?.clock_result()
     }
 
     pub fn open_read(self) -> Result<StatementRead> {
@@ -474,18 +470,6 @@ impl StatementRead {
 
     pub fn binding(&self) -> StatementBinding<'_> {
         StatementBinding(self.0.binding())
-    }
-
-    pub fn clock_result(self) -> Result<ResultCursor> {
-        let context = self.0;
-        let reservation = context.memory.reserve(8192)?;
-        let timezone = Some(context.timezone.clone());
-        let unit = TimeUnit::Microsecond;
-        let ty = LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: timezone.clone() });
-        let field = Binder::default().field("clock_time", None, ty)?;
-        let schema = Schema::new(vec![field])?;
-        let value = Value::timestamp(context.current_time.as_micros()?.0, unit, timezone)?;
-        QueryCursor::from_rows(schema, vec![vec![value]], context, reservation).map(ResultCursor)
     }
 
     pub fn memory(&self) -> &Arc<MemoryBudget> {

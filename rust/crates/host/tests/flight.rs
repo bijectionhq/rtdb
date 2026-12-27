@@ -992,6 +992,8 @@ async fn show_tickets_use_the_issuing_session_and_refuse_unsigned_handles() {
     assert_eq!(error.code(), tonic::Code::NotFound);
 
     client.update("SET TIME ZONE 'Europe/Paris'", None).await;
+    assert_eq!(client.shown("TRANSACTION ISOLATION LEVEL").await, "read committed");
+    assert!(!client.shown("SNAPSHOT_TOKEN").await.is_empty());
     let clock = client.info("SHOW CLOCK_TIME", None).await;
     let result = client.redeem(&clock).await;
     assert_eq!(result[0].schema().field(0).name(), "clock_time");

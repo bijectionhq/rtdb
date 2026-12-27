@@ -897,6 +897,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(flight-sql): delegate admitted show and compile metadata filters once (unverified)
+  Run `cargo test --locked -p rtdb-flight-sql metadata`, `cargo test --locked -p rtdb-session control` and `cargo test --locked -p rtdb-host --test flight show_tickets`.
+  Exercise readmission at a pinned cut, isolation inside a write transaction, unknown headers and malformed filters on empty catalogs, and update the metadata proof inventory.
+
 - fix(cloud): share credential refresh and bound file token reuse (unverified)
   Run `cargo test --locked -p rtdb-outbound refresh`, `cargo test --locked -p rtdb-s3 aws_credentials` and `cargo test --locked -p rtdb-deploy object_token`.
   Check the lockfile and proof mounts, concurrent refresh, file rotation, malformed material and transient provider failures at expiry.

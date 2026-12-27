@@ -1,4 +1,6 @@
 -- allium: 3
+-- Flight SQL evaluates read-dependent SHOW through the session executor at the admitted statement basis.
+-- Flight metadata schema and table filters use case-sensitive SQL LIKE with backslash escaping and refuse a dangling escape before enumeration.
 -- PostgreSQL text values, columns and parameters trim float input and refuse a finite numeral lost to infinity or nonzero input lost to zero at either width.
 -- PostgreSQL arrays preserve NULL members and validate one-dimensional bounds and counts.
 -- Binary readers require the declared element type even for empty arrays and a nullable header for a NULL member.

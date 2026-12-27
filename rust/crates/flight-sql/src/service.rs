@@ -340,7 +340,7 @@ impl Service {
             let admission = Arc::new(Admission::new(self.clone(), permit)?);
             Ok::<_, Status>((share, admission, memory.reserve(call_bytes).map_err(status)?))
         };
-        let requested_database = request.metadata().get("x-rtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
+        let requested_database = request.metadata().get(rtdb_wire::grpc::DATABASE_HEADER).map(|value| value.to_str().map_err(arrow)).transpose()?;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
@@ -392,7 +392,7 @@ impl Service {
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
-                .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-rtdb-database"));
+                .ok_or_else(|| Status::invalid_argument(format!("A placed Flight SQL session requires {}", rtdb_wire::grpc::DATABASE_HEADER)));
             let (peer, verified_attachment) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.forwarded_peer.as_ref()
                     .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
