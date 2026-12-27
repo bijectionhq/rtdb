@@ -11833,11 +11833,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-typed-model -p rtdb-typed-engine -p rtdb-typed-memory -p rtdb-embedded`, `cargo check --locked --workspace --all-targets` and `python3 tools/crate-graph/ideal.py`.
   Run `verification/in_place.py rust/crates/typed-model` and `verification/in_place.py rust/crates/typed-engine` with `--verify`, and every Verus area and link area that mounts a file of either crate with its controls.
   The visibility of the items that cross the two crates was set by reading; the compiler has not confirmed it.
-- refactor(typed-engine,typed-memory,adapter-feeds): every store serves its place census through one storage port (unverified)
 - refactor(typed-engine,typed-memory,adapter-feeds): both stores answer typed reads and redemptions through the storage port (unverified)
 - refactor(typed-engine,typed-memory,adapter-feeds): both stores serve change feeds through the storage port (unverified)
   Run `cargo test --locked -p rtdb-typed-engine storage`, `cargo test --locked -p rtdb-typed-memory memory`, `cargo test --locked -p rtdb-adapter-feeds` and `cargo test --locked -p rtdb-host --test typed_engine_equivalence`.
-  Run the in-place proofs of `place_census_step` and `batch_step` with their controls, and `python3 verification/rtdb/shell_gate.py`.
+  Run the in-place proofs of `batch_step` with their controls, and `python3 verification/rtdb/shell_gate.py`.
   The futures of the port carry no `Send` bound; a build of `rtdb-adapter-services` shows whether each hosted caller still gets one.
 - refactor(adapter-feeds): hosted answers build typed columns with the shared Arrow builder (unverified)
   Run `cargo test --locked -p rtdb-adapter-feeds adapter_read` and `cargo test --locked -p rtdb-host --test typed_engine_equivalence`.
