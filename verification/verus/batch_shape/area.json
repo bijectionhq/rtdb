@@ -89,7 +89,9 @@
     "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::key_inventory": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
+    "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::selection_step::custody_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+    "proof::selection_step::view_step": "rust/crates/query-operators/src/keys/selection/selection_step.rs"
   },
   "controls": {
     "record_counts_columns_as_rows": {
@@ -654,6 +656,40 @@
         {
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "function": "key_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_discards_source_lease": {
+      "defect": "A selection uses batch custody even when the source supplies a lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "Some(lease) => lease,\n        None => batch,",
+          "replace": "Some(_) => batch,\n        None => batch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "function": "custody_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "whole_view_promises_slice_result": {
+      "defect": "A whole view attributes the shared value to the slice callback.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "find": "whole ==> call_ensures(share, (), out),",
+          "replace": "whole ==> call_ensures(slice, (), out),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/selection/selection_step.rs",
+          "function": "view_step",
           "category": "postcondition not satisfied"
         }
       ]

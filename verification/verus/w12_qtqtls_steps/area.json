@@ -128,7 +128,8 @@
     "proof::laws::bind_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::expression_execution_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::fused_top_k_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs"
+    "proof::laws::window_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
+    "proof::expression_execution_step::sleep_step": "rust/crates/query-operators/src/expression_execution_step.rs"
   },
   "controls": {
     "ignore_reported_cancellation": {
@@ -1844,6 +1845,23 @@
         {
           "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_seek_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sleep_loses_completion": {
+      "defect": "An available sleep completion is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "Some(inner) => inner,",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "function": "sleep_step",
           "category": "postcondition not satisfied"
         }
       ]

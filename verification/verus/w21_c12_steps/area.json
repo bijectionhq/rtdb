@@ -92,7 +92,8 @@
     "proof::laws::replay_fills_only_a_missing_copy": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_retraction_undoes_one_contribution": "verification/verus/w21_c12_steps/laws.rs",
     "proof::laws::one_new_leaf_uses_one_component": "verification/verus/w21_c12_steps/laws.rs",
-    "proof::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs"
+    "proof::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+    "proof::top_k_step::cutoff_step": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs"
   },
   "controls": {
     "top_k_skips_first_cell_on_a_prefix_tie": {
@@ -774,6 +775,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
           "function": "reread_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "threshold_before_limit": {
+      "defect": "The worst row becomes the cutoff before the selection is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if is_full(kept, limit) { worst } else { None }",
+          "replace": "worst"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "cutoff_step",
           "category": "postcondition not satisfied"
         }
       ]

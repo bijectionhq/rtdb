@@ -78,7 +78,8 @@
     "proof::laws::signed_decimal_limits": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_inclusive_endpoint_is_emitted_once": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs"
+    "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs",
+    "proof::batches_step::distinct_page_step": "rust/crates/query-operators/src/batches_step.rs"
   },
   "controls": {
     "distinct_replays_unrelated_refusal": {
@@ -893,6 +894,23 @@
         {
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
           "function": "report_issuer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "emit_empty_distinct_page": {
+      "defect": "An empty distinct selection emits a batch instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "find": "if empty { return DistinctPage::Advance(next); }",
+          "replace": "if empty { return DistinctPage::Emit(next, batch, selection); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batches_step.rs",
+          "function": "distinct_page_step",
           "category": "postcondition not satisfied"
         }
       ]

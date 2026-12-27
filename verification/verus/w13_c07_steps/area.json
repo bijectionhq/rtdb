@@ -115,7 +115,8 @@
     "proof::laws::null_observation_widens_once": "verification/verus/w13_c07_steps/laws.rs",
     "proof::laws::null_cannot_be_a_run_or_a_union_value": "verification/verus/w13_c07_steps/laws.rs",
     "proof::laws::seconds_end_the_clock": "verification/verus/w13_c07_steps/laws.rs",
-    "proof::laws::noncanonical_candidates_cannot_trigger_header_observation": "verification/verus/w13_c07_steps/laws.rs"
+    "proof::laws::noncanonical_candidates_cannot_trigger_header_observation": "verification/verus/w13_c07_steps/laws.rs",
+    "proof::join_filters_step::probe_seed_step": "rust/crates/query-operators/src/join_filters/join_filters_step.rs"
   },
   "controls": {
     "join_summarized_fields": {
@@ -1611,6 +1612,23 @@
         {
           "file": "rust/crates/value/src/temporal_text/temporal_text_step.rs",
           "function": "signed_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "probe_forgets_seed": {
+      "defect": "An enabled probe discards the seed returned by the lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "find": "if enabled { lookup() } else { None }",
+          "replace": "if enabled { let _ = lookup(); }\n    None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
+          "function": "probe_seed_step",
           "category": "postcondition not satisfied"
         }
       ]

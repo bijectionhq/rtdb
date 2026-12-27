@@ -88,7 +88,8 @@
     "proof::laws::a_line_has_one_form": "verification/verus/w15_c03_steps/laws.rs",
     "proof::laws::the_alphabets_grow": "verification/verus/w15_c03_steps/laws.rs",
     "proof::laws::an_account_names_a_container": "verification/verus/w15_c03_steps/laws.rs",
-    "proof::laws::a_component_is_spelled_as_a_bucket": "verification/verus/w15_c03_steps/laws.rs"
+    "proof::laws::a_component_is_spelled_as_a_bucket": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::expressions_step::constructor_step": "rust/crates/query-operators/src/expressions/expressions_step.rs"
   },
   "controls": {
     "w15_c03_staged_present_layout": {
@@ -1076,6 +1077,23 @@
         {
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
           "function": "zones_suffice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_empty_constructor": {
+      "defect": "An empty constructor succeeds before any arguments are inspected.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "if end == 0 || literals() { return false; }",
+          "replace": "if end == 0 { return true; }\n    if literals() { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "constructor_step",
           "category": "postcondition not satisfied"
         }
       ]

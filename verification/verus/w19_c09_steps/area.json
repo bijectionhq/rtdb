@@ -58,7 +58,8 @@
     "proof::laws::a_second_stop_changes_nothing": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_new_statement_was_not_stopped": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs",
-    "proof::firing_step::warns": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs"
+    "proof::firing_step::warns": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
+    "proof::join_key_step::gather_failures_step": "rust/crates/query-operators/src/join_key/join_key_step.rs"
   },
   "controls": {
     "w19_c09_query_outer": {
@@ -720,6 +721,23 @@
         {
           "file": "rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs",
           "function": "warns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_gather_reports_failure": {
+      "defect": "An empty failure list reports a gather failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "count != 0",
+          "replace": "count == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "gather_failures_step",
           "category": "postcondition not satisfied"
         }
       ]
