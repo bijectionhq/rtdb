@@ -57,7 +57,7 @@ mod key_step;
 mod older_keys;
 mod pool_clocks;
 pub(crate) use pool_clocks::PoolClocks;
-use database_scope_w31_step::{FenceRequest, Reroute};
+use database_scope_w31_step::{FenceRequest, Reroute, Selection};
 pub use key_step::GoneKey;
 pub use head_acts::HeadActs;
 use head_acts::Route;
@@ -587,25 +587,6 @@ impl RegionalSegmentDrop {
     /// Segment keys share a domain across moves. The roster retains its original pool.
     pub(crate) fn covers(&self, db: &DbRef, segment: SegmentId) -> bool {
         database_scope_w31_step::acknowledges(self.db.same_database(db), self.segment.0, segment.0)
-    }
-}
-
-/// What a park does to the control section of the head.
-enum Selection {
-    Kept,
-    /// An empty one is the default standing.
-    Standing(Bytes),
-    Move(Control),
-}
-
-impl Selection {
-    /// Whether the control that the park selects is a standing. `None` where it selects none.
-    fn standing(&self) -> Option<bool> {
-        match self {
-            Self::Kept => None,
-            Self::Standing(_) => Some(true),
-            Self::Move(_) => Some(false),
-        }
     }
 }
 
@@ -2353,7 +2334,7 @@ impl DatabaseLog {
 
     #[allow(clippy::too_many_arguments)]
     async fn seal_park(
-        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, selection: Selection,
+        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, selection: Selection<Bytes, Control>,
         row_deadlines: Option<RootsStep>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
         let (through, last_masking, next) = (next.through(), next.last_masking(), next.into_next());
@@ -2384,7 +2365,7 @@ impl DatabaseLog {
         }
     }
 
-    fn park_exact(&self, selection: &Selection) -> WriteResult<bool> {
+    fn park_exact(&self, selection: &Selection<Bytes, Control>) -> WriteResult<bool> {
         match end_step::parks(selection.standing(), self.restore_turn().is_some()) {
             end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
             end_step::Park::Exact => Ok(true),
@@ -2394,7 +2375,8 @@ impl DatabaseLog {
 
     async fn prepare_park(
         &self, observed: &HeadObservation, mut envelope: SealEnvelope, last_masking: Lsn, through: Lsn,
-        row_deadlines: Option<RootsStep>, selection: &Selection, cut: RecordedCut, birth: Option<&crate::sealed_frame::SealedBirth>,
+        row_deadlines: Option<RootsStep>, selection: &Selection<Bytes, Control>, cut: RecordedCut,
+        birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<SealEnvelope> {
         let mut annex = self.read_annex(&observed.head).await?;
         annex.last_masking = annex.last_masking.max(last_masking);
@@ -2652,7 +2634,9 @@ impl DatabaseLog {
     async fn reserved_at(&self, segment: SegmentId) -> ReadResult<Option<HeadVersion>> {
         if self.scoped_heads().is_none() { return Ok(None); }
         let head = self.head().await?;
-        if head.value.segment().is_none_or(|open| open.id != segment) { return Ok(None); }
+        if !database_scope_w31_step::names_segment(head.value.segment().map(|open| open.id.0), segment.0) {
+            return Ok(None);
+        }
         let annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
         Ok(database_scope_w31_step::reservation_version(
             annex.has_pending_row_deadline_append(), head.version.0,

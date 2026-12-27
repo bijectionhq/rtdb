@@ -114,3 +114,52 @@ pub(super) fn reservation_version(pending: bool, version: u64) -> Option<u64> {
 pub(super) fn settles_on_open(scoped: bool, opening: bool) -> bool {
     scoped && opening
 }
+
+/// What a park does to the control section of the head.
+pub(super) enum Selection<S, M> {
+    Kept,
+    /// An empty one is the default standing.
+    Standing(S),
+    Move(M),
+}
+
+impl<S, M> Selection<S, M> {
+    /// Whether the control that the park selects is a standing. `None` where it selects none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> *self is Kept,
+        out == Some(true) <==> *self is Standing,
+        out == Some(false) <==> *self is Move,
+    ))]
+    pub(super) fn standing(&self) -> Option<bool> {
+        match self {
+            Self::Kept => None,
+            Self::Standing(_) => Some(true),
+            Self::Move(_) => Some(false),
+        }
+    }
+}
+
+/// A reservation probe reads the annex only on the requested open segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (open == Some(asked))))]
+pub(super) fn names_segment(open: Option<u128>, asked: u128) -> bool {
+    matches!(open, Some(id) if id == asked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Selection, names_segment};
+
+    #[test]
+    fn only_a_standing_supplies_a_positive_park_selection() {
+        assert_eq!(Selection::<(), ()>::Kept.standing(), None);
+        assert_eq!(Selection::<(), ()>::Standing(()).standing(), Some(true));
+        assert_eq!(Selection::<(), ()>::Move(()).standing(), Some(false));
+    }
+
+    #[test]
+    fn reservation_probe_requires_the_named_open_segment() {
+        assert!(!names_segment(None, 7));
+        assert!(!names_segment(Some(8), 7));
+        assert!(names_segment(Some(7), 7));
+    }
+}

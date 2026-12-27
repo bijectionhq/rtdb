@@ -71062,10 +71062,12 @@
         "rtdb_log::database_scope::change_step::prepares_again": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::same_seal": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::swept": "rust/crates/log/src/database_scope/change_step.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::Selection::standing": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::acknowledges": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::fence_request": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::holds_group": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::hot_identity": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+        "rtdb_log::database_scope::database_scope_w31_step::names_segment": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::rerouted": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::reservation_version": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
         "rtdb_log::database_scope::database_scope_w31_step::settles_on_open": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
@@ -74955,6 +74957,18 @@
           "find": "    } else if splits {\n",
           "replace": "    } else if !splits {\n",
           "defect": "Takes the memo of a decision for that of a split."
+        },
+        "w42_a01_names_segment": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::names_segment",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "matches!(open, Some(id) if id == asked)",
+          "replace": "open.is_some()"
+        },
+        "w42_a01_selection_standing": {
+          "function": "rtdb_log::database_scope::database_scope_w31_step::Selection::standing",
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "Self::Move(_) => Some(false),",
+          "replace": "Self::Move(_) => Some(true),"
         },
         "w42_a04_move_check": {
           "function": "rtdb_log::scoped_head::scoped_head_w32_step::move_check",
