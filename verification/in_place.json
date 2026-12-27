@@ -12585,6 +12585,7 @@
         "rtdb_cell::lifecycle::pool_heads_step::loss_envelope_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::loss_header": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::parked_drop_envelope_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+        "rtdb_cell::lifecycle::pool_heads_step::predecessor_gone": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::resume_complete_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
         "rtdb_cell::lifecycle::pool_heads_step::resume_open": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
@@ -13872,6 +13873,12 @@
           "file": "rust/crates/cell/src/agent/pool_acts_step.rs",
           "find": "fn writer_attempts() -> usize { 3 }",
           "replace": "fn writer_attempts() -> usize { 4 }"
+        },
+        "cell_predecessor_gone": {
+          "function": "rtdb_cell::lifecycle::pool_heads_step::predecessor_gone",
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    missing || retired",
+          "replace": "    missing && retired"
         },
         "cell_prepared_child": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::prepared_child",

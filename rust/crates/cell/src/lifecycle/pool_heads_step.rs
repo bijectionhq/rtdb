@@ -187,3 +187,11 @@ pub(super) fn fenced_batch(last: u64, end: u64, same_chain: bool) -> bool {
 pub(super) fn loss_header(database: bool, follows: bool, predecessor: u64, cut: u64, successor: bool) -> bool {
     database && follows && predecessor == cut && successor
 }
+
+/// Only an absent or retired predecessor rules out its seal without reading a head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!missing && !retired),
+))]
+pub(super) fn predecessor_gone(missing: bool, retired: bool) -> bool {
+    missing || retired
+}

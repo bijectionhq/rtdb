@@ -7090,6 +7090,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	disputed_tails	shell	thin head-regi
 rust/crates/cell/src/lifecycle/pool_heads.rs	drop_selected	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	drop_under_restore	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	encode_terminal	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	end_act	shell	Sends the seal, observes its checked head and settlement, or reopens the selected terminal evidence for end_run.
 rust/crates/cell/src/lifecycle/pool_heads.rs	end_act_send	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	end_dropped	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	end_parked	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -7113,6 +7114,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	kept_cut	shell	thin head-register w
 rust/crates/cell/src/lifecycle/pool_heads.rs	last_masking	shell	reads the annex of a parked head, in a text that terminal-successor locks
 rust/crates/cell/src/lifecycle/pool_heads.rs	load_disputed_drop_incident	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	log	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	loss_successor_status	shell	Reads the predecessor and follows its named successor, loss_can_land or predecessor_gone, propagating other refusals.
 rust/crates/cell/src/lifecycle/pool_heads.rs	move_ground	shell	projects the fence, or the head where no fence stands, to what a refusal stands on
 rust/crates/cell/src/lifecycle/pool_heads.rs	needs_empty_epoch	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	needs_sealed_terminal_evidence	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -7120,6 +7122,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	never_opens	shell	thin head-registe
 rust/crates/cell/src/lifecycle/pool_heads.rs	never_parks	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	new	shell	stores its parts
 rust/crates/cell/src/lifecycle/pool_heads.rs	not_parked	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	observed_successor	shell	Opens the head end to identify the accepted successor and asks loss_can_land about any pending seal.
 rust/crates/cell/src/lifecycle/pool_heads.rs	only_ends	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	open_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	open_loss	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -7134,6 +7137,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	quarantine_live_head	shell	thin hea
 rust/crates/cell/src/lifecycle/pool_heads.rs	read	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_end_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_for_attach	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	read_restore_receipt	shell	Projects the receipt read into Hidden and retains its exact result for the response.
 rust/crates/cell/src/lifecycle/pool_heads.rs	read_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	reconcile_unborn_retirement	shell	Reads the receipt after a failed write and propagates the original error unless retirement is confirmed.
 rust/crates/cell/src/lifecycle/pool_heads.rs	record_equivocation	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -7144,6 +7148,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	rely_for_drop	shell	thin head-regis
 rust/crates/cell/src/lifecycle/pool_heads.rs	require_held_selection	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	require_lost_stamp	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	restore_drop_detail	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	restore_obstacle	shell	Materializes the under_restore verdict with its original receipt, evidence or refusal and checks a lost stamp with the keepers.
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_control	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_predecessor	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	retire_abandoned_unborn	shell	Reads the head before retirement and delegates an uncertain write to reconcile_unborn_retirement.
@@ -7154,6 +7159,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	seal_end	shell	thin head-register w
 rust/crates/cell/src/lifecycle/pool_heads.rs	seal_unsettled	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	sealed	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	selected_drop	shell	expect decides whether the head is at the version; open_drop reads the decision
+rust/crates/cell/src/lifecycle/pool_heads.rs	selected_end	shell	Reads the terminal digest and checks the held selection when the selected envelope is ours.
 rust/crates/cell/src/lifecycle/pool_heads.rs	selected_loss	shell	expect decides whether the head is at the version; open_loss reads the decision; open callees: open_loss (this file)
 rust/crates/cell/src/lifecycle/pool_heads.rs	selected_resume_epoch	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	settle_commit_standing_err	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -7163,6 +7169,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_decision_of_end	shell	conv
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_standing	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_unread	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_unsettled	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
+rust/crates/cell/src/lifecycle/pool_heads.rs	under_lost_restore	shell	Reads the hidden base and live standing, then uses ledger_word and restore_obstacle before returning that same base.
 rust/crates/cell/src/lifecycle/pool_heads.rs	unparkable	shell	Checks the head through resume_open and only_ends, reads the ledgers and reports the ledger_word verdict.
 rust/crates/cell/src/lifecycle/pool_heads.rs	unread_ledgers	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	version	shell	reads the version of the head

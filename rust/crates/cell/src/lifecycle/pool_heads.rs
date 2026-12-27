@@ -675,7 +675,7 @@ async fn end_act(
     seal: &EndSeal<'_>, act: end_run::Act<Versioned<Head>>, sends: &mut SealSends,
 ) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
     use end_run::{Act, Told};
-    let EndSeal { log, expected, ending, envelope, held, .. } = seal;
+    let EndSeal { log, expected, ending, .. } = seal;
     let expected = *expected;
     Ok(match act {
         Act::Send => return end_act_send(seal, sends).await,
@@ -687,14 +687,20 @@ async fn end_act(
             let says = settlement(ending.settle_unknown(expected, &observed.head, observed.last_seal));
             Told::Seen { says, ended_next, head: observed.into_head() }
         }
-        Act::Select(head) => {
-            let annex = HeadAnnex::decode(&head.annex).ok_or_else(terminal_unsettled)?;
-            let Some(Control::Terminal { digest }) = annex.selected_control(ControlKind::Terminal) else { return Err(terminal_unsettled()) };
-            let same = *digest == EvidenceKind::Terminal.digest(envelope);
-            if same && let Some(batch) = *held { require_held_selection(&log.db, &head, envelope, batch)?; }
-            Told::Selected { same, head }
-        }
+        Act::Select(head) => selected_end(seal, head)?,
     })
+}
+
+fn selected_end(
+    seal: &EndSeal<'_>, head: Versioned<Head>,
+) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
+    use end_run::Told;
+    let EndSeal { log, envelope, held, .. } = seal;
+    let annex = HeadAnnex::decode(&head.annex).ok_or_else(terminal_unsettled)?;
+    let Some(Control::Terminal { digest }) = annex.selected_control(ControlKind::Terminal) else { return Err(terminal_unsettled()) };
+    let same = *digest == EvidenceKind::Terminal.digest(envelope);
+    if same && let Some(batch) = *held { require_held_selection(&log.db, &head, envelope, batch)?; }
+    Ok(Told::Selected { same, head })
 }
 
 async fn end_act_send(
@@ -1002,33 +1008,11 @@ impl PoolHeads {
             if matches!(ledger_word(unread_ledgers(unread.as_ref()), gives_up_counters), LedgerWord::Never(_)) {
                 Unfinishable::UnreadEraseEntry
             } else {
-                let receipt = rtdb_writer::HiddenReceipt::read(ledgers.store, ledgers.domain, &hidden).await;
-                let read = match &receipt {
-                    Err(_) => Hidden::Unread,
-                    Ok(rtdb_writer::HiddenReceipt::Unreadable) => Hidden::Unreadable,
-                    Ok(rtdb_writer::HiddenReceipt::Stamp) => Hidden::Stamp { lost: lost.is_some() },
-                    Ok(rtdb_writer::HiddenReceipt::Settles) => Hidden::Settles,
-                };
-                let retry = hidden.retry;
-                match (under_restore(read, unread.is_none(), damaged.is_some(), gives_up_counters), receipt, lost, unread, damaged) {
-                    (UnderRestore::Finishable, ..) => return Ok(None),
-                    (UnderRestore::UnreadReceipt, ..) => Unfinishable::UnreadReceipt { retry },
-                    (UnderRestore::UnreadableReceipt, ..) => Unfinishable::UnreadableReceipt { retry },
-                    (UnderRestore::LostStamp, _, Some(evidence), ..) => {
-                        self.require_lost_stamp(db, &hidden, evidence).await?;
-                        Unfinishable::LostStamp { evidence: evidence.clone() }
-                    }
-                    (UnderRestore::DamagedBase, _, _, _, Some(code)) => Unfinishable::DamagedBase { retry, code: code.to_owned() },
-                    (UnderRestore::AskReceipt, Err(unread), ..) | (UnderRestore::AskLedgers, _, _, Some(unread), _) =>
-                        return Err(super::seats::counters_unread(db, unread)),
-                    (UnderRestore::AskOwner, _, _, _, Some(code)) => return Err(super::seats::counters_unread(db, Anomaly::from_code(
-                        rtdb_writer::errors::RESTORE_EVIDENCE,
-                        format!("a restore hides its head, and what the restore has to be finished from is damaged or gone ({code})"),
-                    ))),
-                    // The contract of the step leaves none of these.
-                    (UnderRestore::LostStamp | UnderRestore::DamagedBase | UnderRestore::AskReceipt | UnderRestore::AskLedgers
-                        | UnderRestore::AskOwner, ..) => return Err(terminal_unsettled()),
-                }
+                let observed = Self::read_restore_receipt(ledgers, &hidden, lost).await;
+                let Some(reason) = self.restore_obstacle(
+                    db, &hidden, observed, lost, unread, damaged, gives_up_counters,
+                ).await? else { return Ok(None) };
+                reason
             }
         };
         let committed = Committed {
@@ -1036,6 +1020,45 @@ impl PoolHeads {
             sealed_at: base.last_seal.0,
         };
         Ok(Some((hidden, committed, why)))
+    }
+
+    async fn read_restore_receipt(
+        ledgers: LedgerReads<'_>, hidden: &rtdb_log::HiddenBase, lost: Option<&crate::decide::LossEvidence>,
+    ) -> (Hidden, Result<rtdb_writer::HiddenReceipt>) {
+        let receipt = rtdb_writer::HiddenReceipt::read(ledgers.store, ledgers.domain, hidden).await;
+        let read = match &receipt {
+            Err(_) => Hidden::Unread,
+            Ok(rtdb_writer::HiddenReceipt::Unreadable) => Hidden::Unreadable,
+            Ok(rtdb_writer::HiddenReceipt::Stamp) => Hidden::Stamp { lost: lost.is_some() },
+            Ok(rtdb_writer::HiddenReceipt::Settles) => Hidden::Settles,
+        };
+        (read, receipt)
+    }
+
+    async fn restore_obstacle(
+        &self, db: Db, hidden: &rtdb_log::HiddenBase, (read, receipt): (Hidden, Result<rtdb_writer::HiddenReceipt>),
+        lost: Option<&crate::decide::LossEvidence>, unread: Option<Anomaly>, damaged: Option<&str>, gives_up_counters: bool,
+    ) -> Result<Option<Unfinishable>> {
+        let retry = hidden.retry;
+        Ok(Some(match (under_restore(read, unread.is_none(), damaged.is_some(), gives_up_counters), receipt, lost, unread, damaged) {
+            (UnderRestore::Finishable, ..) => return Ok(None),
+            (UnderRestore::UnreadReceipt, ..) => Unfinishable::UnreadReceipt { retry },
+            (UnderRestore::UnreadableReceipt, ..) => Unfinishable::UnreadableReceipt { retry },
+            (UnderRestore::LostStamp, _, Some(evidence), ..) => {
+                self.require_lost_stamp(db, hidden, evidence).await?;
+                Unfinishable::LostStamp { evidence: evidence.clone() }
+            }
+            (UnderRestore::DamagedBase, _, _, _, Some(code)) => Unfinishable::DamagedBase { retry, code: code.to_owned() },
+            (UnderRestore::AskReceipt, Err(unread), ..) | (UnderRestore::AskLedgers, _, _, Some(unread), _) =>
+                return Err(super::seats::counters_unread(db, unread)),
+            (UnderRestore::AskOwner, _, _, _, Some(code)) => return Err(super::seats::counters_unread(db, Anomaly::from_code(
+                rtdb_writer::errors::RESTORE_EVIDENCE,
+                format!("a restore hides its head, and what the restore has to be finished from is damaged or gone ({code})"),
+            ))),
+            // The contract of the step leaves none of these.
+            (UnderRestore::LostStamp | UnderRestore::DamagedBase | UnderRestore::AskReceipt | UnderRestore::AskLedgers
+                | UnderRestore::AskOwner, ..) => return Err(terminal_unsettled()),
+        }))
     }
 
     /// Refuses a Drop over the stamp in `hidden` unless `evidence` shows its segment lost, as a declared loss would. A quorum
@@ -1746,6 +1769,18 @@ impl PoolHeads {
         }
     }
 
+    fn observed_successor(
+        head: Versioned<Head>, successor: Db, seals_at: Option<u64>,
+    ) -> Result<super::acts::LossSuccessorStatus> {
+        match head_end(&head).map_err(log_error)? {
+            Some(HeadEnd::Lost { successor: Some(named) }) if named.db == successor.0 =>
+                Ok(super::acts::LossSuccessorStatus::Accepted),
+            _ if super::succession::loss_can_land(crate::decide::stage(&head.value), head.version.0, seals_at) =>
+                Ok(super::acts::LossSuccessorStatus::SealPending),
+            _ => Ok(super::acts::LossSuccessorStatus::Superseded),
+        }
+    }
+
     /// Classifies `lost`'s committed head relative to a candidate declared-loss `successor`, whose seal replaces the
     /// version `seals_at`.
     pub async fn loss_successor_status(
@@ -1753,15 +1788,9 @@ impl PoolHeads {
     ) -> Result<super::acts::LossSuccessorStatus> {
         let log = self.log(lost);
         match log.head().await {
-            Ok(head) => match head_end(&head).map_err(log_error)? {
-                Some(HeadEnd::Lost { successor: Some(named) }) if named.db == successor.0 =>
-                    Ok(super::acts::LossSuccessorStatus::Accepted),
-                _ if super::succession::loss_can_land(crate::decide::stage(&head.value), head.version.0, seals_at) =>
-                    Ok(super::acts::LossSuccessorStatus::SealPending),
-                _ => Ok(super::acts::LossSuccessorStatus::Superseded),
-            },
-            Err(Refusal::NotFound) => Ok(super::acts::LossSuccessorStatus::Superseded),
-            Err(refusal) if is_retired_unborn(&refusal) => Ok(super::acts::LossSuccessorStatus::Superseded),
+            Ok(head) => Self::observed_successor(head, successor, seals_at),
+            Err(refusal) if pool_heads_step::predecessor_gone(matches!(&refusal, Refusal::NotFound), is_retired_unborn(&refusal)) =>
+                Ok(super::acts::LossSuccessorStatus::Superseded),
             Err(error) => Err(log_error(error)),
         }
     }
