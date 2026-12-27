@@ -22,6 +22,8 @@ use crate::model::{MAX_KEY_BYTES, TableName};
 mod interest_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interest_w40_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interest_w41_step;
 use interest_step::{Declares, Held};
 
 pub const MAX_PRINCIPAL_INTERESTS: usize = 32;
@@ -172,7 +174,7 @@ impl InterestRegistry {
             for edit in edits(ops) { next.edit(principal, edit, &mut decision)?; }
         }
         observe(&next, &mut decision)?;
-        decision.registry = (next != *self).then_some(next);
+        decision.registry = interest_w41_step::replaced(next != *self, next);
         Ok(decision)
     }
 

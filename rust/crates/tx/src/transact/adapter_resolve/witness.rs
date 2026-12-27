@@ -14,6 +14,8 @@ mod witness_w33_step;
 use witness_w33_step::{ClockRows, changed_at, clock_rows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_w34_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod witness_w41_step;
 use witness_w34_step::{asks_every_place, guard_ends, live_generation};
 
 /// What the head observed of a witness since its cut: the complete signed commits that touched its places, with whether each
@@ -269,32 +271,7 @@ pub(super) fn answer_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
     if matches!(query.shape, rtdb_typed::query::Shape::InstantSeries { .. }) {
-        let since = answer.witness().cut().basis.version();
-        let manifest = view.meta().instant_series();
-        if !answer.admits_series_replay(view.cut.basis.position()) || manifest.check_retained_version(since).is_err() {
-            return Ok(WitnessCheck::Invalid);
-        }
-        let Some(defined) = definitions.get(table) else { return Ok(WitnessCheck::Invalid); };
-        if query.check(&defined.def).is_err() || first.is_some() {
-            return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
-        }
-        let masks = view.head.snapshot().lineage_erasures();
-        let selected = manifest.select_samples(query, view.cut.basis.version(), time,
-            access, label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
-            rtdb_typed::read::series::Purpose::Replay)?;
-        let agrees = answer.agrees_series(&selected, time);
-        let edits = manifest.events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
-        let visibility = view.meta().visibility(&table.table_ref());
-        for (&version, events) in edits {
-            if events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
-                && rtdb_typed::changes::admits_series_event(edit, scope, visibility))
-            {
-                return Ok(WitnessCheck::Checked { first: Some(version), expiry: None });
-            }
-        }
-        return Ok(WitnessCheck::Checked {
-            first: changed_at(!agrees, view.cut.basis.version().0).map(Version), expiry: None,
-        });
+        return series_changed(view, definitions, answer, scope, time, first);
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
@@ -404,6 +381,49 @@ pub(super) fn answer_changed(
         return Ok(conflict(!agrees));
     }
     Ok(conflict(!answer.agrees(&defined.def, rows.iter().map(|(row, position)| (row, *position)), time, access, label)?))
+}
+
+/// Judges the answer of an instant series, which is selected again over the whole manifest. `first` is what its witness saw change.
+fn series_changed(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
+    scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp, first: Option<Version>,
+) -> Result<WitnessCheck> {
+    let query = answer.query();
+    let table = &query.predicate.table;
+    let manifest = view.meta().instant_series();
+    if !answer.admits_series_replay(view.cut.basis.position())
+        || manifest.check_retained_version(answer.witness().cut().basis.version()).is_err()
+    {
+        return Ok(WitnessCheck::Invalid);
+    }
+    let Some(defined) = definitions.get(table) else { return Ok(WitnessCheck::Invalid); };
+    if query.check(&defined.def).is_err() || first.is_some() {
+        return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
+    }
+    let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
+    let masks = view.head.snapshot().lineage_erasures();
+    let selected = manifest.select_samples(query, view.cut.basis.version(), time,
+        scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
+        rtdb_typed::read::series::Purpose::Replay)?;
+    let agrees = answer.agrees_series(&selected, time);
+    let edited = first_series_edit(view, answer, scope, &selected, agrees);
+    Ok(WitnessCheck::Checked {
+        first: witness_w41_step::series_change(edited, agrees, view.cut.basis.version().0).map(Version), expiry: None,
+    })
+}
+
+/// The version of the first edit since the answer that reaches what was `selected` again and that the reader may see.
+fn first_series_edit(
+    view: &View<'_>, answer: &RecordedAnswer, scope: &rtdb_domain::scope::ScopeFilter,
+    selected: &rtdb_typed::read::series::Selection, agrees: bool,
+) -> Option<u64> {
+    let query = answer.query();
+    let since = answer.witness().cut().basis.version();
+    let visibility = view.meta().visibility(&query.predicate.table.table_ref());
+    view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
+        .find(|(_, events)| events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
+            && rtdb_typed::changes::admits_series_event(edit, scope, visibility)))
+        .map(|(version, _)| version.0)
 }
 
 /// The commits, router change and expiry that the places of the witness saw since its cut, at `view`'s head; `None` where the

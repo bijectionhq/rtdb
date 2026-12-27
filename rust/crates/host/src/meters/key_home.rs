@@ -1,6 +1,8 @@
 #[path = "key_home_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_w41_step;
 use key_home_step as step;
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -46,7 +48,7 @@ pub(crate) fn register_key_homes(
     Ok(std::iter::once(repairs).chain(step::registrations(failures, provider)).collect())
 }
 
-fn total(counts: impl Iterator<Item = u64>) -> u64 { counts.fold(0, u64::saturating_add) }
+fn total(counts: impl Iterator<Item = u64>) -> u64 { counts.fold(0, key_home_w41_step::added) }
 
 struct SecondBucketSilence {
     seconds: Arc<[Arc<SecondKeyBucket>]>,

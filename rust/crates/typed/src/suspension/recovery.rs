@@ -11,6 +11,8 @@ use super::{Standing, State, Writer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recovery_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_w41_step;
 use recovery_step::{self as step, Restored};
 
 type Key = [u8; 32];
@@ -53,8 +55,9 @@ impl Journal {
 fn restoration(
     bound: bool, fence: u64, cap: u64, source: u64, rewind: Option<(u64, bool)>,
 ) -> Restored {
-    if !step::may_restore(bound, fence, cap, source) { return Restored::Refused; }
-    step::restored(cap, source, rewind)
+    recovery_w41_step::if_admitted(
+        step::may_restore(bound, fence, cap, source), step::restored(cap, source, rewind), Restored::Refused,
+    )
 }
 
 /// Check a retained decision before rebuilding the writer register. The
@@ -66,7 +69,7 @@ pub fn retained_restore(
     fence: u64, cap: u64, same_cut: bool, source: u64, writer_epoch: u64, rewind: Option<(u64, u64)>,
 ) -> bool {
     let order = rewind.map(|(at, next)| (at, super::step::next_epoch(writer_epoch) == Ok(next)));
-    !matches!(restoration(cap != fence || same_cut, fence, cap, source, order), Restored::Refused)
+    !matches!(restoration(recovery_w41_step::names_fence(cap, fence, same_cut), fence, cap, source, order), Restored::Refused)
 }
 
 /// One member's reconstruction. Only the last accepted transition can

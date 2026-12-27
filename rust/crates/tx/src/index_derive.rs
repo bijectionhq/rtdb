@@ -25,6 +25,8 @@ mod due_room;
 pub(crate) use due_room::DueRoom;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod derive_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_derive_w41_step;
 pub(crate) use derive_step::{ROW_BYTES, TERM_BYTES};
 
 const HOME: &[u8] = b"";
@@ -144,7 +146,7 @@ pub(crate) fn derive_write<'a>(
         let mut routed = Vec::new();
         for router in routers {
             let scope = &router.generation.id().scope;
-            if scope.table != *table || scope.table_generation != definition.generation {
+            if !index_derive_w41_step::serves(scope.table == *table, scope.table_generation, definition.generation) {
                 continue;
             }
             let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
@@ -566,7 +568,9 @@ pub(crate) fn clear_erased_epochs(
     } else if let Some(iid) = iid {
         for event in histories.history(table, iid)? {
             if erased.is_some_and(|versions| !versions.iter().any(|version| {
-                version.time == event.system_from && version.ordinal == event.header().ordinal()
+                index_derive_w41_step::is_named(
+                    (version.time.0, version.ordinal), (event.system_from.0, event.header().ordinal()),
+                )
             })) {
                 continue;
             }

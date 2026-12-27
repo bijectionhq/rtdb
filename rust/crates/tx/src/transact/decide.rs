@@ -17,8 +17,11 @@ pub(super) mod sql_indexes;
 mod decide_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decide_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decide_w41_step;
 use decide_w29_step::{self as guard_step, Expected};
 use decide_w31_step as judge_step;
+use decide_w41_step::is_changed;
 
 pub(crate) enum Decision<'v> {
     Answer(Receipt),
@@ -304,7 +307,7 @@ impl Guard {
         match self {
             Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time, visibility, written),
             Self::Version { table, id, valid_at, expect } => {
-                if let Version::Written(basis) = expect { validate_written_basis(rows.head(), *basis)?; }
+                require_written(rows.head(), expect)?;
                 let support = if written.names(table, id) { DecisionSupport::Written } else { DecisionSupport::Open };
                 visibility.clear(rows.meta().visibility(table).is_some(), support)?;
                 let row = rows.row(table, id, valid_at.unwrap_or(time))?;
@@ -312,16 +315,30 @@ impl Guard {
                     require_version(visibility, rows.meta(), table, version)?;
                 }
                 Ok(match expect {
-                    Version::Absent => guard_step::version_stands(Expected::Absent, row.is_some(), false),
-                    Version::Present => guard_step::version_stands(Expected::Present, row.is_some(), false),
-                    Version::Written(basis) => {
-                        let written = row.as_ref().and_then(|version| version.written());
-                        guard_step::version_stands(Expected::Written, row.is_some(), written == Some(*basis))
-                    }
+                    Version::Absent | Version::Present => guard_step::version_stands(expected(expect), row.is_some(), false),
+                    Version::Written(basis) => guard_step::version_stands(
+                        expected(expect), row.is_some(), row.as_ref().and_then(|version| version.written()) == Some(*basis),
+                    ),
                 })
             }
             Self::CountAtMost { range, .. } => count_at_most(rows, range, time, visibility),
         }
+    }
+}
+
+fn expected(version: &Version) -> Expected {
+    match version {
+        Version::Absent => Expected::Absent,
+        Version::Present => Expected::Present,
+        Version::Written(_) => Expected::Written,
+    }
+}
+
+/// A guard that names a basis is refused where the history of `head` does not have it.
+fn require_written(head: Cut, expect: &Version) -> Result<()> {
+    match expect {
+        Version::Written(basis) => validate_written_basis(head, *basis),
+        Version::Absent | Version::Present => Ok(()),
     }
 }
 
@@ -429,9 +446,9 @@ pub(super) fn claim_unchanged(
         }
         Ok(!history_stands(&judged, history)?)
     };
-    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| !claim_step::covered(at.order(basis)));
+    let redeclared = |table: &TableRef| is_changed(meta.defined_at(table).map(|at| claim_step::covered(at.order(basis))));
     let Some(regions) = claim.footprint.regions() else {
-        if meta.changed_catalog().is_some_and(|at| !claim_step::covered(at.order(basis))) { return Ok(false); }
+        if is_changed(meta.changed_catalog().map(|at| claim_step::covered(at.order(basis)))) { return Ok(false); }
         let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
             .chain(rows.reads().head().snapshot().table_names()).collect();
         for table in tables {

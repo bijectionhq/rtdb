@@ -5,6 +5,9 @@ use rtdb_value::error::Result;
 
 use crate::{access::AttachmentAccess, tenant_access::TenantAccess};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tenancy_w41_step;
+
 impl TenantAccess {
     pub fn for_local(
         realm: CellName, subject: &str, incarnation: AccountIncarnation,
@@ -18,10 +21,11 @@ impl AttachmentAccess {
     /// The birth's explicit Erase and Export extensions, under which a capability is authorized at this attachment.
     pub fn explicit_ceilings(&self) -> &ExplicitCeilings {
         static NONE: ExplicitCeilings = ExplicitCeilings::NONE;
-        match self {
-            Self::Restricted { ceilings, .. } => ceilings,
-            Self::Open | Self::Closed => &NONE,
-        }
+        let stated = match self {
+            Self::Restricted { ceilings, .. } => Some(ceilings),
+            Self::Open | Self::Closed => None,
+        };
+        tenancy_w41_step::stated_or_nothing(stated, &NONE)
     }
 }
 

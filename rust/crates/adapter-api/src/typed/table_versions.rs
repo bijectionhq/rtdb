@@ -11,6 +11,9 @@ use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, 
 mod frame_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mismatch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod table_versions_w41_step;
+use table_versions_w41_step::{self as entry_step, EntryProblem};
 
 /// A decoded wire [`proto::refusal::VersionMismatch`] refusal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +26,7 @@ pub struct DecodedVersionMismatch {
 
 fn named_table(wire: Option<&proto::Table>) -> Option<TableRef> {
     let wire = wire?;
-    (!wire.schema.is_empty() && !wire.name.is_empty()).then(|| TableRef::new(wire.schema.as_str(), wire.name.as_str()))
+    entry_step::is_named(wire.schema.len(), wire.name.len()).then(|| TableRef::new(wire.schema.as_str(), wire.name.as_str()))
 }
 
 /// Decodes a wire `VersionExpectation`. Refuses an empty one, an entry without a table, a table named twice, and a table that
@@ -73,6 +76,13 @@ pub fn observed_to_wire(expected: &VersionExpectation, observed: &ObservedVersio
     })
 }
 
+fn entry_refused(problem: EntryProblem) -> Status {
+    match problem {
+        EntryProblem::OtherTable => invalid_request_status("the observed versions must align with the expected tables"),
+        EntryProblem::Unversioned => field_refused(Refused { field: "table_version.version", lack: Lack::Missing }),
+    }
+}
+
 /// Decodes wire `TableVersions` aligned to `expected`, verifying the tables and their order.
 pub fn observed_from_wire(
     expected: &VersionExpectation,
@@ -82,10 +92,8 @@ pub fn observed_from_wire(
         .ok_or_else(|| invalid_request_status("the observed versions must match the number of the expected tables"))?;
     let mut tables = Vec::with_capacity(wire.tables.len());
     for (want, got) in entries.iter().zip(observations) {
-        if named_table(got.table.as_ref()).as_ref() != Some(&want.table) {
-            return Err(invalid_request_status("the observed versions must align with the expected tables"));
-        }
-        tables.push(present("table_version.version", got.version).map_err(field_refused)?);
+        let aligned = named_table(got.table.as_ref()).as_ref() == Some(&want.table);
+        tables.push(entry_step::observation(aligned, got.version).map_err(entry_refused)?);
     }
     let catalog = present("table_versions.catalog", wire.catalog).map_err(field_refused)?;
     Ok(ObservedVersions { catalog, erasure: wire.erasure, tables })

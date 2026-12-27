@@ -21,6 +21,8 @@ mod receipt_span;
 mod submission_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submission_w41_step;
 use burst_stage::BurstStage;
 use group_budget::{GroupBudget, Intake, estimate_bytes};
 use burst_step::{Ended, holds_none, sends_again, write_state};
@@ -720,13 +722,7 @@ fn handle_append_failure<'a>(
         if sends_again(&ends, wall_ahead.is_some(), *resent, stage.is_stopped()) {
             stage.reopen_gate();
             // Also before the writes are decided again: a task that still runs holds the room that they reserve anew.
-            if let Some((prep, gate)) = stage.take_preparing() {
-                let outcome = match prep.task.await {
-                    Ok(result) => Ok(result),
-                    Err(_) => Err(AttemptError::Local(pipeline_closed())),
-                };
-                stage.finish_preparing(gate, prep.waiters, outcome, unclaimed);
-            }
+            join_preparation(stage, unclaimed).await;
             // §2.10-H.15.1: nothing past the acknowledged end was appended; the re-sends below are new gated
             // sends, each checked again and raising the sent extent afresh (H.19 U3). A lease that cannot be
             // republished keeps its higher extent, which only delays a settle.
@@ -1013,6 +1009,40 @@ fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut Ve
     }
 }
 
+/// Waits for the preparation that still runs and files what it gave. A task that stopped without an answer fails its group.
+async fn join_preparation(
+    stage: &mut BurstStage<Authority, Preparing, Work, AttemptError>, unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
+) {
+    let Some((prep, gate)) = stage.take_preparing() else { return };
+    let outcome = prep.task.await.map_err(|_| AttemptError::Local(pipeline_closed()));
+    stage.finish_preparing(gate, prep.waiters, outcome, unclaimed);
+}
+
+/// What the writer held when it began to stage a group.
+struct StagingStart {
+    unpublished: u64,
+    staged: usize,
+    deciding: Tick,
+    operations: u64,
+}
+
+impl StagingStart {
+    /// Reports the group to the flow control of the writer, now that `staged` writes wait for their append.
+    fn observe(&self, database: &mut WriterCore, staged: usize) {
+        let after = database.write_state.unpublished.unpublished();
+        let added = submission_w41_step::staged_more(self.staged, staged);
+        let growth = submission_w41_step::grown(self.unpublished, after);
+        let elapsed = database.monotonic().now().saturating_duration_since(self.deciding);
+        database.flush_cut.flow.observe_group(growth, added);
+        if submission_w41_step::samples_decision(added) { database.flush_cut.flow.observe_decision(elapsed, self.operations); }
+        tracing::debug!(target: "rtdb::writer::flow", database = %database.options.database,
+            before_bytes = self.unpublished, after_bytes = after, staged_writes = added,
+            decision_batch_us = elapsed.as_micros() as u64, mutations = self.operations,
+            cost_limit = database.flush_cut.flow.mutation_limit(), reserved_bytes = growth,
+            live_bytes = database.seat.phase.prefix().map_or(0, |state| state.transactions.head().live().live_batch_bytes()));
+    }
+}
+
 pub(super) async fn stage_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
     side: &mut SideRefresh,
@@ -1024,9 +1054,10 @@ pub(super) async fn stage_batch(
     let clock = database.monotonic();
     let deciding = clock.now();
     let drained_batch_size = queued.len();
-    let operations = queued.iter().map(|work| mutations(&work.request)).fold(0u64, u64::saturating_add);
-    let before = database.write_state.unpublished.unpublished();
-    let staged_before = staged.len();
+    let start = StagingStart {
+        unpublished: database.write_state.unpublished.unpublished(), staged: staged.len(), deciding,
+        operations: queued.iter().map(|work| mutations(&work.request)).fold(0u64, u64::saturating_add),
+    };
     let mut distinct = Vec::new();
     let mut keys = BTreeSet::new();
     let mut deferred = Deferred::default();
@@ -1063,17 +1094,7 @@ pub(super) async fn stage_batch(
     if !distinct.is_empty() {
         stage_distinct_batch(database, staged, joined, distinct, &mut deferred).await;
     }
-    let after = database.write_state.unpublished.unpublished();
-    let added = staged.len().saturating_sub(staged_before);
-    let elapsed = clock.now().saturating_duration_since(deciding);
-    database.flush_cut.flow.observe_group(after.saturating_sub(before), added);
-    if added > 0 { database.flush_cut.flow.observe_decision(elapsed, operations); }
-    tracing::debug!(target: "rtdb::writer::flow", database = %database.options.database,
-        before_bytes = before, after_bytes = after, staged_writes = added,
-        decision_batch_us = elapsed.as_micros() as u64, mutations = operations,
-        cost_limit = database.flush_cut.flow.mutation_limit(),
-        reserved_bytes = after.saturating_sub(before),
-        live_bytes = database.seat.phase.prefix().map_or(0, |state| state.transactions.head().live().live_batch_bytes()));
+    start.observe(database, staged.len());
     side.enqueue(database, deferred);
     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database, drained_batch_size,
         decide_us_per_write = clock.now().duration_since(deciding).as_secs_f64() * 1_000_000.0 / drained_batch_size as f64);
@@ -1154,13 +1175,7 @@ impl SideRefresh {
         let deferred = std::mem::take(&mut self.pending);
         let snapshot = database.seat.phase.serving().and_then(|writer| writer.pipeline.decision_snapshot().ok());
         let Some(snapshot) = snapshot else {
-            let mut pinned = Vec::new();
-            for (mut work, _) in deferred {
-                work.preparation = Preparation::Pinned;
-                self.release(work, &mut pinned);
-            }
-            pinned.append(&mut self.held);
-            self.held = pinned;
+            self.pin(deferred);
             return;
         };
         let buffers = Arc::clone(&database.buffers);
@@ -1189,6 +1204,17 @@ impl SideRefresh {
         self.active = Some(Refresh {
             _task: task, batches, remaining, clock: database.monotonic(), blocked_since: None, hold_tail: false,
         });
+    }
+
+    /// Holds the writes that no snapshot can refresh, ahead of those held before. They are decided where they stand.
+    fn pin(&mut self, deferred: Vec<(Work, Option<decisions::Repair>)>) {
+        let mut pinned = Vec::new();
+        for (mut work, _) in deferred {
+            work.preparation = Preparation::Pinned;
+            self.release(work, &mut pinned);
+        }
+        pinned.append(&mut self.held);
+        self.held = pinned;
     }
 
     fn release(&mut self, work: Work, queued: &mut Vec<Work>) {

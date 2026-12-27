@@ -15,6 +15,8 @@ use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run, n
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_secrets_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_secrets_w41_step;
 use lineage_secrets_step as step;
 
 /// What the opener of a key home knows of its two buckets.
@@ -117,6 +119,17 @@ fn not_kept(refusal: family_key_run::Refusal<Error>, path: &str) -> Error {
         family_key_run::Refusal::Missing => Error::NotFound(path.to_owned()),
         family_key_run::Refusal::Other => Error::Conflict,
         family_key_run::Refusal::Stray => unordered(),
+    }
+}
+
+/// Why the key of `lineage` was not leased.
+fn not_leased(refusal: lease_run::Refusal<Error>, lineage: LineageId) -> Error {
+    match refusal {
+        lease_run::Refusal::Failed(error) => error,
+        lease_run::Refusal::Absent => Error::NotFound(path(lineage)),
+        lease_run::Refusal::Destroyed => Error::Punctured,
+        lease_run::Refusal::Late => Error::Busy("lineage key lease elapsed during unwrap".into()),
+        lease_run::Refusal::Stray => unordered(),
     }
 }
 
@@ -259,7 +272,7 @@ impl LineageSecrets {
 
     /// Whether the family key of `lineage` is live in both buckets.
     pub async fn held(&self, lineage: LineageId) -> Result<bool> {
-        Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Live(_)))
+        Ok(lineage_secrets_w41_step::is_live(held_state(&self.home().commit(&path(lineage), Change::Keep).await?.held)))
     }
 
     async fn keep(&self, path: &str, key: &Kept<'_>) -> Result<()> {
@@ -320,13 +333,7 @@ impl LineageSecrets {
     async fn leased(&self, lineage: LineageId, purpose: LeaseUse) -> Result<(Key32, Duration)> {
         let slot = self.leases.slot(lineage);
         let _guard = slot.lock().await;
-        slot.serve(&LineageReads { secrets: self, lineage }, purpose).await.map_err(|refusal| match refusal {
-            lease_run::Refusal::Failed(error) => error,
-            lease_run::Refusal::Absent => Error::NotFound(path(lineage)),
-            lease_run::Refusal::Destroyed => Error::Punctured,
-            lease_run::Refusal::Late => Error::Busy("lineage key lease elapsed during unwrap".into()),
-            lease_run::Refusal::Stray => unordered(),
-        })
+        slot.serve(&LineageReads { secrets: self, lineage }, purpose).await.map_err(|refusal| not_leased(refusal, lineage))
     }
 
     /// A secret shared by every database of `lineage`'s family, derived from its lineage key, for keyed hashes such as

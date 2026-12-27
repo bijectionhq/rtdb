@@ -4,6 +4,9 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::errors::SPECULATION_ALLOWANCE;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_w41_step;
+
 /// A read's memory admission. Every charge precedes the allocation it covers.
 pub trait Admission: Send {
     /// Admits `bytes` more against the read's own budget, refusing with nothing charged.
@@ -22,7 +25,7 @@ pub trait Admission: Send {
     /// Charges `bytes`, refusing with nothing charged past the ceiling or the read's own budget.
     fn charge(&mut self, bytes: u64) -> Result<()> {
         let charged = self.charged();
-        if let Some(ceiling) = *self.ceiling() && charged.checked_add(bytes).is_none_or(|total| total > ceiling) {
+        if !admission_w41_step::is_within(charged, bytes, *self.ceiling()) {
             return Err(over_allowance());
         }
         self.admit(bytes)

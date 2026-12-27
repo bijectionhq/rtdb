@@ -18,6 +18,8 @@ use uuid::Uuid;
 use super::{CHILD_PAGE_SIZE, MAX_CLOSURE_MEMBERS, malformed, reach_limit};
 
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_retention_w41_step;
 
 const FORMAT: u8 = 3;
 const READS_PER_TURN: usize = 128;
@@ -116,15 +118,15 @@ async fn update(store: &UnitStore, parent: Uuid, edit: Edit) -> Result<()> {
         };
         match edit {
             Edit::Fence(floor) => {
-                if floor <= tail.floor { return Ok(()); }
+                let Some(floor) = fork_retention_w41_step::raised(tail.floor, floor) else { return Ok(()); };
                 tail.floor = floor;
             }
             Edit::Birth { child, .. } | Edit::Retain(child) => {
                 if let Edit::Birth { version, .. } = edit {
                     tail.require_cut(version)?;
                     // No new branch can appear above the fence with an unfenced child.
-                    if tail.floor != 0 {
-                        Box::pin(fence(store, child, tail.floor)).await?;
+                    if let Some(floor) = fork_retention_w41_step::handed_on(tail.floor) {
+                        Box::pin(fence(store, child, floor)).await?;
                     }
                 }
                 if tail.children.contains(&child) { return Ok(()); }
@@ -167,53 +169,82 @@ pub(super) async fn scope(store: &UnitStore, root: Uuid) -> Result<Vec<Uuid>> {
     bounded_scope(store, root, 2 * MAX_CLOSURE_MEMBERS).await
 }
 
+/// One walk over the families below a root.
+struct Search {
+    capacity: usize,
+    remaining: usize,
+    /// The last parent visit that named each identity doubles as the
+    /// duplicate check across all pages of that parent. Zero means no edge.
+    pending: BTreeMap<Uuid, usize>,
+    observed: BTreeMap<Uuid, (Option<Tag>, usize)>,
+}
+
 async fn bounded_scope(store: &UnitStore, root: Uuid, capacity: usize) -> Result<Vec<Uuid>> {
     if capacity == 0 { return Err(reach_limit()); }
-    // The last parent visit that named each identity doubles as the
-    // duplicate check across all pages of that parent. Zero means no edge.
-    let mut pending = BTreeMap::from([(root, 0usize)]);
-    let mut observed = BTreeMap::<Uuid, (Option<Tag>, usize)>::new();
-    let mut remaining = READS_PER_TURN;
-    while let Some((parent, last)) = pending.pop_first() {
-        charge(&mut remaining).await;
+    let mut search = Search {
+        capacity, remaining: READS_PER_TURN, pending: BTreeMap::from([(root, 0usize)]), observed: BTreeMap::new(),
+    };
+    while let Some((parent, last)) = search.pending.pop_first() {
+        charge(&mut search.remaining).await;
         let Some((bytes, tag)) = store.get_tagged(head(parent)?.key()).await? else {
-            observed.insert(parent, (None, last));
+            search.observed.insert(parent, (None, last));
             continue;
         };
+        let observed = &mut search.observed;
         observed.insert(parent, (Some(tag), last));
         let visit = observed.len();
-        let mut page = Page::open(parent, &bytes)?;
+        search.visit_pages(store, parent, visit, Page::open(parent, &bytes)?).await?;
+    }
+    search.settled(store, root).await
+}
+
+impl Search {
+    /// Stamps each child of `page` with this `visit` of its parent. A child that already has the stamp is named twice.
+    fn note_children(&mut self, page: &Page, visit: usize) -> Result<()> {
+        let Self { capacity, pending, observed, .. } = self;
+        let capacity = *capacity;
+        for &child in page.children.iter().rev() {
+            let stamp = if let Some((_, stamp)) = observed.get_mut(&child) {
+                stamp
+            } else if let Some(stamp) = pending.get_mut(&child) {
+                stamp
+            } else {
+                if pending.len() + visit == capacity { return Err(reach_limit()); }
+                pending.insert(child, visit);
+                continue;
+            };
+            if *stamp == visit { return Err(malformed()); }
+            *stamp = visit;
+        }
+        Ok(())
+    }
+
+    /// Notes the children of every page of `parent`, from its newest `page` back to its first.
+    async fn visit_pages(&mut self, store: &UnitStore, parent: Uuid, visit: usize, mut page: Page) -> Result<()> {
         loop {
-            for &child in page.children.iter().rev() {
-                let stamp = if let Some((_, stamp)) = observed.get_mut(&child) {
-                    stamp
-                } else if let Some(stamp) = pending.get_mut(&child) {
-                    stamp
-                } else {
-                    if pending.len() + visit == capacity { return Err(reach_limit()); }
-                    pending.insert(child, visit);
-                    continue;
-                };
-                if *stamp == visit { return Err(malformed()); }
-                *stamp = visit;
-            }
-            if page.ordinal == 0 { break; }
-            charge(&mut remaining).await;
+            self.note_children(&page, visit)?;
+            if page.ordinal == 0 { return Ok(()); }
+            charge(&mut self.remaining).await;
             page = page.predecessor(store, parent).await?;
         }
     }
-    // All intervals overlap at the end of discovery. Even a leaf's absent
-    // register must still be absent at its second read.
-    let mut result = Vec::with_capacity(observed.len() - 1);
-    for (parent, (generation, _)) in observed {
-        charge(&mut remaining).await;
-        if store.get_tagged(head(parent)?.key()).await?.map(|(_, tag)| tag) != generation {
-            return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-                "The fork retention inventory changed during traversal"));
+
+    /// The families that the walk found, if none of them changed meanwhile.
+    async fn settled(self, store: &UnitStore, root: Uuid) -> Result<Vec<Uuid>> {
+        let Self { observed, mut remaining, .. } = self;
+        // All intervals overlap at the end of discovery. Even a leaf's absent
+        // register must still be absent at its second read.
+        let mut result = Vec::with_capacity(observed.len() - 1);
+        for (parent, (generation, _)) in observed {
+            charge(&mut remaining).await;
+            if store.get_tagged(head(parent)?.key()).await?.map(|(_, tag)| tag) != generation {
+                return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
+                    "The fork retention inventory changed during traversal"));
+            }
+            if parent != root { result.push(parent); }
         }
-        if parent != root { result.push(parent); }
+        Ok(result)
     }
-    Ok(result)
 }
 
 async fn charge(remaining: &mut usize) {

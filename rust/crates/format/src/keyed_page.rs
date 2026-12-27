@@ -6,6 +6,9 @@ use rtdb_value::{id::Iid, timestamp::Timestamp};
 
 use crate::page_times::PageTimes;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_page_w41_step;
+
 /// One data page's bounds; `None` where its statistics record none, so that it may hold any key or any IID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyedPage {
@@ -22,10 +25,12 @@ pub struct KeyedPage {
 
 impl KeyedPage {
     /// The one row that the page holds, where its bounds name one.
-    pub fn only_row(&self) -> Option<Iid> { self.iids.filter(|(first, last)| first == last).map(|(row, _)| row) }
+    pub fn only_row(&self) -> Option<Iid> {
+        keyed_page_w41_step::sole(self.iids, self.iids.is_some_and(|(first, last)| first == last))
+    }
 
     pub fn memory_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            + self.keys.as_ref().map_or(0, |(min, max)| min.capacity() + max.capacity())
+        let (min, max) = self.keys.as_ref().map_or((0, 0), |(min, max)| (min.capacity(), max.capacity()));
+        keyed_page_w41_step::page_bytes(std::mem::size_of::<Self>(), min, max)
     }
 }

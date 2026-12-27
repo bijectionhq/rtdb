@@ -13,9 +13,12 @@ use rtdb_value::error::{AfterApply, ConflictKind, ForbiddenKind, Kind, OutcomeEf
 mod admission_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_w41_step;
 
 use admission_step as step;
 use admission_w29_step::{self as told, ReceiptSays};
+use admission_w41_step::{ForkShape, fork_shape, standing_plan};
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
@@ -569,13 +572,14 @@ impl LifecycleDesk {
         if let LifecycleRequest::PrepareFork {
             reservation, parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, statement, audience, purpose, ..
         } = &request {
-            if parent_db == child {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database").into());
+            match fork_shape(parent_db == child, filter.is_some(), *purpose == rtdb_history::lineage::ForkPurpose::Continue) {
+                ForkShape::Itself =>
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database").into()),
+                ForkShape::PartOfTheParent =>
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter").into()),
+                ForkShape::Admissible => {}
             }
             if let Some(filter) = filter {
-                if *purpose == rtdb_history::lineage::ForkPurpose::Continue {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork that continues its parent takes no filter").into());
-                }
                 rtdb_history::fork_scope::admit_fork_filter(filter)?;
                 if cut.time_micros.is_none() {
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time").into());
@@ -1045,7 +1049,7 @@ impl LifecycleDesk {
             }
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
-        let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
+        let selected = standing_plan(existing.as_ref().map(|record| record.planned), initial.planned);
         let error = match work(created_fresh, selected).await {
             Ok(outcome) => return Ok(self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await?),
             Err(error) => error,

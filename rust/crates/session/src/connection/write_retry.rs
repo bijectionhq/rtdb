@@ -1,7 +1,10 @@
 #[path = "write_retry_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_retry_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_retry_w41_step;
 use write_retry_step as step;
+use write_retry_w41_step::{AfterReceipt, after_receipt, in_doubt_unasked};
 
 use std::sync::Arc;
 
@@ -180,7 +183,7 @@ async fn decide(
     };
     let mut asked = false;
     for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
-        let before = if submitting.key().resumable() && !asked { submitting.unasked() } else { submitting.standing() };
+        let before = if in_doubt_unasked(submitting.key().resumable(), asked) { submitting.unasked() } else { submitting.standing() };
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         if submitting.key().resumable() {
             // Status names a slot, not the submitted intent. Only the writer's
@@ -220,10 +223,14 @@ async fn decide(
             decide_us = clocks.monotonic.now().saturating_duration_since(resolved_at).as_micros() as u64);
         match outcome? {
             None => return Ok((key, Decided::TakenKey(anchor))),
-            Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
-                if !crate::txn::basis::resolves_again(read) { return Err(conflicts.refuse()); }
+            Some(receipt) => {
+                let conflicted = matches!(receipt.outcome, Outcome::Otherwise { .. });
+                match after_receipt(conflicted, crate::txn::basis::resolves_again(read)) {
+                    AfterReceipt::Answers => return Ok((key, Decided::Receipt(receipt))),
+                    AfterReceipt::Refuses => return Err(conflicts.refuse()),
+                    AfterReceipt::ResolvesAgain => {}
+                }
             }
-            Some(receipt) => return Ok((key, Decided::Receipt(receipt))),
         }
     }
     Err(serialization_failure())
@@ -259,11 +266,7 @@ async fn submit(
     loop {
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         let outcome = submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await?
-            .bind(|receipt| if receipt.key == *key {
-                Fated::Decided(receipt)
-            } else {
-                Fated::UnknownFate { recourse: Recourse::Resolve, evidence: wrong_receipt() }
-            });
+            .bind(|receipt| attributed(receipt, key));
         let (fate, error) = match outcome {
             Fated::Decided(receipt) => return Ok(Some(receipt)),
             Fated::Refused(error) => (Fate::Refused, error),
@@ -275,12 +278,26 @@ async fn submit(
             Next::Stop => return Err(error),
             Next::Again => submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?,
             Next::InDoubt => {
-                if rtdb_effects::buggify!("session::delay_uncertain_retry") {
-                    rtdb_effects::yield_now().await;
-                }
+                pause_in_doubt().await;
                 submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
         }
+    }
+}
+
+/// A receipt answers only the key that was sent. The receipt of another key leaves the send in doubt.
+fn attributed(receipt: Receipt, key: &RetryIdentity) -> Fated<Receipt, Anomaly> {
+    if receipt.key == *key {
+        Fated::Decided(receipt)
+    } else {
+        Fated::UnknownFate { recourse: Recourse::Resolve, evidence: wrong_receipt() }
+    }
+}
+
+/// Lets a simulated run delay the send that follows one of unknown fate.
+async fn pause_in_doubt() {
+    if rtdb_effects::buggify!("session::delay_uncertain_retry") {
+        rtdb_effects::yield_now().await;
     }
 }
 

@@ -12,6 +12,9 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_versions_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod table_versions_w41_step;
+use table_versions_w41_step::{Stored, stored};
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -164,11 +167,11 @@ fn versions_of_wire(versions: wire::Versions) -> Result<TableVersions> {
     let mut tables = BTreeMap::new();
     for entry in versions.tables {
         let version = SNAPSHOT.required(entry.version, "the version of a table")?;
-        if !table_versions_step::was_written(version) {
-            return Err(invalid("A table that no commit wrote keeps no version"));
-        }
-        if tables.insert(TableRef::new(entry.schema, entry.table), version).is_some() {
-            return Err(invalid("The versions hold each table once"));
+        let repeated = tables.insert(TableRef::new(entry.schema, entry.table), version).is_some();
+        match stored(table_versions_step::was_written(version), repeated) {
+            Stored::Unwritten => return Err(invalid("A table that no commit wrote keeps no version")),
+            Stored::Repeated => return Err(invalid("The versions hold each table once")),
+            Stored::Kept => {}
         }
     }
     Ok(TableVersions::new(

@@ -6,6 +6,8 @@ mod append_step;
 mod append_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_w41_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_step;
@@ -333,20 +335,7 @@ impl Authority {
         if rtdb_effects::buggify!("writer.append.yield_before_prepare", 80_000) {
             self.runtime.yield_now().await;
         }
-        if let Some(seat) = self.db_log.seat() {
-            let segment = seat.segment();
-            if self.next == segment.genesis.base {
-                let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
-                // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
-                let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }));
-                let cut = first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?;
-                if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_value::coord::Lsn(self.next.0), fork, cut) {
-                    return Err(AttemptError::BeforeAppend(order_error(
-                        "A segment that continues a sealed one must open with its boundary cut",
-                    )));
-                }
-            }
-        }
+        self.require_segment_start(&writes)?;
         let group_size = writes.len();
         let log = Arc::new(self.db_log.clone());
         let mut captures = Vec::with_capacity(group_size);
@@ -368,7 +357,7 @@ impl Authority {
             let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, write.skip_deadline_decode)
                 && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
             application_batch |= append_w33_step::is_application(has_tx_batch, trust_only);
-            takes_rows |= !write.masked.is_empty() || !write.head_removals.is_empty();
+            takes_rows |= append_w41_step::takes_rows(write.masked.is_empty(), write.head_removals.is_empty());
             if let Some(reporter) = &self.due_reporter
                 && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
             {
@@ -407,7 +396,7 @@ impl Authority {
                 }
             },
             async {
-                if (application_batch || takes_rows) && self.owner_interests.is_none() {
+                if append_w41_step::opens_interests(application_batch, takes_rows, self.owner_interests.is_some()) {
                     Box::pin(self.open_owner_interests()).await
                 } else {
                     Ok(())
@@ -452,28 +441,9 @@ impl Authority {
         }
         let commands = frames.iter().any(|frame| frame.write.records_client_command());
         let append = if append_w33_step::is_client_work(application_batch, commands) {
-            // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
-            let mut erasure = !self.budget.evidence_has_room;
-            for Frame { write, .. } in &frames {
-                if !erasure { break; }
-                let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.record_facts());
-                let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
-                let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
-                erasure = append_w33_step::is_erasure_work(
-                    write.records_client_command(), crate::pipeline::cut_evidence::takes_reserve(beyond, erases),
-                );
-            }
-            if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client }
+            self.client_append(&frames)?
         } else {
-            let Some(first) = frames.first() else {
-                return Err(AttemptError::BeforeAppend(order_error("An append group holds no write")));
-            };
-            let sections = &first.write.entry.sections;
-            LogAppend::owed(
-                sections.any_in(|family| family.log_work() == LogWork::Flush),
-                sections.any_in(|family| family.log_work() == LogWork::Settlement),
-                sections.any_in(|family| family.log_work() == LogWork::Deferrable),
-            )
+            Self::owed_append(&frames)?
         };
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
@@ -495,6 +465,54 @@ impl Authority {
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
         Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
+    }
+
+    /// Refuses a group that begins a segment which continues a sealed one, unless its first record is one that may open it.
+    fn require_segment_start(&self, writes: &[Append]) -> std::result::Result<(), AttemptError> {
+        if let Some(seat) = self.db_log.seat() {
+            let segment = seat.segment();
+            if self.next == segment.genesis.base {
+                let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
+                // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
+                let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }));
+                let cut = first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?;
+                if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_value::coord::Lsn(self.next.0), fork, cut) {
+                    return Err(AttemptError::BeforeAppend(order_error(
+                        "A segment that continues a sealed one must open with its boundary cut",
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the client work of a group is only erasure, which has a reserve of its own.
+    fn client_append(&self, frames: &[Frame<Append>]) -> std::result::Result<LogAppend, AttemptError> {
+        // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
+        let mut erasure = !self.budget.evidence_has_room;
+        for Frame { write, .. } in frames {
+            if !erasure { break; }
+            let (record, sections, facts) = (&write.entry.record, write.sections(), self.db_log.record_facts());
+            let beyond = rtdb_tx::log_entry::commits_beyond_erasure(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+            let erases = rtdb_tx::log_entry::erases_stored_versions(record, sections, facts).map_err(AttemptError::BeforeAppend)?;
+            erasure = append_w33_step::is_erasure_work(
+                write.records_client_command(), crate::pipeline::cut_evidence::takes_reserve(beyond, erases),
+            );
+        }
+        Ok(if erasure { LogAppend::Erasure { records: frames.len() as u64 } } else { LogAppend::Client })
+    }
+
+    /// The class of a group without client work, by what its first record holds.
+    fn owed_append(frames: &[Frame<Append>]) -> std::result::Result<LogAppend, AttemptError> {
+        let Some(first) = frames.first() else {
+            return Err(AttemptError::BeforeAppend(order_error("An append group holds no write")));
+        };
+        let sections = &first.write.entry.sections;
+        Ok(LogAppend::owed(
+            sections.any_in(|family| family.log_work() == LogWork::Flush),
+            sections.any_in(|family| family.log_work() == LogWork::Settlement),
+            sections.any_in(|family| family.log_work() == LogWork::Deferrable),
+        ))
     }
 
     /// Arms the row expiry due before the first row that expires is durable, so a writer that dies right after it leaves the

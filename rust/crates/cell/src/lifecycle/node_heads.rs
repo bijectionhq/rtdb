@@ -40,6 +40,8 @@ use rtdb_cell_records::standing::Standing;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_heads_step;
 use node_heads_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_heads_w41_step;
 
 /// How long one birth attempt may write. Its fork edge and its unbound timer end later ([`super::seats::BIRTH_BOUND`]),
 /// which leaves a request it sent last the time to land.
@@ -80,6 +82,16 @@ impl NodeHeads {
             Some((_, Place::Writer(_))) => Err(written_elsewhere(db)),
             _ => Ok(expected_version),
         }
+    }
+
+    /// The version that a restore of `db` seals from. A head that this node writes is parked under the standing it shows.
+    async fn parked_for_restore(&self, db: Db, expected_version: u64) -> Result<u64> {
+        if !matches!(self.seats.locate(db).await?, Some((_, Place::Here))) { return self.parked_version(db, expected_version).await; }
+        let (found, _, standing) = self.heads.read_standing(db).await?;
+        if !node_heads_w41_step::stands_at(found, expected_version) {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")));
+        }
+        Ok(self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.head.version.0)
     }
 
     /// How many owner counters `db` owes at `version`. `None` where nobody can tell or deliver them any more: no writer opens the
@@ -284,15 +296,7 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, kept, custody_edep, source } => {
                 require_source(source, db)?;
-                let version = if matches!(self.seats.locate(db).await?, Some((_, Place::Here))) {
-                    let (found, _, standing) = self.heads.read_standing(db).await?;
-                    if found != expected_version {
-                        return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")).into());
-                    }
-                    self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?.head.version.0
-                } else {
-                    self.parked_version(db, expected_version).await?
-                };
+                let version = self.parked_for_restore(db, expected_version).await?;
                 let target = rtdb_value::coord::TerminalCut { position: target_position.0, time_micros: target_time };
                 Ok(self.seats.restore(db, version, target, admitted, retry_digest, kept, custody_edep).await?)
             }

@@ -32,6 +32,9 @@ use crate::pipeline::{AppendAuthority, WriterCore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hold_w41_step;
+use hold_w41_step::HeadState;
 use hold_step::{CutPair, Missed, PageSource};
 
 /// Passive reader of the versions protected by a family hold (§2.10-H.2.1).
@@ -569,7 +572,7 @@ impl FamilyCapture {
             let settled = settle_stream(store, family, issuer, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
-            if matches!(head, Head::Ended { .. }) {
+            if !hold_w41_step::is_read(head_state(&head)) {
                 continue;
             }
             self.read_settled_member(sibling, family, head, epoch, through).await?;
@@ -738,6 +741,14 @@ pub enum SettledStream {
     PrivateRewind { base: Head },
 }
 
+fn head_state(head: &Head) -> HeadState {
+    match head {
+        Head::Open { .. } => HeadState::Open,
+        Head::Sealed { .. } => HeadState::Sealed,
+        Head::Ended { .. } => HeadState::Ended,
+    }
+}
+
 /// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the keeper cut.
 /// Settled iff (a) no lease, (b) `Ended` through its last, (c) `Open` having seen a generation at or after the
 /// instance's add, through its sent extent, or (d) a newer tenure, a parked or ended head, or a fenced private
@@ -769,7 +780,7 @@ pub async fn settle_stream(
                 Err(error) => return Err(rtdb_log::log_error(error)),
             };
             log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-            if matches!(observed.value, Head::Ended { .. }) {
+            if hold_w41_step::settles_alone(head_state(&observed.value)) {
                 let through = observed.value.recorded();
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }

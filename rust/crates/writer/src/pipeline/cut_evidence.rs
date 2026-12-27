@@ -29,6 +29,8 @@ mod cut_evidence_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_evidence_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cut_evidence_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence_step;
@@ -69,6 +71,7 @@ use link_step::{Link, Shown, shown_by};
 use shown_run::{By, Found};
 use cut_evidence_w29_step::{self as step, BirthAt};
 use cut_evidence_w30_step::{self as port_step, BySuccessor};
+use cut_evidence_w41_step as votes_step;
 use holder_step::{Behind, Named};
 use own_birth::{BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
@@ -362,11 +365,11 @@ impl WriteView<'_> {
                 VoteSource::Live => None,
                 VoteSource::Stored => seat.log.kept_votes(&segment).await.map_err(log_error)?,
             };
-            let Some(kept) = kept.filter(|kept| kept.last >= seal.last) else { continue };
+            let Some(kept) = kept.filter(|kept| votes_step::votes_reach(kept.last.0, seal.last.0)) else { continue };
             let Some(limit) = link_budget(Some(&kept.votes)) else { continue };
             let mut bytes = Vec::new();
             kept.votes.put(&mut bytes);
-            if bytes.len() > MAX_HELD_BYTES { continue; }
+            if !votes_step::votes_fit(bytes.len(), MAX_HELD_BYTES) { continue; }
             if let VoteLinks::Open(prefix) = links {
                 links = self.vote_links(&seat.log, &segment, seal, kept.last, prefix, limit).await?;
             }

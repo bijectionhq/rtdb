@@ -41,6 +41,8 @@ mod submit_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use row_support::{RestsOn, tells_of_rows};
@@ -609,7 +611,8 @@ impl Mutation {
     /// The row that it leaves live at the commit, whatever is stored.
     fn live_row(&self) -> Option<Key> {
         let (table, place, id) = match self {
-            Self::Put { table, row } | Self::PutBound { table, row, .. } if row.valid_from.is_none() && row.valid_to.is_none() =>
+            Self::Put { table, row } | Self::PutBound { table, row, .. }
+                if submit_w41_step::is_unbounded(row.valid_from.is_some(), row.valid_to.is_some()) =>
                 (table, &row.place, &row.id),
             Self::Add(add) => (&add.table, &add.place, &add.id),
             _ => return None,
@@ -1137,7 +1140,7 @@ impl Submit {
 
     /// How many guards select the arm, and how many observations the first arm has.
     fn guard_counts(&self) -> (usize, usize) {
-        (self.guards.len() + self.conditional_guards().len(), self.arm_observations(Branch::Primary).count())
+        (submit_w41_step::selection_guards(self.guards.len(), self.conditional_guards().len()), self.arm_observations(Branch::Primary).count())
     }
 
     /// The guard dependencies reached on the way to an assertion conflict.

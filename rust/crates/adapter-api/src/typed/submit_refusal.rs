@@ -14,6 +14,8 @@ use submit_refusal_step::{Gap, Named, Report, Unnamed, binding_coordinates};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submit_refusal_w37_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_refusal_w41_step;
 
 pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
@@ -284,57 +286,82 @@ fn capacity_received(cause: &refusal::CapacityExceeded) -> Result<Option<tx::Ref
     }) }))))
 }
 
+/// Reads the reasons of one group. `None` for a reason of another group, or one that judges no request.
+type Reader = fn(&Reason) -> Result<Option<tx::Refusal>, Status>;
+
+/// The groups. No reason stands in two of them, so their order decides nothing.
+const READERS: [Reader; 7] = [
+    window_received, guard_received, mutation_received, definition_received, hold_received, whole_received, caller_received,
+];
+
 fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    for read in READERS {
+        if let Some(refusal) = read(reason)? { return Ok(Some(refusal)); }
+    }
+    Ok(None)
+}
+
+fn window_side_received(side: refusal::outside_window::Side) -> Result<tx::WindowSide, Status> {
     use refusal::outside_window::Side;
 
-    let index = submit_refusal_w37_step::index;
+    match side {
+        Side::Early => Ok(tx::WindowSide::Early),
+        Side::Late => Ok(tx::WindowSide::Late),
+        Side::Unspecified => Err(malformed()),
+    }
+}
+
+/// The refusals of the time that a submission asks for.
+fn window_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
     Ok(Some(match reason {
-        Reason::OutsideWindow(window) => tx::Refusal::OutsideWindow(match window.side() {
-            Side::Early => tx::WindowSide::Early,
-            Side::Late => tx::WindowSide::Late,
-            Side::Unspecified => return Err(malformed()),
-        }),
+        Reason::OutsideWindow(window) => tx::Refusal::OutsideWindow(window_side_received(window.side())?),
         Reason::NotAfterPredecessor(cause) => tx::Refusal::NotAfterPredecessor {
             predecessor: Timestamp(cause.predecessor_micros.ok_or_else(malformed)?),
         },
         Reason::LeadsTooFar(_) => tx::Refusal::LeadsTooFar,
         Reason::ClockExhausted(_) => tx::Refusal::ClockExhausted,
-        Reason::BasisRetired(cause) => {
-            let (Some(guard), Some(floor)) = (cause.guard_index, cause.floor) else { return Ok(None) };
-            tx::Refusal::BasisRetired { guard: index(guard), floor: Version(floor) }
-        }
-        Reason::BasisAfterPredecessor(cause) => {
-            let Some(guard) = cause.guard_index else { return Ok(None) };
-            tx::Refusal::BasisAfterPredecessor { guard: index(guard), predecessor: Version(cause.predecessor) }
-        }
-        Reason::AssertFailed(cause) => {
-            let Some(guard) = cause.guard_index else { return Ok(None) };
-            tx::Refusal::AssertFailed { guard: index(guard), competitor: cause.competitor_version }
-        }
-        Reason::CounterBound(cause) => tx::Refusal::CounterBound { mutation: index(cause.mutation_index) },
-        Reason::CounterType(cause) => tx::Refusal::CounterType { mutation: index(cause.mutation_index) },
-        Reason::ZeroVector(cause) => tx::Refusal::ZeroVector { mutation: index(cause.mutation_index) },
-        Reason::Expired(cause) => {
-            let Some(mutation) = cause.mutation_index else { return Ok(None) };
-            tx::Refusal::Expired { mutation: index(mutation) }
-        }
-        Reason::RowAbsent(cause) => {
-            let Some(mutation) = cause.mutation_index else { return Ok(None) };
-            tx::Refusal::RowAbsent { mutation: index(mutation) }
-        }
-        Reason::ProtectedRowUnreadable(_) => tx::Refusal::ProtectedRowUnreadable,
-        Reason::InvalidReadWitness(cause) => {
-            let Some(guard) = cause.guard_index else { return Ok(None) };
-            tx::Refusal::InvalidReadWitness { guard: index(guard), answer_floor: cause.answer_floor.map(Version) }
-        }
-        Reason::ErasedAggregateField(_) => tx::Refusal::ErasedAggregateField,
-        Reason::InvalidPredicate(cause) => tx::Refusal::InvalidPredicate { detail: cause.detail.clone() },
-        Reason::ConstraintAboveWriter(_) => tx::Refusal::ConstraintAboveWriter,
+        _ => return Ok(None),
+    }))
+}
+
+/// The refusals that name a guard.
+fn guard_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    let index = submit_refusal_w37_step::index;
+    Ok(match reason {
+        Reason::BasisRetired(cause) => submit_refusal_w41_step::retired_basis(cause.guard_index, cause.floor)
+            .map(|(guard, floor)| tx::Refusal::BasisRetired { guard, floor: Version(floor) }),
+        Reason::BasisAfterPredecessor(cause) => cause.guard_index
+            .map(|guard| tx::Refusal::BasisAfterPredecessor { guard: index(guard), predecessor: Version(cause.predecessor) }),
+        Reason::AssertFailed(cause) => cause.guard_index
+            .map(|guard| tx::Refusal::AssertFailed { guard: index(guard), competitor: cause.competitor_version }),
+        Reason::InvalidReadWitness(cause) => cause.guard_index
+            .map(|guard| tx::Refusal::InvalidReadWitness { guard: index(guard), answer_floor: cause.answer_floor.map(Version) }),
+        _ => None,
+    })
+}
+
+/// The refusals that name an operation and little else.
+fn mutation_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    let index = submit_refusal_w37_step::index;
+    Ok(match reason {
+        Reason::CounterBound(cause) => Some(tx::Refusal::CounterBound { mutation: index(cause.mutation_index) }),
+        Reason::CounterType(cause) => Some(tx::Refusal::CounterType { mutation: index(cause.mutation_index) }),
+        Reason::ZeroVector(cause) => Some(tx::Refusal::ZeroVector { mutation: index(cause.mutation_index) }),
+        Reason::InvalidMutation(cause) => Some(tx::Refusal::InvalidMutation { mutation: index(cause.mutation_index) }),
+        Reason::Expired(cause) => cause.mutation_index.map(|mutation| tx::Refusal::Expired { mutation: index(mutation) }),
+        Reason::RowAbsent(cause) => cause.mutation_index.map(|mutation| tx::Refusal::RowAbsent { mutation: index(mutation) }),
+        _ => None,
+    })
+}
+
+/// The refusals of a table or an index.
+fn definition_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    let index = submit_refusal_w37_step::index;
+    Ok(Some(match reason {
         Reason::UnknownTable(cause) => {
             let Some(table) = &cause.table else { return Ok(None) };
             tx::Refusal::UnknownTable { table: typed_wire::table(Some(table))? }
         }
-        Reason::InvalidMutation(cause) => tx::Refusal::InvalidMutation { mutation: index(cause.mutation_index) },
         Reason::IncompatibleDefinition(cause) => tx::Refusal::IncompatibleDefinition {
             mutation: index(cause.mutation_index), table: typed_wire::table(cause.table.as_ref())?,
         },
@@ -342,32 +369,60 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
             mutation: index(cause.mutation_index),
             coverage: typed_wire::coverage(cause.coverage.as_ref().ok_or_else(malformed)?)?,
         },
-        Reason::Conflict(cause) => {
-            let (Some(mutation), Some(Standing::Owner(owner))) = (cause.mutation_index, &cause.standing) else { return Ok(None) };
-            tx::Refusal::StageHeld { mutation: index(mutation), owner: owner.to_vec() }
-        }
-        Reason::RetryUnverifiable(cause) => tx::Refusal::RetryUnverifiable { position: Version(cause.position) },
-        Reason::KeyConflict(_) => tx::Refusal::KeyConflict,
-        Reason::KeyExpired(_) => tx::Refusal::KeyExpired,
-        Reason::Erased(cause) => {
-            let Some(mutation) = cause.mutation_index else { return Ok(None) };
-            tx::Refusal::Erased { mutation: index(mutation), unit: cause.unit.to_vec() }
-        }
-        Reason::GenerationBelowFloor(cause) => {
-            let Some(mutation) = cause.mutation_index else { return Ok(None) };
-            tx::Refusal::GenerationBelowFloor {
-                mutation: index(mutation),
-                protection: cause.protection.as_ref().try_into().map_err(|_| malformed())?,
-                generation: cause.generation.ok_or_else(malformed)?,
-                floor: cause.minimum_generation.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast),
-            }
-        }
         Reason::Duplicate(cause) => {
             let Some(table) = &cause.table else { return Ok(None) };
             tx::Refusal::Duplicate {
                 table: typed_wire::table(Some(table))?, index: cause.index.clone(), mutation: cause.mutation_index.map(index),
             }
         }
+        _ => return Ok(None),
+    }))
+}
+
+/// The refusals of what stands at the place of an operation.
+fn hold_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    let index = submit_refusal_w37_step::index;
+    Ok(Some(match reason {
+        Reason::Conflict(cause) => {
+            let (Some(mutation), Some(Standing::Owner(owner))) = (cause.mutation_index, &cause.standing) else { return Ok(None) };
+            tx::Refusal::StageHeld { mutation: index(mutation), owner: owner.to_vec() }
+        }
+        Reason::Erased(cause) => {
+            let Some(mutation) = cause.mutation_index else { return Ok(None) };
+            tx::Refusal::Erased { mutation: index(mutation), unit: cause.unit.to_vec() }
+        }
+        Reason::GenerationBelowFloor(cause) => return generation_received(cause),
+        _ => return Ok(None),
+    }))
+}
+
+fn generation_received(cause: &refusal::GenerationBelowFloor) -> Result<Option<tx::Refusal>, Status> {
+    let Some(mutation) = cause.mutation_index else { return Ok(None) };
+    Ok(Some(tx::Refusal::GenerationBelowFloor {
+        mutation: submit_refusal_w37_step::index(mutation),
+        protection: cause.protection.as_ref().try_into().map_err(|_| malformed())?,
+        generation: cause.generation.ok_or_else(malformed)?,
+        floor: cause.minimum_generation.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast),
+    }))
+}
+
+/// The refusals of a submission as a whole.
+fn whole_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    Ok(Some(match reason {
+        Reason::ProtectedRowUnreadable(_) => tx::Refusal::ProtectedRowUnreadable,
+        Reason::ErasedAggregateField(_) => tx::Refusal::ErasedAggregateField,
+        Reason::InvalidPredicate(cause) => tx::Refusal::InvalidPredicate { detail: cause.detail.clone() },
+        Reason::ConstraintAboveWriter(_) => tx::Refusal::ConstraintAboveWriter,
+        Reason::RetryUnverifiable(cause) => tx::Refusal::RetryUnverifiable { position: Version(cause.position) },
+        Reason::KeyConflict(_) => tx::Refusal::KeyConflict,
+        Reason::KeyExpired(_) => tx::Refusal::KeyExpired,
+        _ => return Ok(None),
+    }))
+}
+
+/// The refusals of the caller, of what it may use and of what it asks to keep.
+fn caller_received(reason: &Reason) -> Result<Option<tx::Refusal>, Status> {
+    Ok(Some(match reason {
         Reason::CapacityExceeded(cause) => return capacity_received(cause),
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },

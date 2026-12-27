@@ -3,6 +3,8 @@
 use super::{*, predecessor_step::{Copied, GuardSeek, closed_unit, copied, marker_told, seek_of, unless_it_waits}, read_pieces};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod predecessor_w41_step;
 use rtdb_typed::submit::WitnessError;
 use rtdb_value::{lookup, walks};
 use crate::transact::left_counts::LeftCounts;
@@ -902,7 +904,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         let cut = manifest.check_retained_version(self.head.cut.through).map_err(|_| Refusal::EvidenceUnavailable)?;
         let Some(store) = manifest.series_store(&key) else { return Ok(()); };
         for block in store.blocks().iter().filter(|block| {
-            block.created_at <= cut.version() && block.overlaps_time(first, last)
+            predecessor_w41_step::is_asked(block.created_at.0, cut.version().0, block.overlaps_time(first, last))
         }) {
             // The judge has no budget to refuse with: a refusal here would answer for the labels.
             let samples = block.samples(|_| Ok(())).map_err(|_| Refusal::EvidenceUnavailable)?;

@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sealed_frame_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sealed_frame_w41_step;
 
 pub use logkeeper_contract::Lsn;
 use logkeeper_contract::{LogRef, PlainBatch, PlainCommitmentPath, Replication};
@@ -405,9 +407,9 @@ impl SealedRestore {
         let seal = self.sealed.seal.as_ref().ok_or_else(malformed)?;
         let marker = self.opening.fields.marker_position;
         self.frame.replication.refuse_other(&genesis.members).map_err(crate::log_error)?;
-        if !genesis.well_formed_with_replication(self.frame.replication)
-            || !seal.holds(marker)
-        {
+        if !sealed_frame_w41_step::covers_marker(
+            genesis.well_formed_with_replication(self.frame.replication), seal.holds(marker),
+        ) {
             return Err(malformed());
         }
         let frame = self.frame.verify(&self.sealed, marker)?;
@@ -456,8 +458,8 @@ impl SealedRestore {
         let witness_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
         let frame_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
         let index = reader.u64_be().map_err(|_| malformed())?;
-        let sibling_count = reader.u32_be().map_err(|_| malformed())? as usize;
-        if sibling_count > 64 { return Err(malformed()); }
+        let sibling_count = reader.u32_be().map_err(|_| malformed())?;
+        let sibling_count = sealed_frame_w41_step::marker_depth(sibling_count).ok_or_else(malformed)?;
         let hashes = reader.take(sibling_count * 32).map_err(|_| malformed())?;
         let siblings = hashes.as_chunks::<32>().0.to_vec();
         let opening_bytes = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;

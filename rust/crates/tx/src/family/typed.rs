@@ -258,9 +258,31 @@ fn encode_place_set_selector(selector: &PlaceSetSelector) -> proto::filter::plac
     }
 }
 
+fn spatial_relation(relation: rtdb_typed::query::SpatialRelation) -> proto::filter::spatial::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed::query::SpatialRelation};
+    match relation {
+        SpatialRelation::Intersects => Sent::Intersects, SpatialRelation::Within => Sent::Within,
+        SpatialRelation::CoveredBy => Sent::CoveredBy, SpatialRelation::Contains => Sent::Contains,
+        SpatialRelation::Covers => Sent::Covers, SpatialRelation::Touches => Sent::Touches,
+        SpatialRelation::Crosses => Sent::Crosses, SpatialRelation::Overlaps => Sent::Overlaps,
+        SpatialRelation::Equals => Sent::Equals,
+    }
+}
+
+fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> rtdb_typed::query::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed::query::SpatialRelation};
+    match relation {
+        Sent::Intersects => SpatialRelation::Intersects, Sent::Within => SpatialRelation::Within,
+        Sent::CoveredBy => SpatialRelation::CoveredBy, Sent::Contains => SpatialRelation::Contains,
+        Sent::Covers => SpatialRelation::Covers, Sent::Touches => SpatialRelation::Touches,
+        Sent::Crosses => SpatialRelation::Crosses, Sent::Overlaps => SpatialRelation::Overlaps,
+        Sent::Equals => SpatialRelation::Equals,
+    }
+}
+
 fn spatial_filter(column: &str, area: &rtdb_typed::query::SpatialArea) -> proto::filter::Spatial {
-    use proto::filter::spatial::{self as wire, Area, SpatialRelation as WireRelation};
-    use rtdb_typed::query::{SpatialArea, SpatialRelation};
+    use proto::filter::spatial::{self as wire, Area};
+    use rtdb_typed::query::SpatialArea;
     let area = match area {
         SpatialArea::Within { west, south, east, north } => Area::Within(wire::Within {
             west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
@@ -273,31 +295,23 @@ fn spatial_filter(column: &str, area: &rtdb_typed::query::SpatialArea) -> proto:
         }),
         SpatialArea::NearGeometry { wkb, radius_m } =>
             Area::NearGeometry(wire::NearGeometry { wkb: wkb.clone(), radius_m: radius_m.map(|radius| radius.0) }),
-        SpatialArea::Intersects { wkb, relation, distance_m } => {
-            let relation = match relation {
-                SpatialRelation::Intersects => WireRelation::Intersects,
-                SpatialRelation::Within => WireRelation::Within,
-                SpatialRelation::CoveredBy => WireRelation::CoveredBy,
-                SpatialRelation::Contains => WireRelation::Contains,
-                SpatialRelation::Covers => WireRelation::Covers,
-                SpatialRelation::Touches => WireRelation::Touches,
-                SpatialRelation::Crosses => WireRelation::Crosses,
-                SpatialRelation::Overlaps => WireRelation::Overlaps,
-                SpatialRelation::Equals => WireRelation::Equals,
-            };
-            Area::Intersects(wire::Intersects {
-                wkb: wkb.clone(), distance_m: distance_m.map(|distance| distance.0),
-                relation: Some(relation as i32),
-            })
-        }
+        SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(wire::Intersects {
+            wkb: wkb.clone(), distance_m: distance_m.map(|distance| distance.0),
+            relation: Some(spatial_relation(*relation) as i32),
+        }),
         SpatialArea::Knn { lon, lat } => Area::Knn(wire::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
     };
     proto::filter::Spatial { column: Some(column.to_owned()), area: Some(area) }
 }
 
+fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_typed::query::SpatialRelation> {
+    proto::filter::spatial::SpatialRelation::try_from(relation.unwrap_or_default())
+        .map(spatial_relation_said).map_err(|_| malformed("unknown spatial relation"))
+}
+
 fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
-    use proto::filter::spatial::{Area, SpatialRelation as WireRelation};
-    use rtdb_typed::query::{SpatialArea, SpatialRelation};
+    use proto::filter::spatial::Area;
+    use rtdb_typed::query::SpatialArea;
     let coordinate = |value| required(value, "a spatial coordinate").map(F64);
     let radius = |value| required(value, "a spatial radius").map(F64);
     let area = match required(spatial.area, "a spatial area")? {
@@ -310,19 +324,7 @@ fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
         Area::Near(n) => SpatialArea::Near { lon: coordinate(n.lon)?, lat: coordinate(n.lat)?, radius_m: radius(n.radius_m)? },
         Area::NearGeometry(n) => SpatialArea::NearGeometry { wkb: n.wkb, radius_m: n.radius_m.map(F64) },
         Area::Intersects(i) => {
-            let relation = match WireRelation::try_from(i.relation.unwrap_or_default())
-                .map_err(|_| malformed("unknown spatial relation"))?
-            {
-                WireRelation::Intersects => SpatialRelation::Intersects,
-                WireRelation::Within => SpatialRelation::Within,
-                WireRelation::CoveredBy => SpatialRelation::CoveredBy,
-                WireRelation::Contains => SpatialRelation::Contains,
-                WireRelation::Covers => SpatialRelation::Covers,
-                WireRelation::Touches => SpatialRelation::Touches,
-                WireRelation::Crosses => SpatialRelation::Crosses,
-                WireRelation::Overlaps => SpatialRelation::Overlaps,
-                WireRelation::Equals => SpatialRelation::Equals,
-            };
+            let relation = spatial_relation_of(i.relation)?;
             let distance_m = i.distance_m.map(F64);
             relation.check_distance(distance_m).map_err(malformed)?;
             SpatialArea::Intersects { wkb: i.wkb, relation, distance_m }

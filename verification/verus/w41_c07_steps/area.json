@@ -1,0 +1,311 @@
+{
+  "summary": "Pure decisions for the staging of a group, the start of a suspension, the charge and the footprint of a policy, the guards of a submission, the head of a restore, the names of signing domains, the state of a family key, the nodes of an analysis, the blocks of a series and the registry of interests.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs",
+    "rust/crates/cell-records/src/standing/mod.rs",
+    "rust/crates/principal/src/lib.rs",
+    "rust/crates/typed/src/submit.rs",
+    "rust/crates/cell/src/lifecycle/node_heads.rs",
+    "rust/crates/crypto/src/signing_domain.rs",
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs",
+    "rust/crates/query/src/operators.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
+    "rust/crates/typed/src/submit/interest.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::submission_w41_step::grown": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+    "proof::submission_w41_step::staged_more": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+    "proof::submission_w41_step::samples_decision": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+    "proof::standing_w41_step::begin": "rust/crates/cell-records/src/standing/standing_w41_step.rs",
+    "proof::principal_w41_step::charged": "rust/crates/principal/src/principal_w41_step.rs",
+    "proof::principal_w41_step::reads_footprint": "rust/crates/principal/src/principal_w41_step.rs",
+    "proof::submit_w41_step::selection_guards": "rust/crates/typed/src/submit/submit_w41_step.rs",
+    "proof::submit_w41_step::is_unbounded": "rust/crates/typed/src/submit/submit_w41_step.rs",
+    "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
+    "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+    "proof::signing_domain_w41_step::ends_as_signed": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+    "proof::lineage_secrets_w41_step::is_live": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
+    "proof::operators_w41_step::starts_node": "rust/crates/query/src/operators/operators_w41_step.rs",
+    "proof::predecessor_w41_step::is_asked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
+    "proof::interest_w41_step::replaced": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+    "proof::laws::growth_adds_up": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::an_idle_group_is_no_sample": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::one_order_suspends": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_charge_has_no_order": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_charge_only_grows": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_hidden_row_hides_the_footprint": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_plain_submission_counts_its_own_guards": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_bound_leaves_a_doubt": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_restore_stands_on_one_version": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::names_that_begin_each_other_are_as_long": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_last_byte_tells_the_kind": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::only_one_state_is_live": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_node_starts_once": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_later_cut_asks_no_less": "verification/verus/w41_c07_steps/laws.rs",
+    "proof::laws::a_registry_is_written_as_it_stands": "verification/verus/w41_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w41-c07-submission-grown": {
+      "defect": "Adds the bytes of a landing to what a group is told to have grown by.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "find": "fn grown(before: u64, after: u64) -> u64 {\n    if after > before { after - before } else { 0 }",
+          "replace": "fn grown(before: u64, after: u64) -> u64 {\n    after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-submission-staged-more": {
+      "defect": "Counts the writes that were staged before the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "find": "fn staged_more(before: usize, after: usize) -> usize {\n    if after > before { after - before } else { 0 }",
+          "replace": "fn staged_more(before: usize, after: usize) -> usize {\n    after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "function": "staged_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-submission-samples-decision": {
+      "defect": "Takes the time of a decision that staged nothing for a sample.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "find": "    added > 0\n}\n\n#[cfg(all(test",
+          "replace": "    true\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs",
+          "function": "samples_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-standing-begin": {
+      "defect": "Begins a suspension over a database that does not serve.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/standing_w41_step.rs",
+          "find": "    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Refused\n    }\n}\n\n#[cfg(all(test",
+          "replace": "    } else if same {\n        Begin::Repeated\n    } else {\n        Begin::Begins\n    }\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/standing_w41_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-principal-charged": {
+      "defect": "Charges nothing for a policy too great to count.",
+      "mutate": [
+        {
+          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "find": "{ usize::MAX } else { bytes + held + fixed }",
+          "replace": "{ 0 } else { bytes + held + fixed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-principal-reads-footprint": {
+      "defect": "Reads a whole footprint for a reader that sees some labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "find": "    whole && every_place\n",
+          "replace": "    whole\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/principal/src/principal_w41_step.rs",
+          "function": "reads_footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-submit-selection-guards": {
+      "defect": "Loses the guards of the condition where the count is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "find": "{ usize::MAX } else { common + conditional }",
+          "replace": "{ 0 } else { common + conditional }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "function": "selection_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-submit-is-unbounded": {
+      "defect": "Takes a row that is over at some time for one that is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "find": "    !from && !to\n",
+          "replace": "    !from\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "function": "is_unbounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-node-heads-stands-at": {
+      "defect": "Restores over a head that moved on after the order was admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
+          "find": "    found == expected\n",
+          "replace": "    found >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
+          "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-signing-domain-can-begin": {
+      "defect": "Lets no name begin one of the same length.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "find": "    prefix <= bytes\n",
+          "replace": "    prefix < bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "function": "can_begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-signing-domain-ends-as-signed": {
+      "defect": "Admits the name of an envelope that ends in a NUL.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "find": "    raw == (last == 0)\n",
+          "replace": "    !raw || last == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
+          "function": "ends_as_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-lineage-secrets-is-live": {
+      "defect": "Tells a destroyed key as a live one.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
+          "find": "    matches!(state, KeyState::Live)\n",
+          "replace": "    !matches!(state, KeyState::Absent)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
+          "function": "is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-operators-starts-node": {
+      "defect": "Starts a second node for an operator that has one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/operators/operators_w41_step.rs",
+          "find": "    !held && reports && evidence\n",
+          "replace": "    reports && evidence\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/operators/operators_w41_step.rs",
+          "function": "starts_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-predecessor-is-asked": {
+      "defect": "Judges an edit against a block that a later commit wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
+          "find": "    created <= through && overlaps\n",
+          "replace": "    overlaps\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
+          "function": "is_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c07-interest-replaced": {
+      "defect": "Writes a registry that did not change.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+          "find": "-> Option<T> {\n    if changed { Some(next) } else { None }\n}\n\n#[cfg(all(test",
+          "replace": "-> Option<T> {\n    Some(next)\n}\n\n#[cfg(all(test"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+          "function": "replaced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

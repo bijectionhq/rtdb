@@ -22,6 +22,10 @@ use crate::deployment::{Deployment, IdentitySource};
 use crate::providers::{self, Bound};
 use crate::secret::Environment;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operator_w41_step;
+use operator_w41_step::{Told, word_of};
+
 pub use rtdb_adapter_server::admin::root_admin::{OperatorDialer, OperatorRootAdmin};
 pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
 pub use rtdb_cell::peer::parse_db_id;
@@ -68,18 +72,21 @@ pub async fn look_at_head(
 /// Reads the birth of the database of `head` as its first writer signed it, and nothing else that the head holds.
 pub async fn look_at_birth(head: Head<'_>, environment: &Environment, effects: &Effects) -> Result<Answer<Value>> {
     let looked = providers::look_at_signed_birth(head.bucket, head.region, &head.asked()?, environment, effects).await?;
-    let report = match &looked {
+    Ok(Answer { report: birth_report(head.database, &looked)?, exit_code: looked.exit_code() })
+}
+
+fn birth_report(database: &str, looked: &BirthLook) -> Result<Value> {
+    Ok(match looked {
         BirthLook::Signed(birth) => json!({
-            "answer": "signed", "database_id": head.database,
+            "answer": word_of(Told::Signed), "database_id": database,
             "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
                 &rtdb_adapter_server::protocol::seal_evidence::birth_evidence_bytes(birth)?,
             ),
         }),
-        BirthLook::Unsigned => json!({ "answer": "unsigned" }),
-        BirthLook::NeverBorn => json!({ "answer": "never_born" }),
-        BirthLook::Unreadable { because } => json!({ "answer": "unreadable", "because": because }),
-    };
-    Ok(Answer { report, exit_code: looked.exit_code() })
+        BirthLook::Unsigned => json!({ "answer": word_of(Told::Unsigned) }),
+        BirthLook::NeverBorn => json!({ "answer": word_of(Told::NeverBorn) }),
+        BirthLook::Unreadable { because } => json!({ "answer": word_of(Told::Unreadable), "because": because }),
+    })
 }
 
 /// Provisions or rotates the wrapped key that a pool signs its due tickets under. The key lies in the key home of the storage

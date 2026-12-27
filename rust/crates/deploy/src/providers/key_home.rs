@@ -19,6 +19,9 @@ use crate::deployment::{Cloud, Deployment, KmsKeyArn, KmsKeyHome};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_step;
 use key_home_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_home_w41_step;
+use key_home_w41_step::Holder;
 
 mod companion;
 use companion::CompanionBucket;
@@ -29,10 +32,7 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, medium, kms) = distinct(match bound.deployment() {
-        Deployment::Local(local) => local_home(bound, &local.keys.directory)?,
-        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, &cloud.keys, &domain).await?,
-    })?;
+    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Domain).await?;
     Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
 }
 
@@ -40,11 +40,27 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
 /// there, so no other one calls this.
 pub(super) async fn open_log(bound: &Bound<'_>) -> Result<LogKeyMedia> {
     let domain = StorageDomain::new(bound.deployment().domain())?;
-    let (primary, secondary, medium, kms) = distinct(match bound.deployment() {
-        Deployment::Local(local) => local_home(bound, &local.keys.directory.join(step::log_directory()))?,
-        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, &cloud.log.keys, &domain).await?,
-    })?;
+    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Log).await?;
     Ok(LogKeyMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
+}
+
+/// The home of `holder` on the media of the deployment, once its two buckets are known to be two.
+async fn home_of(bound: &Bound<'_>, domain: &StorageDomain, holder: Holder) -> Result<Home> {
+    distinct(match bound.deployment() {
+        Deployment::Local(local) => local_home(bound, &directory(&local.keys.directory, holder))?,
+        Deployment::Cloud(cloud) => cloud_home(bound.aws()?, cloud_keys(cloud, holder), domain).await?,
+    })
+}
+
+fn directory(named: &std::path::Path, holder: Holder) -> std::path::PathBuf {
+    if key_home_w41_step::lies_below(holder) { named.join(step::log_directory()) } else { named.to_path_buf() }
+}
+
+fn cloud_keys(cloud: &Cloud, holder: Holder) -> &KmsKeyHome {
+    match holder {
+        Holder::Domain => &cloud.keys,
+        Holder::Log => &cloud.log.keys,
+    }
 }
 
 fn distinct(home: Home) -> Result<Home> {

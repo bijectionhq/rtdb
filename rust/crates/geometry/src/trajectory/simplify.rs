@@ -24,6 +24,10 @@ use crate::{
     Pos,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod simplify_w41_step;
+use simplify_w41_step::Turn;
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Simplification {
@@ -40,6 +44,52 @@ fn distance(point: Pos, a: Pos, b: Pos, work: &mut GeometryWork) -> Result<f64, 
             work,
         )
     })
+}
+
+/// Each point with the most that it can lie from the arc from `a` to `b`, and the least that the farthest one does. A point's
+/// auxiliary-sphere foot gives the first, and b times its auxiliary angle the second.
+fn bounds(
+    points: &[Pos],
+    a: Pos,
+    b: Pos,
+    work: &mut GeometryWork,
+) -> Result<(Vec<(Pos, f64)>, f64), GeometryRefusal> {
+    let (av, bv) = (arcs::direction(a), arcs::direction(b));
+    let arc = arcs::angle(av, bv);
+    let mut near = Vec::with_capacity(points.len());
+    let mut floor = f64::NEG_INFINITY;
+    for point in points {
+        work.charge(4)?;
+        let (angle, along) = arcs::nearest_on_arc(arcs::direction(*point), av, bv);
+        let upper = point_distance(*point, arc_position(a, b, along));
+        floor = floor.max(lower_bound(angle, arc));
+        near.push((*point, upper));
+    }
+    Ok((near, floor))
+}
+
+/// The farthest of the `points` between `a`, which stands at `first`, and `b`: where it stands, and how far it lies.
+fn farthest(
+    points: &[Pos],
+    first: usize,
+    a: Pos,
+    b: Pos,
+    work: &mut GeometryWork,
+) -> Result<(usize, f64), GeometryRefusal> {
+    work.allocate(span::candidate_bytes(points.len()))?;
+    let (near, floor) = bounds(points, a, b, work)?;
+    let (mut index, mut best) = (span::interior_start(first), -1.0);
+    for (i, (point, upper)) in near.into_iter().enumerate() {
+        if upper + distance_slack(upper) < floor {
+            continue;
+        }
+        let candidate = distance(point, a, b, work)?;
+        if candidate > best {
+            best = candidate;
+            index = span::source_index(first, i);
+        }
+    }
+    Ok((index, best))
 }
 
 #[allow(clippy::indexing_slicing, reason = "A span on the stack runs between two positions of `points`, and `values` is as long.")]
@@ -59,46 +109,20 @@ fn significance(
         if !span::has_interior(first, last) {
             continue;
         }
-        let start = span::interior_start(first);
-        let count = span::interior_count(first, last);
-        let (a, b) = (points[first], points[last]);
-        let (av, bv) = (arcs::direction(a), arcs::direction(b));
-        let arc = arcs::angle(av, bv);
-        let (index, best) = work.scoped(|work| {
-            work.allocate(span::candidate_bytes(count))?;
-            // Each point's auxiliary-sphere foot gives an upper bound; b times
-            // its auxiliary angle a lower one.
-            let mut near = Vec::with_capacity(count);
-            let mut floor = f64::NEG_INFINITY;
-            for point in &points[start..last] {
-                work.charge(4)?;
-                let (angle, along) = arcs::nearest_on_arc(arcs::direction(*point), av, bv);
-                let upper = point_distance(*point, arc_position(a, b, along));
-                floor = floor.max(lower_bound(angle, arc));
-                near.push((*point, upper));
-            }
-            let (mut index, mut best) = (start, -1.0);
-            for (i, (point, upper)) in near.into_iter().enumerate() {
-                if upper + distance_slack(upper) < floor {
-                    continue;
-                }
-                let candidate = distance(point, a, b, work)?;
-                if candidate > best {
-                    best = candidate;
-                    index = span::source_index(first, i);
-                }
-            }
-            Ok::<_, GeometryRefusal>((index, best))
-        })?;
+        let interior = &points[span::interior_start(first)..last];
+        let (index, best) = work.scoped(|work| farthest(interior, first, points[first], points[last], work))?;
         let bounded = best.min(cap);
-        if bounded <= tolerance {
-            work.charge(count)?;
-            values[start..last].fill(bounded);
-        } else {
-            values[index] = bounded;
-            let (left, right) = span::children(first, index, last, bounded);
-            stack.push(left);
-            stack.push(right);
+        match simplify_w41_step::turn(bounded <= tolerance, first, index, last) {
+            Turn::Level { from, to } => {
+                work.charge(span::interior_count(first, last))?;
+                values[from..to].fill(bounded);
+            }
+            Turn::Split { at } => {
+                values[at] = bounded;
+                let (left, right) = span::children(first, at, last, bounded);
+                stack.push(left);
+                stack.push(right);
+            }
         }
     }
     Ok(values)

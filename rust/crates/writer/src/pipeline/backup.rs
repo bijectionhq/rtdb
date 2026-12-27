@@ -6,12 +6,16 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::ContinuingRecord as Record;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinClass, expiry_refusal, feed_renewal};
-use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
+use rtdb_fold_persisted::{head::HeadState, history::DbHead, sections::HistoryPin};
+use rtdb_history::history_pin::{
+    CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinAccount, PinClass, PinTerms, expiry_refusal, feed_renewal,
+};
+use rtdb_log::{Witnessed, log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_reclaim::history::admits_hold;
 use rtdb_value::{
-    coord::Cut as Basis,
+    coord::{Cut as Basis, Version},
     error::{Anomaly, IncorrectKind, Kind, Remedy, Result},
+    schema::Framed,
     timestamp::Timestamp,
 };
 
@@ -26,6 +30,39 @@ mod backup_step;
 #[path = "backup_w33_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backup_w33_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod backup_w41_step;
+
+/// What a call for a cursor pin comes to: the grant of a pin that already answers it, or what is left to do.
+enum CursorStep<T> {
+    Granted(CursorPinGrant),
+    Onward(T),
+}
+
+/// What a cursor pin is asked to hold, and the live pin that an acknowledgement moves.
+struct CursorAsked {
+    after: Version,
+    original_at: Option<Version>,
+    existing: Option<HistoryPinState>,
+    account: Option<PinAccount>,
+}
+
+/// The state that admits a cursor: the captured head, its last position and the floor of the log.
+struct CursorBounds {
+    head: HeadState,
+    newest: u64,
+    floor: RestorableFloor,
+}
+
+/// A pin that a placement asks for, at the version and the time that it holds.
+struct Placed<'a> {
+    name: &'a str,
+    time: Timestamp,
+    expires: Timestamp,
+    after: Option<u64>,
+    class: PinClass,
+    terms: PinTerms,
+}
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line.
@@ -36,30 +73,60 @@ impl Forks<'_> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = self.database.authority()?;
         let witnessed = self.database.keeper_time().await?;
-        let (after, original_at, existing, account) = match command {
-            CursorPinCommand::Enroll { after, account } => {
-                if self.database.applied_head()?.meta.pin_closed(&name, Some(witnessed.witnessed_lower())) {
-                    return Err(rtdb_history::history_pin::closed_refusal(&name));
-                }
-                let live = self.database.applied_head()?.meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.witnessed_lower())));
-                if let Some(pin) = live {
-                    rtdb_history::history_pin::require_same_account(&name, pin, account)?;
-                    if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.witnessed_upper()) {
-                        return Ok(grant);
-                    }
-                }
-                (after, None, None, live.map_or(account, |pin| pin.account))
-            }
-            CursorPinCommand::Acknowledge { enrollment, after } => {
-                let head = self.database.applied_head()?;
-                let pin = head.meta.pin(&name)
-                    .filter(|pin| backup_w33_step::is_enrolled(
-                        pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(witnessed.witnessed_lower())),
-                    ))
-                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
-                (after, Some(enrollment), Some(pin), pin.account)
-            }
+        let asked = match self.cursor_asked(&name, command, witnessed)? {
+            CursorStep::Granted(grant) => return Ok(grant),
+            CursorStep::Onward(asked) => asked,
         };
+        let bounds = match self.cursor_bounds(&asked, witnessed).await? {
+            CursorStep::Granted(grant) => return Ok(grant),
+            CursorStep::Onward(bounds) => bounds,
+        };
+        let time = self.cursor_time(asked.after, &bounds).await?;
+        self.order_cursor(epoch, name, asked, &bounds.head, time, witnessed).await
+    }
+
+    /// Reads what `command` asks of the pin `name`.
+    fn cursor_asked(&self, name: &str, command: CursorPinCommand, witnessed: Witnessed) -> Result<CursorStep<CursorAsked>> {
+        match command {
+            CursorPinCommand::Enroll { after, account } => self.enrollment_asked(name, after, account, witnessed),
+            CursorPinCommand::Acknowledge { enrollment, after } =>
+                self.acknowledgement_asked(name, enrollment, after, witnessed).map(CursorStep::Onward),
+        }
+    }
+
+    /// An enrollment that the live pin already answers is granted again. Another one keeps the account of the live pin.
+    fn enrollment_asked(
+        &self, name: &str, after: Version, account: Option<PinAccount>, witnessed: Witnessed,
+    ) -> Result<CursorStep<CursorAsked>> {
+        if self.database.applied_head()?.meta.pin_closed(name, Some(witnessed.witnessed_lower())) {
+            return Err(rtdb_history::history_pin::closed_refusal(name));
+        }
+        let live = self.database.applied_head()?.meta.pin(name).filter(|pin| pin.holds(Some(witnessed.witnessed_lower())));
+        if let Some(pin) = live {
+            rtdb_history::history_pin::require_same_account(&name, pin, account)?;
+            if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.witnessed_upper()) {
+                return Ok(CursorStep::Granted(grant));
+            }
+        }
+        let account = live.map_or(account, |pin| pin.account);
+        Ok(CursorStep::Onward(CursorAsked { after, original_at: None, existing: None, account }))
+    }
+
+    /// An acknowledgement answers for the live pin of its enrollment, and for no other.
+    fn acknowledgement_asked(&self, name: &str, enrollment: Version, after: Version, witnessed: Witnessed) -> Result<CursorAsked> {
+        let head = self.database.applied_head()?;
+        let pin = head.meta.pin(name)
+            .filter(|pin| backup_w33_step::is_enrolled(
+                pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(witnessed.witnessed_lower())),
+            ))
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
+        let (original_at, existing, account) = (Some(enrollment), Some(pin), pin.account);
+        Ok(CursorAsked { after, original_at, existing, account })
+    }
+
+    /// The bounds that the cursor has to keep. A live pin that covers an acknowledgement already grants it.
+    async fn cursor_bounds(&mut self, asked: &CursorAsked, witnessed: Witnessed) -> Result<CursorStep<CursorBounds>> {
+        let CursorAsked { after, original_at, existing, .. } = *asked;
         let head = self.database.require_prefix()?.capture_basis(self.database.applied_head()?)?;
         let newest = head.ordering_position().max(head.cut().basis.position());
         if original_at.is_some() && after.0 > newest {
@@ -86,6 +153,13 @@ impl Forks<'_> {
         }
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+        Ok(CursorStep::Onward(CursorBounds { head, newest, floor }))
+    }
+
+    /// The time of the commit that the cursor `after` names, once the history that it needs is found readable.
+    async fn cursor_time(&mut self, after: Version, bounds: &CursorBounds) -> Result<Option<Timestamp>> {
+        let CursorBounds { head, newest, floor } = bounds;
+        let newest = *newest;
         if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
@@ -99,6 +173,14 @@ impl Forks<'_> {
         if !admits_hold(after.0, time.unwrap_or(Timestamp::MIN).0, floor.position, read_floor.0) {
             return Err(basis_retired());
         }
+        Ok(time)
+    }
+
+    /// Orders the pin. An acknowledgement keeps the window of its enrollment, and an enrollment starts one.
+    async fn order_cursor(
+        &mut self, epoch: AppendAuthority, name: String, asked: CursorAsked, head: &HeadState, time: Option<Timestamp>, witnessed: Witnessed,
+    ) -> Result<CursorPinGrant> {
+        let CursorAsked { after, original_at, existing, account } = asked;
         let (started, window, append_before) = match existing {
             Some(pin) => {
                 let started = pin.cursor_started.ok_or_else(|| {
@@ -114,8 +196,8 @@ impl Forks<'_> {
                 (started.as_timestamp(), window, window.warn_at)
             }
         };
-        let pin = rtdb_fold_persisted::sections::HistoryPin {
-            name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
+        let pin = HistoryPin {
+            name, time: backup_w41_step::held_time(time.map(|time| time.0)), expires: window.expires.0, after: Some(after),
             original_at, cursor_started: Some(started.0), class: PinClass::Read,
             settling: None, account,
         };
@@ -194,66 +276,86 @@ impl Forks<'_> {
             let (after, requested) = backup_w33_step::bounds_asked(feed.map(|(cursor, until)| (cursor, until.0)), expires.0);
             let requested = Timestamp(requested);
             let writer_epoch = self.database.authority()?;
-            let range = self.database.fork_history().restorable_range().await?;
-            // A feed hold's cursor was checked against the current log cut by its caller.
-            if backup_step::is_outside(time.0, range.from.0, range.through.0, after.is_some()) {
-                return Err(basis_retired());
-            }
-            let head = self.database.require_prefix()?.transactions.head();
-            let (cut, time) = match after {
-                Some(position) => (position, time),
-                None => {
-                    let (at, recorded) = standing(head, &self.database.buffers, time).await?;
-                    (at.0, recorded.ok_or_else(basis_retired)?)
-                }
-            };
-            let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
-            let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
-            if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
+            let time = self.standing_time(time, after).await?;
+            let placed = Placed { name, time, expires, after, class, terms };
             loop {
-                // Judged when the control runs, however long it waited, under the witness that its record will carry.
-                let meta = self.placement_head(name, requested, terms.settling).await?;
-                rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
-                // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
-                let original_at = self.database.applied_head()?.meta.pin(name)
-                    .filter(|held| backup_step::renews((held.time.0, held.after), (time.0, after), held.class == class)).and_then(|held| held.at);
-                let checked = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
-                    name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
-                    class,
-                    settling: terms.settling,
-                    account: terms.account,
-                })?;
-                let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
-                let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lower()))?.expires;
-                let lower = meta.index().witnessed_lower();
-                if rtdb_domain::lapse::lapsed(requested, lower) { return Err(expiry_refusal(requested, lower)); }
-                let before = meta.placement_stands_until(name, requested, terms.settling);
-                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
-                    name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version),
-                    original_at: original_at.map(rtdb_value::coord::Version),
-                    cursor_started: None,
-                    class,
-                    settling: terms.settling,
-                    account: terms.account,
-                })?;
-                match self.database.writes().append_sections_before(writer_epoch, rtdb_history::Entry::new(vec![section])?, before).await {
-                    // Nothing was sent. If a newer witness reached the bound first, the pin is judged again under it.
-                    Err(late) if late.code == crate::errors::SHARD_LATE => {
-                        let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
-                        let judged = meta.index().witnessed_lower();
-                        if backup_step::is_judged_again_in_vain(newest.map(|lower| lower.as_micros()), judged.map(|lower| lower.as_micros())) {
-                            return Err(if backup_step::is_expiry(before.0, requested.0) { expiry_refusal(requested, newest) } else { late });
-                        }
-                    }
-                    appended => {
-                        appended?;
-                        let head = self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?;
-                        return head.meta.pin(name)
-                            .ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lower()).with_prior_use_unknown());
-                    }
-                }
+                if let Some(pin) = self.place_pin(writer_epoch, &placed, requested).await? { return Ok(pin); }
             }
         }).await
+    }
+
+    /// The time of the version that a pin at `time` holds, or `time` itself for a feed hold at the cursor `after`. Refuses a
+    /// version that no read can open.
+    async fn standing_time(&mut self, time: Timestamp, after: Option<u64>) -> Result<Timestamp> {
+        let range = self.database.fork_history().restorable_range().await?;
+        // A feed hold's cursor was checked against the current log cut by its caller.
+        if backup_step::is_outside(time.0, range.from.0, range.through.0, after.is_some()) {
+            return Err(basis_retired());
+        }
+        let head = self.database.require_prefix()?.transactions.head();
+        let (cut, time) = match after {
+            Some(position) => (position, time),
+            None => {
+                let (at, recorded) = standing(head, &self.database.buffers, time).await?;
+                (at.0, recorded.ok_or_else(basis_retired)?)
+            }
+        };
+        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+        if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
+        Ok(time)
+    }
+
+    /// Judges and appends the pin once. `None` where a newer witness came first, under which it is judged again.
+    async fn place_pin(&mut self, writer_epoch: AppendAuthority, placed: &Placed<'_>, requested: Timestamp) -> Result<Option<HistoryPinState>> {
+        let Placed { name, terms, .. } = *placed;
+        // Judged when the control runs, however long it waited, under the witness that its record will carry.
+        let meta = self.placement_head(name, requested, terms.settling).await?;
+        rtdb_history::history_pin::require_feed_owner(name, meta.pin(name), terms)?;
+        let (section, expires) = self.judged_section(&meta, placed, requested)?;
+        if !self.append_pin(writer_epoch, &meta, placed, requested, section).await? { return Ok(None); }
+        self.placed_pin(name, expires).map(Some)
+    }
+
+    /// The record of the pin and the expiry that it gives, or the refusal of a pin that has expired under the witness of `meta`.
+    fn judged_section(&self, meta: &DbHead, placed: &Placed<'_>, requested: Timestamp) -> Result<(Framed, Timestamp)> {
+        let Placed { name, time, expires, after, class, .. } = *placed;
+        // A repeat of a held pin keeps the version of the record that first set it, which the renewal names.
+        let original_at = self.database.applied_head()?.meta.pin(name)
+            .filter(|held| backup_step::renews((held.time.0, held.after), (time.0, after), held.class == class)).and_then(|held| held.at);
+        let checked = placed.section(expires, None)?;
+        let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
+        let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lower()))?.expires;
+        let lower = meta.index().witnessed_lower();
+        if rtdb_domain::lapse::lapsed(requested, lower) { return Err(expiry_refusal(requested, lower)); }
+        Ok((placed.section(expires, original_at)?, expires))
+    }
+
+    /// Appends the pin before the bound that its judgement stands until. `false` where it came too late and a newer witness can
+    /// judge it otherwise.
+    async fn append_pin(
+        &mut self, writer_epoch: AppendAuthority, meta: &DbHead, placed: &Placed<'_>, requested: Timestamp, section: Framed,
+    ) -> Result<bool> {
+        let Placed { name, terms, .. } = *placed;
+        let before = meta.placement_stands_until(name, requested, terms.settling);
+        match self.database.writes().append_sections_before(writer_epoch, rtdb_history::Entry::new(vec![section])?, before).await {
+            // Nothing was sent. If a newer witness reached the bound first, the pin is judged again under it.
+            Err(late) if late.code == crate::errors::SHARD_LATE => {
+                let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
+                let judged = meta.index().witnessed_lower();
+                if backup_step::is_judged_again_in_vain(newest.map(|lower| lower.as_micros()), judged.map(|lower| lower.as_micros())) {
+                    return Err(if backup_step::is_expiry(before.0, requested.0) { expiry_refusal(requested, newest) } else { late });
+                }
+            }
+            appended => return appended.map(|()| true),
+        }
+        Ok(false)
+    }
+
+    /// The pin that an append placed. Its record stands, so a head without it leaves the answer unknown.
+    fn placed_pin(&self, name: &str, expires: Timestamp) -> Result<HistoryPinState> {
+        let head = self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?;
+        head.meta.pin(name).ok_or_else(|| expiry_refusal(expires, head.meta.index().witnessed_lower()).with_prior_use_unknown())
     }
 
     /// A close can overtake its placement when the requesting task is cancelled.
@@ -359,6 +461,20 @@ impl Forks<'_> {
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
         let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.applied_head()?, &self.database.buffers, rtdb_value::coord::Version(at)).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
+    }
+}
+
+impl Placed<'_> {
+    /// The record of the pin until `expires`. A renewal names the record that first set it.
+    fn section(&self, expires: Timestamp, original_at: Option<u64>) -> Result<Framed> {
+        Framed::encode(&HistoryPin {
+            name: self.name.to_owned(), time: self.time.0, expires: expires.0, after: self.after.map(rtdb_value::coord::Version),
+            original_at: original_at.map(rtdb_value::coord::Version),
+            cursor_started: None,
+            class: self.class,
+            settling: self.terms.settling,
+            account: self.terms.account,
+        })
     }
 }
 

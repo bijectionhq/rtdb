@@ -65,6 +65,8 @@ mod receipt_write_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod records_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod records_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replace_step;
 use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1638,7 +1640,7 @@ impl ControlRecords {
                         return Some((page, (None, walk)));
                     }
                 };
-                if probe && page.keys.len() > MEMBER_PAGE_LIMIT.get() {
+                if records_w41_step::overfills(probe, page.keys.len(), MEMBER_PAGE_LIMIT.get()) {
                     page.keys.truncate(MEMBER_PAGE_LIMIT.get());
                     page.missing_names = true;
                 }
@@ -1689,7 +1691,7 @@ impl ControlRecords {
                 known_keys = remaining.into_iter();
             }
             while reads.len() + known_reads.len() < MEMBER_READS {
-                if known_reads.len() < MEMBER_READS / 2 && let Some(node) = known_keys.next() {
+                if records_w41_step::known_is_next(known_reads.len(), MEMBER_READS) && let Some(node) = known_keys.next() {
                     known_reads.push(read_member(node));
                 } else if let Some(mut page) = waiting.pop_front() {
                     if let Some(node) = page.next() {

@@ -2,6 +2,8 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_intent_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod write_intent_w41_step;
 use write_intent_step::{self as step, IntentVerb};
 
 use std::sync::Arc;
@@ -126,11 +128,12 @@ impl IntentDigest {
 }
 
 fn document_verb(write: ArrowDocumentWrite) -> IntentVerb {
-    match write {
-        ArrowDocumentWrite::Put => IntentVerb::Put,
-        ArrowDocumentWrite::Insert => IntentVerb::Insert,
-        ArrowDocumentWrite::Patch => IntentVerb::Patch,
-    }
+    let (insert, patch) = match write {
+        ArrowDocumentWrite::Put => (false, false),
+        ArrowDocumentWrite::Insert => (true, false),
+        ArrowDocumentWrite::Patch => (false, true),
+    };
+    write_intent_w41_step::verb_of(insert, patch, IntentVerb::Put, IntentVerb::Insert, IntentVerb::Patch)
 }
 
 #[cfg(test)]

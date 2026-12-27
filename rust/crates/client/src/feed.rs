@@ -14,9 +14,12 @@ use tonic::{Request, Streaming, transport::Channel};
 use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, Chain}, retry::may_repeat};
 
 mod feed_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod feed_w41_step;
 mod shared;
 pub(crate) use shared::SharedFeed;
 use feed_step::{self as step, Act, Loss, Reply, Shown};
+use feed_w41_step::{Missed, missed};
 
 /// A feed carries one interest under one authority, so each has the first number.
 const ONLY: u64 = 0;
@@ -223,8 +226,7 @@ fn read_page<'p>(
     let window = Window { after: after.0, through: None, groups: limit_commits };
     let admitted = match typed::changes::admit_page(page, window, None, None) {
         Ok(admitted) => admitted,
-        Err(InvalidPage::Window) => return Ok(Read::Gap),
-        Err(_) => return Err(malformed()),
+        Err(invalid) => return not_admitted(invalid),
     };
     let through = answers::cut(id, page.through.as_ref().ok_or_else(malformed)?)?;
     let whole = typed::changes::left_out(page).map_err(|_| malformed())? == LeftOut::Nothing;
@@ -234,6 +236,13 @@ fn read_page<'p>(
     }
     let commits = typed::changes::from_wire_untyped(page, projection).map_err(|_| malformed())?;
     Ok(if let Shown::Nothing = shown { Read::Nothing } else { Read::Page { through, commits } })
+}
+
+fn not_admitted(invalid: InvalidPage) -> Result<Read, Anomaly> {
+    match missed(matches!(invalid, InvalidPage::Window)) {
+        Missed::Gap => Ok(Read::Gap),
+        Missed::Malformed => Err(malformed()),
+    }
 }
 
 fn gap() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The change feed left out a page") }

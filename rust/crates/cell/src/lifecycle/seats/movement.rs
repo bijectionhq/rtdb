@@ -7,6 +7,9 @@ mod movement_step;
 #[path = "movement_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod movement_w29_step;
+#[path = "movement_w41_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod movement_w41_step;
 
 use std::convert::Infallible;
 
@@ -48,6 +51,9 @@ struct LeavingHead {
     standing: Standing,
 }
 
+/// What came of one act of the source's half.
+type LeaveTold = leave_run::Told<HeadObservation, LeavingHead, SealOutcome, Anomaly>;
+
 /// The fenced `head` as the outcome of the source's half. The writer epoch is the one that the fence found.
 fn cut_of(head: &Versioned<Head>, writer_epoch: u64) -> SealOutcome {
     let (version, lsn, writer_epoch) = movement_step::sealed_cut(head.version.0, head.value.recorded().0, writer_epoch);
@@ -65,6 +71,20 @@ fn settlement_read(settlement: SealSettlement) -> movement_step::Settlement {
         SealSettlement::Superseded => Settlement::Superseded,
     }
 }
+
+/// Where the head that the source read stands for its pool.
+fn place_of(log: &DatabaseLog, observed: &HeadObservation) -> Place {
+    use movement_w41_step::{Stay, found_at};
+    let head = &observed.head;
+    match found_at(matches!(head.value, Head::Ended { .. }), log.holds_pool(head), matches!(head.value, Head::Open { .. })) {
+        Stay::Ended => Place::Ended,
+        Stay::Elsewhere => Place::Elsewhere,
+        Stay::Hot => Place::Hot,
+        Stay::Parked => Place::Parked,
+    }
+}
+
+fn is_resuming(standing: &Standing) -> bool { matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) }
 
 async fn selected_control(
     log: &DatabaseLog, old: &HeadObservation, fence: &MoveFence, adopted: &HeadObservation,
@@ -350,7 +370,7 @@ impl Seats {
     /// Carries out one act by which the database leaves this pool for the move `id`.
     async fn leave_act(
         &self, guard: &MoveGuard<'_>, log: &DatabaseLog, id: uuid::Uuid, act: leave_run::Act<HeadObservation, LeavingHead>,
-    ) -> Result<leave_run::Told<HeadObservation, LeavingHead, SealOutcome, Anomaly>> {
+    ) -> Result<LeaveTold> {
         use leave_run::{Act, Told};
 
         let db = guard.database();
@@ -358,19 +378,7 @@ impl Seats {
             Act::Read => {
                 guard.check().await?;
                 let observed = self.observe(db).await?.ok_or_else(no_head)?;
-                if let Some((fence, _)) = MoveFence::open(log, &observed).await? {
-                    fence.require_order(guard.source(), guard.destination(), guard.authority())?;
-                    return Ok(Told::Selected(SealOutcome::Sealed {
-                        version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch.0,
-                    }));
-                }
-                let place = match &observed.head.value {
-                    Head::Ended { .. } => Place::Ended,
-                    _ if !log.holds_pool(&observed.head) => Place::Elsewhere,
-                    Head::Open { .. } => Place::Hot,
-                    Head::Sealed { .. } => Place::Parked,
-                };
-                Told::Seen { place, head: observed }
+                self.read_leaving(guard, log, observed).await?
             }
             Act::Weigh(observed) => {
                 self.require_hold_drained(db).await?;
@@ -379,7 +387,7 @@ impl Seats {
                     quarantined: standing.is_quarantined(),
                     // The route can be released already.
                     retired: standing.retired_move(id),
-                    resuming: matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }),
+                    resuming: is_resuming(&standing),
                     room: rtdb_log::DatabaseLog::require_move_room(&observed.head).is_ok(),
                 };
                 Told::Weighed { stance, head: LeavingHead { observed, standing } }
@@ -397,32 +405,56 @@ impl Seats {
                 };
                 Told::Fenced(cut_of(&self.park_for(db, purpose).await?.head, writer_epoch))
             }
-            Act::Settle(leaving) => {
-                if log.read_annex(&leaving.observed.head).await.map_err(log_error)?.row_deadline_append.is_none() {
-                    return Ok(Told::Settled(leaving));
-                }
-                let head = log.settle_row_deadline_append(leaving.observed.into_head()).await.map_err(write_error)?;
-                let observed = self.observe(db).await?.ok_or_else(no_head)?;
-                if observed.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
-                Told::Settled(LeavingHead { observed, standing: leaving.standing })
-            }
+            Act::Settle(leaving) => { self.settle_leaving(db, log, leaving).await? }
             Act::Fence(LeavingHead { observed, standing }) => {
                 guard.check().await?;
                 let version = observed.head.version.0;
-                let fence = MoveFence {
-                    database: db, source: self.pool.clone(), destination: guard.destination().clone(),
-                    authority: guard.authority().clone(), predecessor_head_version: version,
-                    cut: ParkedCut {
-                        head_version: next_u64(version, || log_error(Refusal::Exhausted))?,
-                        head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
-                        frame_digest: observed.cut.frame_digest,
-                    },
-                    standing, original_digest: None,
-                };
-                let cut = log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).ours().await.map_err(write_error)?;
-                Told::Fenced(cut_of(&cut, observed.writer_epoch.0))
+                Told::Fenced(self.fence_leaving(guard, log, version, LeavingHead { observed, standing }).await?)
             }
         })
+    }
+
+    /// Tells of the fence that the head selects, which has to be of this very order, or else where the head stands.
+    async fn read_leaving(&self, guard: &MoveGuard<'_>, log: &DatabaseLog, observed: HeadObservation) -> Result<LeaveTold> {
+        let Some((fence, _)) = MoveFence::open(log, &observed).await? else {
+            return Ok(leave_run::Told::Seen { place: place_of(log, &observed), head: observed });
+        };
+        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
+        Ok(leave_run::Told::Selected(SealOutcome::Sealed {
+            version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch.0,
+        }))
+    }
+
+    async fn settle_leaving(&self, db: Db, log: &DatabaseLog, leaving: LeavingHead) -> Result<LeaveTold> {
+        use leave_run::Told;
+
+        Ok(if log.read_annex(&leaving.observed.head).await.map_err(log_error)?.row_deadline_append.is_none() {
+            Told::Settled(leaving)
+        } else {
+            let head = log.settle_row_deadline_append(leaving.observed.into_head()).await.map_err(write_error)?;
+            let observed = self.observe(db).await?.ok_or_else(no_head)?;
+            if observed.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
+            Told::Settled(LeavingHead { observed, standing: leaving.standing })
+        })
+    }
+
+    /// Fences the parked head at `version`, the one that was read before the route was checked again.
+    async fn fence_leaving(
+        &self, guard: &MoveGuard<'_>, log: &DatabaseLog, version: u64, leaving: LeavingHead,
+    ) -> Result<SealOutcome> {
+        let LeavingHead { observed, standing } = leaving;
+        let fence = MoveFence {
+            database: guard.database(), source: self.pool.clone(), destination: guard.destination().clone(),
+            authority: guard.authority().clone(), predecessor_head_version: version,
+            cut: ParkedCut {
+                head_version: next_u64(version, || log_error(Refusal::Exhausted))?,
+                head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
+                frame_digest: observed.cut.frame_digest,
+            },
+            standing, original_digest: None,
+        };
+        let cut = log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).ours().await.map_err(write_error)?;
+        Ok(cut_of(&cut, observed.writer_epoch.0))
     }
 
     /// Empties this pool's queue of the moved database and releases the freeze, only after the selected route is published.

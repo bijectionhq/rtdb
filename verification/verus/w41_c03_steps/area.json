@@ -1,0 +1,314 @@
+{
+  "summary": "Pure decisions for the fixed texts of reservation refusals, the files that a creation may find, the places of mutations, the extensions of an attachment, the upkeep of a registered writer, the spans of a track and the names among user settings.",
+  "caller_sources": [
+    "rust/crates/tx-contract/src/reservation.rs",
+    "rust/crates/local-log/src/simulation.rs",
+    "rust/crates/adapter-api/src/typed/append.rs",
+    "rust/crates/attachment/src/tenancy.rs",
+    "rust/crates/embedded/src/registered.rs",
+    "rust/crates/geometry/src/trajectory/simplify.rs",
+    "rust/crates/session/src/settings.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reservation_w41_step::fixed_refusal": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+    "proof::reservation_w41_step::ended_span": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+    "proof::simulation_w41_step::is_foreign": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
+    "proof::append_w41_step::following": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+    "proof::append_w41_step::states_any": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+    "proof::tenancy_w41_step::stated_or_nothing": "rust/crates/attachment/src/tenancy/tenancy_w41_step.rs",
+    "proof::registered_w41_step::needs_maintenance": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+    "proof::registered_w41_step::needs_collection": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+    "proof::simplify_w41_step::turn": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+    "proof::settings_w41_step::standing": "rust/crates/session/src/settings/settings_w41_step.rs",
+    "proof::laws::an_outstanding_erase_asks_for_both": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::maintenance_stays_due": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_file_of_ours_is_never_foreign": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_succession_undoes_no_position": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_place_names_one_mutation": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_split_leaves_shorter_spans": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_levelled_span_keeps_its_ends": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::a_typed_name_is_told_first": "verification/verus/w41_c03_steps/laws.rs",
+    "proof::laws::no_statement_is_the_empty_one": "verification/verus/w41_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w41-c03-reservation-fixed-refusal": {
+      "defect": "Tells a caller whose turn lapsed that its ticket was never good.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+          "find": "    } else if tag == 4 {\n        Fixed::Lapsed\n",
+          "replace": "    } else if tag == 4 {\n        Fixed::Ticket\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+          "function": "fixed_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-reservation-ended-span": {
+      "defect": "Calls every position below the end of a succeeded database undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+          "find": "    (cut, cut)\n",
+          "replace": "    (cut, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs",
+          "function": "ended_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-simulation-is-foreign": {
+      "defect": "Refuses a disk for the images that an earlier database left on it.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
+          "find": "    !images && !creating && !image\n",
+          "replace": "    !images && !creating\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-append-following": {
+      "defect": "Gives every mutation the place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+          "find": "{ index + 1 } else",
+          "replace": "{ index } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-append-states-any": {
+      "defect": "Refuses a condition of one member.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+          "find": "    members > 0\n",
+          "replace": "    members > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_w41_step.rs",
+          "function": "states_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-tenancy-stated-or-nothing": {
+      "defect": "Forgets the extensions that a restricted birth stated.",
+      "mutate": [
+        {
+          "file": "rust/crates/attachment/src/tenancy/tenancy_w41_step.rs",
+          "find": "        Some(held) => held,\n",
+          "replace": "        Some(_) => nothing,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/attachment/src/tenancy/tenancy_w41_step.rs",
+          "function": "stated_or_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-registered-needs-maintenance": {
+      "defect": "Leaves an erase outstanding until the journal is long.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "find": "    !stopped && (outstanding || since >= limit)\n",
+          "replace": "    !stopped && since >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "function": "needs_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-registered-needs-collection": {
+      "defect": "Collects through a writer that is stopped.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "find": "    !stopped && (capacity || outstanding)\n",
+          "replace": "    capacity || outstanding\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/registered/registered_w41_step.rs",
+          "function": "needs_collection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-simplify-turn": {
+      "defect": "Levels the first end of a span, which then may be dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+          "find": "Turn::Level { from: first + 1, to: last }",
+          "replace": "Turn::Level { from: first, to: last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/trajectory/simplify/simplify_w41_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-settings-standing": {
+      "defect": "Takes a name that comes twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w41_step.rs",
+          "find": "        Standing::Twice\n    } else {",
+          "replace": "        Standing::Fresh\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/settings/settings_w41_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-a-succession-undoes-no-position": {
+      "defect": "Counts the cut itself among the positions that were undone.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "ended_span(cut);\n    proof { assert(!reservation_w41_step::undoes(marker, cap, position)); }\n    cap < position && position < marker\n",
+          "replace": "ended_span(cut);\n    proof { assert(!reservation_w41_step::undoes(marker, cap, position)); }\n    cap <= position && position <= marker\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "a_succession_undoes_no_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-a-place-names-one-mutation": {
+      "defect": "Holds a place for a lower one than the place before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "    index < append_w41_step::following(index)\n",
+          "replace": "    append_w41_step::following(index) <= index\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "a_place_names_one_mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-a-split-leaves-shorter-spans": {
+      "defect": "Splits a span that lies within the tolerance.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "turn(false, first, winner, last)",
+          "replace": "turn(true, first, winner, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "a_split_leaves_shorter_spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-a-levelled-span-keeps-its-ends": {
+      "defect": "Takes the last interior point for an end.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "first < from && to <= last",
+          "replace": "first < from && to < last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "a_levelled_span_keeps_its_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-a-typed-name-is-told-first": {
+      "defect": "Passes a typed name off as a user setting.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "standing(true, given)",
+          "replace": "standing(false, given)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "a_typed_name_is_told_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c03-law-no-statement-is-the-empty-one": {
+      "defect": "Tells an absent statement from an empty one.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "find": "*tenancy_w41_step::stated_or_nothing(None, nothing) ==",
+          "replace": "*tenancy_w41_step::stated_or_nothing(None, nothing) !="
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c03_steps/laws.rs",
+          "function": "no_statement_is_the_empty_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

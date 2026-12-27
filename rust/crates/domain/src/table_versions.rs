@@ -23,6 +23,8 @@ mod mask;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stated_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod table_versions_w41_step;
 pub use advance_step::Entry;
 use advance_step::{moves_catalog, moves_erasure, moves_table, next_version};
 use compare_step::all_hold;
@@ -30,6 +32,7 @@ use expected::in_force;
 pub use expected::{ObservedVersions, TableExpectation, VersionChange, VersionExpectation};
 pub use mask::VersionMask;
 use stated_step::{carried_places, carried_version, either, is_fresh, is_well_formed};
+use table_versions_w41_step::{observed_erasure, version_in_effect};
 
 use rtdb_value::{error::Anomaly, id::TableRef, lookup};
 
@@ -49,7 +52,7 @@ impl TableVersions {
     pub fn new(catalog: u64, erasure: u64, tables: BTreeMap<TableRef, u64>) -> Self { Self { catalog, erasure, tables } }
 
     /// The version of `table`, 0 where no commit wrote it by this cut.
-    pub fn table(&self, table: &TableRef) -> u64 { lookup::at(&self.tables, table).copied().unwrap_or(0) }
+    pub fn table(&self, table: &TableRef) -> u64 { version_in_effect(lookup::at(&self.tables, table).copied()) }
 
     /// The tables that a commit wrote, each with its version.
     pub fn tables(&self) -> impl Iterator<Item = (&TableRef, u64)> { self.tables.iter().map(|(table, version)| (table, *version)) }
@@ -105,7 +108,7 @@ impl TableVersions {
     pub fn check(&self, expected: &VersionExpectation, complete_erasure: bool) -> Result<ObservedVersions, VersionRefusal> {
         let holds = self.holds(expected, complete_erasure)?;
         let tables = expected.tables.iter().map(|entry| self.table(&entry.table)).collect();
-        let observed = ObservedVersions { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), tables };
+        let observed = ObservedVersions { catalog: self.catalog, erasure: observed_erasure(complete_erasure, self.erasure), tables };
         if holds { return Ok(observed); }
         // Only an expected erasure version that was not observed has no answer, and `holds` refused that above.
         let changed = expected.changes(&observed).ok_or_else(|| VersionRefusal::Refused(incomplete_erasure()))?;

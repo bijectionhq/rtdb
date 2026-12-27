@@ -3,6 +3,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod summary_witness_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,6 +15,7 @@ use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, KeySpan, ordere
 use serde::{Deserialize, Serialize};
 
 use quiet::{Extreme, outdone, watched};
+use summary_witness_w41_step::{Outcome, has_least, outcome};
 use witness_step::{EntryRole, anchors, column_is_quiet, count_stands, ends_first, entry_role, fields_before, minimum_moved, moves, net_count};
 
 use crate::{
@@ -20,7 +23,7 @@ use crate::{
     count_contributors::shown_columns,
     maintained::{coverage::patch_counts, shown::Shown},
     model::Value,
-    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, distinct_bytes, group_key}},
+    query::{AggregateFold, Group, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, distinct_bytes, group_key}},
     workspace::Workspace,
     seek::AggregateFields,
 };
@@ -90,7 +93,7 @@ impl MinimumWitness {
     }
 
     pub(crate) fn contributes(&self, value: Option<&Value>) -> bool {
-        self.value.as_ref().is_some_and(|minimum| Some(minimum) == value)
+        has_least(self.value.as_ref().map(|minimum| Some(minimum) == value))
     }
 
     pub(crate) fn contributor_range(&self, range: &KeyRange) -> Result<Option<KeyRange>> {
@@ -211,25 +214,40 @@ fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measur
         .map(|(fields, rows)| Some(((input_group(keys, fields.held())?, fields), rows))).collect();
     let Some(changes) = changes else { return false; };
     if changes.is_empty() { return true; }
+    keep_groups(inputs, keys, measures, changes)
+}
+
+/// Patches the counts if every group that a change reaches keeps its answer.
+fn keep_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], changes: Changes) -> bool {
     let mut affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
     affected.retain(|group| !tail_is_quiet(inputs, &changes, group, measures));
     if affected.is_empty() { return patch_counts(inputs, Some(changes), |_| true); }
 
-    // The empty field map is the inclusive lower bound even for a global
-    // count. Preserve tuple order within a group, including losing extrema.
-    let answer = |inputs: &GroupInputs| {
-        let mut state = Workspace::unlimited();
-        let mut aggregate = AggregateFold::new(keys, measures);
-        for group in &affected {
-            for ((candidate, fields), rows) in inputs.range((group.clone(), before_tuples())..) {
-                if candidate != group { break; }
-                aggregate.push_repeated(fields.held(), LiveRows::new(*rows)?, &mut state).ok()?;
-            }
-        }
-        Some(aggregate.finish())
-    };
+    let answer = |inputs: &GroupInputs| groups_answer(inputs, keys, measures, &affected);
     let Some(before) = answer(inputs) else { return false; };
     patch_counts(inputs, Some(changes), |next| answer(next).is_some_and(|after| after == before))
+}
+
+/// The answer of the `affected` groups alone.
+fn groups_answer(inputs: &GroupInputs, keys: &[String], measures: &[Measure], affected: &BTreeSet<GroupKey>) -> Option<Vec<Group>> {
+    // The empty field map is the inclusive lower bound even for a global
+    // count. Preserve tuple order within a group, including losing extrema.
+    let mut state = Workspace::unlimited();
+    let mut aggregate = AggregateFold::new(keys, measures);
+    for group in affected {
+        for ((candidate, fields), rows) in inputs.range((group.clone(), before_tuples())..) {
+            if candidate != group { break; }
+            aggregate.push_repeated(fields.held(), LiveRows::new(*rows)?, &mut state).ok()?;
+        }
+    }
+    Some(aggregate.finish())
+}
+
+fn effect(changed: bool) -> Effect {
+    match outcome(changed) {
+        Outcome::Stands => Effect::Stable,
+        Outcome::Asked => Effect::Recheck,
+    }
 }
 
 impl SummaryMatch for SummaryWitness {
@@ -270,7 +288,7 @@ impl SummaryMatch for SummaryWitness {
             Self::Minimum(minimum) => minimum.changed(entries),
             Self::EmptyRange { .. } => moves(entries.map(|entry| entry.signed_summary().rows).sum()),
         };
-        if changed { Effect::Recheck } else { Effect::Stable }
+        effect(changed)
     }
 }
 

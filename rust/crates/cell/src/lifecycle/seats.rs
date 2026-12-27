@@ -73,6 +73,8 @@ mod roll_run;
 mod seat_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seats_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seats_w41_step;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]
@@ -673,19 +675,19 @@ pub fn standing_floor(standing: &Standing) -> u64 {
 /// The declared loss that a database was born from, with the basis of its birth root, while it is `parked` on that root.
 fn continued_loss(parked: Option<&RootImage>) -> Result<Option<rtdb_log::seat::Continued<'_>>> {
     use rtdb_fold_persisted::durable_roots::ForkCut;
+    use seats_w41_step::Birth;
 
     let Some(image) = parked else { return Ok(None) };
-    let lost = match image.decode()? {
-        ColdRoot::Empty { lost, .. } => lost,
+    let birth = match image.decode()? {
+        ColdRoot::Empty { lost, .. } => Birth::Empty(lost),
         ColdRoot::Fork(fork) => match fork.cut {
-            ForkCut::DeclaredLoss { lost, .. } => Some(lost),
-            _ => None,
+            ForkCut::DeclaredLoss { lost, .. } => Birth::LossFork(lost),
+            ForkCut::Head | ForkCut::Exact { .. } => Birth::Fork,
         },
-        // A regional replacement's source was lost in another Cell; only an in-Cell successor names a predecessor here.
-        ColdRoot::Imported(imported) => imported.lost,
-        ColdRoot::Root(_) => None,
+        ColdRoot::Imported(imported) => Birth::Imported(imported.lost),
+        ColdRoot::Root(_) => Birth::Grown,
     };
-    Ok(lost.map(|lost| rtdb_log::seat::Continued { lost: DatabaseId::from(lost), basis: &image.basis }))
+    Ok(seats_w41_step::predecessor(birth).map(|lost| rtdb_log::seat::Continued { lost: DatabaseId::from(lost), basis: &image.basis }))
 }
 
 /// The writer's seal at the end its park of `segment` recovered, from the `Sealed` head's committed checkpoint, with the

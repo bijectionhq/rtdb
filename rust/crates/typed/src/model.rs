@@ -24,6 +24,8 @@ mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod model_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod model_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
 pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
@@ -1060,7 +1062,7 @@ impl Row {
         let units = units.iter().fold(0usize, |bytes, unit| {
             bytes.saturating_add(crate::workspace::entry_bytes::<Vec<u8>, ()>()).saturating_add(unit.len())
         });
-        size_of::<Self>().saturating_add(place).saturating_add(id).saturating_add(units).saturating_add(fields)
+        model_w41_step::row_bytes(size_of::<Self>(), place, id, units, fields)
     }
 
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its

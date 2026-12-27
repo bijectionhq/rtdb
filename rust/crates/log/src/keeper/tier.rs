@@ -322,6 +322,15 @@ impl LogTier {
         if let Some(log) = stored.as_ref() {
             return Ok(Arc::clone(log));
         }
+        let client = Arc::new(self.new_client()?);
+        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.records)
+            .map_err(|_| io::Error::other("the head register is already bound"))?;
+        *stored = Some(Arc::clone(&client));
+        Ok(client)
+    }
+
+    /// A client over the keepers of this tier. One that only reads maintains nothing.
+    fn new_client(&self) -> io::Result<Log> {
         let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
             let keepers = KeeperSet::new(tier_step::initial_members(match placement {
                 Placement::Static(members) => Some(members.clone()),
@@ -332,7 +341,7 @@ impl LogTier {
                 log_address::group_id(&self.pool), self.config.clone(), Arc::clone(&self.verifier), self.ports.clone(),
             )
         };
-        let client = match &self.keepers {
+        match &self.keepers {
             KeeperBoundary::Reader(reader) => match &reader.local {
                 None => standard(&reader.port, &reader.placement),
                 Some(local) => Log::new_in_process(
@@ -346,12 +355,7 @@ impl LogTier {
                 identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
                 KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),
             ),
-        }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        let client = Arc::new(client);
-        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.records)
-            .map_err(|_| io::Error::other("the head register is already bound"))?;
-        *stored = Some(Arc::clone(&client));
-        Ok(client)
+        }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
     }
 }
 

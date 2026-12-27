@@ -1,6 +1,8 @@
 #[path = "terminal_segments_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal_segments_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_segments_w41_step;
 
 use logkeeper_contract::{
     DurablePoint, EndCause, EndedKeys, Head, LogRef, Lsn, Member, Predecessor, ReadResult, Refusal, SegmentHeader, SegmentId, SegmentRef,
@@ -93,11 +95,9 @@ impl DatabaseLog {
         }
         self.require_public_head()?;
         let end = given_up.end();
-        let head = match self.head().await {
-            Ok(head) => head,
-            Err(Refusal::NotFound) => return Ok(TerminalSegments::Unconfirmed),
-            Err(error) => return Err(error),
-        };
+        let read = self.head().await;
+        let absent = matches!(read, Err(Refusal::NotFound));
+        let Some(head) = terminal_segments_w41_step::shown_head(read, absent)? else { return Ok(TerminalSegments::Unconfirmed) };
         self.check_head(&head.value)?;
         let Head::Ended { cut, cause } = &head.value else { return Ok(TerminalSegments::Unconfirmed) };
         if !children.settles(self.database(), &head) { return Err(Refusal::InvalidBasis); }

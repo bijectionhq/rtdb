@@ -1,0 +1,300 @@
+{
+  "summary": "Pure decisions for speculative charges, claims of a restore chain, binding writes and changed series of a replay, kept deletes of a checkpoint, retention floors, the ends of a log and the bytes of a row.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/lineage.rs",
+    "rust/crates/budget/src/admission.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+    "rust/crates/typed-memory/src/memory/snapshot/materialized.rs",
+    "rust/crates/lineage/src/lineage/fork_retention.rs",
+    "rust/crates/log/src/ended.rs",
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lineage_w41_step::claim_of": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+    "proof::lineage_w41_step::is_restore": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+    "proof::admission_w41_step::is_within": "rust/crates/budget/src/admission/admission_w41_step.rs",
+    "proof::replay_w41_step::stands_once": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
+    "proof::witness_w41_step::series_change": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
+    "proof::materialized_w41_step::is_delete_kept": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
+    "proof::fork_retention_w41_step::raised": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+    "proof::fork_retention_w41_step::handed_on": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+    "proof::ended_w41_step::memo_of": "rust/crates/log/src/ended/ended_w41_step.rs",
+    "proof::ended_w41_step::end_of": "rust/crates/log/src/ended/ended_w41_step.rs",
+    "proof::model_w41_step::row_bytes": "rust/crates/typed/src/model/model_w41_step.rs",
+    "proof::laws::two_charges_fit_as_one": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_floor_never_falls": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::the_order_of_fences_does_not_matter": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_raised_floor_is_handed_on": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::only_a_closing_seal_without_heirs_drops": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_split_needs_its_memo": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_claim_tells_its_floor": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_change_is_told_by_the_head": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::a_second_write_never_stands": "verification/verus/w41_c09_steps/laws.rs",
+    "proof::laws::more_bytes_never_weigh_less": "verification/verus/w41_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w41-c09-lineage-claim-of": {
+      "defect": "Takes a chain that the server cut off for one that reaches the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+          "find": "        Some(version) => Claim::Floor(version),\n",
+          "replace": "        Some(_) => Claim::Birth,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+          "function": "claim_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-lineage-is-restore": {
+      "defect": "Takes a marker whose anchor does not admit it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+          "find": "    committed && anchored\n",
+          "replace": "    committed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
+          "function": "is_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-admission-is-within": {
+      "defect": "Compares the ceiling with what is charged already, and not with the charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/admission/admission_w41_step.rs",
+          "find": "charged <= most && bytes <= most - charged",
+          "replace": "charged <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/admission/admission_w41_step.rs",
+          "function": "is_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-replay-stands-once": {
+      "defect": "Lets a record write one binding twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
+          "find": "    fits && !again\n",
+          "replace": "    fits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w41_step.rs",
+          "function": "stands_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-witness-series-change": {
+      "defect": "Tells a change of an answer that still agrees.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
+          "find": "        None => if agrees { None } else { Some(head) },\n",
+          "replace": "        None => Some(head),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
+          "function": "series_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-materialized-is-delete-kept": {
+      "defect": "Keeps a delete that rests on no unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
+          "find": "    units != 0 && first\n",
+          "replace": "    first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
+          "function": "is_delete_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-fork-retention-raised": {
+      "defect": "Lets a late fence lower the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "find": "    if asked > held { Some(asked) } else { None }\n",
+          "replace": "    Some(asked)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-fork-retention-handed-on": {
+      "defect": "Fences a child of a parent without a floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "find": "    if floor != 0 { Some(floor) } else { None }\n",
+          "replace": "    Some(floor)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
+          "function": "handed_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-ended-memo-of": {
+      "defect": "Takes the memo of a decision for that of a split.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/ended_w41_step.rs",
+          "find": "    } else if splits {\n",
+          "replace": "    } else if !splits {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/ended_w41_step.rs",
+          "function": "memo_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-ended-end-of": {
+      "defect": "Reads a decision as a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/ended/ended_w41_step.rs",
+          "find": "                Memo::Split | Memo::Other => Some(End::Decided(memo)),\n",
+          "replace": "                Memo::Split | Memo::Other => Some(End::Dropped),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/ended/ended_w41_step.rs",
+          "function": "end_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-model-row-bytes": {
+      "defect": "Leaves the units of a row out of its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/model_w41_step.rs",
+          "find": " + units as u128 + fields as u128;",
+          "replace": " + fields as u128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/model_w41_step.rs",
+          "function": "row_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-laws-a-raised-floor-is-handed-on": {
+      "defect": "Hands on no floor after a fence.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "find": "        Some(floor) => fork_retention_w41_step::handed_on(floor),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "function": "a_raised_floor_is_handed_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-laws-a-split-needs-its-memo": {
+      "defect": "Takes any children for a split.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "function": "a_split_needs_its_memo",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-laws-a-change-is-told-by-the-head": {
+      "defect": "Tells a change past the head.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "find": "    witness_w41_step::series_change(first, agrees, head)\n",
+          "replace": "    if head < u64::MAX { Some(head + 1) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "function": "a_change_is_told_by_the_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c09-laws-a-second-write-never-stands": {
+      "defect": "Forgets the first write of a binding.",
+      "mutate": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "find": "    replay_w41_step::stands_once(fits, first)\n",
+          "replace": "    replay_w41_step::stands_once(fits, false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w41_c09_steps/laws.rs",
+          "function": "a_second_write_never_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

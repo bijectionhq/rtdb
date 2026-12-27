@@ -34,8 +34,11 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod root_objects_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod root_objects_w41_step;
 
 use root_objects_step::{Reference, Unnamed};
+use root_objects_w41_step::{Content, inherits, is_birth_root};
 
 /// How many closed names one pass pays for at once.
 const RESUMED_AT_ONCE: usize = 16;
@@ -88,31 +91,7 @@ pub(super) async fn retire_root_objects(
     let pin_floor = meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min());
     let tagged: BTreeSet<ObjectKey> = records.claims(db).await?.into_keys().collect();
     let (fork_edge_roots, birth_roots) = lineage_protected_roots(store.as_ref(), db).await?.into_value();
-    let listed: Vec<RootObjectInfo> = objects
-        .iter()
-        .map(|(key, root)| match root {
-            ColdRoot::Root(root) => RootObjectInfo {
-                key: key.clone(),
-                through: Lsn(root.through.0),
-                published_through: Some(root.root_publish.through),
-                version_frontier: Some(root.root_publish.frontier),
-                epoch: 0,
-                digest: Some(root.root_publish.root),
-                system_time_through: Some(root.root_publish.t_through),
-                is_birth_or_empty: false,
-            },
-            ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => RootObjectInfo {
-                key: key.clone(),
-                through: Lsn(0),
-                published_through: None,
-                version_frontier: None,
-                epoch: 0,
-                digest: None,
-                system_time_through: None,
-                is_birth_or_empty: true,
-            },
-        })
-        .collect();
+    let listed: Vec<RootObjectInfo> = objects.iter().map(|(key, root)| listed_root(key, root)).collect();
     let replacement = if let Some(meta) = meta.as_ref()
         && let Some(raised) = meta.raised_floor()
         && let Some(required) = rtdb_reclaim::history::replacement_version(
@@ -125,7 +104,7 @@ pub(super) async fn retire_root_objects(
             .signed_floor(Version(required), newest.through, facts).await?.is_some()
     {
         let materialized_birth = if meta.fork_edge().is_none() {
-            objects.iter().find_map(|(key, root)| matches!(root, ColdRoot::Fork(_) | ColdRoot::Imported(_)).then(|| key.clone()))
+            objects.iter().find_map(|(key, root)| inherits(content_of(root)).then(|| key.clone()))
         } else {
             None
         };
@@ -173,6 +152,42 @@ pub(super) async fn retire_root_objects(
         deleted += 1;
     }
     Ok(deleted)
+}
+
+fn content_of(root: &ColdRoot) -> Content {
+    match root {
+        ColdRoot::Root(_) => Content::Published,
+        ColdRoot::Empty { .. } => Content::Empty,
+        ColdRoot::Fork(_) => Content::Forked,
+        ColdRoot::Imported(_) => Content::Imported,
+    }
+}
+
+/// A root object as the ranking reads it.
+fn listed_root(key: &ObjectKey, root: &ColdRoot) -> RootObjectInfo {
+    let is_birth_or_empty = is_birth_root(content_of(root));
+    match root {
+        ColdRoot::Root(root) => RootObjectInfo {
+            key: key.clone(),
+            through: Lsn(root.through.0),
+            published_through: Some(root.root_publish.through),
+            version_frontier: Some(root.root_publish.frontier),
+            epoch: 0,
+            digest: Some(root.root_publish.root),
+            system_time_through: Some(root.root_publish.t_through),
+            is_birth_or_empty,
+        },
+        ColdRoot::Empty { .. } | ColdRoot::Fork(_) | ColdRoot::Imported(_) => RootObjectInfo {
+            key: key.clone(),
+            through: Lsn(0),
+            published_through: None,
+            version_frontier: None,
+            epoch: 0,
+            digest: None,
+            system_time_through: None,
+            is_birth_or_empty,
+        },
+    }
 }
 
 /// The pruned root must have become a checked recovery basis before it can replace an older one.

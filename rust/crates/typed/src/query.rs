@@ -53,6 +53,8 @@ mod premise;
 pub(crate) mod query_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod query_w35_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod query_w41_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod names;
@@ -438,8 +440,9 @@ impl Query {
     /// Row keyset continuation is allowed, but physical sections and overlays are not.
     pub fn primary_page_columns(&self) -> Option<&BTreeSet<String>> {
         let Shape::PrimaryRows { project: Projection::Columns(columns), .. } = &self.shape else { return None };
-        (self.predicate.places.len() == 1 && self.predicate.families.is_empty()
-            && self.staged.is_empty() && self.section_after.is_none()).then_some(columns)
+        query_w41_step::is_exact_page(
+            self.predicate.places.len(), self.predicate.families.len(), !self.staged.is_empty(), self.section_after.is_some(),
+        ).then_some(columns)
     }
 
     pub fn reads_expiry(&self) -> bool {

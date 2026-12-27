@@ -21,6 +21,8 @@
 #[path = "floors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floors_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod floors_w41_step;
 
 use std::collections::BTreeSet;
 
@@ -174,8 +176,8 @@ pub(super) async fn own_floor(
 async fn inherited_version(
     observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog, roots: Option<&UnitStore>,
 ) -> Result<Option<u64>> {
-    let Head::Sealed { cut, .. } = &observed.head.value else { return Ok(None) };
-    if cut.through != Lsn(0) { return Ok(None); }
+    let sealed = if let Head::Sealed { cut, .. } = &observed.head.value { Some(cut.through.0) } else { None };
+    if !floors_w41_step::wrote_nothing(sealed) { return Ok(None); }
     let roots = roots.ok_or_else(|| Anomaly::from_code(
         rtdb_cell_records::errors::STORAGE_UNAVAILABLE, "The root that the database was born on is unavailable on this node",
     ))?;

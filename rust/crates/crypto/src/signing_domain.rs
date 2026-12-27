@@ -7,6 +7,10 @@
 //! `contracts/signing-domains.json` publishes them.
 //! `tools/crate-graph/domain_tags.py` compares them with the tags of every digest, code and derived key.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod signing_domain_w41_step;
+use signing_domain_w41_step as step;
+
 macro_rules! signing_domains {
     (
         cose { $($(#[$cfg:meta])* $domain:ident = $name:literal,)+ }
@@ -75,7 +79,7 @@ signing_domains! {
 
 #[allow(clippy::indexing_slicing, reason = "`at` stays below the length of `prefix`, which is not longer than `bytes`.")]
 const fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
-    if prefix.len() > bytes.len() {
+    if !step::can_begin(prefix.len(), bytes.len()) {
         return false;
     }
     let mut at = 0;
@@ -95,7 +99,7 @@ const _: () = {
     while one < domains.len() {
         let name = domains[one].as_str().as_bytes();
         assert!(begins(name, b"rtdb"), "a signing domain belongs to RTDB's family");
-        assert!(domains[one].is_raw() == (name[name.len() - 1] == 0), "a raw signing domain ends in a NUL, and no other one does");
+        assert!(step::ends_as_signed(domains[one].is_raw(), name[name.len() - 1]), "a raw signing domain ends in a NUL, and no other one does");
         let mut other = 0;
         while other < domains.len() {
             assert!(one == other || !begins(name, domains[other].as_str().as_bytes()), "a signing domain begins another one");

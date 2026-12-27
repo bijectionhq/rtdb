@@ -38,6 +38,8 @@ mod due_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod due_queue_w34_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_queue_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unindex_run;
 
 async fn read_env<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
@@ -958,12 +960,11 @@ impl DueRegisters<'_> {
                 match met {
                     Meeting::Forward | Meeting::Renewed => {
                         let work = entry.work(armed);
-                        let mut at = work.marker.at;
-                        if met == Meeting::Forward {
-                            at = marker.at;
-                            entry.body.deadline = entry.body.deadline.min(at);
-                            entry.body.waits = body.waits;
-                        }
+                        let held = due_queue_w41_step::Slot { at: work.marker.at, deadline: entry.body.deadline, waits: entry.body.waits };
+                        let slot = due_queue_w41_step::rescheduled(met == Meeting::Forward, held, marker.at, body.waits);
+                        let at = slot.at;
+                        entry.body.deadline = slot.deadline;
+                        entry.body.waits = slot.waits;
                         if let Some(work) = self.replace_occurrence(index.clone(), &work, at, entry.body).await? {
                             return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
                         }

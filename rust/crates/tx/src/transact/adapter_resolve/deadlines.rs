@@ -3,6 +3,8 @@
 #[path = "deadlines_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadlines_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadlines_w41_step;
 
 use super::*;
 use crate::typed::derive::RowHistories;
@@ -137,9 +139,9 @@ pub(in crate::transact) fn emptied_rows(
 ) -> Result<BTreeSet<rtdb_history::row_deadline::RowAddress>> {
     let mut erased = BTreeMap::<(&TableRef, &Vec<u8>, rtdb_value::id::Iid), BTreeSet<EraseMark>>::new();
     for effect in effects {
-        let Effect::EraseVersions { table, id: rtdb_value::id::EntityId::Binary(key), iid, versions, ends_visible: false, .. } = effect
+        let Effect::EraseVersions { table, id: rtdb_value::id::EntityId::Binary(key), iid, versions, ends_visible, .. } = effect
             else { continue };
-        if db_writer::typed_data_table(table) { erased.entry((table, key, *iid)).or_default().extend(versions); }
+        if deadlines_w41_step::may_empty(db_writer::typed_data_table(table), *ends_visible) { erased.entry((table, key, *iid)).or_default().extend(versions); }
     }
     let rows = all_read(erased.into_iter().map(|((table, key, iid), erased)| {
         let taken: Vec<_> = standing_versions(view, table, iid)?.iter().map(|version| erased.contains(version)).collect();

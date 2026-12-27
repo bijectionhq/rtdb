@@ -15,6 +15,8 @@
 pub mod policy_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod principal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod principal_w41_step;
 pub mod receipt_owner;
 pub mod errors;
 
@@ -168,7 +170,7 @@ impl PolicyGrant {
                 .read
                 .iter()
                 .chain(scope.write.iter())
-                .fold(0usize, |bytes, label| bytes.saturating_add(label.capacity()).saturating_add(32)),
+                .fold(0usize, |bytes, label| principal_w41_step::charged(bytes, label.capacity(), 32)),
         }
     }
 }
@@ -227,8 +229,9 @@ impl AccessPolicy {
     /// Whether the default or any named database grants the read of a whole footprint.
     fn grants_some_footprint(&self) -> bool {
         std::iter::once(&self.default).chain(self.overrides.values()).any(|grant| {
-            matches!(grant.rights.grant(RightSet::only(Right::ReadFootprint)), Grant::Whole)
-                && grant.labels.reader_scope(grant.rights) == ScopeFilter::Unrestricted
+            principal_w41_step::reads_footprint(
+                matches!(grant.rights.grant(RightSet::only(Right::ReadFootprint)), Grant::Whole), grant.reads_every_place(),
+            )
         })
     }
 
@@ -244,10 +247,7 @@ impl AccessPolicy {
 
     fn memory_bytes(&self) -> usize {
         self.overrides.iter().fold(self.default.memory_bytes(), |bytes, (name, grant)| {
-            bytes
-                .saturating_add(name.capacity())
-                .saturating_add(grant.memory_bytes())
-                .saturating_add(64)
+            principal_w41_step::charged(principal_w41_step::charged(bytes, name.capacity(), 64), grant.memory_bytes(), 0)
         })
     }
 }

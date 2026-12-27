@@ -284,6 +284,8 @@ mod send_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod segment_log_w29_step;
 use segment_log_w29_step as append_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_log_w41_step;
 pub(crate) use sealed::{Claimed, SealedFor};
 pub use sealed::{SealedGroup, SealedRecord, SealedRows};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -339,7 +341,7 @@ impl SeatedLog {
     /// asks them for its time first. So a wrong clock here moves no commit time past the limit that holds for a round.
     pub fn append_time(&self, local_wall_us: i64, max_behind_us: u64) -> Option<rtdb_value::timestamp::Timestamp> {
         let ceiling = self.writer.propose_witness_ceiling(local_wall_us)?;
-        let at = ceiling.saturating_add(i64::try_from(max_behind_us).unwrap_or(i64::MAX));
+        let at = segment_log_w41_step::latest_stamp(ceiling, max_behind_us);
         self.log.reaches(at).then_some(rtdb_value::timestamp::Timestamp(at))
     }
 
@@ -365,7 +367,9 @@ impl SeatedLog {
     pub fn acknowledged(&self, packets: &[PacketSettlement]) -> SegmentLogResult<Observed> {
         let mine = Arc::downgrade(&self.writer);
         let last = packets.last().ok_or(SegmentLogError::Unavailable)?;
-        if packets.iter().any(|packet| !packet.writer.ptr_eq(&mine) || *packet.stand.segment.log_ref() != self.log.log_ref()) {
+        if packets.iter().any(|packet| segment_log_w41_step::is_foreign(
+            packet.writer.ptr_eq(&mine), *packet.stand.segment.log_ref() == self.log.log_ref(),
+        )) {
             return Err(SegmentLogError::Unavailable);
         }
         Ok(Observed(Observation::Acknowledged { seat: self.clone(), stand: Arc::clone(&last.stand), end: last.end() }))
@@ -2514,13 +2518,18 @@ fn error_row_authority(error: Refusal) -> std::result::Result<SegmentLogError, R
     }
 }
 
+/// What a caller learns of a log that ended: how far it goes, and whether a split ended it.
+fn ended_error(current: &logkeeper_contract::Versioned<logkeeper_contract::Head>) -> SegmentLogError {
+    SegmentLogError::Ended {
+        size: current.value.recorded(),
+        split: matches!(crate::ended::head_end(current), Ok(Some(crate::ended::HeadEnd::Split { .. }))),
+    }
+}
+
 fn error_row_storage(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
     match error {
         Refusal::StorageDenied { operation, object } => Ok(SegmentLogError::StorageDenied { operation, object }),
-        Refusal::Ended { current } => Ok(SegmentLogError::Ended {
-            size: current.value.recorded(),
-            split: matches!(crate::ended::head_end(&current), Ok(Some(crate::ended::HeadEnd::Split { .. }))),
-        }),
+        Refusal::Ended { current } => Ok(ended_error(&current)),
         Refusal::NotFound => Ok(SegmentLogError::NotFound),
         unborn if crate::refusal::is_retired_unborn(&unborn) => Ok(SegmentLogError::NotFound),
         Refusal::Trimmed { base } => Ok(SegmentLogError::Trimmed { base }),

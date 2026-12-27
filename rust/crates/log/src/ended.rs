@@ -17,9 +17,12 @@ use uuid::Uuid;
 pub(crate) mod drop_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tail_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ended_w41_step;
 
 pub use drop_read::EndKind;
 use drop_read::{Dropped, EndCut, HeadShown, NotDropped, Recorded, Shown, TerminalDrop};
+use ended_w41_step::{End, Heirs, end_of, memo_of};
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.
 pub const NOT_ENDED: &str = "rtdb.multi/not-ended";
@@ -57,15 +60,25 @@ impl ReadEnd {
     pub(crate) fn of(head: &Versioned<Head>) -> ReadResult<Option<Self>> {
         let Head::Ended { cut, cause } = &head.value else { return Ok(None) };
         let HeadAnnex { last_masking, succession, .. } = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        let end = match (cause, succession) {
-            (EndCause::Closed { memo, .. }, None) if memo.is_empty() => HeadEnd::Dropped,
-            (EndCause::Closed { memo, .. }, None) => HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
-            (EndCause::Closed { memo, .. }, Some(Succession::Split { children })) if memo.as_ref() == SPLIT_MEMO =>
-                HeadEnd::Split { children },
-            (EndCause::Lost { .. }, Some(Succession::Lost { successor })) => HeadEnd::Lost { successor },
-            _ => return Err(Refusal::Corrupted),
+        let memo = match cause {
+            EndCause::Closed { memo, .. } => Some((memo, memo_of(memo.len(), memo.as_ref() == SPLIT_MEMO))),
+            EndCause::Lost { .. } => None,
+        };
+        let end = match end_of(memo, heirs(succession)).ok_or(Refusal::Corrupted)? {
+            End::Dropped => HeadEnd::Dropped,
+            End::Decided(memo) => HeadEnd::Decided(TerminalMemo::decode(memo).ok_or(Refusal::Corrupted)?),
+            End::Split(children) => HeadEnd::Split { children },
+            End::Lost(successor) => HeadEnd::Lost { successor },
         };
         Ok(Some(Self { end, cut: *cut, last_masking }))
+    }
+}
+
+fn heirs(succession: Option<Succession>) -> Heirs<Vec<SplitChild>, Option<Successor>> {
+    match succession {
+        None => Heirs::Nobody,
+        Some(Succession::Split { children }) => Heirs::Children(children),
+        Some(Succession::Lost { successor }) => Heirs::Successor(successor),
     }
 }
 

@@ -31,6 +31,8 @@ mod next_step;
 mod parked_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod standing_w41_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
@@ -447,6 +449,16 @@ impl Service {
         }
     }
 
+    /// The service once the order `identity` narrowed its admission at `cut`.
+    fn suspending(&self, identity: SuspensionId, cut: SuspensionCut) -> std::result::Result<Self, StandingRefusal> {
+        let same = matches!(self, Self::Suspending { identity: existing, .. } if *existing == identity);
+        match standing_w41_step::begin(matches!(self, Self::Serving { .. }), same) {
+            standing_w41_step::Begin::Begins => Ok(Self::Suspending { identity, cut, retired_through: self.retired_through() }),
+            standing_w41_step::Begin::Repeated => Ok(self.clone()),
+            standing_w41_step::Begin::Refused => Err(StandingRefusal::InvalidState { expected: "serving" }),
+        }
+    }
+
     /// True only when no idle seat or writer may be held (Amendment 8).
     pub const fn requires_idle_parked(&self) -> bool {
         matches!(self, Self::Suspended { .. })
@@ -818,15 +830,11 @@ impl Standing {
             return Err(StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint });
         }
         match event {
-            StandingEvent::BeginSuspend { identity, cut } => match service {
-                Service::Serving { retired_through, .. } => Ok(Self::Live {
-                    service: Service::Suspending { identity, cut, retired_through: *retired_through },
-                    quarantine: *quarantine,
-                    retired_move: *retired_move, unbound: *unbound,
-                }),
-                Service::Suspending { identity: existing, .. } if *existing == identity => Ok(self.clone()),
-                _ => Err(StandingRefusal::InvalidState { expected: "serving" }),
-            },
+            StandingEvent::BeginSuspend { identity, cut } => Ok(Self::Live {
+                service: service.suspending(identity, cut)?,
+                quarantine: *quarantine,
+                retired_move: *retired_move, unbound: *unbound,
+            }),
 
             StandingEvent::CompleteSuspend { identity, cut, fence_sealed } => match service {
                 Service::Suspending { identity: existing, retired_through, .. } if *existing == identity => {

@@ -9,11 +9,14 @@ use sha2::{Digest, Sha256};
 
 use crate::tag_marks::{Tag, joined, tag_mark};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_label_w41_step;
+
 /// The tag that stands for `label` under `salt`.
 pub fn label_tag(salt: &[u8; 32], label: &[u8]) -> Tag {
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-label/v1\0");
     hash.update(salt);
-    hash.update((label.len() as u64).to_be_bytes());
+    hash.update(zone_label_w41_step::hashed_length(label.len()).to_be_bytes());
     hash.update(label);
     hash.finalize().into()
 }

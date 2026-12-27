@@ -13,7 +13,9 @@ use rtdb_value::{
 };
 
 mod decision_step;
+mod decision_w41_step;
 use decision_step::{Recovered, Told};
+use decision_w41_step::receipt_after;
 
 use crate::CommitReceipt;
 
@@ -110,9 +112,13 @@ impl Decision {
     /// For an implementation of [`crate::Database`] that has verified the record of this decision. A decision without a record
     /// stays as it is.
     pub fn verified_by(mut self, verified: CommitReceipt) -> Self {
+        // What settles the key, whoever else holds it, is what was recorded.
+        let recorded = decision_step::settles(self.told(), false);
         match &mut self {
-            Self::Applied(Applied { receipt, .. }) | Self::Refused { recorded: true, receipt, .. } => *receipt = Some(verified),
-            Self::Validated { .. } | Self::Refused { recorded: false, .. } => {}
+            Self::Applied(Applied { receipt, .. }) | Self::Refused { receipt, .. } => {
+                *receipt = receipt_after(recorded, receipt.take(), verified);
+            }
+            Self::Validated { .. } => {}
         }
         self
     }

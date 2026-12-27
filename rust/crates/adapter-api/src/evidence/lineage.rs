@@ -10,6 +10,10 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use super::{certificate::{required, sealed_frame}, reply::ReplyVerifier};
 use crate::cell::v1 as cell;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_w41_step;
+use lineage_w41_step::Claim;
+
 /// The records of one database's lineage, in the form in which they are kept.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct LineageEvidence {
@@ -59,7 +63,7 @@ impl ReplyVerifier<'_> {
         let opening = RestoredRecordOpening::from_plaintext(salt, &wire.plaintext)?;
         // `admit_writer` has held both frames to this cell.
         let same_feed = frame.genesis.feed_key == first.genesis.feed_key;
-        if !opening.verifies_commitment(&commitment)? || !anchor.admits(&opening.fields, true, same_feed) {
+        if !lineage_w41_step::is_restore(opening.verifies_commitment(&commitment)?, anchor.admits(&opening.fields, true, same_feed)) {
             return Err(Invalid::Identity.anomaly());
         }
         Ok(opening.fields)
@@ -70,5 +74,9 @@ fn one_chain(database: DatabaseId, restores: &[RestoredControlFields], floor: Op
     let broken = || Invalid::Feed.anomaly();
     let page = ChainPage::open(database, RestoreChainStart::FromHead(restores.first())).ok_or_else(broken)?
         .read(restores, |fields| Ok::<_, std::convert::Infallible>(*fields)).map_err(|_| broken())?;
-    page.finish(floor.map_or(ClaimedEnd::Birth, ClaimedEnd::Floor)).map(drop).ok_or_else(broken)
+    let end = match lineage_w41_step::claim_of(floor) {
+        Claim::Birth => ClaimedEnd::Birth,
+        Claim::Floor(version) => ClaimedEnd::Floor(version),
+    };
+    page.finish(end).map(drop).ok_or_else(broken)
 }

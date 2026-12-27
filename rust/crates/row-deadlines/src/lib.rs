@@ -24,6 +24,9 @@ pub use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
 mod deadline_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_fence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lib_w41_step;
+use lib_w41_step::strictly_after;
 pub use head_fence::fences_publication;
 use deadline_step::{CreatePageOutcome, ExpiryEditAction, FiredTransition, FiredVisitAction, MovedExpiryAction, SlotChangeAction};
 use rtdb_attachment::timer::{DueTarget, TimerId};
@@ -1121,11 +1124,6 @@ fn masked_arming_key(event: Uuid) -> Vec<u8> {
 fn named_slot_key(id: TimerId) -> Vec<u8> {
     let mut key = KeyNamespace::NamedSlot.key();
     key.extend_from_slice(id.as_bytes());
-    key
-}
-
-fn strictly_after(mut key: Vec<u8>) -> Vec<u8> {
-    key.push(0);
     key
 }
 

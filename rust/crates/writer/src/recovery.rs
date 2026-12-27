@@ -26,6 +26,8 @@ mod recovery_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recovery_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recovery_w41_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 #[allow(clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -218,11 +220,9 @@ pub async fn newest_rooted(store: &UnitStore, database: Uuid, segment: SegmentId
 
 /// The proof of the root of `checkpoint`. `None`: its object is gone, because a newer root replaced it.
 pub(crate) async fn proven_unless_replaced(roots: &dyn RootReadBack, checkpoint: &Checkpoint) -> logkeeper_contract::ReadResult<Option<ProvenRoot>> {
-    match ProvenRoot::of_checkpoint(roots, checkpoint).await {
-        Ok(root) => Ok(Some(root)),
-        Err(Refusal::NotFound) => Ok(None),
-        Err(error) => Err(error),
-    }
+    let read = ProvenRoot::of_checkpoint(roots, checkpoint).await;
+    let gone = matches!(read, Err(Refusal::NotFound));
+    recovery_w41_step::proven_root(read, gone)
 }
 
 /// The root a writer of `current` opens from and the fenced segments above it, oldest first ([`Won::failover`]).
@@ -401,6 +401,10 @@ fn root_damaged(database: Uuid, damaged: &Anomaly, error: &Anomaly) -> Anomaly {
     )).with_context("object", object.to_owned().into())
 }
 
+fn undescribed_predecessor() -> Anomaly {
+    Anomaly::from_code(crate::errors::GENESIS_MISSING, "A segment's predecessor has no readable genesis")
+}
+
 /// Walks down from `current` to `newest`, the newest root that a replay can start from. Each step proves that the log
 /// below the walked segments joins them, so an older root answers for a newer one only where no record between is gone.
 async fn walk_from(
@@ -446,12 +450,10 @@ async fn walk_from(
                     Some(older) => older.clone(),
                     None => match reads.predecessor(&segment).await {
                         Ok(Some(older)) => older,
-                        Err(error) if unheld(&error) == Unheld::Failed => return Err(log_anomaly(error)),
-                        Ok(None) | Err(_) => {
-                            return Err(Anomaly::from_code(
-                                crate::errors::GENESIS_MISSING,
-                                "A segment's predecessor has no readable genesis",
-                            ));
+                        Ok(None) => return Err(undescribed_predecessor()),
+                        Err(error) => {
+                            let failed = unheld(&error) == Unheld::Failed;
+                            return Err(recovery_w41_step::walk_refusal(failed, log_anomaly(error), undescribed_predecessor()));
                         }
                     },
                 };

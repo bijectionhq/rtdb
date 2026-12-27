@@ -6,6 +6,9 @@ use rtdb_value::error::Result;
 
 use crate::{Query, compile_query_in, parse_query_in, read_in};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod embedded_w41_step;
+
 /// XTQL as the language that an SQL statement embeds.
 #[derive(Clone, Copy, Debug)]
 pub struct Xtql;
@@ -20,10 +23,10 @@ impl EmbeddedLanguage for Xtql {
 
 impl EmbeddedQuery for Query {
     fn arity(&self) -> Option<usize> {
-        match self {
-            Self::Function { parameters, .. } => Some(parameters.len()),
+        embedded_w41_step::arity_of(match self {
+            Self::Function { parameters, .. } => Some(parameters.as_slice()),
             _ => None,
-        }
+        })
     }
 
     fn node_bytes(&self) -> usize { std::mem::size_of::<Self>() }

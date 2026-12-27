@@ -1,0 +1,229 @@
+{
+  "summary": "Pure decisions for stored votes, fork orders and their plans, given-up heads, replaced roots, versions in effect and the receipts of session writes.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/cell/src/lifecycle/desk/admission.rs",
+    "rust/crates/log/src/database_scope/terminal_segments.rs",
+    "rust/crates/writer/src/recovery.rs",
+    "rust/crates/domain/src/table_versions.rs",
+    "rust/crates/session/src/connection/write_retry.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cut_evidence_w41_step::votes_reach": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+    "proof::cut_evidence_w41_step::votes_fit": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+    "proof::admission_w41_step::fork_shape": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+    "proof::admission_w41_step::standing_plan": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+    "proof::terminal_segments_w41_step::shown_head": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
+    "proof::recovery_w41_step::proven_root": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+    "proof::recovery_w41_step::walk_refusal": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+    "proof::table_versions_w41_step::version_in_effect": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+    "proof::table_versions_w41_step::observed_erasure": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+    "proof::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "proof::laws::votes_reach_every_earlier_batch": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_filtered_fork_leaves_its_parent_in_place": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_repeated_order_keeps_its_first_plan": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::only_absence_is_an_answer": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_failed_read_is_not_told_as_a_missing_genesis": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_first_write_moves_the_version": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::an_observed_erasure_version_is_in_effect": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::a_key_is_doubted_unasked_once": "verification/verus/w41_c04_steps/laws.rs",
+    "proof::laws::only_an_unread_conflict_is_resolved_again": "verification/verus/w41_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w41-c04-cut-evidence-votes-reach": {
+      "defect": "Takes votes for an earlier batch as votes for the sealed one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+          "find": "    voted >= sealed\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+          "function": "votes_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-cut-evidence-votes-fit": {
+      "defect": "Puts votes of any size in a proof.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+          "find": "{\n    bytes <= most\n",
+          "replace": "{\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/cut_evidence_w41_step.rs",
+          "function": "votes_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-admission-fork-shape": {
+      "defect": "Lets a filtered fork take the place of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+          "find": "(false, true, true) => ForkShape::PartOfTheParent,",
+          "replace": "(false, true, true) => ForkShape::Admissible,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+          "function": "fork_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-admission-standing-plan": {
+      "defect": "Follows the plan of the repeated order in place of the one on its receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+          "find": "pub(super) fn standing_plan<D>(held: Option<Option<D>>, first: Option<D>) -> Option<D> {\n    match held {\n        Some(planned) => planned,\n        None => first,\n    }\n}\n",
+          "replace": "pub(super) fn standing_plan<D>(held: Option<Option<D>>, first: Option<D>) -> Option<D> {\n    first\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
+          "function": "standing_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-terminal-segments-shown-head": {
+      "defect": "Tells a head that could not be read as an absent one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
+          "find": "pub(super) fn shown_head<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(head) => Ok(Some(head)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n",
+          "replace": "pub(super) fn shown_head<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(head) => Ok(Some(head)),\n        Err(_) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/terminal_segments/terminal_segments_w41_step.rs",
+          "function": "shown_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-recovery-proven-root": {
+      "defect": "Tells a root that could not be read as one that was replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+          "find": "pub(super) fn proven_root<T, E>(read: Result<T, E>, gone: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(root) => Ok(Some(root)),\n        Err(error) => if gone { Ok(None) } else { Err(error) },\n",
+          "replace": "pub(super) fn proven_root<T, E>(read: Result<T, E>, gone: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(root) => Ok(Some(root)),\n        Err(_) => Ok(None),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+          "function": "proven_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-recovery-walk-refusal": {
+      "defect": "Tells a read that failed as a genesis that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+          "find": "pub(super) fn walk_refusal<E>(failed: bool, error: E, missing: E) -> E {\n    if failed { error } else { missing }\n",
+          "replace": "pub(super) fn walk_refusal<E>(failed: bool, error: E, missing: E) -> E {\n    missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/recovery_w41_step.rs",
+          "function": "walk_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-table-versions-version-in-effect": {
+      "defect": "Gives a table that no commit wrote the version of its first write.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+          "find": "pub(super) fn version_in_effect(written: Option<u64>) -> u64 {\n    match written {\n        Some(version) => version,\n        None => 0,\n",
+          "replace": "pub(super) fn version_in_effect(written: Option<u64>) -> u64 {\n    match written {\n        Some(version) => version,\n        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+          "function": "version_in_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-table-versions-observed-erasure": {
+      "defect": "Observes an erasure version that an ancestor can change.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+          "find": "pub(super) fn observed_erasure(complete: bool, version: u64) -> Option<u64> {\n    if complete { Some(version) } else { None }\n",
+          "replace": "pub(super) fn observed_erasure(complete: bool, version: u64) -> Option<u64> {\n    Some(version)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
+          "function": "observed_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-write-retry-in-doubt-unasked": {
+      "defect": "Doubts a key again after its status was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "find": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable && !asked\n",
+          "replace": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "in_doubt_unasked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c04-write-retry-after-receipt": {
+      "defect": "Resolves a write again after its client read what it rests on.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "find": "(true, false) => AfterReceipt::Refuses,",
+          "replace": "(true, false) => AfterReceipt::ResolvesAgain,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "after_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,246 @@
+{
+  "summary": "Pure decisions for the interests that a group reads, parked forks, the latest time of an append, time zones, lifecycle reads of a caller that leaves, key homes, process keys, emptied rows and summary witnesses.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/append.rs",
+    "rust/crates/cell/src/head_access/floors.rs",
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/value/src/column_type.rs",
+    "rust/crates/cell/src/lifecycle/acts/reads.rs",
+    "rust/crates/deploy/src/providers/key_home.rs",
+    "rust/crates/identity/src/key.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
+    "rust/crates/typed/src/summary_witness.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::append_w41_step::takes_rows": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+    "proof::append_w41_step::opens_interests": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+    "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
+    "proof::segment_log_w41_step::latest_stamp": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+    "proof::segment_log_w41_step::is_foreign": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+    "proof::column_type_w41_step::zone_or": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+    "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
+    "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
+    "proof::key_w41_step::source": "rust/crates/identity/src/key/key_w41_step.rs",
+    "proof::deadlines_w41_step::may_empty": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
+    "proof::summary_witness_w41_step::outcome": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+    "proof::summary_witness_w41_step::has_least": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+    "proof::laws::a_burst_reads_its_interests_once": "verification/verus/w41_c06_steps/laws.rs",
+    "proof::laws::rows_open_the_interests_by_themselves": "verification/verus/w41_c06_steps/laws.rs",
+    "proof::laws::a_stamp_is_not_before_its_ceiling": "verification/verus/w41_c06_steps/laws.rs",
+    "proof::laws::a_later_keeper_stamps_no_earlier": "verification/verus/w41_c06_steps/laws.rs",
+    "proof::laws::a_latest_stamp_is_a_time": "verification/verus/w41_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w41_c06_append_takes_rows": {
+      "defect": "Misses a write that only masks rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+          "find": "    !no_masked || !no_removals\n",
+          "replace": "    !no_masked && !no_removals\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+          "function": "takes_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_append_opens_interests": {
+      "defect": "Appends a group that takes rows before the interests on them are read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+          "find": "    (application || rows) && !held\n",
+          "replace": "    application && !held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w41_step.rs",
+          "function": "opens_interests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_floors_wrote_nothing": {
+      "defect": "Reads a birth root for a database that wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
+          "find": "        Some(through) => through == 0,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
+          "function": "wrote_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_segment_log_latest_stamp": {
+      "defect": "Forgets how late the clock of a keeper may be.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+          "find": "    } else {\n        ceiling + late\n    }\n",
+          "replace": "    } else {\n        ceiling\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+          "function": "latest_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_segment_log_is_foreign": {
+      "defect": "Takes the packet of another log for one of this.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+          "find": "    !same_writer || !same_log\n",
+          "replace": "    !same_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_column_type_zone_or": {
+      "defect": "Drops the time zone of a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+          "find": "        Some(zone) => zone,\n",
+          "replace": "        Some(_) => unzoned,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+          "function": "zone_or",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_reads_course": {
+      "defect": "Leaves a seated writer behind when the caller goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
+          "find": "if seats { Course::Started } else { Course::Direct }",
+          "replace": "if seats { Course::Direct } else { Course::Direct }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
+          "function": "course",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_key_home_lies_below": {
+      "defect": "Puts the keys of the log into the home of RTDB.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
+          "find": "        Holder::Log => true,\n",
+          "replace": "        Holder::Log => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
+          "function": "lies_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_key_source": {
+      "defect": "Gives a real process a seeded key.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/key/key_w41_step.rs",
+          "find": "if replayed { Source::Seeded } else { Source::System }",
+          "replace": "if replayed { Source::Seeded } else { Source::Seeded }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/key/key_w41_step.rs",
+          "function": "source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_deadlines_may_empty": {
+      "defect": "Tells the end of a row twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
+          "find": "    typed && !ends_visible\n",
+          "replace": "    typed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
+          "function": "may_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_summary_witness_outcome": {
+      "defect": "Keeps an answer that a commit changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "find": "if changed { Outcome::Asked } else { Outcome::Stands }",
+          "replace": "if changed { Outcome::Stands } else { Outcome::Stands }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "function": "outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41_c06_summary_witness_has_least": {
+      "defect": "Finds the least value where there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "function": "has_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

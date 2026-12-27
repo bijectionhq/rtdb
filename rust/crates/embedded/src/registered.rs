@@ -23,6 +23,7 @@ use crate::{EmbeddedDatabase, JournalDirectory, run_inline};
 use self::registered_step::ClockWork;
 
 mod registered_step;
+mod registered_w41_step;
 
 type Clock = Box<dyn Fn() -> Timestamp + Send + Sync>;
 
@@ -137,11 +138,15 @@ impl EmbeddedDatabase<Registered> {
     /// A retained key can require another poll even when recopying the
     /// current image would discharge no obligations.
     pub fn needs_maintenance(&self, limit: NonZeroU64) -> bool {
-        !self.stopped() && (self.newest_outstanding_erase().is_some() || self.since_checkpoint() >= limit.get())
+        registered_w41_step::needs_maintenance(
+            self.stopped(), self.newest_outstanding_erase().is_some(), self.since_checkpoint(), limit.get(),
+        )
     }
 
     pub fn needs_collection(&self, probe: crate::maintenance::Probe) -> bool {
-        !self.stopped() && (probe == crate::maintenance::Probe::Capacity || self.newest_outstanding_erase().is_some())
+        registered_w41_step::needs_collection(
+            self.stopped(), probe == crate::maintenance::Probe::Capacity, self.newest_outstanding_erase().is_some(),
+        )
     }
 
     pub fn checkpoint_due(&self, limit: NonZeroU64) -> io::Result<bool> { self.owner.session.checkpoint_due(limit) }

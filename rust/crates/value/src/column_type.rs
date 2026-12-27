@@ -209,13 +209,16 @@ pub struct ColumnTree<'a> {
 #[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_type_step;
+#[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_type_w41_step;
 
 #[cfg(all(feature = "arrow", any(not(verus_keep_ghost), feature = "verus")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod arrow {
     use arrow_schema::{DataType, Field, IntervalUnit as ArrowInterval, Schema, TimeUnit as ArrowUnit, UnionMode};
 
-    use super::{ColumnKind, ColumnTree, IntervalUnit, TimeUnit, column_type_step};
+    use super::{ColumnKind, ColumnTree, IntervalUnit, TimeUnit, column_type_step, column_type_w41_step};
 
     fn sorted<'a>(metadata: impl IntoIterator<Item = (&'a String, &'a String)>) -> Vec<(&'a [u8], &'a [u8])> {
         let mut pairs: Vec<_> = metadata.into_iter().map(|(key, value)| (key.as_bytes(), value.as_bytes())).collect();
@@ -257,19 +260,26 @@ mod arrow {
                     | DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Decimal32(..)
                     | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) => Vec::new(),
             };
-            let zone: &[u8] = match data_type { DataType::Timestamp(_, Some(zone)) => zone.as_bytes(), _ => &[] };
+            let named = match data_type { DataType::Timestamp(_, Some(zone)) => Some(zone.as_bytes()), _ => None };
+            let zone = column_type_w41_step::zone_or(named, &[]);
             Some(Self { name: &[], nullable: false, tag: 0, kind: ColumnKind::of(data_type)?, zone, pairs: Vec::new(), children })
         }
     }
 
-    impl TimeUnit {
-        fn of(unit: ArrowUnit) -> Self {
-            match unit {
-                ArrowUnit::Second => Self::Second,
-                ArrowUnit::Millisecond => Self::Millisecond,
-                ArrowUnit::Microsecond => Self::Microsecond,
-                ArrowUnit::Nanosecond => Self::Nanosecond,
-            }
+    fn time_unit(unit: ArrowUnit) -> TimeUnit {
+        match unit {
+            ArrowUnit::Second => TimeUnit::Second,
+            ArrowUnit::Millisecond => TimeUnit::Millisecond,
+            ArrowUnit::Microsecond => TimeUnit::Microsecond,
+            ArrowUnit::Nanosecond => TimeUnit::Nanosecond,
+        }
+    }
+
+    fn interval_unit(unit: ArrowInterval) -> IntervalUnit {
+        match unit {
+            ArrowInterval::YearMonth => IntervalUnit::YearMonth,
+            ArrowInterval::DayTime => IntervalUnit::DayTime,
+            ArrowInterval::MonthDayNano => IntervalUnit::MonthDayNano,
         }
     }
 
@@ -290,17 +300,13 @@ mod arrow {
                 DataType::Float16 => Self::Float16,
                 DataType::Float32 => Self::Float32,
                 DataType::Float64 => Self::Float64,
-                DataType::Timestamp(unit, zone) => Self::Timestamp { unit: TimeUnit::of(*unit), zoned: zone.is_some() },
+                DataType::Timestamp(unit, zone) => Self::Timestamp { unit: time_unit(*unit), zoned: zone.is_some() },
                 DataType::Date32 => Self::Date32,
                 DataType::Date64 => Self::Date64,
-                DataType::Time32(unit) => Self::Time32(TimeUnit::of(*unit)),
-                DataType::Time64(unit) => Self::Time64(TimeUnit::of(*unit)),
-                DataType::Duration(unit) => Self::Duration(TimeUnit::of(*unit)),
-                DataType::Interval(unit) => Self::Interval(match unit {
-                    ArrowInterval::YearMonth => IntervalUnit::YearMonth,
-                    ArrowInterval::DayTime => IntervalUnit::DayTime,
-                    ArrowInterval::MonthDayNano => IntervalUnit::MonthDayNano,
-                }),
+                DataType::Time32(unit) => Self::Time32(time_unit(*unit)),
+                DataType::Time64(unit) => Self::Time64(time_unit(*unit)),
+                DataType::Duration(unit) => Self::Duration(time_unit(*unit)),
+                DataType::Interval(unit) => Self::Interval(interval_unit(*unit)),
                 DataType::Binary => Self::Binary,
                 DataType::FixedSizeBinary(width) => Self::FixedSizeBinary(column_type_step::size(*width)?),
                 DataType::LargeBinary => Self::LargeBinary,

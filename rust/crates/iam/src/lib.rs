@@ -41,6 +41,8 @@ use serde_json::{Map, Value, json};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod iam_w41_step;
 mod key_home;
 mod register_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -48,6 +50,7 @@ mod right_step;
 pub use key_home::KeyHomeFacts;
 pub use right_step::{Grant, Principal, Reach, Write, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
+use iam_w41_step::{CellSection, cell_section, takes_control};
 use right_step::{RegisterScope, may_list, scope_of, shields};
 
 #[cfg(test)]
@@ -289,7 +292,7 @@ impl Statement {
         Self { effect: Effect::Deny, every_principal: true, ..Self::allow(sid.to_owned(), actions, resources, condition.into()) }
     }
 
-    const fn resource_key(&self) -> &'static str { if self.all_but { "NotResource" } else { "Resource" } }
+    fn resource_key(&self) -> &'static str { iam_w41_step::resource_key(self.all_but) }
 }
 
 fn register_resource(namespace: RegisterNamespace, reach: Reach, selection: RegisterSelection) -> Resource {
@@ -524,25 +527,33 @@ fn sections(root: Root, policy: Policy) -> Vec<(&'static str, Vec<Statement>)> {
 /// The sections `root` renders for the registers, in order: each of its roles' statements, then, for the cell, the control
 /// role's break-glass statement and the policies of both buckets.
 fn register_sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
+    let cell = root == Root::Cell;
     let mut sections = Principal::ALL.into_iter()
         .filter(|principal| step::hosts_role(root == Root::Pool, Root::of(*principal) == Root::Pool))
-        .map(|principal| (principal.role(), role_statements(principal)))
+        .map(|principal| (principal.role(), hosted_statements(cell, principal)))
         .collect::<Vec<_>>();
-    if root == Root::Cell {
-        sections.iter_mut().filter(|(name, _)| *name == Principal::Control.role())
-            .for_each(|(_, statements)| statements.extend(register_access::control()));
-        sections.push(("control_break_glass", register_access::break_glass()));
-        sections.push(("bucket", bucket_statements()));
-        sections.push(("log_bucket", log_bucket_statements()));
-        sections.push(("issuer", register_access::issuer()));
-        sections.push(("keeper", register_access::keeper()));
-        sections.extend([
-            ("member_node", role_statements(Principal::Node)),
-            ("member_worker", role_statements(Principal::Worker)),
-            ("member_follower", role_statements(Principal::Follower)),
-        ]);
-    }
+    sections.extend((0..).map_while(|at| cell_section(cell, at)).map(cell_statements));
     sections
+}
+
+/// The statements of a role in the root that hosts it.
+fn hosted_statements(cell: bool, principal: Principal) -> Vec<Statement> {
+    let mut statements = role_statements(principal);
+    if takes_control(cell, principal == Principal::Control) { statements.extend(register_access::control()); }
+    statements
+}
+
+fn cell_statements(section: CellSection) -> (&'static str, Vec<Statement>) {
+    match section {
+        CellSection::ControlBreakGlass => ("control_break_glass", register_access::break_glass()),
+        CellSection::Bucket => ("bucket", bucket_statements()),
+        CellSection::LogBucket => ("log_bucket", log_bucket_statements()),
+        CellSection::Issuer => ("issuer", register_access::issuer()),
+        CellSection::Keeper => ("keeper", register_access::keeper()),
+        CellSection::MemberNode => ("member_node", role_statements(Principal::Node)),
+        CellSection::MemberWorker => ("member_worker", role_statements(Principal::Worker)),
+        CellSection::MemberFollower => ("member_follower", role_statements(Principal::Follower)),
+    }
 }
 
 /// The wildcard pool scope: every pool of the cell, in the cell's own registers bucket.
@@ -820,11 +831,17 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
-        Resource::DomainKeeperSidecars => one(keeper_sidecars_path("${domain}/*")),
-        Resource::AllKeeperEvidence => one(keeper_sidecars_path("*/evidence/*")),
-        Resource::AllHeadObjects | Resource::DomainMaintenanceCursors | Resource::DomainHeads | Resource::Hints => {
-            list(&resource.keeper_paths(Part::Symbol("${cell}"), Part::Symbol("${domain}")))
-        }
+        Resource::DomainKeeperSidecars | Resource::AllKeeperEvidence | Resource::AllHeadObjects
+        | Resource::DomainMaintenanceCursors | Resource::DomainHeads | Resource::Hints => keeper_expression(resource, list),
+    }
+}
+
+/// The expression for what a keeper writes: the objects of Logkeeper and the sidecars beside them.
+fn keeper_expression(resource: &Resource, list: impl Fn(&[String]) -> String) -> String {
+    match resource {
+        Resource::DomainKeeperSidecars => list(&[keeper_sidecars_path("${domain}/*")]),
+        Resource::AllKeeperEvidence => list(&[keeper_sidecars_path("*/evidence/*")]),
+        _ => list(&resource.keeper_paths(Part::Symbol("${cell}"), Part::Symbol("${domain}"))),
     }
 }
 

@@ -16,6 +16,7 @@ use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_value::timestamp::Timestamp;
 use carried_step::{access_reply, carried, notification};
 use settings_step::{Path, Unit, WireDuration};
+use settings_w41_step::Standing;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -26,6 +27,8 @@ mod timeout_step;
 mod settings_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settings_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod settings_w41_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod zone_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -308,12 +311,13 @@ fn stated_gucs(gucs: impl IntoIterator<Item = (String, String)>) -> Result<BTree
     let mut given = BTreeMap::new();
     for (name, value) in gucs {
         let name = name.to_ascii_lowercase();
-        if TYPED.contains(&name.as_str()) {
+        let standing = settings_w41_step::standing(TYPED.contains(&name.as_str()), given.contains_key(&name));
+        if matches!(standing, Standing::Typed) {
             return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is a typed setting, not a user setting")));
         }
         refuse_identity(&name, &value)?;
         known::refuse_unobeyed(&name, &value)?;
-        if given.contains_key(&name) {
+        if matches!(standing, Standing::Twice) {
             return Err(Anomaly::from_code(INVALID_SETTING, format!("\"{name}\" is given twice")));
         }
         given.insert(name, value);

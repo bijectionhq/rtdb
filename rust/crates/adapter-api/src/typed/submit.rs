@@ -18,6 +18,9 @@ use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, Speculative
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod submit_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_w41_step;
+use submit_w41_step::{Binding, binding};
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
 pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
@@ -56,11 +59,11 @@ pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>,
     basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<proto::SubmitRequest, Status> {
-    if !submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()) {
-        return Err(invalid("a typed submission must bind the routed database log"));
+    match binding(submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()), submit.fence_lineage.is_some()) {
+        Binding::Carried => {}
+        Binding::Foreign => return Err(invalid("a typed submission must bind the routed database log")),
+        Binding::Fenced => return Err(invalid("the wire carries no fence")),
     }
-
-    if submit.fence_lineage.is_some() { return Err(invalid("the wire carries no fence")); }
     let guards = submit.guards.iter().map(guard_to_wire).collect::<Result<Vec<_>, _>>()?;
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
@@ -181,15 +184,22 @@ pub(super) fn mutation_to_wire<'a>(
         Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::Delta(_) | Mutation::Add(_)
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
-        Mutation::Fence(_) => return Err(invalid("the wire carries no fence")),
         Mutation::Erase(_) | Mutation::Interest(_) | Mutation::Observe(_) => checked_op(mutation)?,
-        Mutation::SetGlobal { .. } => return Err(invalid("a typed global is written only by the embedded library")),
-        Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
-            return Err(invalid("the wire carries no owner counter")),
-        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
+        Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
     };
-    let op = op.ok_or_else(|| invalid("a maintenance operation requires the writer's maintenance port"))?;
+    let op = op.ok_or_else(|| unsent(mutation))?;
     Ok(proto::Mutation { op: Some(op), bound_debits: Vec::new() })
+}
+
+/// Why a mutation has no wire form.
+fn unsent(mutation: &Mutation) -> Status {
+    invalid(match mutation {
+        Mutation::Fence(_) => "the wire carries no fence",
+        Mutation::SetGlobal { .. } => "a typed global is written only by the embedded library",
+        Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => "the wire carries no owner counter",
+        _ => "a maintenance operation requires the writer's maintenance port",
+    })
 }
 
 /// The operations that define a table or drop it.

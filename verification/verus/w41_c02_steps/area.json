@@ -1,0 +1,226 @@
+{
+  "summary": "Pure decisions for the answer to a look at a birth, a page that a feed does not take, the sections of an IAM root, the binding of a submission, the proof of a parked head, birth roots, the bounds of a data page, new names under a leaf and the duties that a collection finds.",
+  "caller_sources": [
+    "rust/crates/deploy/src/operator.rs",
+    "rust/crates/client/src/feed.rs",
+    "rust/crates/iam/src/lib.rs",
+    "rust/crates/adapter-api/src/typed/submit.rs",
+    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
+    "rust/crates/erasure/src/passes/collection/root_objects.rs",
+    "rust/crates/format/src/keyed_page.rs",
+    "rust/crates/trust/src/trust_roots.rs",
+    "rust/crates/writer/src/due.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::operator_w41_step::word_of": "rust/crates/deploy/src/operator/operator_w41_step.rs",
+    "proof::feed_w41_step::missed": "rust/crates/client/src/feed/feed_w41_step.rs",
+    "proof::iam_w41_step::cell_section": "rust/crates/iam/src/iam_w41_step.rs",
+    "proof::iam_w41_step::takes_control": "rust/crates/iam/src/iam_w41_step.rs",
+    "proof::iam_w41_step::resource_key": "rust/crates/iam/src/iam_w41_step.rs",
+    "proof::submit_w41_step::binding": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
+    "proof::seal_evidence_w41_step::proof_form": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_w41_step.rs",
+    "proof::seal_evidence_w41_step::is_of_head": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_w41_step.rs",
+    "proof::root_objects_w41_step::is_birth_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+    "proof::root_objects_w41_step::inherits": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+    "proof::keyed_page_w41_step::sole": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+    "proof::keyed_page_w41_step::page_bytes": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+    "proof::trust_roots_w41_step::binds": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+    "proof::due_w41_step::noted": "rust/crates/writer/src/due/due_w41_step.rs"
+  },
+  "controls": {
+    "w41-c02-operator-word-of": {
+      "defect": "Answers for an unsigned birth that it is signed.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/operator/operator_w41_step.rs",
+          "find": "        Told::Unsigned => \"unsigned\",",
+          "replace": "        Told::Unsigned => \"signed\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/operator/operator_w41_step.rs",
+          "function": "word_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-feed-missed": {
+      "defect": "Takes a malformed page for a gap that another feed makes good.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/feed/feed_w41_step.rs",
+          "find": "{ Missed::Gap } else { Missed::Malformed }",
+          "replace": "{ Missed::Gap } else { Missed::Gap }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/feed/feed_w41_step.rs",
+          "function": "missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-iam-cell-section": {
+      "defect": "Leaves the policy of the log bucket out and renders that of the registers bucket twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "        2 => Some(CellSection::LogBucket),",
+          "replace": "        2 => Some(CellSection::Bucket),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "function": "cell_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-iam-takes-control": {
+      "defect": "Gives every role of the cell the statements of the control role.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "    cell && control\n",
+          "replace": "    cell || control\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "function": "takes_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-iam-resource-key": {
+      "defect": "Names the covered resources as the ones that are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "    if all_but { \"NotResource\" } else",
+          "replace": "    if !all_but { \"NotResource\" } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "function": "resource_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-submit-binding": {
+      "defect": "Drops the fence of a submission on the way to the wire.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
+          "find": "    if fenced { Binding::Fenced } else",
+          "replace": "    if fenced { Binding::Carried } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_w41_step.rs",
+          "function": "binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-root-objects-is-birth-root": {
+      "defect": "Ranks a birth as a published root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "find": "        Content::Empty | Content::Forked | Content::Imported => true,",
+          "replace": "        Content::Empty | Content::Forked | Content::Imported => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "function": "is_birth_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-root-objects-inherits": {
+      "defect": "Takes the birth of an empty database for one that reads another history.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "find": "        Content::Published | Content::Empty => false,",
+          "replace": "        Content::Published => false,\n        Content::Empty => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_w41_step.rs",
+          "function": "inherits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-keyed-page-sole": {
+      "defect": "Names the first row of a page that holds several.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+          "find": "=> if one { Some(first) } else { None },",
+          "replace": "=> if one { Some(first) } else { Some(first) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+          "function": "sole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-keyed-page-page-bytes": {
+      "defect": "Leaves the second key out of the size.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+          "find": "{ usize::MAX } else { held + max }",
+          "replace": "{ usize::MAX } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/keyed_page/keyed_page_w41_step.rs",
+          "function": "page_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w41-c02-trust-roots-binds": {
+      "defect": "Lets a leaf over key ranges bind any name.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/trust_roots/trust_roots_w41_step.rs",
+          "function": "binds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

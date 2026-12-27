@@ -27,7 +27,9 @@ use crate::{
 };
 
 mod log_w33_step;
+mod log_w41_step;
 use log_w33_step::{self as step, Admission, Barrier, Delivery, Failure, Reach, Said, Unsent};
+use log_w41_step::{has_moved, is_whole};
 
 /// From here on a checkpoint is due. A settlement walks back over at most 64 segments.
 const MANY_SEGMENTS: usize = 32;
@@ -300,6 +302,11 @@ fn spans_below(base: Lsn, segments: Vec<SegmentRef>, root: Option<&Checkpoint>) 
     Ok(spans)
 }
 
+/// The replay of a segment has to come to the decision that its extent tells of.
+fn require_whole(tip: Tip, expected: u64) -> io::Result<()> {
+    if is_whole(tip.sequence, expected) { Ok(()) } else { Err(invalid("incomplete segment replay")) }
+}
+
 /// The opening of a segment has to name the tip that the replay came to.
 fn goes_on(opening: &Frame, tip: Tip) -> io::Result<()> {
     if opening.opens()? == tip { Ok(()) } else { Err(invalid("the segment goes on from another tip")) }
@@ -503,10 +510,9 @@ impl EmbeddedLog {
                 }
                 at = after(at, 1)?;
             }
-            if at == from { return Err(invalid("the log does not hold a committed record")); }
+            if !has_moved(from.0, at.0) { return Err(invalid("the log does not hold a committed record")); }
         }
-        if tip.sequence != expected { return Err(invalid("incomplete segment replay")); }
-        Ok(())
+        require_whole(*tip, expected)
     }
 
     /// The caller already excludes takeover, either for a reply or for a checkpoint.

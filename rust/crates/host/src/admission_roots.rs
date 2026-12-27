@@ -3,6 +3,8 @@
 #[path = "admission_roots_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission_roots_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_roots_w41_step;
 
 use std::sync::Arc;
 
@@ -25,8 +27,10 @@ impl CellAdmissionRoots {
 
 /// `position` is in the same authority as `floor` and does not predate it.
 fn covers(position: AuthorityPosition, floor: AuthorityPosition) -> bool {
-    position.epoch() == floor.epoch() && position.source() == floor.source()
-        && position.incarnation() == floor.incarnation() && position.version() >= floor.version()
+    admission_roots_w41_step::covers(
+        position.epoch() == floor.epoch(), position.source() == floor.source(),
+        position.incarnation() == floor.incarnation(), position.version(), floor.version(),
+    )
 }
 
 /// Where a Permit of `origin` given under `observed` would stand: a capability at the version of the root set, and a

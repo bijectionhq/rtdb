@@ -8,6 +8,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod client_write_step;
 use client_write_step::{self as step, Reach};
+#[path = "client_write_w41_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod client_write_w41_step;
+use client_write_w41_step::is_versioned;
 
 use rtdb_domain::typed_tables::{engine_table, is_typed_schema, untyped_may_write};
 use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
@@ -37,12 +41,7 @@ pub fn owner(schema: &str, name: &str) -> Owner {
 /// Whether the commits that write `table` advance a version of it (spec/writer.allium `TableVersions`). The tables that only the
 /// database writes have none: those of the engine, the registry of the typed definitions, the ledgers of the bounds and the
 /// bindings of the units. An index table has none either, because its entries follow the rows of its table.
-pub fn keeps_version(table: &TableRef) -> bool {
-    match owner(&table.schema, &table.table) {
-        Owner::Hold | Owner::Typed | Owner::Untyped => true,
-        Owner::Engine | Owner::Registry | Owner::Index | Owner::Bounds | Owner::Bindings => false,
-    }
-}
+pub fn keeps_version(table: &TableRef) -> bool { is_versioned(owner(&table.schema, &table.table)) }
 
 fn unit_name(unit: &[u8]) -> UnitName {
     if names_receipt_dependency(unit) { return UnitName::Receipt; }
@@ -108,6 +107,13 @@ pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal
     {
         return Err(Refusal::InvalidMutation { mutation });
     }
+    admit_condition(submit)?;
+    admit_arms(submit)?;
+    Ok(Admitted { principal, submit })
+}
+
+/// Admits every add of the condition of `submit`.
+fn admit_condition(submit: &Submit) -> Result<(), Refusal> {
     for (mutation, add) in submit.selected_adds(Branch::Primary).iter().enumerate() {
         if !typed_may(&add.table, Act::Count)
             || !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))
@@ -115,6 +121,11 @@ pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal
             return Err(Refusal::InvalidMutation { mutation }.at(SubmitSite::Condition));
         }
     }
+    Ok(())
+}
+
+/// Admits every operation of both arms of `submit`. A submission with one arm is told of no arm.
+fn admit_arms(submit: &Submit) -> Result<(), Refusal> {
     for branch in [Branch::Primary, Branch::Alternative] {
         let Some(ops) = submit.selected_ops(branch) else { continue };
         if let Some(mutation) = ops.iter().position(|op| !admits(op)) {
@@ -122,7 +133,7 @@ pub fn admit(principal: Digest, submit: &Submit) -> Result<Admitted<'_>, Refusal
             return Err(if submit.alternative.is_some() { refusal.at(branch.into()) } else { refusal });
         }
     }
-    Ok(Admitted { principal, submit })
+    Ok(())
 }
 
 /// Whether the rows of `table` have their units in a unit index. Elsewhere no row carries a unit: an erase would hide the

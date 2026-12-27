@@ -10,6 +10,10 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod state_w41_step;
+use state_w41_step::{keeps_grant, stands_on};
+
 use super::checked::{Appendable, Checked, unrecordable};
 use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
@@ -1478,7 +1482,7 @@ impl<'v> View<'v> {
 /// The time of the version of `head`, whose batch is the newest one there. `None` where only the batch index knows it.
 fn newest_batch_time(meta: &DbHead, head: Cut) -> Option<Option<Timestamp>> {
     let version = head.basis.version();
-    let restore = meta.restore_links().find(|link| link.marker <= version);
+    let restore = meta.restore_links().find(|link| stands_on(link.marker.0, version.0));
     rtdb_fold_persisted::persisted::trailing_data_time(head, restore, meta.starts_below_root(version))
 }
 
@@ -1503,7 +1507,7 @@ fn named_cut(reads: &Reads<'_>, head: Cut, basis: Basis, undone: Option<Anomaly>
             let history = rtdb_history::basis::History::new(Basis::new(head.basis.database_id(), applied.0),
                 version_floor, Some(observed.catalog().fold().read_floor()));
             let restores = observed.meta.restore_links().collect::<Vec<_>>();
-            let latest = restores.iter().copied().find(|restore| restore.marker <= basis.version());
+            let latest = restores.iter().copied().find(|restore| stands_on(restore.marker.0, basis.version().0));
             let opened = history.open_basis(rtdb_history::basis::BasisSelector::Exact(basis.version()), &restores,
                 |cut| {
                     let time = match rtdb_fold_persisted::persisted::trailing_data_time(head, latest, below_root) {
@@ -2466,7 +2470,7 @@ pub(crate) fn prepare(
 }
 
 fn check_decision_time(tx: &ResolvedTransact, granted: Timestamp) -> Result<()> {
-    if tx.receipt.system_time != granted { return Err(invalid_record()); }
+    if !keeps_grant(tx.receipt.system_time.0, granted.0) { return Err(invalid_record()); }
     Ok(())
 }
 

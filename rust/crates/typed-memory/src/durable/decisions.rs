@@ -3,6 +3,9 @@ use std::io;
 
 mod attachment;
 pub use attachment::AttachmentJournal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_w41_step;
+use decisions_w41_step::{fits, front_bytes, most_restored};
 
 use super::{invalid, local::family::delta};
 
@@ -15,14 +18,9 @@ pub struct RestoredImage<'a> {
 /// Use the family image codec before applying any host custody transform.
 /// The host can authenticate this whole body using the predecessor stamp.
 pub fn difference(previous: &[u8], current: &[u8], evidence: &[u8]) -> io::Result<Vec<u8>> {
-    require!(
-        previous.len().max(current.len()) < u32::MAX as usize,
-        "decision image too large"
-    );
+    require!(fits(previous.len(), current.len()), "decision image too large");
     let mut bytes = delta::encode(previous, current);
-    let prefix = evidence
-        .len()
-        .checked_add(8)
+    let prefix = front_bytes(evidence.len())
         .ok_or_else(|| invalid("decision evidence too large"))?;
     bytes.try_reserve_exact(prefix).map_err(io::Error::other)?;
     bytes.extend_from_slice(&(evidence.len() as u64).to_le_bytes());
@@ -45,7 +43,7 @@ pub fn restore<'a>(
     let (evidence, encoded) = rest
         .split_at_checked(count)
         .ok_or_else(|| invalid("short decision evidence"))?;
-    let bytes = delta::apply(previous, encoded, limit.min(u32::MAX as usize - 1))?;
+    let bytes = delta::apply(previous, encoded, most_restored(limit))?;
     Ok(RestoredImage { evidence, bytes })
 }
 

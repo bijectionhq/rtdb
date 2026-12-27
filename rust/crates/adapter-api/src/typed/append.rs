@@ -21,6 +21,8 @@ use crate::{carried::{binding_flags, BindingFlags}, data::v1 as proto, status::{
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_w38_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_w41_step;
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(append_step::permit_digest(digest.len()), "adapter permit digest must be 32 bytes")
@@ -78,40 +80,64 @@ fn mutations(
         }
         well_formed(mutation, mutation_index)?;
         operation(mutation)?;
-        mutation_index += 1;
+        mutation_index = append_w41_step::following(mutation_index);
     }
     Ok(())
 }
 
-/// The shape of each kind of mutation. A new kind has to state its own here.
+/// The shape of each kind of mutation. Each kind stands in one of the four, and a new one has to be placed in all of them.
 fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+    require(mutation.op.is_some(), "missing adapter mutation")?;
+    schema_shape(mutation)?;
+    row_shape(mutation, mutation_index)?;
+    change_shape(mutation, mutation_index)?;
+    upkeep_shape(mutation)
+}
+
+fn schema_shape(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
     match &mutation.op {
-        // A guard, which draws from the envelope by its own rule.
-        Some(Op::Observe(_)) => {}
         Some(Op::Define(def)) => table(def.table.as_ref())?,
         Some(Op::PrepareIndex(stage)) => {
             table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
-            require(
-                stage.expires_at_micros.is_some(),
-                "missing stage lease expiry",
-            )?;
+            require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
         }
         Some(Op::RequireUnique(condition)) => unique(condition)?,
         Some(Op::DropTable(drop)) => {
             table(drop.table.as_ref())?;
             permit(&drop.permit_digest)?;
         }
+        None | Some(
+            Op::Observe(_) | Op::Put(_) | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_)
+            | Op::Delta(_) | Op::Add(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+        ) => {}
+    }
+    Ok(())
+}
+
+fn row_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+    use proto::mutation::Op;
+    match &mutation.op {
         Some(Op::Put(put)) => table(put.table.as_ref())?,
         Some(Op::PutBound(bound)) => {
             table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
             ordered_bindings(&bound.bindings, mutation_index)?;
         }
-        Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
         Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
-        Some(Op::Retract(retract)) => {
-            table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?
-        }
+        Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
+        None | Some(
+            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::InstantSeries(_)
+            | Op::Delta(_) | Op::Add(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_) | Op::Interest(_)
+        ) => {}
+    }
+    Ok(())
+}
+
+/// An edit of what a row already holds.
+fn change_shape(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), Status> {
+    use proto::mutation::Op;
+    match &mutation.op {
+        Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
         Some(Op::Delta(d)) => table(d.table.as_ref())?,
         Some(Op::Add(add)) => {
             bounded_add(add)?;
@@ -119,6 +145,19 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
                 ordered_bindings(bindings, mutation_index)?;
             }
         }
+        None | Some(
+            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::Erase(_) | Op::Floor(_) | Op::RowDeadline(_)
+            | Op::Interest(_)
+        ) => {}
+    }
+    Ok(())
+}
+
+/// What ends rows or waits for them. A guard is here for its want of a shape: it draws from the envelope by its own rule.
+fn upkeep_shape(mutation: &proto::Mutation) -> Result<(), Status> {
+    use proto::mutation::Op;
+    match &mutation.op {
         Some(Op::Erase(erase)) => {
             permit(&erase.permit_digest)?;
             require(
@@ -131,10 +170,11 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
             permit(&floor.permit_digest)?;
         }
         Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-        Some(Op::Interest(edit)) => {
-            super::interest_from_wire(edit)?;
-        }
-        None => return Err(invalid_request_status("missing adapter mutation")),
+        Some(Op::Interest(edit)) => { super::interest_from_wire(edit)?; }
+        None | Some(
+            Op::Observe(_) | Op::Define(_) | Op::PrepareIndex(_) | Op::RequireUnique(_) | Op::DropTable(_) | Op::Put(_)
+            | Op::PutBound(_) | Op::DeleteRow(_) | Op::Retract(_) | Op::InstantSeries(_) | Op::Delta(_) | Op::Add(_)
+        ) => {}
     }
     Ok(())
 }
@@ -302,10 +342,26 @@ pub fn framing(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<AppendUsage, AppendEnvelopeError> {
-    use proto::alternative::Condition;
+    let (guards, writes) = admitted_records(request)?;
+    let bytes = admitted_bytes(request, wire_bytes)?;
+    rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
+    named_rows(&request.rows)?;
+    if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
+        super::incarnation(expected)?;
+    }
+    for predicate in &request.guards {
+        guard(predicate)?;
+    }
+    mutations(&request.mutations)?;
+    if let Some(alternative) = &request.alternative {
+        choice(alternative)?;
+    }
+    Ok(AppendUsage { guards, mutations: writes, bytes })
+}
 
-    use append_step::{ConditionCharge, CounterFault};
-
+/// The guards and the mutations of both arms, which the envelope has to admit.
+fn admitted_records(request: &proto::SubmitRequest) -> Result<(usize, usize), AppendEnvelopeError> {
+    use {append_step::ConditionCharge, proto::alternative::Condition};
     let alternative = request.alternative.as_ref();
     let charge = match alternative.and_then(|alt| alt.condition.as_ref()) {
         Some(Condition::Guards(group)) => ConditionCharge::Guards(group.guards.len()),
@@ -323,90 +379,91 @@ pub fn framing(
     if !records.within(envelope) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
+    Ok((guard_count, mutation_count))
+}
+
+/// The bytes that the request draws from the append envelope, where its erases fit their one piece.
+fn admitted_bytes(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, AppendEnvelopeError> {
     if !erases_fit(request) {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
+    let envelope = limits(request.expect_versions.is_some());
     let append_bytes = submit_append_bytes(request, wire_bytes)?;
     if append_bytes > envelope.max_bytes as usize {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
     }
-    rtdb_value::needed::agrees("conditions", request.conditions, request.held_conditions()).map_err(field_refused)?;
+    Ok(append_bytes)
+}
+
+fn named_rows(rows: &[proto::TableRows]) -> Result<(), Status> {
     let mut tables = BTreeSet::new();
-    for rows in &request.rows {
+    for rows in rows {
         table(rows.table.as_ref())?;
-        let named = rows
-            .table
-            .as_ref()
-            .map(|table| (&table.schema, &table.name));
+        let named = rows.table.as_ref().map(|table| (&table.schema, &table.name));
         require(tables.insert(named), "adapter rows name one table once")?;
     }
-    if let Some(expected) = proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)? {
-        super::incarnation(expected)?;
+    Ok(())
+}
+
+/// A choice states its condition, and its other arm is an append like the first.
+fn choice(alternative: &proto::Alternative) -> Result<(), AppendEnvelopeError> {
+    use proto::alternative::Condition;
+    match &alternative.condition {
+        Some(Condition::Guards(group)) => assertions(group)?,
+        Some(Condition::Adds(group)) => counters(group)?,
+        Some(Condition::RequireUnique(condition)) => unique_tuple(condition)?,
+        Some(Condition::RequireUniqueAll(group)) => unique_tuples(group)?,
+        None => {
+            return Err(invalid_request_status("missing adapter alternative condition").into());
+        }
     }
-    for predicate in &request.guards {
+    mutations(&alternative.on_false)?;
+    Ok(())
+}
+
+fn assertions(group: &proto::AssertionGroup) -> Result<(), AppendEnvelopeError> {
+    require(append_w41_step::states_any(group.guards.len()), "adapter assertion group must be nonempty")?;
+    for predicate in &group.guards {
         guard(predicate)?;
     }
-    mutations(&request.mutations)?;
-    if let Some(alternative) = alternative {
-        match &alternative.condition {
-            Some(Condition::Guards(group)) => {
-                require(
-                    !group.guards.is_empty(),
-                    "adapter assertion group must be nonempty",
-                )?;
-                for predicate in &group.guards {
-                    guard(predicate)?;
-                }
-            }
-            Some(Condition::Adds(group)) => {
-                require(
-                    !group.adds.is_empty(),
-                    "adapter counter group must be nonempty",
-                )?;
-                let mut cells = BTreeSet::new();
-                for add in &group.adds {
-                    bounded_add(add)?;
-                    if let Some(fault) = append_step::condition_counter(
-                        proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse), add.bindings.len(),
-                    ) {
-                        return Err(invalid_request_status(match fault {
-                            CounterFault::Overflow => "a condition add refuses overflow",
-                            CounterFault::Binding => "a condition add binds no unit",
-                        }).into());
-                    }
-                    let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
-                    require(
-                        cells.insert((named, &add.place, &add.id, &add.column)),
-                        "adapter counter group contains a duplicate cell",
-                    )?;
-                    operation(add)?;
-                }
-            }
-            Some(Condition::RequireUnique(condition)) => {
-                unique(condition)?;
-                operation(condition)?;
-            }
-            Some(Condition::RequireUniqueAll(group)) => {
-                require(
-                    !group.tuples.is_empty(),
-                    "a uniqueness group must be nonempty",
-                )?;
-                for condition in &group.tuples {
-                    unique(condition)?;
-                    operation(condition)?;
-                }
-            }
-            None => {
-                return Err(invalid_request_status("missing adapter alternative condition").into());
-            }
+    Ok(())
+}
+
+fn counters(group: &proto::BoundedAddGroup) -> Result<(), AppendEnvelopeError> {
+    use append_step::CounterFault;
+    require(append_w41_step::states_any(group.adds.len()), "adapter counter group must be nonempty")?;
+    let mut cells = BTreeSet::new();
+    for add in &group.adds {
+        bounded_add(add)?;
+        if let Some(fault) = append_step::condition_counter(
+            proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse), add.bindings.len(),
+        ) {
+            return Err(invalid_request_status(match fault {
+                CounterFault::Overflow => "a condition add refuses overflow",
+                CounterFault::Binding => "a condition add binds no unit",
+            }).into());
         }
-        mutations(&alternative.on_false)?;
+        let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
+        require(
+            cells.insert((named, &add.place, &add.id, &add.column)),
+            "adapter counter group contains a duplicate cell",
+        )?;
+        operation(add)?;
     }
-    Ok(AppendUsage {
-        guards: guard_count,
-        mutations: mutation_count,
-        bytes: append_bytes,
-    })
+    Ok(())
+}
+
+fn unique_tuple(condition: &proto::UniqueCondition) -> Result<(), AppendEnvelopeError> {
+    unique(condition)?;
+    operation(condition)
+}
+
+fn unique_tuples(group: &proto::UniqueGroup) -> Result<(), AppendEnvelopeError> {
+    require(append_w41_step::states_any(group.tuples.len()), "a uniqueness group must be nonempty")?;
+    for condition in &group.tuples {
+        unique_tuple(condition)?;
+    }
+    Ok(())
 }
 
 /// Counts and byte use against the portable append envelope.

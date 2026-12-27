@@ -22,8 +22,11 @@ use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reads_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reads_w41_step;
 
 use reads_step::{Ending, Trace};
+use reads_w41_step::Course;
 
 /// Each entry of a page reads one head.
 const FORKS_PAGE: usize = 64;
@@ -70,11 +73,13 @@ impl LifecycleActs {
     /// [`Self::read`] for a caller that may leave and whose right to ask ends with `right`. The restore points can seat a writer,
     /// which is parked again although nobody hears the answer. No other read seats one.
     pub(crate) async fn read_for_caller(self: &Arc<Self>, read: LifecycleRead, right: &DispatchBudget) -> Result<LifecycleReadAnswer> {
-        if !matches!(read, LifecycleRead::RestorePoints { .. }) {
-            return right.run(self.read(read)).await.ok_or_else(dispatch_unavailable)?;
+        match reads_w41_step::course(matches!(read, LifecycleRead::RestorePoints { .. })) {
+            Course::Direct => right.run(self.read(read)).await.ok_or_else(dispatch_unavailable)?,
+            Course::Started => {
+                let acts = Arc::clone(self);
+                right.run(self.started.for_caller(Some(right), async move { acts.read(read).await })).await.ok_or_else(dispatch_unavailable)?
+            }
         }
-        let acts = Arc::clone(self);
-        right.run(self.started.for_caller(Some(right), async move { acts.read(read).await })).await.ok_or_else(dispatch_unavailable)?
     }
 
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.

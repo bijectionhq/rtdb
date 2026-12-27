@@ -247,25 +247,11 @@ impl Query {
         if let Some(fault) = spatial_join_step::nearest_fault(
             page, JOIN_LEFT_ROWS, *per, NEAREST_PER, radius_m.0.to_bits(), self.join_scope(right), cursor,
         ) {
-            return Err(match fault {
-                NearestFault::Left(LeftFault::Unsupported) =>
-                    "A correlated nearest read ranks its left facts by text, exact vector or spatial index".into(),
-                NearestFault::Left(LeftFault::EmbeddedCursor) =>
-                    "A correlated nearest read resumes its left ranking through its own cursor".into(),
-                NearestFault::Left(LeftFault::Limit) =>
-                    format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"),
-                NearestFault::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
-                NearestFault::Radius => "A correlated nearest distance must be finite and nonnegative".into(),
-                NearestFault::Section => "A correlated nearest read resumes through its own cursor".into(),
-                NearestFault::Membership => "A correlated nearest read reads named places on both sides".into(),
-                NearestFault::Cursor => "A correlated nearest cursor resumes only its left ranking".into(),
-            });
+            return Err(nearest_refusal(fault));
         }
         super::check_names(left_def, [(super::Use::Origin, origin.as_str())])
             .map_err(|_| format!("Table {} has no point or geometry column {origin}", left_def.table))?;
-        if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
-            return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
-        }
+        check_spatial_index(right_def, &right.index)?;
         ranking.ok_or(super::OTHER_SHAPE)?.project.check(left_def)?;
         self.nearest_left()?.check(left_def)?;
         let area = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: *radius_m };
@@ -288,20 +274,48 @@ impl Query {
             *limit, MAX_ANSWER_ROWS, distance_m.map(|distance| distance.0.to_bits()), self.join_scope(right),
             after.as_ref().map(|after| after.skip), JOIN_LEFT_ROWS,
         ) {
-            return Err(match fault {
-                JoinFault::Limit => format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"),
-                JoinFault::Distance => "A spatial join distance must be finite and nonnegative".into(),
-                JoinFault::Section => "A spatial join resumes through its own cursor".into(),
-                JoinFault::Membership => "A spatial join reads named places on both sides".into(),
-                JoinFault::Cursor => "A spatial join cursor names a left fact past its page".into(),
-            });
+            return Err(join_refusal(fault));
         }
         project.check(left)?;
-        if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
-            return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
-        }
+        check_spatial_index(right_def, &right.index)?;
         self.join_left()?.check(left)?;
         let area = SpatialArea::Intersects { wkb: ground_point([0.0, 0.0]).wkb(), relation: *relation, distance_m: *distance_m };
         right.probe(area, *limit, None).check(right_def)
+    }
+}
+
+/// The right side of a join reads a spatial index of its table.
+fn check_spatial_index(def: &TableDef, name: &str) -> Result<(), String> {
+    if !matches!(def.index(name).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
+        return Err(format!("Table {} has no spatial index {name}", def.table));
+    }
+    Ok(())
+}
+
+/// The words of a refused correlated nearest read.
+fn nearest_refusal(fault: NearestFault) -> String {
+    match fault {
+        NearestFault::Left(LeftFault::Unsupported) =>
+            "A correlated nearest read ranks its left facts by text, exact vector or spatial index".into(),
+        NearestFault::Left(LeftFault::EmbeddedCursor) =>
+            "A correlated nearest read resumes its left ranking through its own cursor".into(),
+        NearestFault::Left(LeftFault::Limit) =>
+            format!("A correlated nearest page ranks 1 to {JOIN_LEFT_ROWS} left facts"),
+        NearestFault::Per => format!("A correlated nearest read lists 1 to {NEAREST_PER} facts per left fact"),
+        NearestFault::Radius => "A correlated nearest distance must be finite and nonnegative".into(),
+        NearestFault::Section => "A correlated nearest read resumes through its own cursor".into(),
+        NearestFault::Membership => "A correlated nearest read reads named places on both sides".into(),
+        NearestFault::Cursor => "A correlated nearest cursor resumes only its left ranking".into(),
+    }
+}
+
+/// The words of a refused spatial join.
+fn join_refusal(fault: JoinFault) -> String {
+    match fault {
+        JoinFault::Limit => format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"),
+        JoinFault::Distance => "A spatial join distance must be finite and nonnegative".into(),
+        JoinFault::Section => "A spatial join resumes through its own cursor".into(),
+        JoinFault::Membership => "A spatial join reads named places on both sides".into(),
+        JoinFault::Cursor => "A spatial join cursor names a left fact past its page".into(),
     }
 }

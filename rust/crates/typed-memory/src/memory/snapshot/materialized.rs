@@ -4,6 +4,9 @@ use rtdb_index::section::SignedEntry;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod materialized_w41_step;
+
 /// A cut and what the checkpoint keeps of it.
 pub(super) struct Kept {
     cut: Arc<Entry>,
@@ -52,7 +55,7 @@ fn kept_table(before: Option<(&Arc<Table>, &Arc<Table>)>, table: &Table) -> Tabl
 
 /// Keep every winning slice, including tombstones. Place census also observes the first
 /// and last assertion for each independently erasable set of postings at a row.
-fn kept_events(events: &EventList) -> EventList {
+fn kept_versions(events: &EventList) -> BTreeSet<VersionId> {
     let mut keep: BTreeSet<_> = visible_slices_of(events).map(|(_, event)| event.version).collect();
     let mut extents = BTreeMap::new();
     let mut deletes = BTreeSet::new();
@@ -61,10 +64,16 @@ fn kept_events(events: &EventList) -> EventList {
             let extent = extents.entry((&row.units, row.valid.from)).or_insert((event.version, event.version));
             extent.1 = event.version;
         } else if let EventOperation::Delete(units) = &event.operation {
-            if !units.is_empty() && deletes.insert(units) { keep.insert(event.version); }
+            if materialized_w41_step::is_delete_kept(units.len(), deletes.insert(units)) { keep.insert(event.version); }
         }
     }
     for (first, last) in extents.into_values() { keep.extend([first, last]); }
+    keep
+}
+
+/// The versions of a row without those that neither a reader nor an erase can find.
+fn kept_events(events: &EventList) -> EventList {
+    let keep = kept_versions(events);
     let gone: BTreeSet<_> = events.iter().enumerate().filter(|(_, event)| !keep.contains(&event.version)).map(|(index, _)| index).collect();
     if gone.is_empty() { events.clone() } else { events.without(&gone) }
 }

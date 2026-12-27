@@ -4,6 +4,8 @@
 mod rows_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rows_w41_step;
 
 use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
@@ -170,13 +172,7 @@ pub(super) fn sought_versions<R>(
     let table = def.table.table_ref();
     let rows = match GuardSeek::of(predicate, view.meta().visibility(&table)) {
         GuardSeek::Units(unit) => {
-            let mut keys = BTreeSet::new();
-            for (entry, _) in seeks(view, &Index::Units.of(&def.table), [index::digest_entries(&unit)])?.into_iter().flatten() {
-                let key = index::unit_row(entry).ok_or_else(invalid_record)?;
-                let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
-                if predicate.admits_place(place) { keys.insert(key); }
-            }
-            visible_points(view, defined, &table, keys, origin)?
+            visible_points(view, defined, &table, unit_keys(view, defined, predicate, &unit)?, origin)?
         }
         GuardSeek::Expires(from, to) => {
             let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, Some(to));
@@ -196,6 +192,17 @@ pub(super) fn sought_versions<R>(
         }
     };
     Ok(row_history::sought_rows(rows, Sought::Any, |(row, _)| (predicate.admits_place(&row.place), row.expires)))
+}
+
+/// The keys of the rows that `unit` names, at the places that the predicate admits.
+fn unit_keys(view: &View<'_>, defined: &Defined, predicate: &Predicate, unit: &[u8; 32]) -> Result<BTreeSet<Vec<u8>>> {
+    let mut keys = BTreeSet::new();
+    for (entry, _) in seeks(view, &Index::Units.of(&defined.def.table), [index::digest_entries(unit)])?.into_iter().flatten() {
+        let key = index::unit_row(entry).ok_or_else(invalid_record)?;
+        let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
+        if predicate.admits_place(place) { keys.insert(key); }
+    }
+    Ok(keys)
 }
 
 pub(super) fn expiry_address(key: &[u8]) -> Result<Vec<u8>> {
@@ -473,7 +480,7 @@ fn place_changes_after(
         return Ok(Err(untold));
     }
     let erasures = view.head.snapshot().lineage_erasures();
-    let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
+    let generation = rows_step::table_generation(view.meta().table(&table).map(|definition| definition.generation));
     let erased = erasures.table(&table);
     let meta = view.meta();
     let Ok(boundaries) = erasures.named_rows(&table, |left| ledger_erase_after(meta, left.issuer, left.position, since)) else {
@@ -565,15 +572,16 @@ fn place_changes_after(
     let mut redefined = None;
     for event in view.reads.since(&registry, iid, since.0)? {
         match change_position(event, basis, latest) {
-            Ok(at) => redefined = redefined.into_iter().chain(at).min(),
+            Ok(at) => redefined = rows_w41_step::first_of(redefined, at.map(|at| at.0)),
             Err(error) => return Ok(Err(error)),
         }
     }
     // Held copies stored at or below the basis, and shown only after it, change no row that the index names since.
     let shown = def.table.is_retention_hold().then(|| view.meta().held_copies_shown_after(since)).flatten();
-    changes.wholesale = whole_change(
+    let whole = whole_change(
         &view.meta().restore_links().collect::<Vec<_>>(), |restore| restore.marker.0, view.meta().table(&table).map(|definition| definition.generation),
-        redefined.map(|at| at.0), since.0,
-    ).map(Version).into_iter().chain(shown).min();
+        redefined, since.0,
+    );
+    changes.wholesale = rows_w41_step::first_of(whole, shown.map(|at| at.0)).map(Version);
     Ok(Ok(changes))
 }

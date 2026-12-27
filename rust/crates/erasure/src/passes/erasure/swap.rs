@@ -41,6 +41,8 @@ mod swap_step;
 mod swap_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod swap_w41_step;
 
 pub(super) use floor::MOVED_REBUILDS;
 use upload_discard_run::{Fate, fate};
@@ -859,7 +861,7 @@ impl<'a> EraseSwap<'a> {
                 return Err(rtdb_erase_ledger::retirement::erase_retired());
             }
         }
-        if ring_edits.len() > 1
+        if swap_w41_step::probes_cohort(ring_edits.len())
             && let Some(closed) = ClosedSwap::highest(self.storage.units(), &ring_edits, generation).await
         {
             return Ok(SwapAttempt::Closed(closed));

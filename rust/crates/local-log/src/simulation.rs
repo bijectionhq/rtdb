@@ -6,6 +6,7 @@ use logkeeper_local::LocalMemory;
 use crate::site::{AlreadyOpen, CREATING, Files, IMAGES, ImageTurns, Session, Site};
 
 mod simulation_step;
+mod simulation_w41_step;
 
 // The host mount is flat. An empty file stands for the images directory, even if it loses every image.
 const IMAGE_PREFIX: &str = "images-";
@@ -52,7 +53,7 @@ impl Simulation {
         let disk = self.memory.disk();
         let session = disk.try_lock_companions().ok_or(AlreadyOpen)?;
         let names = disk.companions()?;
-        if names.iter().any(|name| name != IMAGES && name != CREATING && !name.starts_with(IMAGE_PREFIX)) {
+        if names.iter().any(|name| simulation_w41_step::is_foreign(name == IMAGES, name == CREATING, name.starts_with(IMAGE_PREFIX))) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let creator = self.opened(self.memory.begin_creation(&session, CREATING)?);

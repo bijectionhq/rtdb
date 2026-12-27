@@ -31,6 +31,8 @@ use crate::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operators_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operators_w41_step;
 use operators_step as step;
 
 /// The batches of an operator. `None` where it does not open as Arrow.
@@ -98,37 +100,42 @@ fn open_batch_cursor(
     open_batch_cursor_with_state(runtime, execution, pushdowns, false, false, None)
 }
 
+/// Starts the node of the analysis for an operator that reports for itself and has none.
+fn start_node(execution: &mut Execution, physical: &rtdb_plan::PhysicalNode, reports: bool) -> Result<()> {
+    let evidence = crate::context::operator_evidence_enabled(&execution.context);
+    if operators_w41_step::starts_node(execution.analysis.is_some(), reports, evidence) {
+        execution.analysis = Some(crate::analysis::AnalysisNode::single(physical, &execution.context)?);
+    }
+    Ok(())
+}
+
+/// Opens an operator, and reports its rows and its state where no other operator does.
+async fn open_reported(
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+) -> Opened {
+    let physical = Arc::clone(runtime.physical());
+    let already_in_operator = execution.context.operator_root.is_some();
+    let mut execution = execution.in_operator();
+    let context = Arc::clone(&execution.context);
+    let reported_by_source = matches!(physical.operator(), Op::Scan { source: TableSource::System(_) | TableSource::External, .. });
+    let reports = step::reports_itself(already_in_operator, reported_by_source);
+    start_node(&mut execution, &physical, reports)?;
+    let analysis = execution.analysis.clone();
+    let reservation = step::reserves_state(reserve_state, matches!(physical.operator(), Op::Let { .. }))
+        .then(|| state_reservation(&runtime, &execution)).transpose()?;
+    let Some(mut input) = build_batches_at(runtime, execution, pushdowns, count_join_rows, row_number_limit).await? else { return Ok(None); };
+    if let Some(reservation) = reservation { input = retain_batch_state(input, reservation); }
+    if !reports { return Ok(Some(input)); }
+    let input = crate::analysis::wrap_batches(input, analysis.clone(), &context);
+    Ok(Some(crate::trace::wrap_batches(input, analysis, &physical, &context)))
+}
+
 fn open_batch_cursor_with_state(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
     reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Opened> {
-    let mut build = Box::pin(async move {
-        let physical = Arc::clone(runtime.physical());
-        let already_in_operator = execution.context.operator_root.is_some();
-        let mut execution = execution.in_operator();
-        let context = Arc::clone(&execution.context);
-        let reported_by_source = matches!(physical.operator(), Op::Scan { source: TableSource::System(_) | TableSource::External, .. });
-        let reports = step::reports_itself(already_in_operator, reported_by_source);
-        let analysis = match execution.analysis.clone() {
-            Some(node) => Some(node),
-            None if reports && crate::context::operator_evidence_enabled(&context) => {
-                let node = crate::analysis::AnalysisNode::single(&physical, &context)?;
-                execution.analysis = Some(Arc::clone(&node));
-                Some(node)
-            }
-            None => None,
-        };
-        let reservation = if step::reserves_state(reserve_state, matches!(physical.operator(), Op::Let { .. })) {
-            Some(state_reservation(&runtime, &execution)?)
-        } else { None };
-        let Some(mut input) = build_batches_at(runtime, execution, pushdowns, count_join_rows, row_number_limit).await? else { return Ok(None); };
-        if let Some(reservation) = reservation { input = retain_batch_state(input, reservation); }
-        let input = if reports {
-            let input = crate::analysis::wrap_batches(input, analysis.clone(), &context);
-            crate::trace::wrap_batches(input, analysis, &physical, &context)
-        } else { input };
-        Ok(Some(input))
-    });
+    let mut build = Box::pin(open_reported(runtime, execution, pushdowns, reserve_state, count_join_rows, row_number_limit));
     Box::pin(std::future::poll_fn(move |context| {
         stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || build.as_mut().poll(context))
     }))
