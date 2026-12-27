@@ -279,7 +279,18 @@ impl SealedFrame {
     /// Checks that `trust` certified the writer whose key signs this segment, at the time its genesis was issued.
     /// The seal alone proves only that the frame agrees with the key its own genesis carries.
     pub fn verify_writer(&self, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
-        verify_writer(&self.genesis, trust)
+        verify_writer(&self.genesis, trust)?;
+        self.verify_idle_clock(trust)
+    }
+
+    /// A signed idle beacon must derive its claimed lower bound from its own kept keeper rounds.
+    /// The lower bound is independent of the recorded timestamp of the data.
+    fn verify_idle_clock(&self, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
+        let header = &self.opening.header;
+        if header.idle_witness().is_some() {
+            header.checked_idle_witness(&self.genesis.header(), self.position()?, trust).ok_or(Invalid::Judge)?;
+        }
+        Ok(())
     }
 
     /// Opens a database's singleton birth: the first frame of its first segment, alone in its batch.
@@ -1152,6 +1163,7 @@ mod tests {
             at,
             idle_header_with_floor(seg, Timestamp(17_000_000), floor_3s, vec![signed_1_5s_round.clone()], BTreeMap::new()),
         );
+        assert_eq!(widened_by_floor.verify_idle_clock(&verifier), Ok(()));
         let verified_floor = verify_single_log_owner_cut(
             &widened_by_floor,
             database,
@@ -1171,6 +1183,7 @@ mod tests {
             at,
             idle_header_with_floor(seg, Timestamp(18_500_000), floor_3s, vec![signed_1_5s_round], BTreeMap::new()),
         );
+        assert_eq!(unapplied_floor.verify_idle_clock(&verifier), Err(Invalid::Judge));
         assert_eq!(
             verify_single_log_owner_cut(
                 &unapplied_floor,

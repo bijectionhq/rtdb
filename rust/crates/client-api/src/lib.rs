@@ -23,9 +23,9 @@ use async_trait::async_trait;
 pub use rtdb_typed_model::{changes, fence, filter, interest, model, query, submit};
 pub use rtdb_typed_model::{read::AdapterRow, recorded_answer::AnswerObservation, view::{ViewContent, ViewDef, ViewKind}};
 pub use rtdb_domain::{scope, table_versions, typed_tables};
-pub use rtdb_value::{coord::Cut, hash::Digest, key_range::KeyRange};
+pub use rtdb_value::{hash::Digest, key_range::KeyRange};
 pub use rtdb_typed_model::submit::{EraseUnits, Mutation, Refusal, Submit};
-pub use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+pub use {rtdb_value::{coord::{DatabaseId, LogId, Version}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub use analytics::{AnalyticalReader, ArrowPage, ArrowScan, Fetched, read_arrow_stream};
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
@@ -42,6 +42,20 @@ pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 /// What [`Database::raise_floor`] speaks of, so that a caller names no storage crate.
 mod retention;
 pub use retention::{FloorClamp, FloorHolder, RaisedFloor};
+
+/// A position on one database's history and its recorded timestamp.
+/// RTDB applies expiry before returning rows, even when a restore rolls this timestamp back.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Cut {
+    pub basis: rtdb_value::coord::Cut,
+    pub timestamp: Timestamp,
+}
+
+impl From<rtdb_value::coord::TimedCut> for Cut {
+    fn from(cut: rtdb_value::coord::TimedCut) -> Self {
+        Self { basis: cut.basis, timestamp: cut.system_time }
+    }
+}
 
 /// One RTDB database under one authority.
 ///
@@ -77,7 +91,7 @@ pub trait Database: Send + Sync {
     async fn retained_floor(&self) -> Result<Version, Anomaly>;
 
     /// Gives up the history below `floor`, as far as no pin or hold keeps it. The answer names what stopped it.
-    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly>;
+    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<Cut>, Anomaly>;
 
     /// A time that has passed for certain, as the keepers of the database's log witnessed it during this call.
     ///

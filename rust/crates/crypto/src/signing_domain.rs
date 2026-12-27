@@ -46,7 +46,6 @@ macro_rules! signing_domains {
 signing_domains! {
     cose {
         Answer = "rtdb.data.v1/answer/v1",
-        ClockBounds = "rtdb.data.v1/clock-bounds/v1",
         RestorableFloors = "rtdb.data.v1/restorable-floors/v1",
         RaisedFloor = "rtdb.data.v1/raised-floor/v1",
         RetainedFloor = "rtdb.data.v1/retained-floor/v1",

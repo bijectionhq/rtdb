@@ -257,6 +257,9 @@ impl RowTime {
 
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: OwnerSectionSource {
+    /// The clock captured for live rows. Storage and evidence still use the selected prefix.
+    fn expiry_at(&self) -> Timestamp;
+
     fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> impl Future<Output = Result<series::Selection>> + Send;
 
     fn generation(&self, table: &TableRef) -> u64;
@@ -1493,6 +1496,9 @@ async fn answer_at<S: SectionSource>(
     cut: Cut, scope: &ScopeFilter, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
     page_limit: impl Fn(usize) -> Option<u64> + Sync,
 ) -> Result<Vec<TypedAnswer>> {
+    let expiry_at = captured.expiry_at().max(cut.system_time);
+    // Keep the recorded cut for the reply and the captured expiry floor for row selection.
+    let evaluation = Cut { system_time: expiry_at, ..cut };
     if !read_step::admits_describe_scope(queries.iter().any(Query::is_describe), scope == &ScopeFilter::Unrestricted) {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
@@ -1536,7 +1542,7 @@ async fn answer_at<S: SectionSource>(
                 staged_additions.push(Vec::new());
             } else {
                 let access = scope.for_table(visibility.is_some());
-                staged_additions.push(admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect::<Vec<_>>());
+                staged_additions.push(admitted_staged_rows(&query.staged, expiry_at, access, visibility).collect::<Vec<_>>());
             }
         }
         let cached_vis = |name: &TableName| {
@@ -1545,7 +1551,7 @@ async fn answer_at<S: SectionSource>(
         let mut indexed = Vec::with_capacity(queries.len());
         for (number, query) in queries.iter().enumerate() {
             let selection = if query.predicate.has_membership() {
-                let (members, dependencies) = resolve_place_set(captured_ref, definitions, &query.predicate, cut, scope, admission, None).await?;
+                let (members, dependencies) = resolve_place_set(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None).await?;
                 if let Some(report) = work.get_mut(number)
                     && scope.for_table(cached_vis(&query.predicate.table).is_some()) != RowAccess::Hidden
                 {
@@ -1592,7 +1598,7 @@ async fn answer_at<S: SectionSource>(
         }));
         (staged_additions, indexed, operators, seeks, entry_tables)
     };
-    let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
+    let scope_key = scope.read_fingerprint();
     captured.prepare_units(&entry_tables).await?;
     let table_vis: Vec<Option<&str>> = names.iter().map(|name| captured.visibility_column(&name.table_ref())).collect();
     let mut rows: BTreeMap<&TableName, Vec<AdapterRow>> = BTreeMap::new();
@@ -1603,6 +1609,10 @@ async fn answer_at<S: SectionSource>(
     let mut unit_expiries = BTreeMap::new();
     for (table_idx, &name) in names.iter().enumerate() {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
+        let page_cut = SectionPageCut {
+            cut: if defined.def.expires || defined.def.instant_series() { evaluation } else { cut },
+            scope: scope_key, erasures, incarnation,
+        };
         let visibility = table_vis[table_idx];
         let access = scope.for_table(visibility.is_some());
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
@@ -1696,7 +1706,7 @@ async fn answer_at<S: SectionSource>(
                 let (places, ranked) = RankedAccess::scope(places, visibility, access);
                 let mut telemetry = work.get_mut(number);
                 let result = spatial_filter::answer(
-                    captured, defined, query, &places, (ranked, visibility), cut.system_time, &staged_additions[number],
+                    captured, defined, query, &places, (ranked, visibility), expiry_at, &staged_additions[number],
                     admission, telemetry.as_deref_mut(), max_page_bytes,
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
@@ -1730,7 +1740,7 @@ async fn answer_at<S: SectionSource>(
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let mut row_system_from = matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }).then(Vec::new);
                 let result = primary::answer(
-                    captured, defined, query, cut.system_time, access, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
+                    captured, defined, query, expiry_at, access, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
@@ -1807,7 +1817,7 @@ async fn answer_at<S: SectionSource>(
                 });
                 if destinations.is_some() {
                     let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp))
-                        .filter(|expiry| *expiry > query.predicate.expiry_instant(cut.system_time)).min();
+                        .filter(|expiry| *expiry > query.predicate.expiry_instant(expiry_at)).min();
                     unit_expiries.insert(number, expiry);
                 }
                 if let Some(telemetry) = work.get_mut(number) {
@@ -1862,7 +1872,7 @@ async fn answer_at<S: SectionSource>(
                                 ));
                             }
                             let (answer, erasure) = expiry_rows::page(
-                                captured, defined, query, &places, (*from, *to), cut.system_time, admission,
+                                captured, defined, query, &places, (*from, *to), expiry_at, admission,
                                 telemetry.as_deref_mut(), max_page_bytes,
                             ).await?;
                             row_erasures[number] = Some(erasure.into());
@@ -1952,7 +1962,7 @@ async fn answer_at<S: SectionSource>(
                             (answer, None)
                         }
                         Shape::Total { index, group, frame } => {
-                            let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
+                            let frame = frame.unwrap_or(TotalFrame { live_at: expiry_at, moving_valid_time: false });
                             let (answer, footprint) = total_answer(
                                 captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility, telemetry.as_deref_mut(),
                             ).await?;
@@ -1997,7 +2007,7 @@ async fn answer_at<S: SectionSource>(
                 // Counts over a scoped table would include rows the reader cannot see, so only an unrestricted seek chooses by them.
                 Some(seek) if !seek.alternatives.is_empty() && access == RowAccess::All => {
                     let at: BTreeSet<_> = at.collect();
-                    let (key, entries, choice) = costed_seek(captured, seek, &at, cut.system_time.0, admission).await?;
+                    let (key, entries, choice) = costed_seek(captured, seek, &at, expiry_at.0, admission).await?;
                     if let Some(report) = work.get_mut(number) {
                         let access_predicate = table_admission(&defined.def, access);
                         let allow_cost = table_allow_cost_alternatives(
@@ -2039,7 +2049,7 @@ async fn answer_at<S: SectionSource>(
         for (_, (key, ranges)) in entry_ranges {
             let reach = if access == RowAccess::All { Reach::Enclosing } else { Reach::Places };
             let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), reach, admission,
-                key.valid.map(|valid| (valid, cut.system_time.0))).await?;
+                key.valid.map(|valid| (valid, expiry_at.0))).await?;
             for entry in entries {
                 let row = rtdb_index::derive::entry_row(&entry, key.arity);
                 if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
@@ -2163,11 +2173,11 @@ async fn answer_at<S: SectionSource>(
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
-                .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > query.predicate.expiry_instant(cut.system_time)))
+                .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > query.predicate.expiry_instant(expiry_at)))
                 .min());
             answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
         }
-        answer.record_expiry_instant(&query.predicate, cut);
+        answer.record_expiry_instant(&query.predicate, cut, expiry_at);
         answers.push(answer);
     }
     Ok(answers)

@@ -106,115 +106,23 @@ structure Cut where
   time : Option Int
   deriving DecidableEq, Repr
 
-structure Slot where
-  cell : Nat
-  pool : Nat
-  activation : Nat
-  key : Nat
-  deriving DecidableEq, Repr
-
-inductive Origin where
-  | readPage | pinFeed | placeCensus
-  deriving DecidableEq, Repr
-
-/-- Abstract decoded COSE result. Key is the verification key, outside the payload.
-X-1 and faithful decoding are required to obtain this result from bytes. -/
-structure Statement where
-  domain : String
-  signer : Slot
-  cut : Cut
-  bounds : Bounds
-  deriving DecidableEq, Repr
-
-def statement (s : Slot) (c : Cut) (b : Bounds) : Statement :=
-  ⟨"rtdb.data.v1/clock-bounds/v1", s, c, b⟩
-
-inductive Seal where
-  | empty | invalid | verified (payload : Statement)
-  deriving DecidableEq, Repr
-
-structure Envelope where
-  bounds : Bounds
-  «seal» : Seal
-  deriving DecidableEq, Repr
-
 inductive Authority where
-  | capability (slot : Option Slot)
-  | principal
+  | capability | principal
   deriving DecidableEq, Repr
 
-inductive Reply where
-  | unavailable | untimed | timed (origin : Origin) (cut : Cut) (evidence : Envelope)
-  deriving DecidableEq, Repr
+/-- RTDB checks fleet bounds internally. Only the data cut crosses this boundary. -/
+def emit (a : Authority) (c : Cut) : Option Fleet → Option Cut
+  | none => if a = .principal then some c else none
+  | some f => if valid (fleetBounds f) then some c else none
 
-def emit (a : Authority) (o : Origin) (c : Cut) : Option Fleet → Reply
-  | none => if a = .principal then .untimed else .unavailable
-  | some f =>
-    let b := fleetBounds f
-    if valid b then
-      match a with
-      | .capability none => .unavailable
-      | .capability (some s) => .timed o c ⟨b, .verified (statement s c b)⟩
-      | .principal => .timed o c ⟨b, .empty⟩
-    else .unavailable
+theorem fleet_admission (a : Authority) (c : Cut) (f : Fleet) :
+    emit a c (some f) = some c ↔ valid (fleetBounds f) = true := by
+  simp [emit]
 
-def accept (a : Authority) (tls : Bool) (c : Cut) (e : Envelope) : Bool :=
-  valid e.bounds && match a with
-    | .capability none => false
-    | .capability (some s) => decide (e.seal = .verified (statement s c e.bounds))
-    | .principal => tls && decide (e.seal = .empty)
+theorem missing_capability_bounds (c : Cut) : emit .capability c none = none := rfl
 
-theorem timed_coverage (a : Authority) (o : Origin) (c : Cut) (f : Option Fleet)
-    (e : Envelope) (h : emit a o c f = .timed o c e) :
-    (∃ actual, f = some actual ∧ e.bounds = fleetBounds actual) ∧ accept a true c e = true := by
-  cases f with
-  | none => cases a <;> simp [emit] at h
-  | some actual =>
-    by_cases v : valid (fleetBounds actual) = true
-    · cases a with
-      | principal =>
-        simp [emit, v] at h
-        subst e
-        simp [accept, v]
-      | capability slot =>
-        cases slot with
-        | none => simp [emit, v] at h
-        | some s =>
-          simp [emit, v] at h
-          subst e
-          simp [accept, v]
-    · simp [emit, v] at h
-
-theorem capability_binding (s : Slot) (c : Cut) (e : Envelope) :
-    accept (.capability (some s)) false c e = true ↔
-      valid e.bounds = true ∧ e.seal = .verified (statement s c e.bounds) := by
-  simp [accept]
-
-theorem missing_signer (o : Origin) (c : Cut) (f : Option Fleet) :
-    emit (.capability none) o c f = .unavailable := by
-  cases f <;> simp [emit]
-
-example : emit .principal .pinFeed ⟨1, 2, some 3⟩ none = .untimed := by decide
-example : accept .principal false ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩ = false := by decide
-example : accept .principal true ⟨1, 2, some 3⟩ ⟨⟨1, 2, 3⟩, .empty⟩ = true := by decide
-
-end RTDB.Read.Fresh.WireClock
-
-namespace RTDB.Read.Fresh.WireClock
-
-/-- The signer identity includes both the authenticated cell and pool.
-A cut seal binds bounds but carries no challenge or elapsed sample. -/
-theorem unique_route (s t : Slot) (c d : Cut) (e : Envelope)
-    (first : accept (.capability (some s)) false c e = true)
-    (second : accept (.capability (some t)) false d e = true) :
-    s = t ∧ c = d := by
-  have same := ((capability_binding s c e).mp first).2.symm.trans
-    ((capability_binding t d e).mp second).2
-  simpa [statement] using same
-
-/-- Boot is the lifetime of the process-local RoundTimer, never a field recovered from a seal.
-Logkeeper checks the signed cell and challenge against the request in Clock::round.
-The clock scope is cell-wide even when the adapter seal is pool-specific. -/
+/-- Boot is the lifetime of the process-local RoundTimer.
+Logkeeper checks the signed cell and challenge against the request in Clock::round. -/
 structure Challenge where
   cell : Nat
   nonce : Nat
@@ -222,12 +130,12 @@ structure Challenge where
   startNs : Nat
 
 inductive Evidence where
-  | offline (cut : Cut) (bounds : Envelope)
+  | offline (cut : Cut)
   | measured (signedCell signedNonce boot endNs : Nat)
 
 /-- Admission to quorum verification, before the pure signed cluster test. -/
 def duration (q : Challenge) : Evidence → Option Nat
-  | .offline _ _ => none
+  | .offline _ => none
   | .measured cell nonce boot stop =>
     if q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop ∧
        (stop - q.startNs + 999) / 1000 < 18446744073709551616 then
@@ -259,10 +167,8 @@ theorem duration_fits_wire (q : Challenge) (e : Evidence) (us : Nat)
 
 example : duration ⟨1, 3, 5, 0⟩ (.measured 1 3 5 18446744073709551615001) = none := by decide
 
-theorem timed_reply_is_offline (q : Challenge) (a : Authority) (o : Origin) (c : Cut)
-    (f : Option Fleet) (e : Envelope) (sent : emit a o c f = .timed o c e) :
-    accept a true c e = true ∧ duration q (.offline c e) = none :=
-  ⟨(timed_coverage a o c f e sent).2, rfl⟩
+theorem timed_reply_is_offline (q : Challenge) (c : Cut) :
+    duration q (.offline c) = none := rfl
 
 /-- Strengthening recomputes each input of the order statistic from its signed time.
 The once-widened output is the input to DbHead.effective_retry_floor. -/

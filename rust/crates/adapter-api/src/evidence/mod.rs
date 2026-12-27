@@ -11,7 +11,6 @@ pub mod answer;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audit;
 pub mod certificate;
-pub mod clock_bounds;
 pub mod commit;
 pub mod cut;
 pub mod database_end;

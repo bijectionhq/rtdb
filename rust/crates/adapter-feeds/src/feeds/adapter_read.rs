@@ -61,8 +61,6 @@ pub struct AdapterRows {
     pub cut: Cut,
     /// The serving head's keeper-witnessed lower bound on now, whatever `cut` is.
     pub witnessed_lo: Option<Timestamp>,
-    /// The time at which a client judges expiry over this answer (`ReadCut::order_time`), where `cut` holds the time of the data.
-    pub order_time: Option<rtdb_value::order_time::OrderTime>,
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
@@ -315,7 +313,7 @@ async fn read_typed_at_mode_inner(
         None => None,
     };
     let names = engine_read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
-    let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
+    let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, head.expiry_at(cut), &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
         queries.len(), redemption.is_some(), record_answers);
     let cut = source.cut;
@@ -335,7 +333,6 @@ async fn read_typed_at_mode_inner(
     Ok(AdapterRows {
         custody: None,
         witnessed_lo: head.witnessed_lo(),
-        order_time: head.order_time(cut),
         cut, incarnation, local_sections: true,
         answers: result.answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
@@ -548,7 +545,7 @@ fn store_cached_definitions(
 
 async fn open_typed_sections<'a>(
     head: &'a HeadAt<'a>, storage: &'a DatabaseFiles, scope: &'a ScopeFilter,
-    names: &BTreeSet<TableName>, admission: &mut ReadBudget,
+    names: &BTreeSet<TableName>, expiry_at: Timestamp, admission: &mut ReadBudget,
 ) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>)> {
     let cut = head.selected();
     let visible_table = |name: &TableName| {
@@ -578,7 +575,7 @@ async fn open_typed_sections<'a>(
     };
     let source = DurableSections {
         series_purpose: read::series::Purpose::Record,
-        head, storage, cut, scope, range: captured, units: None,
+        head, storage, cut, expiry_at, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
         table_zone_maps: BTreeMap::new(),
         zone_map_stats: None,
@@ -595,7 +592,7 @@ pub async fn capture_indexed_interest(
     let head = &head.read_at(cut);
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
-    let (source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
+    let (source, definitions) = open_typed_sections(head, storage, scope, &names, cut.system_time, &mut admission).await?;
     rtdb_typed_engine::interest::capture_interest(selection, &source, &definitions, cut, head.incarnation_at(cut.basis.position()),
         scope, now, positioned, &mut admission).await
 }
@@ -612,7 +609,7 @@ pub(super) async fn capture_indexed_registry(
     let head = &head.read_at(cut);
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
     // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
-    let (source, definitions) = open_typed_sections(head, storage, scope, &names, admission).await?;
+    let (source, definitions) = open_typed_sections(head, storage, scope, &names, cut.system_time, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
         registry.insert(id, rtdb_typed_engine::interest::registry_at(selection, &source, &definitions, cut, scope, admission).await?);
@@ -628,6 +625,7 @@ pub(crate) struct DurableSections<'a> {
     head: &'a HeadAt<'a>,
     storage: &'a DatabaseFiles,
     cut: Cut,
+    expiry_at: Timestamp,
     scope: &'a ScopeFilter,
     range: OrderedRanges<'a>,
     /// The `units` and `expires` index tables the evaluated queries seek.
@@ -1007,13 +1005,15 @@ fn primary_work(
 }
 
 impl SectionSource for DurableSections<'_> {
+    fn expiry_at(&self) -> Timestamp { self.expiry_at }
+
     async fn instant_selection(&self, query: &Query, budget: &mut ReadBudget) -> Result<read::series::Selection> {
         let version = self.cut.basis.version();
         let head = self.head.fold();
         head.meta.check_retained_version(version)?;
         let label = self.visibility_column(&query.predicate.table.table_ref());
         let masks = head.snapshot().lineage_erasures();
-        head.meta.instant_series().read_samples(query, version, self.cut.system_time,
+        head.meta.instant_series().read_samples(query, version, self.expiry_at,
             self.scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), budget, self.series_purpose).await
     }
 
@@ -1112,11 +1112,11 @@ impl SectionSource for DurableSections<'_> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: engine_read::RowTime, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
-        self.ranked_rows(def, ranges, time.live_at(self.cut.system_time), Holds::Rows, budget).await
+        self.ranked_rows(def, ranges, time.live_at(self.expiry_at), Holds::Rows, budget).await
     }
 
     async fn row_units(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut ReadBudget) -> Result<Vec<engine_read::RowUnits>> {
-        Ok(self.ranked_rows(def, ranges, Some(self.cut.system_time), Holds::Units, budget).await?.into_iter().flatten()
+        Ok(self.ranked_rows(def, ranges, Some(self.expiry_at), Holds::Units, budget).await?.into_iter().flatten()
             .map(|(version, (row, _))| engine_read::RowUnits { version, valid: row.valid, units: row.units }).collect())
     }
 
@@ -1132,6 +1132,7 @@ impl SectionSource for DurableSections<'_> {
         let visibility = scope_column_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
         let mut allowance = RowWindowAllowance::new(limit);
+        let live_at = live_at.map(|time| time.max(self.expiry_at));
         let counts = |events: &[ProjectedEvent<TypedPut>]| primary_counts(events, live_at);
         let zone_map = self.table_zone_maps.get(&table).filter(|q| !q.is_unrestricted());
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -2362,13 +2363,13 @@ async fn collect_columnar_entries(
     slices: &mut Vec<ColumnarSlice>,
     budget: &mut ReadBudget,
 ) -> Result<bool> {
-    let live_at = source.cut.system_time.0;
+    let live_at = source.expiry_at.0;
     for (id, events) in entries {
         let EntityId::Binary(key) = &id else { return Err(not_typed(&defined.def.table)); };
         let counted = events.iter().any(|e| e.put.as_ref().is_some_and(|p| p.live_at(live_at)));
         let held = slices.len();
         let visited = visit_columnar_versions(
-            &source.range, source.cut, source.cut.system_time, defined.def.valid_time(), events,
+            &source.range, source.cut, source.expiry_at, defined.def.valid_time(), events,
             |version, put, valid, origin| push_columnar_slice(key, version, put, valid, origin, remaining_slices, slices, budget),
         ).await;
         match visited {
@@ -2414,7 +2415,7 @@ async fn columnar_window(
     let mut allowance = RowWindowAllowance::new(walk.limit());
     let mut remaining_slices = adapter_read_step::slice_budget_limit(plan.limit());
     let mut slices = Vec::new();
-    let counts = |events: &[ProjectedEvent<ColumnarPut>]| holds_live_put(events, source.cut.system_time.0);
+    let counts = |events: &[ProjectedEvent<ColumnarPut>]| holds_live_put(events, source.expiry_at.0);
     let zone_map = build_zone_map_query(source.head, &table, defined, predicate, visibility, access, source.cut);
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
@@ -3356,7 +3357,7 @@ async fn eval_index_only_count(
 
     let window = planned.window.as_ref().ok_or_else(|| broken_read("An index-only count has no key window"))?;
     let ranges = counted_ranges(query, window, budget)?;
-    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
+    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.expiry_at.0));
     let (count, contributors) = count_entries(source, defined, query, planned, access, &ranges, temporal, budget).await?;
     let row_erasure = count_erasure(source, defined, query, planned, can_record, temporal, budget).await?;
     let derived = if planned.predicate_in_ranges {
@@ -4962,7 +4963,7 @@ mod covering_scan_tests {
         let scope = ScopeFilter::Unrestricted;
         let at = head.read_at(res_out.cut);
         let (source, defs) = open_typed_sections(
-            &at, &files, &scope, &BTreeSet::from([def.table.clone()]), &mut budget,
+            &at, &files, &scope, &BTreeSet::from([def.table.clone()]), head.expiry_at(res_out.cut), &mut budget,
         ).await.unwrap();
         let us = || vec![rtdb_typed_engine::seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());

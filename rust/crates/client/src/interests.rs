@@ -10,7 +10,7 @@ use prost::Message;
 use rtdb_adapter_api::typed;
 use rtdb_client_api::{CursorEnd, Database, InterestSource, InterestStream, Notice};
 use rtdb_typed_model::interest::Selection;
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
+use rtdb_value::{coord::Version, error::Anomaly};
 use tokio::sync::{Mutex as Turn, Notify};
 
 use crate::{Effects, HostedDatabase, database::HostedInterests, retry::Sends, window::STANDING};
@@ -35,7 +35,7 @@ pub enum Followed {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FollowedPage {
     /// The page covers every version after the cursor up to this one.
-    pub through: TimedCut,
+    pub through: rtdb_client_api::Cut,
     /// At least one commit, each with at least one change of the selection.
     pub commits: Vec<Commit>,
 }

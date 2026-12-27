@@ -362,7 +362,7 @@ fn footprint_stands(entry: &proto::RetainedFootprintEntry, footprint: &proto::Re
     let own = |cut: Option<&proto::Cut>| cut.is_some_and(|cut| cut.database_id == entry.database_id);
     directory_step::footprint_fits(
         entry.database_id.len(), footprint.head_version, own(footprint.restorable_floor.as_ref()), own(footprint.cut.as_ref()),
-        footprint.order_time_micros, footprint.cut.as_ref().and_then(|cut| cut.time_micros), bound_told(footprint),
+        bound_told(footprint),
     )
 }
 

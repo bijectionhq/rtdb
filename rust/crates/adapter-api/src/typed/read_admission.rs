@@ -63,8 +63,13 @@ impl<'a> Page<'a> {
             return Err(invalid("RTDB adapter read changed its admitted cut"));
         }
         check_basis(at, page, position)?;
-        if !read_admission_w40_step::covers_cut(wire.time_micros, page.order_time_micros) {
-            return Err(invalid("RTDB read order time does not cover its cut"));
+        if page.witnessed_lo_micros.is_some() || page.witnessed_hi_micros.is_some() {
+            if at != ReadAt::Head || tables.len() != 0 || page.join.is_some() || !page.complete {
+                return Err(invalid("Only a complete head opening can report witnessed time"));
+            }
+            if page.witnessed_hi_micros.is_some_and(|hi| page.witnessed_lo_micros.is_none_or(|lo| lo > hi)) {
+                return Err(invalid("Invalid witnessed time interval"));
+            }
         }
         if !read_admission_w40_step::answers_each(record, unwitnessed, tables.len(), page.answers.len()) {
             return Err(invalid("RTDB adapter read changed the query shape"));

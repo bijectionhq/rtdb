@@ -35,9 +35,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/clock_bounds.rs"],
+      "paths": ["rust/crates/adapter-services/src/data/adapter.rs"],
       "require": {
-        "Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal": "fn reason\\(refusal: Refusal\\) -> &\\x27static str \\{\\s*match refusal \\{\\s*Refusal::Carried => \"Clock bounds evidence carries invalid X-7 bounds\",\\s*Refusal::Encoded => \"Cannot encode invalid X-7 clock bounds\",\\s*Refusal::Sealed => \"Cannot seal invalid X-7 clock bounds\",\\s*Refusal::Unbound => \"The clock bounds seal does not bind the reply cut and bounds\",\\s*Refusal::Unexpected => \"Unexpected pool seal on unsealed clock bounds evidence\",\\s*\\}\\s*\\}"
+        "The serving log admits valid bounds and requires them on capability routes": "fn validate_read_clock\\(&self\\) -> Outcome<\\(\\)> \\{\\s*match self\\.database\\.serving\\(\\)\\.fleet_clock_bounds\\(\\) \\{\\s*Some\\(bounds\\) if bounds\\.is_valid\\(\\) => Ok\\(\\(\\)\\),\\s*None if self\\.principal\\.capability\\(\\)\\.is_none\\(\\) => Ok\\(\\(\\)\\),\\s*_ => Err\\(Reason::Unavailable\\(proto::Empty \\{\\}\\)\\),"
       }
     },
     {

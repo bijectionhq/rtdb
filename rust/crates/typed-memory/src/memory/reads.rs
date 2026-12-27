@@ -205,6 +205,8 @@ impl MemoryDatabase {
         };
         let definitions = state.definitions.as_ref();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
+        source.expiry_at = self.order_time().map(|time| time.timestamp()).max(self.storage_witness())
+            .map_or(cut.system_time, |time| time.max(cut.system_time));
         if !recorded { source.series_purpose = read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
@@ -232,7 +234,7 @@ impl MemoryDatabase {
             let current = family.closed_units(id);
             redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
-                cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
+                cut, result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
                 evidence: CutEvidence::Embedded { cut }, cut_token,
             });
         }
@@ -278,7 +280,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
     }
 
     pub async fn read(

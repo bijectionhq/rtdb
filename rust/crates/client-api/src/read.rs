@@ -5,7 +5,7 @@ use rtdb_typed_model::{
     model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
-use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
+use {rtdb_value::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{VerifiedCut, Verify};
 
@@ -13,7 +13,7 @@ use crate::{VerifiedCut, Verify};
 pub enum ReadAt {
     #[default]
     Head,
-    /// This cut and no other. Its answer never changes, so a client may ask for it twice.
+    /// This version and no other. Expiry and erasure still apply when it is read again.
     Exact(Version),
     /// The newest cut that the answering copy has, which is this one or a later one.
     AtLeast(Version),
@@ -59,9 +59,7 @@ pub struct ReadRequest {
 /// One answer per ask, in the order of the asks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadPage {
-    pub cut: TimedCut,
-    /// The time at which the caller judges expiry over the answers, where the database has decided anything.
-    pub order_time: Option<Timestamp>,
+    pub cut: crate::Cut,
     /// The versions in force at the cut, in the order of the expectation. `None` for a read that expected nothing, and for one that
     /// only observes, where the history of the versions no longer reaches back to the cut.
     pub versions: Option<ObservedVersions>,
@@ -99,8 +97,7 @@ impl JoinRequest {
 /// The rows of a join and the cut at which every table of it was read. Its other fields are those of a [`ReadPage`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct JoinedPage {
-    pub cut: TimedCut,
-    pub order_time: Option<Timestamp>,
+    pub cut: crate::Cut,
     pub versions: Option<ObservedVersions>,
     pub verified: Option<VerifiedCut>,
     pub answer: JoinAnswer,

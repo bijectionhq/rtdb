@@ -15,15 +15,12 @@ use rtdb_fold_persisted::{erasure::project_read_op, live::IndexBatch, snapshot::
 use rtdb_plan::{Scan, TemporalFilter};
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{EventOp, TemporalBounds}, timestamp::Timestamp}, rtdb_domain::scope::{StatementScope, ScopeFilter, RowAccess}};
 
-/// The instant a scan judges `_expires` at, where `scan` drops expired rows of a table that may hold some: the last
-/// one of its system window. That is the cut of a current read, `t` of `FOR SYSTEM_TIME AS OF t`, and the cut again of
-/// a read of all system time, since [`crate::basis::bounds_at`] caps every window at the cut.
-/// A statement of an open transaction judges both at the transaction's own time instead, as the writer will, whatever
-/// time its database last committed at.
+/// Current and all-time scans apply the answering head's expiry floor and any later transaction clock.
+/// An explicit historical window judges expiry at its last instant.
 pub fn expiry_instant(snapshot: &Snapshot, scan: &Scan, bounds: TemporalBounds) -> Option<Timestamp> {
     let current = matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All);
-    let transaction = snapshot.transaction_time().filter(|_| current).map(|time| time.0);
-    judged_at(scan.includes_expired, snapshot.may_expire(&scan.table.name.table), last_instant(bounds).0, transaction).map(Timestamp)
+    let expiry = snapshot.expiry_time().filter(|_| current).map(|time| time.0);
+    judged_at(scan.includes_expired, snapshot.may_expire(&scan.table.name.table), last_instant(bounds).0, expiry).map(Timestamp)
 }
 
 /// The last instant of the system window of a scan, whose table definition and lifetimes the scan reads.

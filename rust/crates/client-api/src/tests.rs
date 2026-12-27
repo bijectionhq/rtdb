@@ -35,7 +35,7 @@ impl Database for Scripted {
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
-    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
+    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<Cut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { unimplemented!() }
 }
@@ -139,7 +139,7 @@ fn only_a_recorded_refusal_or_a_conflict_speaks_for_an_earlier_send() {
 
 #[test]
 fn only_a_decision_with_a_record_takes_a_receipt() {
-    let cut = TimedCut { basis: rtdb_value::coord::Cut::new(ID.0, 4), system_time: Timestamp(9) };
+    let cut = Cut { basis: rtdb_value::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) };
     let receipt = CommitReceipt::new(cut, [5; 32], CommitEvidence::SignedOnly, crate::CommitProof::from_bytes(vec![1]));
     assert!(!receipt.is_committed());
     for (outcome, taken) in [

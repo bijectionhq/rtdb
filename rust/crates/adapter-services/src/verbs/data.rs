@@ -88,9 +88,6 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
             AnswerWork::Invalid => return Err(invalid()),
         }
     }
-    if let Some(bounds) = &page.clock_bounds {
-        rtdb_adapter_api::evidence::clock_bounds::decode_bounds(bounds).map_err(|_| invalid())?;
-    }
     Ok(())
 }
 

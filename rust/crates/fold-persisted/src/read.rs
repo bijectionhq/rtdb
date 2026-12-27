@@ -68,7 +68,7 @@ impl ReadCut {
         Self { basis, recorded_time, order_time: head.meta.read_order_time(recorded_time) }
     }
 
-    /// The time at which a client judges expiry over the answer: never below [`Self::recorded_time`], nor below any batch
+    /// The internal expiry clock for this read: never below [`Self::recorded_time`], nor below any batch
     /// the head has applied, one that a restore took back included. Absent only where the head has recorded no clock.
     pub fn order_time(self) -> Option<OrderTime> { self.order_time }
 
@@ -150,7 +150,7 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
     };
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
     let label_columns = label_columns_at(&meta, label_version);
-    let snapshot = snapshot.with_label_columns(label_columns);
+    let snapshot = snapshot.with_label_columns(label_columns).with_expiry_floor(cut.order_time().map(OrderTime::timestamp));
     let snapshot = snapshot.with_drops(drops_at(&meta, label_version, Timestamp(step::frontier_time(cut.recorded_time.map(|time| time.0)))));
     Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
 }

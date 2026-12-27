@@ -119,16 +119,6 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_owner_pass_cut	shell	
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refuses another database and hands the page to the judge of its evidence
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_registry_comparison_base	shell	uses the cursor when no evidence is provided and otherwise projects registry_comparison_frame
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	clock_bounds	shell	hands the three signed numbers to the validation of ClockBounds
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	decode_bounds	shell	hands the three numbers to ClockBounds and its answer to the proved carried
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	decode_cbor	shell	reads each field in the order in which they are written; clock_bounds_step decides the count, the width of the identity and the end
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_cbor	shell	writes each field of the statement in order; the count is that of the proved clock_bounds_step
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	encode_unsealed	shell	copies the bounds that the proved encodes admits
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	invalid	shell	one typed refusal under the code of this evidence
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	refused	shell	one typed refusal with the text of the case that clock_bounds_step names
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	seal	shell	signs the fields that pool_step lays out, of bounds that the proved seals admits
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify	shell	opens the signature and compares each field; pool_step and the proved binds decide
-rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify_unsealed	shell	decodes the bounds after the proved unsealed admits the empty seal
 rust/crates/adapter-api/src/evidence/commit.rs	from_wire	shell	Uses the default only for absent evidence and delegates every present field to CommitProof::decode
 rust/crates/adapter-api/src/evidence/commit.rs	to_wire	shell	Omits the default proof and projects all four encoded CommitProof fields into CommitEvidence
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
@@ -790,7 +780,7 @@ rust/crates/adapter-api/src/typed/place_reader.rs	predicate_stays_at	shell	compa
 rust/crates/adapter-api/src/typed/place_reader.rs	query_stays_at	shell	matches the query shapes that stay at one place
 rust/crates/adapter-api/src/typed/place_reader.rs	reader_may_ask	shell	matches the scope of the reader and asks stays_at for one label
 rust/crates/adapter-api/src/typed/place_reader.rs	stays_at	shell	refuses every request field that asks for evidence, a join or a staged view
-rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	step::selector, covers_cut and answers_each decide; names each refusal
+rust/crates/adapter-api/src/typed/read_admission.rs	admit	shell	step::selector and answers_each decide; names each refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	admitted_definitions	shell	takes the definition of each table in the order of first use
 rust/crates/adapter-api/src/typed/read_admission.rs	answer	shell	runs the checks of one slot in their order and names each refusal
 rust/crates/adapter-api/src/typed/read_admission.rs	check_basis	shell	is_based decides; decodes the speculative head
@@ -2283,7 +2273,7 @@ rust/crates/adapter-services/src/data/adapter.rs	check_read_scope	shell	dispatch
 rust/crates/adapter-services/src/data/adapter.rs	check_reader_authority	shell	passes the call on with its own arguments; open callees: advance_reader_authority (this file)
 rust/crates/adapter-services/src/data/adapter.rs	check_summary	shell	Projects the selection and aggregate footprint to placed_summary and complete_aggregate_witness_admitted.
 rust/crates/adapter-services/src/data/adapter.rs	checked_read_outcome	shell	rechecks scope after failure and on each streamed capture, passing the outcome through after_scope and discarding work when authority fails
-rust/crates/adapter-services/src/data/adapter.rs	clock_bounds_evidence	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-services/src/data/adapter.rs	validate_read_clock	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	collect_witnesses	shell	Applies should_collect_read_witnesses and pairs each request with its captured answer for sealing.
 rust/crates/adapter-services/src/data/adapter.rs	committed_read	shell	Acquires the delivery grant before reporting a version mismatch or a refused version check.
 rust/crates/adapter-services/src/data/adapter.rs	confirm_page	shell	Pairs held records by answer index and refuses leftover fusion groups before confirmation.

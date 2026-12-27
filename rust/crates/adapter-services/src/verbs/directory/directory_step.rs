@@ -176,18 +176,6 @@ pub(super) fn log_cut_told(position: Option<u64>, timed: bool) -> bool {
     }
 }
 
-/// Whether the time of an answer is no earlier than that of its cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (cut is Some ==> order is Some && cut->0 <= order->0),
-))]
-pub(super) fn covers_time(order: Option<i64>, cut: Option<i64>) -> bool {
-    match (order, cut) {
-        (_, None) => true,
-        (Some(order), Some(cut)) => cut <= order,
-        (None, Some(_)) => false,
-    }
-}
-
 /// Whether none of these parts is there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < parts@.len() ==> !(#[trigger] parts@[i]),
@@ -244,15 +232,15 @@ pub(super) fn bound_fits(exact: Option<bool>, explained: Option<bool>) -> bool {
     }
 }
 
-/// Both cuts belong to the named database and the observation covers the cut time.
+/// Both cuts belong to the named database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (id_bytes == 16 && head > 0 && own_floor && own_cut
-        && (cut is Some ==> order is Some && cut->0 <= order->0) && valid_bound),
+        && valid_bound),
 ))]
 pub(super) fn footprint_fits(
-    id_bytes: usize, head: u64, own_floor: bool, own_cut: bool, order: Option<i64>, cut: Option<i64>, valid_bound: bool,
+    id_bytes: usize, head: u64, own_floor: bool, own_cut: bool, valid_bound: bool,
 ) -> bool {
-    id_bytes == 16 && head != 0 && own_floor && own_cut && covers_time(order, cut) && valid_bound
+    id_bytes == 16 && head != 0 && own_floor && own_cut && valid_bound
 }
 
 /// Only a positive position can have a frame digest.

@@ -1,4 +1,4 @@
-//! The time at which a client judges an expiry over an answer of the database.
+//! The database head’s internal clock for expiry checks.
 
 use crate::timestamp::Timestamp;
 

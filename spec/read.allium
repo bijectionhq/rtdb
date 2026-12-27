@@ -179,7 +179,7 @@
 -- Series bucket folds consume one resolved instant series at the held knowledge cut, each visible sample once, instants strictly ascending.
 -- Instant series reads use the authorized places, families or whole table and either an exact id set or a byte prefix at one retained cut.
 -- Apply ordered staged edits, then exclude closed, expired and label-inaccessible samples before seeking.
--- A series read takes no filter except a live term at one instant, and judges expiry at the later of that instant and the cut.
+-- A series read takes no filter except a live term at one instant, and judges expiry at the later of that instant and the answering head’s order time.
 -- A recorded series answer is replayed at the later of that instant and the commit time, so a sample expired at the instant is in neither the answer nor its replay.
 -- A sample that expires after the instant and by the commit time changes the replay and refuses the commit, and an attempt that reads at a later instant can succeed without another commit.
 -- A staged replacement with a nonpositive relative lifetime retracts the previous sample without contributing a live start.
@@ -485,9 +485,9 @@ use "./history.allium" as history
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- History supplies the selected log cut and its optional recorded data time.
--- The head that answers supplies the order time of the read beside it, and the two have distinct types.
+-- The client sees the recorded data time as Cut.timestamp.
 -- The recorded time is the time of the data, and an in-place restore takes it back to the time of the restored cut.
--- The order time is the time at which a client judges expiry, as the later of it and the client's own clock.
+-- RTDB judges row expiry internally at the order time of the answering head.
 -- It is never below the recorded time, nor below any batch that head has applied, those that a restore took back included.
 -- At an older cut it is the order time of the answering head, and a held read keeps that of the head it was opened on.
 -- A follower and a cut view answer with their own head's, which bounds only the history that head has applied.
@@ -1298,16 +1298,17 @@ entity TypedRead {
     }
 
     invariant ExpiredAndErasedReadAbsent {
-        -- A row whose _expires has passed at the cut, and a version an erase masked, reads as absent.
+        -- A row reads as absent once _expires is at or below the answering head’s order time, even at an older cut or after a restore.
+        -- A version an erase masked also reads as absent.
         -- The expiry projection may return an expired unswept row's system columns alone on a lifetime table.
         -- It requires committed rows without a section continuation.
         -- Primary order permits no filter or exact id equality.
         -- Ascending expiry order requires an expiry comparison and permits only _expires in the filter.
         -- Selection and recorded replay skip only the expiry comparison, including at the minimum timestamp.
         -- A sweep or replacement changes the visible version at its own cut.
-        -- A SQL scan judges the lifetime at the last instant of its system window: the cut, or t FOR SYSTEM_TIME AS OF t.
-        -- A statement of an open transaction judges its current rows at the transaction's own time, never at the older cut.
-        -- A scan of all system time judges every version at the cut, so it omits each version whose _expires has passed then.
+        -- Current and all-system-time SQL scans apply the same expiry floor to each version.
+        -- An open transaction also applies its own time if later.
+        -- An explicit historical SQL window judges expiry at its last instant.
         -- Every SQL route reads through that scan, and text statistics omit an expired document.
         -- A SQL scan shows the rows of the table definition in force at that same instant: none while the table is dropped, and after a new definition none that was written before the drop.
         -- A read whose cut or instant is before the drop still shows the rows of the dropped table.
@@ -3017,7 +3018,9 @@ entity ReadWithVersions {
 -- The opening's witnessed_lo_micros is at least the lower end of that same round, so a caller learns a time that has passed from an idle database too.
 -- `Database::witnessed_time` of both clients is this bound, and it is an error where there is neither a round nor a folded floor.
 -- This upper bound on the opening start is independent of the folded floor and is never reusable for a later opening.
--- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid.
+-- RTDB checks X-7 fleet bounds internally before delivering a cut-bearing read.
+-- A malformed observation or missing capability-route bounds refuse delivery, including on sealed reads.
+-- Only a head opening may carry a witnessed lower bound and an optional upper bound for causal ordering.
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller access on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.
@@ -3031,14 +3034,9 @@ entity ReadWithVersions {
 -- Optional request-scoped read-filter narrowing (`x-rtdb-read-filter`) intersects fail-closed with the caller's admitted `ScopeFilter` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `public::OUT_OF_SCOPE` (`PermissionDenied`).
 
 -- Without a fleet observation a configured principal can receive data without timed authority.
--- Such a reply cannot open or renew a lease.
--- A present envelope must decode to valid bounds.
--- The verifier checks cell and pool from the authenticated root set as well as activation, key, database, position, optional timestamp and all bounds.
--- Only a configured principal on authenticated transport accepts an empty seal for timing.
--- The seal does not distinguish reply verbs, which come from RPC dispatch.
-
--- ClockBoundsEvidence binds the fleet envelope to the returned cut on the authenticated route.
--- Even a valid timed reply supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
+-- Read and feed replies expose neither a keeper clock certificate nor a separate expiry clock.
+-- EvidenceVerifier authenticates the recorded time for a verified cut and rejects a frame that does not bind it.
+-- A cut or opening supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
 -- `record_answers` on `ReadRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
 -- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.

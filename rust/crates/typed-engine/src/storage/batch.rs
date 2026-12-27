@@ -116,7 +116,10 @@ async fn direct_answers<V: TypedReadView>(
             None => Ok(None),
         };
         match answer {
-            Ok(Some(answer)) => { direct.insert(index, answer); }
+            Ok(Some(mut answer)) => {
+                answer.answer.record_expiry_instant(&query.predicate, batch.cut, view.expiry_at());
+                direct.insert(index, answer);
+            }
             Ok(None) => shared.push(index),
             Err(error) => {
                 batch.record_refused(queries.len(), &direct, &[], Vec::new());
@@ -163,9 +166,8 @@ fn assemble_answers(
         .filter_map(|(position, index)| Some((*index, rest.fuse_inputs.remove(&position)?))).collect();
     let (mut answers, mut work, mut columns) = (Vec::with_capacity(queries.len()), Vec::new(), BTreeMap::new());
     let (mut rest_answers, mut rest_work) = (rest.answers.into_iter(), rest.work.into_iter());
-    for (index, query) in queries.iter().enumerate() {
-        if let Some(mut found) = direct.remove(&index) {
-            found.answer.record_expiry_instant(&query.predicate, batch.cut);
+    for index in 0..queries.len() {
+        if let Some(found) = direct.remove(&index) {
             answers.push(found.answer);
             work.extend(found.work);
             if let Some(page) = found.columns { columns.insert(index, page); }

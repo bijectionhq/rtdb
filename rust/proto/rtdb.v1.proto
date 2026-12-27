@@ -139,10 +139,7 @@ message QueryTrailer {
   // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
   RankedIvfResult ranked_ivf = 10;
-  // The time at which to judge expiry over this answer: the order time of the head that answered, never below
-  // system_time_micros. No batch that head has applied is later, those that an in-place restore took back included.
-  // Absent where the head has recorded no time yet, and for a reader restricted by row labels, who is told no progress.
-  optional sint64 order_time_micros = 11;
+  reserved 11;
 }
 message QueryFrame {
   oneof frame {

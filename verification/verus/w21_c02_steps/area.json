@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower.",
+  "summary": "Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names and the passive log follower.",
   "caller_sources": [
     "rust/crates/domain/src/cell.rs",
     "rust/crates/fold-persisted/src/history/placement_values.rs",
@@ -8,7 +8,6 @@
     "rust/crates/format/src/log_record/scope.rs",
     "rust/crates/format/src/log_record/wire/reservation.rs",
     "rust/crates/value/src/coord.rs",
-    "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/tx/src/follower.rs"
   ],
   "flags": [
@@ -59,15 +58,6 @@
     "proof::coord_step::zero_half": "rust/crates/value/src/coord/coord_step.rs",
     "proof::coord_step::joined": "rust/crates/value/src/coord/coord_step.rs",
     "proof::coord_step::producer_name": "rust/crates/value/src/coord/coord_step.rs",
-    "proof::clock_bounds_step::field_count": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::is_statement": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::database_id": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::whole": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::carried": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::encodes": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::seals": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::binds": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::clock_bounds_step::unsealed": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
     "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
     "proof::step::head": "rust/crates/tx/src/follower/step.rs",
     "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
@@ -543,159 +533,6 @@
         {
           "file": "rust/crates/value/src/coord/coord_step.rs",
           "function": "producer_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_field_count": {
-      "defect": "States one field too few.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    9\n}",
-          "replace": "    8\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "field_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_is_statement": {
-      "defect": "Reads a statement with more fields.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    fields == field_count()\n",
-          "replace": "    fields >= field_count()\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "is_statement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_database_id": {
-      "defect": "Refuses every identity.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    Some(database)\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "database_id",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_whole": {
-      "defect": "Takes a statement that something follows.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if finished { Some(statement) } else { None }",
-          "replace": "Some(statement)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_carried": {
-      "defect": "Calls bounds that came in bounds to send.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "        None => Err(Refusal::Carried),\n",
-          "replace": "        None => Err(Refusal::Encoded),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "carried",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_encodes": {
-      "defect": "Sends bounds that are not valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if valid { Ok(()) } else { Err(Refusal::Encoded) }",
-          "replace": "Ok(())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "encodes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_seals": {
-      "defect": "Seals bounds that are not valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if valid { Ok(()) } else { Err(Refusal::Sealed) }",
-          "replace": "Ok(())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "seals",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_binds": {
-      "defect": "Takes the seal of another cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    if in_scope && bound {",
-          "replace": "    if in_scope {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "binds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c02_clock_bounds_unsealed": {
-      "defect": "Passes over a seal that nothing checks.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if seal_bytes == 0 { Ok(()) } else { Err(Refusal::Unexpected) }",
-          "replace": "Ok(())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "function": "unsealed",
           "category": "postcondition not satisfied"
         }
       ]

@@ -199,8 +199,9 @@ impl TypedAnswer {
 
     /// Records in the footprint that the read judged expiry later than at its cut.
     /// A witness of the answer then stands although the cut still holds rows that had ended by that instant.
-    pub fn record_expiry_instant(&mut self, predicate: &Predicate, cut: Cut) {
-        let instant = predicate.expiry_instant(cut.system_time);
+    pub fn record_expiry_instant(&mut self, predicate: &Predicate, cut: Cut, expiry_at: Timestamp) {
+        let floor = if self.def.expires || self.def.instant_series() { expiry_at } else { cut.system_time };
+        let instant = predicate.expiry_instant(floor);
         if instant <= cut.system_time { return; }
         let footprint = match &mut self.answer {
             Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&mut page.footprint),

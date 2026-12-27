@@ -40,7 +40,7 @@ fn scan() -> ArrowScan {
 fn key(byte: u8) -> Keyset { Keyset(vec![Value::Binary(vec![byte])]) }
 
 fn fetched(at: u64, resume: Option<Keyset>) -> Result<Fetched, Anomaly> {
-    let cut = TimedCut { basis: Cut::new([7; 16], at), system_time: Timestamp(4) };
+    let cut = crate::Cut { basis: Cut::new([7; 16], at), timestamp: Timestamp(4) };
     Ok(Fetched::Page { page: ArrowPage { cut, batches: Vec::new() }, resume })
 }
 

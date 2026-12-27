@@ -208,9 +208,9 @@ impl CapturedHead {
     /// The head's keeper-witnessed lower bound on now ([`rtdb_fold_persisted::history::DbHead::witnessed_lo`]).
     pub fn witnessed_lo(&self) -> Option<rtdb_value::timestamp::Timestamp> { self.0.meta.witnessed_lo() }
 
-    /// The order time of this head's answer at `cut`, whichever cut that is ([`ReadCut::order_time`]).
-    pub fn order_time(&self, cut: Cut) -> Option<rtdb_value::order_time::OrderTime> {
-        ReadCut::row_fold(&self.0, cut).order_time()
+    /// The selected data time can precede this head's clock after restore or on an exact read.
+    pub(crate) fn expiry_at(&self, cut: Cut) -> rtdb_value::timestamp::Timestamp {
+        ReadCut::row_fold(&self.0, cut).order_time().map_or(cut.system_time, |time| time.timestamp())
     }
 
     pub async fn live_witness(

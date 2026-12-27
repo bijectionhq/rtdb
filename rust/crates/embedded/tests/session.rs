@@ -213,7 +213,7 @@ fn a_scan_gives_each_row_of_its_cut_once_with_the_time_of_its_commit() {
             rows.extend((0..batch.num_rows()).map(|row| (texts.value(row).to_owned(), times.value(row))));
         }
     }
-    let (then, later) = (read(first).cut.system_time.0, read(second).cut.system_time.0);
+    let (then, later) = (read(first).cut.timestamp.0, read(second).cut.timestamp.0);
     assert_eq!(rows, [("a".to_owned(), then), ("b".to_owned(), then), ("c".to_owned(), later)]);
 }
 
@@ -301,7 +301,7 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
         let page = wait(session.read(&ReadRequest { verify: Verify::Record, ..notes(ReadAt::Exact(at)) })).unwrap();
         let verified = page.verified.expect("a verified cut");
         assert_eq!((verified.cut(), verified.writer(), verified.is_committed()), (page.cut, CutWriter::Own, true));
-        let CutRecord::Frame { digest, signs_time: true } = verified.record() else { panic!("{:?}", verified.record()) };
+        let CutRecord::Frame { digest } = verified.record() else { panic!("{:?}", verified.record()) };
         digest
     };
     let told = [record(&session, first), record(&session, second)];
@@ -311,7 +311,7 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
     let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
     assert_eq!([record(&session, first), record(&session, second)], told);
     let joined = wait(session.query_join(&JoinRequest { verify: Verify::Record, ..pairs(ReadAt::Exact(second)) })).unwrap();
-    assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1], signs_time: true });
+    assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1] });
     assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().verified, None);
 }
 

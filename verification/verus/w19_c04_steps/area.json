@@ -107,8 +107,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "Progress::Hidden => (None, 0, None, None),",
-          "replace": "Progress::Hidden => (None, system, None, None),"
+          "find": "Progress::Hidden => (None, 0, None),",
+          "replace": "Progress::Hidden => (None, system, None),"
         }
       ],
       "expect": [

@@ -14,6 +14,7 @@ pub(super) struct MemorySections<'a> {
     pub(super) series_purpose: rtdb_typed_model::read::series::Purpose,
     database: &'a MemoryDatabase,
     cut: TimedCut,
+    pub(super) expiry_at: Timestamp,
     scope: &'a ScopeFilter,
     state: &'a State,
     carries: &'a CarryBook,
@@ -35,7 +36,7 @@ impl<'a> MemorySections<'a> {
         database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ScopeFilter, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<KeyId>,
     ) -> Self {
-        Self { series_purpose: rtdb_typed_model::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
+        Self { series_purpose: rtdb_typed_model::read::series::Purpose::Record, database, cut, expiry_at: cut.system_time, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
     }
 
     /// Expiry is stored on the event. A label can depend on a backfill, so
@@ -200,9 +201,11 @@ pub(super) fn select_samples(
 impl rtdb_typed_engine::storage::TypedReadView for MemorySections<'_> {}
 
 impl SectionSource for MemorySections<'_> {
+    fn expiry_at(&self) -> Timestamp { self.expiry_at }
+
     async fn instant_selection(&self, query: &rtdb_typed_model::query::Query, budget: &mut Budget) -> Result<rtdb_typed_model::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
-        select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
+        select_samples(self.state, query, self.expiry_at, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
     }
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
@@ -280,7 +283,7 @@ impl SectionSource for MemorySections<'_> {
             super::yield_read().await;
         }
         let table = &self.state.tables[&def.def.table];
-        let live_at = time.live_at(self.cut.system_time);
+        let live_at = time.live_at(self.expiry_at);
         let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
             entries.push(self.rows_in_range(table, &range, live_at, budget)?);
@@ -294,7 +297,7 @@ impl SectionSource for MemorySections<'_> {
         for range in ranges {
             for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(&range).holds(key)) {
                 for (valid, event) in visible_slices_of(history) {
-                    let Some(row) = self.admitted(table, event, Some(self.cut.system_time)) else { continue };
+                    let Some(row) = self.admitted(table, event, Some(self.expiry_at)) else { continue };
                     let units = row.units.iter().fold(0usize, |bytes, unit| bytes.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
                     budget.charge(size_of::<RowUnits>().saturating_add(units) as u64)?;
                     found.push(RowUnits { version: event.version, valid, units: row.units.clone() });
@@ -318,6 +321,7 @@ impl SectionSource for MemorySections<'_> {
         }
         let table = &self.state.tables[&def.def.table];
         let restricted = self.scope.for_table(table.visibility.is_some()) != RowAccess::All;
+        let live_at = live_at.map(|time| time.max(self.expiry_at));
         let mut window = RowWindow::new(walk.limit());
         while let Some((range, _)) = walk.current() {
             let lower = Included(&range.keys.0);

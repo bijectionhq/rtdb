@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, ChangeEvent, CursorEnd, Feed, Follow, InterestEvent, InterestPage, Rebuild};
 use rtdb_typed_model::{changes::{series_event_bytes, ChangeAction, ChangeGroup}, interest::Selection, model::Row};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind}};
+use rtdb_value::{coord::Version, error::{Anomaly, IncorrectKind, Kind}};
 use tokio::sync::Notify;
 
 use super::{Followed, FollowedPage};
@@ -102,7 +102,7 @@ pub(super) struct State {
     /// Where the stream stands, also while it is broken. None before the first one of a run.
     position: Option<Version>,
     /// The cut of the last page of this run.
-    cut: Option<TimedCut>,
+    cut: Option<rtdb_client_api::Cut>,
     /// The interests whose registration the open stream has not answered.
     unanswered: BTreeSet<u64>,
     /// What was asked and not sent yet.

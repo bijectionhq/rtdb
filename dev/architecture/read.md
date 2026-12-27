@@ -329,10 +329,9 @@ Version admission precedes time admission for tied instants.
 A missing manifest key under live coverage is a fault, while release of the last session root, session termination and a replacement database incarnation have distinct refusal paths.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 History selects the applied Home version and supplies its recorded data time as an option.
-`ReadCut::order_time` stands beside it: the latest clock of the head that answers (`DbHead::read_order_time`), never below the recorded time.
-A client judges expiry at the later of it and its own clock, because an in-place restore lowers the recorded time and not the order time.
-It is computed from registers that the head image already holds, so a reopened head answers the same time.
-`ReadPage` and the native `QueryTrailer` carry it as `order_time_micros`, and the embedded store as `MemoryRead::order_time`.
+RTDB captures the answering head’s order time for expiry when it opens a read.
+An in-place restore can lower the recorded data time while the head retains the later expiry floor.
+The hosted and embedded clients receive the recorded time as `Cut.timestamp` and never need a local clock to filter rows.
 `HeldRead` passes the same `AdmittedCut` through the session to `DatabaseSnapshot::admitted` for binding and `opened` for statement execution.
 `HeadState::make_resident` replaces the snapshot through `with_snapshot`, preserving the captured metadata even if a writer has advanced.
 `read_prefix` derives `RowPrefix::Whole` at or above that metadata's row-fold version on each committed open.
@@ -1043,11 +1042,11 @@ Typed vector reads select candidates from signed entries at the pinned cut and r
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.
 A label-scoped approximate request on a non-bitemporal table can record its exact flat vector answer for ordering.
 After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
-A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
-SQL applies the same rule in `rtdb_query_scan::RowVisibility`, which every stored row a statement reads passes, at the last instant of the scan's system window: the cut, `t` for `FOR SYSTEM_TIME AS OF t`, and the cut again for all system time.
-A statement of an open transaction judges both at the transaction's own time, because its database may have last committed long before.
-A scan of all system time therefore omits every version whose `_expires` has passed at the cut, and an archive export with it.
-A read at an earlier cut still shows a row that has expired since, before and after the sweep deletes it, until the history floor passes that delete: a rewrite of files drops the version for the floor and never for its lifetime.
+A row reads as absent when `_expires` is at or below the captured expiry floor, even at an earlier cut.
+An erase also masks a version.
+SQL applies the same rule in `rtdb_query_scan::RowVisibility` for current and all-system-time scans, including archive exports.
+A later transaction clock advances the floor.
+An explicit historical window such as `FOR SYSTEM_TIME AS OF t` judges expiry at the last instant of that window.
 A SQL or XTQL scan reads no version that ended at or below the history floor, for `FOR ALL SYSTEM_TIME` and every other system selector (`Snapshot::readable_system_time`).
 Its answer is therefore a function of the cut and the floor, and does not change when a rewrite drops such a version from the files.
 A read across shards starts each shard's rows at that shard's own floor.

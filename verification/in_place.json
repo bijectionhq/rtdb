@@ -46,15 +46,6 @@
         "rtdb_adapter_api::evidence::certificate::certificate_step::seal_inlined": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::signed_time_stands": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
         "rtdb_adapter_api::evidence::certificate::certificate_step::version_agrees": "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::binds": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::carried": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::database_id": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::encodes": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::field_count": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::is_statement": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::seals": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::unsealed": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-        "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::whole": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
         "rtdb_adapter_api::evidence::cut::ancestry::leads_to": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
         "rtdb_adapter_api::evidence::cut::ancestry::same": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -334,7 +325,6 @@
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_untouched": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::row_order": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::answers_each": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-        "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::covers_cut": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::goes_on_at": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_based": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
         "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_fragment": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
@@ -2846,60 +2836,6 @@
           "find": "    16\n",
           "replace": "    15\n"
         },
-        "w21_c02_clock_bounds_binds": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::binds",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    if in_scope && bound {",
-          "replace": "    if in_scope {"
-        },
-        "w21_c02_clock_bounds_carried": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::carried",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "        None => Err(Refusal::Carried),\n",
-          "replace": "        None => Err(Refusal::Encoded),\n"
-        },
-        "w21_c02_clock_bounds_database_id": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::database_id",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    Some(database)\n",
-          "replace": "    None\n"
-        },
-        "w21_c02_clock_bounds_encodes": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::encodes",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if valid { Ok(()) } else { Err(Refusal::Encoded) }",
-          "replace": "Ok(())"
-        },
-        "w21_c02_clock_bounds_field_count": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::field_count",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    9\n}",
-          "replace": "    8\n}"
-        },
-        "w21_c02_clock_bounds_is_statement": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::is_statement",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "    fields == field_count()\n",
-          "replace": "    fields >= field_count()\n"
-        },
-        "w21_c02_clock_bounds_seals": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::seals",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if valid { Ok(()) } else { Err(Refusal::Sealed) }",
-          "replace": "Ok(())"
-        },
-        "w21_c02_clock_bounds_unsealed": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::unsealed",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if seal_bytes == 0 { Ok(()) } else { Err(Refusal::Unexpected) }",
-          "replace": "Ok(())"
-        },
-        "w21_c02_clock_bounds_whole": {
-          "function": "rtdb_adapter_api::evidence::clock_bounds::clock_bounds_step::whole",
-          "file": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-          "find": "if finished { Some(statement) } else { None }",
-          "replace": "Some(statement)"
-        },
         "w21_c18_cut_erased_at": {
           "function": "rtdb_adapter_api::evidence::cut::cut_step::erased_at",
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -3228,12 +3164,6 @@
           "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
           "find": "    asked == answered && !(record && unwitnessed)\n",
           "replace": "    asked == answered\n"
-        },
-        "w40-c02-read-admission-covers-cut": {
-          "function": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::covers_cut",
-          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
-          "find": "Some(order) => cut <= order, None => false }",
-          "replace": "Some(order) => cut <= order, None => true }"
         },
         "w40-c02-read-admission-goes-on-at": {
           "function": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::goes_on_at",
@@ -4055,7 +3985,6 @@
         "rtdb_adapter_services::verbs::directory::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::covers_time": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::created_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::exact_cut": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::exact_start": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -6238,12 +6167,6 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "if at > 0 && digest == 32 {",
           "replace": "if at > 0 {"
-        },
-        "w18_c10_dir_covers_time": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::covers_time",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "(None, Some(_)) => false,",
-          "replace": "(None, Some(_)) => true,"
         },
         "w18_c10_dir_exact_cut": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::exact_cut",
@@ -71187,8 +71110,8 @@
         "native_trailer_progress": {
           "function": "rtdb_native_api::grpc::query::query_step::trailer_progress",
           "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
-          "find": "Progress::Hidden => (None, 0, None, None),",
-          "replace": "Progress::Hidden => (None, system, None, None),",
+          "find": "Progress::Hidden => (None, 0, None),",
+          "replace": "Progress::Hidden => (None, system, None),",
           "defect": "Discloses the system time of a hidden cut."
         },
         "sent_rows_are_never_compared": {

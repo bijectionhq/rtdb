@@ -420,7 +420,6 @@ impl NativeService {
         let trailer = proto::QueryTrailer {
             basis: Some(page.basis.into()),
             system_time_micros: cut.0,
-            order_time_micros: read_cut.order_time().map(|time| time.as_micros()),
             ..Default::default()
         };
         Ok(OpenedQuery {
@@ -660,7 +659,7 @@ async fn catalog_claim(
                 basis: page.basis,
                 footprint,
                 binding: rtdb_domain::claim::evidence::ClaimBinding::Unbound,
-                // A committed read judges lifetimes at its cut (`rtdb_query_scan::expiry_instant`), whatever the clock says.
+                // RTDB judges lifetimes at the captured head (`rtdb_query_scan::expiry_instant`), whatever the clock says.
                 live_at: None,
                 valid_at: Some(clock),
             };
@@ -671,12 +670,12 @@ async fn catalog_claim(
 }
 
 fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Option<proto::Claim>) -> proto::QueryTrailer {
-    let (basis, system_time_micros, order_time_micros, applied_position) = query_step::trailer_progress(
+    let (basis, system_time_micros, applied_position) = query_step::trailer_progress(
         progress, view_cut.basis, view_cut.recorded_time.unwrap_or(Timestamp::MIN).0,
-        view_cut.order_time().map(|time| time.as_micros()), view_cut.basis.position(),
+        view_cut.basis.position(),
     );
     proto::QueryTrailer {
-        basis: basis.map(Into::into), system_time_micros, claim, next: None, applied_position, ranked_ivf: None, order_time_micros,
+        basis: basis.map(Into::into), system_time_micros, claim, next: None, applied_position, ranked_ivf: None,
     }
 }
 
@@ -772,7 +771,7 @@ mod tests {
     #[test]
     fn restricted_latest_reads_hide_all_progress_and_refuse_progress_requests() {
         let hidden = query_step::query_progress(false, false, false, false, true).unwrap();
-        assert_eq!(query_step::trailer_progress(hidden, 7u64, 12, Some(13), 7), (None, 0, None, None));
+        assert_eq!(query_step::trailer_progress(hidden, 7u64, 12, 7), (None, 0, None));
         for (track, paged, observe, latest) in [
             (true, false, false, true), (false, true, false, true),
             (false, false, true, true), (false, false, false, false),
@@ -780,7 +779,7 @@ mod tests {
             assert_eq!(query_step::query_progress(false, track, paged, observe, latest), None);
         }
         let visible = query_step::query_progress(true, false, false, true, true).unwrap();
-        assert_eq!(query_step::trailer_progress(visible, 7u64, 12, Some(13), 7), (Some(7), 12, Some(13), Some(7)));
+        assert_eq!(query_step::trailer_progress(visible, 7u64, 12, 7), (Some(7), 12, Some(7)));
     }
 
     #[test]

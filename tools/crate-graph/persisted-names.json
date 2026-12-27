@@ -397,7 +397,6 @@
  "names": {
   "error.code": [
    "rtdb.adapter/answer-cut",
-   "rtdb.adapter/clock-bounds-seal",
    "rtdb.adapter/clock-refused",
    "rtdb.adapter/cut-evidence",
    "rtdb.adapter/cut-retired",
@@ -3386,10 +3385,6 @@
    "rtdb.data.v1.ChangesRestored.at=2",
    "rtdb.data.v1.ChangesRestored.cap=1",
    "rtdb.data.v1.ChangesRestored.cap_time_micros=3",
-   "rtdb.data.v1.ClockBoundsEvidence.max_ahead_us=2",
-   "rtdb.data.v1.ClockBoundsEvidence.max_behind_us=1",
-   "rtdb.data.v1.ClockBoundsEvidence.max_rate_ppm=3",
-   "rtdb.data.v1.ClockBoundsEvidence.seal=4",
    "rtdb.data.v1.Column.expires=5",
    "rtdb.data.v1.Column.field=6",
    "rtdb.data.v1.Column.id=1",
@@ -3998,13 +3993,11 @@
    "rtdb.data.v1.ReadFootprint.unwitnessed=13",
    "rtdb.data.v1.ReadPage.answers=2",
    "rtdb.data.v1.ReadPage.audit=17",
-   "rtdb.data.v1.ReadPage.clock_bounds=19",
    "rtdb.data.v1.ReadPage.complete=3",
    "rtdb.data.v1.ReadPage.cut=1",
    "rtdb.data.v1.ReadPage.definitions=9",
    "rtdb.data.v1.ReadPage.evidence=4",
    "rtdb.data.v1.ReadPage.join=24",
-   "rtdb.data.v1.ReadPage.order_time_micros=23",
    "rtdb.data.v1.ReadPage.signed_cut=22",
    "rtdb.data.v1.ReadPage.speculative=11",
    "rtdb.data.v1.ReadPage.versions=25",
@@ -4369,7 +4362,6 @@
    "rtdb.data.v1.RetainedFootprint.bound_reason=5",
    "rtdb.data.v1.RetainedFootprint.cut=2",
    "rtdb.data.v1.RetainedFootprint.head_version=1",
-   "rtdb.data.v1.RetainedFootprint.order_time_micros=6",
    "rtdb.data.v1.RetainedFootprint.restorable_floor=4",
    "rtdb.data.v1.RetainedFootprint.retained_bytes=3",
    "rtdb.data.v1.RetainedFootprintEntry.database_id=1",
@@ -6737,7 +6729,6 @@
    "rtdb.v1.QueryTrailer.basis=1",
    "rtdb.v1.QueryTrailer.claim=3",
    "rtdb.v1.QueryTrailer.next=4",
-   "rtdb.v1.QueryTrailer.order_time_micros=11",
    "rtdb.v1.QueryTrailer.ranked_ivf=10",
    "rtdb.v1.QueryTrailer.system_time_micros=2",
    "rtdb.v1.RankedIvf.filters=8",
@@ -7005,7 +6996,6 @@
    "rtdb.data.v1.ChangesOpen",
    "rtdb.data.v1.ChangesReply",
    "rtdb.data.v1.ChangesRestored",
-   "rtdb.data.v1.ClockBoundsEvidence",
    "rtdb.data.v1.Column",
    "rtdb.data.v1.ColumnDef",
    "rtdb.data.v1.ColumnType",
@@ -21433,6 +21423,21 @@
     "wire.literal logkeeper/writer-binding/v1"
    ],
    "reason": "Logkeeper format 37 owns the log wire names, keeper retirement and key erasure. RTDB replaces the segment journals with one retirement row and reads the commit feed."
+  },
+  {
+   "names": [
+    "error.code rtdb.adapter/clock-bounds-seal",
+    "proto.field rtdb.data.v1.ClockBoundsEvidence.max_ahead_us=2",
+    "proto.field rtdb.data.v1.ClockBoundsEvidence.max_behind_us=1",
+    "proto.field rtdb.data.v1.ClockBoundsEvidence.max_rate_ppm=3",
+    "proto.field rtdb.data.v1.ClockBoundsEvidence.seal=4",
+    "proto.field rtdb.data.v1.ReadPage.clock_bounds=19",
+    "proto.field rtdb.data.v1.ReadPage.order_time_micros=23",
+    "proto.field rtdb.data.v1.RetainedFootprint.order_time_micros=6",
+    "proto.field rtdb.v1.QueryTrailer.order_time_micros=11",
+    "proto.message rtdb.data.v1.ClockBoundsEvidence"
+   ],
+   "reason": "Cut #77a keeps keeper bounds and expiry decisions inside RTDB."
   }
  ]
 }

@@ -85,6 +85,9 @@ A miss reads no row and fails with an anomaly from which `VersionMismatch::of_an
 An entry without a version is only observed.
 A page leaves its versions out only for a read that checks none, where the history of the versions no longer reaches back to the cut.
 
+`Cut.timestamp` is the database time of the selected record.
+RTDB applies row expiry before answering and keeps keeper policy and clock bounds internal.
+Only a head opening can report a witnessed interval for causal ordering.
 `ReadRequest::verify` fails the read unless the record at the cut was verified, and `ReadPage::verified` then holds a `VerifiedCut`.
 `Verify::Record` takes the record of any writer that the handle believes, and `Verify::Certified` only that of a writer that a cell certified.
 
@@ -141,11 +144,12 @@ They carry no segment, seal, frame or key, so a caller names no type of the proo
 
 | Handle | What was verified | What is still the word of the server |
 | --- | --- | --- |
-| `VerifiedCut` | The writer of this database made the record at the cut. `writer` says whether a cell certified it or it is the database of the process. `is_committed` says whether a signature also shows that the cut was committed. | The rows, that none is missing, and the time of a record that signs none. |
+| `VerifiedCut` | The writer of this database made the record and bound its timestamp. `writer` says whether a cell certified it or it is the database of the process. `is_committed` says whether a signature also shows that the cut was committed. | The rows and their completeness. |
 | `CommitReceipt` | A certified writer signed that this request of this owner was decided as the answer says, at this cut. `is_committed` is false only for a repeated answer whose proof of commit is gone. | The details of a refusal beyond its class. |
 
 `Applied` and a recorded `Refused` have a receipt if the client verifies. Every other answer has no record, and so no receipt.
 
+Verification rejects a frame that does not sign the data time.
 The digest in a `VerifiedCut` names the record, so two handles at one cut of one database can be compared.
 `CutRecord::Birth` is told at the cut where a fork began, and is the record of its birth. `CutRecord::Frame` at the marker of a restore names the cut that the restore went back to.
 
@@ -153,7 +157,7 @@ The digest in a `VerifiedCut` names the record, so two handles at one cut of one
 
 A page never leaves something out without saying so.
 It names the cursor that it follows, `after`, and the cut that it reaches, `through`, so a caller that keeps pages can show that none is missing between two of them.
-`Restored` says that a restore undid the span in which the cursor lies: drop what came after `cap`, and go on from `at`. A read at `at` that verifies gives the record of the restore.
+`Restored` says that a restore undid the span in which the cursor lies: drop what came after `cap`, and go on from `at`. A restore marker without a signed data timestamp cannot satisfy a verified read.
 `Expired` says that no page can tell of everything after the cursor: read again, at `at_least` or later, and go on from the cut of that read.
 
 ### Where the two differ

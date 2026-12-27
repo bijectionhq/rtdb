@@ -17,9 +17,9 @@ use rtdb_history::proof;
 
 use rtdb_adapter_api::{
     data::v1::{self as proto, submit_reply::Outcome},
-    evidence::{certificate::PageRecord, cut::CutStanding, reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
+    evidence::{reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
 };
-use rtdb_client_api::{CommitReceipt, CutRecord, VerifiedCut};
+use rtdb_client_api::{CommitReceipt, VerifiedCut};
 use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_identity::cell_authority::CellAuthority;
@@ -150,13 +150,8 @@ impl HandleEvidence {
     }
 
     /// Verifies the record at the cut of a page. `cut` is that cut, decoded.
-    pub(crate) fn page(&self, id: DatabaseId, cut: TimedCut, page: &proto::ReadPage) -> Result<VerifiedCut, Anomaly> {
-        let verifier = self.anchors.replies(id);
-        let record = record_of(verifier.page_record(page).map_err(unproven)?);
-        // A follower has no signature for a cut that the caller named, and leaves it out. One that is there has to hold.
-        let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page)).transpose().map_err(unproven)?;
-        let committed = signed.map(|signed| signed.standing == CutStanding::Committed);
-        Ok(VerifiedCut::new(cut, record, evidence_w40_step::shows_committed(committed)))
+    pub(crate) fn page(&self, id: DatabaseId, page: &proto::ReadPage) -> Result<VerifiedCut, Anomaly> {
+        EvidenceVerifier::read_cut(&self.anchors, id, page)
     }
 
     /// Verifies the record of a decision. `None` for an answer that claims no record, and for one whose record is erased.
@@ -183,19 +178,11 @@ impl HandleEvidence {
     }
 }
 
-fn record_of(record: PageRecord) -> CutRecord {
-    match record {
-        PageRecord::Empty => CutRecord::Empty,
-        PageRecord::Frame { digest, signs_time } => CutRecord::Frame { digest, signs_time },
-        PageRecord::Birth { digest, .. } => CutRecord::Birth { digest },
-    }
-}
-
 fn receipt(id: DatabaseId, commitment: &Commitment, reply: &proto::SubmitReply) -> CommitReceipt {
     let opening = commitment.opening();
     let cut = TimedCut { basis: Cut::new(id.0, opening.version), system_time: Timestamp(opening.time) };
     let proof = rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::DECISION_V1, reply.encode_to_vec()));
-    CommitReceipt::new(cut, opening.header_digest, commitment.evidence(), proof)
+    CommitReceipt::new(cut.into(), opening.header_digest, commitment.evidence(), proof)
 }
 
 /// A reply that does not prove what it says. It settles nothing.

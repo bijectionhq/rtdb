@@ -174,6 +174,7 @@ pub struct Snapshot {
     pub(crate) cold_successors: Arc<dyn rtdb_catalog::Successors>,
     visible: Arc<VisibleState>,
     mask_history: Option<Arc<DbHead>>,
+    expiry_floor: Option<Timestamp>,
 }
 
 impl Snapshot {
@@ -188,6 +189,7 @@ impl Snapshot {
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None,
+            expiry_floor: None,
         }
     }
 
@@ -473,6 +475,14 @@ impl Snapshot {
     pub(crate) fn covers_overlay_sections(&self, key: &SectionKey) -> bool {
         self.index_overlays(key).all(|section| section.is_some())
     }
+
+    pub(crate) fn with_expiry_floor(mut self, floor: Option<Timestamp>) -> Self {
+        self.expiry_floor = floor;
+        self
+    }
+
+    /// Clock for current row visibility, independent of the cap on stored versions.
+    pub fn expiry_time(&self) -> Option<Timestamp> { self.expiry_floor.max(self.transaction_time()) }
 
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.caps.time }
 

@@ -397,31 +397,13 @@ impl<D: Serves> Call<D> {
         self.bound_scope().await
     }
 
-    /// Encodes (and seals under the capability's pool signer) the conservative X-7 keeper
-    /// clock bounds (`policy_floor ∪ observed_clock_bounds`) governing `cut`'s database.
-    /// Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent;
-    /// configured-principal routes emit unsealed validated bounds.
-    pub(crate) fn clock_bounds_evidence(&self, cut: &proto::Cut) -> Outcome<Option<proto::ClockBoundsEvidence>> {
-        let Some(bounds) = self.database.serving().fleet_clock_bounds() else {
-            return if self.principal.capability().is_some() {
-                Err(Reason::Unavailable(proto::Empty {}))
-            } else {
-                Ok(None)
-            };
-        };
-        if !bounds.is_valid() {
-            return Err(Reason::Unavailable(proto::Empty {}));
+    /// Keep X-7 policy and observations local to the serving log.
+    fn validate_read_clock(&self) -> Outcome<()> {
+        match self.database.serving().fleet_clock_bounds() {
+            Some(bounds) if bounds.is_valid() => Ok(()),
+            None if self.principal.capability().is_none() => Ok(()),
+            _ => Err(Reason::Unavailable(proto::Empty {})),
         }
-        let evidence = if let Some(capability) = self.principal.capability() {
-            let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
-            rtdb_adapter_api::evidence::clock_bounds::seal(
-                bounds, cut, capability.cell().as_str(), capability.pool().as_str(), &signer,
-            ).map_err(|error| refusal_of(&error))?
-        } else {
-            rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(bounds)
-                .map_err(|error| refusal_of(&error))?
-        };
-        Ok(Some(evidence))
     }
 }
 
@@ -670,6 +652,9 @@ impl ReadCall {
         {
             Self::confirm_page(&mut read, tokens, &mut page, fuse_queries, witnesses, request.redeems_count).await?;
         }
+        if request.at == typed_wire::ReadAt::Head && read.answers.is_empty() && read.join.is_none() {
+            page.witnessed_lo_micros = read.witnessed_lo.map(|floor| floor.0);
+        }
         self.stamp_page(request, &mut page, observed_versions, speculative).await?;
         Ok(page)
     }
@@ -904,7 +889,7 @@ impl ReadCall {
             work.served_by_replica = Some(matches!(&self.database, Reading::Replica { .. }));
         }
         if let Some(cut) = page.cut.as_ref() {
-            page.clock_bounds = self.clock_bounds_evidence(cut)?;
+            self.validate_read_clock()?;
             if request.signed_cut.is_some() {
                 let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
                 page.signed_cut = self.signed_cut(at).await;
@@ -3235,7 +3220,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn ordinary_committed_read_emits_conservative_fleet_clock_bounds_without_idle_beacons() {
+        async fn ordinary_committed_read_checks_the_fleet_clock_internally() {
             let registers = DueStore::in_memory();
             let clock = Arc::new(std::sync::atomic::AtomicI64::new(10));
             let now = Arc::clone(&clock);
@@ -3243,10 +3228,7 @@ mod tests {
             let (writer, epoch, _seat) = writer(&cell, &registers).await;
             define(&writer).await;
 
-            // Ordinary head read with no idle beacon still carries the fleet's conservative X-7 clock bounds.
-            let expected_bounds = writer
-                .fleet_clock_bounds()
-                .expect("seated writer exposes live fleet clock bounds");
+            assert!(writer.fleet_clock_bounds().unwrap().is_valid());
             let req = ReadRequest {
                 identity: Some(read_request::Identity::DatabaseId(to_wire(TENANT))),
                 queries: Vec::new(),
@@ -3259,12 +3241,7 @@ mod tests {
                 .unwrap()
                 .chunks;
             let page = chunks.next().await.unwrap().unwrap();
-            let evidence = page
-                .clock_bounds
-                .as_ref()
-                .expect("ordinary committed ReadPage carries ClockBoundsEvidence");
-            let verified = rtdb_adapter_api::evidence::clock_bounds::verify_unsealed(evidence).unwrap();
-            assert_eq!(verified, expected_bounds);
+            assert!(page.cut.unwrap().time_micros.is_some());
         }
     }
 }

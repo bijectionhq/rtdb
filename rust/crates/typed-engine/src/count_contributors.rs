@@ -128,6 +128,7 @@ pub async fn page<S: SectionSource>(
     };
     let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(rtdb_typed_model::read::invalid_predicate)?;
     let selection = Selection {
+        live_at: query.predicate.expiry_instant(source.expiry_at()),
         query, observation, table: table_ref, visibility, access, after: request.after.as_ref(), order, lower, upper, tests,
     };
     let (selected, exhausted) = selection.read(source, defined, budget).await?;
@@ -166,6 +167,7 @@ fn start_count(count: u64, after: Option<&Position>) -> Result<u64> {
 
 /// One scoped fragment of the held count. Both row sources use its bounds and cursor.
 struct Selection<'a> {
+    live_at: rtdb_value::timestamp::Timestamp,
     query: &'a Query,
     observation: &'a RecordedAnswer,
     table: TableRef,
@@ -184,7 +186,7 @@ impl Selection<'_> {
     }
 
     fn collect(&self, selected: &mut Vec<Selected>, (version, (row, origin)): (VersionId, rtdb_typed_model::read::AdapterRow)) -> Result<()> {
-        let readable = row.live_at(self.observation.witness().cut().system_time.0)
+        let readable = row.live_at(self.live_at.0)
             && self.access.admits(self.visibility.and_then(|column| row.scope_label(column)));
         cursor::collect(selected, row, readable,
             |row| {
@@ -200,7 +202,7 @@ impl Selection<'_> {
 
     fn staged(&self, budget: &mut impl Admission) -> Result<Vec<Row>> {
         let mut staged = Vec::new();
-        let time = self.observation.witness().cut().system_time;
+        let time = self.live_at;
         for row in admitted_staged_rows(&self.query.staged, time, self.access, self.visibility) {
             if !self.past(row) || !self.tests.check(row)? { continue; }
             if !in_fragment(row, self.order, self.lower, self.upper)? { continue; }
@@ -251,7 +253,7 @@ impl Selection<'_> {
         &self, source: &S, defined: &Defined, budget: &mut S::Budget, ranges: &[RowRange], selected: &mut Vec<Selected>,
     ) -> Result<Option<Vec<u8>>> {
         let mut walk = PrimaryWalk::new(ranges, WALK_KEYS)?;
-        let time = self.observation.witness().cut().system_time;
+        let time = self.live_at;
         let window = source.primary_rows(defined, &mut walk, self.query.predicate.valid, Some(time), budget).await?;
         let settled = if walk.unresolved()? {
             Some(walk.frontier().ok_or_else(AnswerReadToken::invalid)?.to_vec())

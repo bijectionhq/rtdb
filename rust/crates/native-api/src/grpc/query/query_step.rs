@@ -194,18 +194,18 @@ pub(super) fn query_progress(unrestricted: bool, track: bool, paged: bool, obser
     }
 }
 
-/// A hidden basis hides both of its clocks as well as its applied position.
+/// A hidden basis hides its timestamp as well as its applied position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    progress is Hidden ==> out == (None::<B>, 0i64, None::<i64>, None::<u64>),
-    !(progress is Hidden) ==> out.0 == Some(basis) && out.1 == system && out.2 == order,
-    out.3 == if progress is Position { Some(position) } else { None },
+    progress is Hidden ==> out == (None::<B>, 0i64, None::<u64>),
+    !(progress is Hidden) ==> out.0 == Some(basis) && out.1 == system,
+    out.2 == if progress is Position { Some(position) } else { None },
 ))]
 pub(super) fn trailer_progress<B>(
-    progress: Progress, basis: B, system: i64, order: Option<i64>, position: u64,
-) -> (Option<B>, i64, Option<i64>, Option<u64>) {
+    progress: Progress, basis: B, system: i64, position: u64,
+) -> (Option<B>, i64, Option<u64>) {
     match progress {
-        Progress::Hidden => (None, 0, None, None),
-        Progress::Basis => (Some(basis), system, order, None),
-        Progress::Position => (Some(basis), system, order, Some(position)),
+        Progress::Hidden => (None, 0, None),
+        Progress::Basis => (Some(basis), system, None),
+        Progress::Position => (Some(basis), system, Some(position)),
     }
 }

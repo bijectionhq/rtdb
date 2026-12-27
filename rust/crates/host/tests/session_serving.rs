@@ -3387,7 +3387,7 @@ async fn sql_and_typed_reads_of_one_cut_agree_on_expired_rows() {
     let typed = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
     let served = Attachment::new(HostedDatabase::new(handle, Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
-    for (basis, live, early) in [(flushed, 2, 1), (passed, 2, 0), (ended, 1, 0)] {
+    for (basis, live, early) in [(flushed, 0, 0), (passed, 0, 0), (ended, 1, 0)] {
         let (page, _) = typed.adapter_read(vec![notes_query(Shape::Count)], Some(basis.position()), NoEvidence, &ScopeFilter::Unrestricted, &cancellation, false).await.unwrap();
         assert_eq!(page.answers[0].answer, Answer::Count(live));
         for (sql, expected) in [
@@ -4169,7 +4169,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
 /// same `read_typed_at` serves a shard's head, an exact cut, a follower and a pinned cut's rows, so each hides a row its
 /// cut's time has reached the expiry of, and an earlier cut still shows it.
 #[tokio::test]
-async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it() {
+async fn a_typed_read_hides_a_row_expired_at_the_head_even_at_an_earlier_cut() {
     use rtdb_typed_model::submit::{Instant, Mutation, PutRow, Term};
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
     let (cell, clock) = HostedClock::new(100);
@@ -4205,7 +4205,7 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
     let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &rtdb_domain::scope::ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert!(earlier.cut.system_time.0 < 150, "the earlier cut is before the expiry");
-    assert_eq!(ids(&earlier), vec![b"short".to_vec()], "the earlier cut still shows the row");
+    assert!(ids(&earlier).is_empty());
 }
 
 #[tokio::test]
@@ -4353,7 +4353,7 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 }
 
 #[tokio::test]
-async fn an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowers() {
+async fn an_adapter_read_reports_only_the_recorded_time_across_restore_and_reopening() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
 
     let (cell, clock) = HostedClock::new(100);
@@ -4372,24 +4372,18 @@ async fn an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowe
         async move {
             let reader = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
             let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Unrestricted, cancel, false).await.unwrap();
-            (read.cut.system_time, read.order_time.unwrap().timestamp())
+            read.cut.system_time
         }
     };
-    let (data, before) = read(Some(kept.basis.position())).await;
-    assert_eq!(data, kept.system_time);
-    assert!(before >= undone.system_time);
+    assert_eq!(read(Some(kept.basis.position())).await, kept.system_time);
 
     clock.advance_by(10);
     writer.restore_to(kept.system_time).await.unwrap();
-    let (data, restored) = read(None).await;
-    assert_eq!(data, kept.system_time);
-    assert!(restored >= before);
+    assert_eq!(read(None).await, kept.system_time);
 
     let parked = writer.park_cold().await.unwrap();
     writer.seal_parked(parked).await.unwrap();
-    let (data, reopened) = read(None).await;
-    assert_eq!(data, kept.system_time);
-    assert!(reopened >= restored);
+    assert_eq!(read(None).await, kept.system_time);
 }
 
 #[tokio::test]

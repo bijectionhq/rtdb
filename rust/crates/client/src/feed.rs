@@ -9,7 +9,7 @@ use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 use rtdb_typed_model::{
     changes::{page::{InvalidPage, Window}, ChangeGroup, LeftOut}, interest::{ChangeProjection, Selection},
 };
-use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
 use crate::{FeedWindow, Registration, answers::{self, malformed}, credentials::{self, BearerToken}, retry::may_repeat};
@@ -214,7 +214,7 @@ enum Read {
     Loss(Rebuild),
     /// It ends where it starts.
     Nothing,
-    Page { through: TimedCut, commits: Vec<ChangeGroup<InterestChange>> },
+    Page { through: rtdb_client_api::Cut, commits: Vec<ChangeGroup<InterestChange>> },
 }
 
 fn read_page<'p>(
@@ -225,7 +225,7 @@ fn read_page<'p>(
         Ok(admitted) => admitted,
         Err(invalid) => return not_admitted(invalid),
     };
-    let through = answers::cut(id, page.through.as_ref().ok_or_else(malformed)?)?;
+    let through = rtdb_client_api::Cut::from(answers::cut(id, page.through.as_ref().ok_or_else(malformed)?)?);
     let whole = typed::changes::left_out(page).map_err(|_| malformed())? == LeftOut::Nothing;
     let shown = step::shown(whole, admitted.advances);
     if let Shown::Rebuild = shown {
@@ -303,6 +303,7 @@ mod tests {
         assert_eq!(through(cursor.hear(page(3, 5, whole()))), 5);
         let Heard::Told(Feed::Page(last)) = cursor.hear(page(5, 9, whole())) else { panic!("a page") };
         assert_eq!((last.after, last.through.basis.version()), (Version(5), Version(9)));
+        assert_eq!(last.through.timestamp, rtdb_value::timestamp::Timestamp(5));
         assert_eq!(cursor.follow.after, Version(9));
     }
 

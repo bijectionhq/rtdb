@@ -6,7 +6,7 @@ use rtdb_typed_model::{
     filter::{Keyset, ValidSelect}, model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime},
     read::AdapterOrigin, submit::Submit,
 };
-use rtdb_value::coord::{Cut, DatabaseId, Version};
+use rtdb_value::{coord::{Cut, DatabaseId, Version}, timestamp::Timestamp};
 
 use super::*;
 use crate::{
@@ -29,14 +29,14 @@ impl Database for Pages {
         self.asked.lock().unwrap().push(request.clone());
         let answer = self.answers.lock().unwrap().pop_front().unwrap();
         Ok(ReadPage {
-            cut: TimedCut { basis: Cut::new(ID.0, 4), system_time: Timestamp(9) }, order_time: None, versions: None, verified: None,
+            cut: crate::Cut { basis: Cut::new(ID.0, 4), timestamp: Timestamp(9) }, versions: None, verified: None,
             answers: vec![Answered { def: self.def.clone(), answer, observation: None }],
         })
     }
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
-    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
+    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<crate::Cut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { unimplemented!() }
 }

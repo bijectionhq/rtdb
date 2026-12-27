@@ -203,7 +203,7 @@ impl HostedDatabase {
         &self, at: ReadAt, expected: Option<&VersionExpectation>, message: &proto::ReadRequest,
         admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
     ) -> Result<T, Anomaly> {
-        // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
+        // Only a read at a fixed version that writes nothing may be hedged.
         let twice = database_w40_step::asks_twice(matches!(at, ReadAt::Exact(_)), message.record_answers);
         let once = |lane| self.read_once(expected, message, lane, &admit);
         let send = || async {
@@ -523,7 +523,7 @@ impl Database for HostedDatabase {
         Ok(Version(admitted.floor.position))
     }
 
-    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
+    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         let message = proto::AdvanceRetentionFloorRequest {
             database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: None,
             floor: Some(floor.0),
@@ -561,7 +561,7 @@ impl Database for HostedDatabase {
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
-                proto::read_reply::Outcome::Page(page) => answers::witnessed(&page),
+                proto::read_reply::Outcome::Page(page) => answers::witnessed(self.config.id, &page),
                 proto::read_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await
@@ -569,7 +569,7 @@ impl Database for HostedDatabase {
 }
 
 impl HostedDatabase {
-    fn raised(&self, asked: Version, raised: &proto::RaisedFloor) -> Result<RaisedFloor<TimedCut>, Anomaly> {
+    fn raised(&self, asked: Version, raised: &proto::RaisedFloor) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         let rtdb_history::history_pin::RaisedFloor { floor, clamp } =
             rtdb_adapter_api::evidence::floors::admit_raise(&self.config.id.0, asked.0, raised).map_err(|_| malformed())?;
         let system_time = Timestamp(floor.time_micros.ok_or_else(malformed)?);

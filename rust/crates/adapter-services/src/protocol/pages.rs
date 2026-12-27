@@ -691,11 +691,9 @@ pub async fn typed_read_page(
         speculative: None,
         audit: None,
         versions: None,
-        clock_bounds: None,
-        witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),
+        witnessed_lo_micros: None,
         witnessed_hi_micros: None,
         signed_cut: None,
-        order_time_micros: read.order_time.map(|time| time.as_micros()),
         join: read.join.as_ref().map(typed_wire::join_answer_to_wire),
     })
 }

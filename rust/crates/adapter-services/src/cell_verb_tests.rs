@@ -714,8 +714,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(marker.marker.as_ref().unwrap().position.unwrap(), 7);
     let footprints = route.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(proto::retained_footprint_entry::Outcome::Footprint(footprint)) = &footprints[0].outcome else { panic!("{footprints:?}") };
-    assert!(footprint.cut.as_ref().unwrap().time_micros < footprint.order_time_micros);
-    assert_eq!(footprint.order_time_micros, Some(505), "the commit time of the newest restore");
+    assert_eq!(footprint.cut.as_ref().unwrap().time_micros, head.cut.as_ref().unwrap().time_micros);
     assert_eq!(marker.opening.as_ref().unwrap().marker_version, Some(8));
 
     let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(

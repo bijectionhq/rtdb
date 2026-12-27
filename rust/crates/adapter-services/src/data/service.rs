@@ -2805,6 +2805,7 @@ mod tests {
         assert_eq!(mismatch.observed.unwrap().tables[1].version, Some(0));
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.witnessed_hi_micros, None);
+        assert_eq!(historical.witnessed_lo_micros, None);
         assert_eq!(historical.versions.unwrap().tables[0].version, Some(1));
 
         // The refreshed expectation hits at the applied cut.

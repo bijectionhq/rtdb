@@ -7498,20 +7498,27 @@ fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
 }
 
 #[test]
-fn an_embedded_read_reports_the_order_time_of_its_head_at_every_cut() {
+fn a_restore_does_not_revive_a_row_at_its_expiry() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    assert_eq!(db.order_time(), None);
-    apply(&mut db, 10, vec![definition()]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    let Mutation::Put { table, mut row } = put(1, "short", b"unit/one") else { unreachable!() };
+    row.expires = Some(Instant::At(20));
+    apply(&mut db, 10, vec![Mutation::Define(def), Mutation::Put { table, row }]);
     let kept = db.cut();
-    apply(&mut db, 20, vec![put(1, "undone", b"unit/one")]);
-    let times = |db: &MemoryDatabase, at| {
-        let read = complete(db.read(&[], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
-        (read.cut.system_time, read.order_time.map(|time| time.timestamp()))
+    let count = |db: &MemoryDatabase, at| {
+        let query = Query { shape: Shape::Count, ..text() };
+        let mut read = complete(db.read(&[query], at, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
+        if at.is_some() { assert_eq!(read.cut, kept); }
+        read.result.answers.remove(0).answer
     };
-
-    assert_eq!(times(&db, kept.basis.position()), (Timestamp(10), Some(Timestamp(20))));
+    let exact = Some(kept.basis.position());
+    assert_eq!(count(&db, exact), Answer::Count(1));
+    apply(&mut db, 20, vec![put(2, "undone", b"unit/two")]);
+    assert_eq!(count(&db, exact), Answer::Count(0));
     db.restore(kept.basis.position(), Timestamp(21)).unwrap();
-    assert_eq!(times(&db, kept.basis.position()), (Timestamp(10), Some(Timestamp(21))));
+    assert_eq!(count(&db, None), Answer::Count(0));
+    assert_eq!(count(&db, exact), Answer::Count(0));
 }
 
 #[test]
@@ -9199,7 +9206,7 @@ fn expiry_is_metadata_at_the_selected_cut_until_swept() {
         let Answer::Rows { rows, resume: None } = read.result.answers.remove(0).answer else { panic!("one point") };
         rows
     };
-    assert_eq!(rows(&db, before, Projection::All).len(), 1);
+    assert!(rows(&db, before, Projection::All).is_empty());
     assert!(rows(&db, basis, Projection::All).is_empty());
     assert!(rows(&db, basis, Projection::Columns(Default::default())).is_empty());
     let metadata = rows(&db, basis, Projection::Expiry);

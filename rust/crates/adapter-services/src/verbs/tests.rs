@@ -3624,37 +3624,3 @@ fn a_write_of_a_fence_has_no_form_on_the_wire() {
     assert!(encoded(&submit(None, vec![tx::Mutation::Fence(raise)])).is_err());
     assert!(encoded(&submit(FenceLineageName::new("installation-a"), vec![])).is_err());
 }
-
-#[test]
-fn adapter_read_page_validates_clock_bounds_evidence() {
-    let valid_bounds = rtdb_domain::lapse::ClockBounds::new(500_000, 10_000_000, 3_000).unwrap();
-    let page = proto::ReadPage {
-        cut: Some(cut(1)),
-        complete: true,
-        clock_bounds: Some(rtdb_adapter_api::evidence::clock_bounds::encode_unsealed(valid_bounds).unwrap()),
-        ..Default::default()
-    };
-    assert!(data::read_page(&page, 0, false).is_ok());
-
-    let behind_gt_ahead = proto::ReadPage {
-        clock_bounds: Some(proto::ClockBoundsEvidence {
-            max_behind_us: 2_000_000,
-            max_ahead_us: 1_000_000,
-            max_rate_ppm: 500,
-            seal: Bytes::new(),
-        }),
-        ..page.clone()
-    };
-    assert!(data::read_page(&behind_gt_ahead, 0, false).is_err());
-
-    let excessive_rate = proto::ReadPage {
-        clock_bounds: Some(proto::ClockBoundsEvidence {
-            max_behind_us: 0,
-            max_ahead_us: 1_500_000,
-            max_rate_ppm: 500_000,
-            seal: Bytes::new(),
-        }),
-        ..page
-    };
-    assert!(data::read_page(&excessive_rate, 0, false).is_err());
-}

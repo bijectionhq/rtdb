@@ -174,8 +174,7 @@ impl EmbeddedDatabase {
         let (read, versions, verified) = self.looked_up(request, budget)?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
-            cut: read.cut,
-            order_time: read.order_time.map(|time| time.timestamp()),
+            cut: read.cut.into(),
             versions,
             verified,
             answers: read.result.answers.into_iter().zip(observations).map(|(answered, observation)| Ok(Answered {
@@ -201,7 +200,7 @@ impl EmbeddedDatabase {
             return Err(broken("A page of a scan lacks the commit times of its rows"));
         }
         let batch = answered_batch(&answered.def, &rows, answered.row_system_from.as_deref()).map_err(broken)?;
-        Ok(Fetched::Page { page: ArrowPage { cut: read.cut, batches: vec![batch] }, resume })
+        Ok(Fetched::Page { page: ArrowPage { cut: read.cut.into(), batches: vec![batch] }, resume })
     }
 
     /// The whole join holds the database, so every page of it stands at one cut.
@@ -215,9 +214,9 @@ impl EmbeddedDatabase {
         let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.scope, stood: None };
         let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
             .map_err(|suspended| unavailable(&suspended.to_string()))??;
-        let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
+        let cut = pages.stood.ok_or_else(|| broken("A join read no page"))?;
         let verified = verified(&database, request.verify, cut)?;
-        Ok(JoinedPage { cut, order_time, versions, verified, answer })
+        Ok(JoinedPage { cut: cut.into(), versions, verified, answer })
     }
 
     /// What follows the cursor now, or `None` if nothing does.
@@ -237,7 +236,7 @@ struct HeldPages<'a> {
     at: Option<u64>,
     scope: &'a ScopeFilter,
     /// The cut of the pages and the time that goes with it, once one was read.
-    stood: Option<(TimedCut, Option<Timestamp>)>,
+    stood: Option<TimedCut>,
 }
 
 impl JoinPages for HeldPages<'_> {
@@ -248,7 +247,7 @@ impl JoinPages for HeldPages<'_> {
             .map_err(|suspended| unavailable(&suspended.to_string()))?
             .map_err(storage)?
             .map_err(|refusal| refusal.reason)?;
-        self.stood = Some((read.cut, read.order_time.map(|time| time.timestamp())));
+        self.stood = Some(read.cut);
         let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a join has no answer"))?;
         let Answer::Rows { rows, resume } = answered.answer else { return Err(broken("A page of a join is not a page of rows")) };
         Ok(JoinPage { def: answered.def, rows: rows.into_iter().map(|(row, _)| row).collect(), resume })
@@ -292,9 +291,9 @@ fn verified(database: &Standalone, asked: Verify, cut: TimedCut) -> Result<Optio
     let record = match snapshot.retained_witness(cut.basis.version().0).ok_or_else(unrecorded)? {
         CutWitness::Genesis => CutRecord::Empty,
         CutWitness::Birth { digest, .. } => CutRecord::Birth { digest },
-        CutWitness::Record { digest } => CutRecord::Frame { digest, signs_time: true },
+        CutWitness::Record { digest } => CutRecord::Frame { digest },
     };
-    Ok(Some(VerifiedCut::of_own_log(cut, record)))
+    Ok(Some(VerifiedCut::of_own_log(cut.into(), record)))
 }
 
 fn require_reached(database: &Standalone, least: Option<u64>) -> Result<(), Anomaly> {
@@ -317,7 +316,7 @@ fn first_page(snapshot: &MemoryDatabase, follow: &Follow, scope: &ScopeFilter) -
         join(&mut commits, groups);
         match session_step::page_end(cut_commit(cursor), through.basis.version().0, follow.after.0) {
             PageEnd::Nothing => return Ok(None),
-            PageEnd::Whole => return Ok(Some(Feed::Page(ChangePage { after: follow.after, through, commits }))),
+            PageEnd::Whole => return Ok(Some(Feed::Page(ChangePage { after: follow.after, through: through.into(), commits }))),
             PageEnd::Rest(version) => (after, end, limits) = (cursor, Some(version), ChangeLimits::default()),
         }
     }
@@ -423,7 +422,7 @@ impl Database for EmbeddedDatabase {
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot()?.retained_floor())).map_err(storage) }
 
-    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
+    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?.map(Into::into)
     }
 
@@ -466,7 +465,7 @@ impl rtdb_client_api::CommitProver for EmbeddedDatabase {
         let writer = self.held(|database| database.snapshot().map(|snapshot| snapshot.local_writer())).map_err(storage)?;
         let (time, digest) = writer.open(version.0, &seal).ok_or_else(unrecorded)?;
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(self.id().0, version.0), system_time: Timestamp(time) };
-        Ok(VerifiedCut::of_own_log(cut, CutRecord::Frame { digest, signs_time: true }))
+        Ok(VerifiedCut::of_own_log(cut.into(), CutRecord::Frame { digest }))
     }
 }
 

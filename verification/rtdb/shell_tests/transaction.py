@@ -4936,7 +4936,7 @@ class TransactionShellTests(ShellCase):
              "prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit)", "0).map_or(true, |bytes| bytes > limit)"),
             ("live delivery stops on encoded page overflow",
              "bounded_read_page(page, MAX_MESSAGE_BYTES as u64)", "bounded_read_page(page, u64::MAX)"),
-            ("sealed delivery charges the clock evidence",
+            ("Sealed delivery validates the clock before bounding the page",
              "bounded_read_page(page, crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES as u64)", "bounded_read_page(page, u64::MAX)"),
             ("ranked window order and position exclusion share the full comparator",
              "After::Version(position) => compare(position),",

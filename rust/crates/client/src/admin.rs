@@ -10,10 +10,10 @@ mod messages;
 use std::{future::Future, sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rtdb_client_api::{CommitProof, Cut};
+use rtdb_client_api::CommitProof;
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_value::{
-    coord::{DatabaseId, Version},
+    coord::{Cut, DatabaseId, Version},
     error::Anomaly,
     timestamp::Timestamp,
 };

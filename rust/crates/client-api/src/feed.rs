@@ -2,7 +2,7 @@
 use rtdb_typed_model::{
     changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection, model::TableName,
 };
-use rtdb_value::coord::{TimedCut, Version};
+use rtdb_value::coord::Version;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Follow {
@@ -28,7 +28,7 @@ pub struct ChangePage {
     /// The cursor that the page follows. Pages follow each other without a gap if each begins where the last one ended.
     pub after: Version,
     /// The page covers every version after the cursor up to this one.
-    pub through: TimedCut,
+    pub through: crate::Cut,
     pub commits: Vec<ChangeGroup<ChangeEvent>>,
 }
 

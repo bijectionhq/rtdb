@@ -1,7 +1,7 @@
 //! One stream of changes that many selections share.
 use async_trait::async_trait;
 use rtdb_typed_model::{changes::{ChangeGroup, LastRestore}, interest::Selection};
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
+use rtdb_value::{coord::Version, error::Anomaly};
 
 use crate::{ChangeEvent, Rebuild};
 
@@ -62,7 +62,7 @@ pub enum Notice {
 /// Whole commits, from the end of the page before to `through`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InterestPage {
-    pub through: TimedCut,
+    pub through: crate::Cut,
     pub commits: Vec<ChangeGroup<InterestEvent>>,
 }
 

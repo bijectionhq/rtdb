@@ -27,7 +27,7 @@ fn count() -> (Query, proto::ReadPage) {
     };
     (Query { predicate, shape: Shape::Count, staged: Default::default(), section_after: None }, proto::ReadPage {
         cut: Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position: Some(4), time_micros: Some(5) }),
-        order_time_micros: Some(5), complete: true, answers: vec![answer],
+        complete: true, answers: vec![answer],
         definitions: vec![crate::typed::definition_to_wire(&def, None)], ..Default::default()
     })
 }
@@ -44,8 +44,10 @@ fn count_requires_one_definition_matching_shape_cut_and_selection() {
     admit(&query, &page, false, None).unwrap();
     let mut stale = page.clone();
     stale.cut.as_mut().unwrap().position = Some(3);
-    let mut behind = page.clone();
-    behind.order_time_micros = Some(4);
+    let mut undated = page.clone();
+    undated.cut.as_mut().unwrap().time_micros = None;
+    let mut witnessed = page.clone();
+    witnessed.witnessed_lo_micros = Some(5);
     let mut extra = page.clone();
     extra.definitions.push(page.definitions[0].clone());
     let mut missing = page.clone();
@@ -54,7 +56,7 @@ fn count_requires_one_definition_matching_shape_cut_and_selection() {
     replacement.answers[0].answer = Some(Wire::Groups(Default::default()));
     let mut other = page;
     other.answers[0].summary_footprint.as_mut().unwrap().places.clear();
-    for invalid in [stale, behind, extra, missing, replacement, other] {
+    for invalid in [stale, undated, witnessed, extra, missing, replacement, other] {
         assert!(admit(&query, &invalid, false, None).is_err());
     }
 }

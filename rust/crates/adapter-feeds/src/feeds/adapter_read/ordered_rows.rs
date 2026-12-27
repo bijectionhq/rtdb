@@ -157,7 +157,7 @@ impl<'a> Scan<'a, '_> {
         let fronts = self.source.fronts(&self.planned.section_key, &steps.ranges(), reading, budget).await?;
         let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
         let temporal = ordered_slices(&self.read.defined.def)
-            .then(|| (self.read.query.predicate.valid.section_window(), self.source.cut.system_time.0));
+            .then(|| (self.read.query.predicate.valid.section_window(), self.source.expiry_at.0));
         let zone_maps: Vec<Vec<rtdb_index::zone_map::SectionZoneMap>> = fronts.iter()
             .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
             .collect();
@@ -407,7 +407,7 @@ impl<'a> Scan<'a, '_> {
         for (iid, events) in iids.iter().zip(histories) {
             let start = rows.len();
             visit_row_versions(
-                &self.source.range, self.source.cut, Some(self.source.cut.system_time), defined.def.valid_time(),
+                &self.source.range, self.source.cut, Some(self.source.expiry_at), defined.def.valid_time(),
                 events, budget, |version, row| {
                     if Iid(version.iid) != *iid {
                         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));

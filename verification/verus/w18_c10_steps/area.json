@@ -43,7 +43,6 @@
     "proof::directory_step::head_moved": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_stands": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::log_cut_told": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::covers_time": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::none_there": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::generation_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
     "proof::directory_step::restore_told": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -596,23 +595,6 @@
         {
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "function": "log_cut_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_dir_covers_time": {
-      "defect": "Takes an answer without the time of its cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "(None, Some(_)) => false,",
-          "replace": "(None, Some(_)) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "function": "covers_time",
           "category": "postcondition not satisfied"
         }
       ]

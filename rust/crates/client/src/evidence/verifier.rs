@@ -1,11 +1,12 @@
 //! The judge of evidence that was kept. It asks nobody.
 use prost::Message;
 use rtdb_history::proof;
-use rtdb_client_api::{CommitProof, CommitReceipt, Cut, VerifiedCut};
+use rtdb_client_api::{CommitProof, CommitReceipt, CutRecord, VerifiedCut};
 use crate::admin::{FailoverRegion, RestoredDatabase};
 use rtdb_adapter_api::{
     data::v1 as proto,
     evidence::{
+        certificate::PageRecord, cut::CutStanding,
         failover::verify_failover_certificate, floors, lineage::LineageEvidence,
     },
 };
@@ -15,7 +16,7 @@ use rtdb_client_api::evidence::{
     VerifiedFloorInventory, VerifiedLineage,
 };
 use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LossStart}};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, public}, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, DatabaseId, Version}, error::{Anomaly, public}, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
 use super::{CellTrustAnchors, PoolKey, unproven};
@@ -48,12 +49,23 @@ impl EvidenceVerifier {
         let bytes = proof::open(proof::HOSTED_CUT_V1, proof.as_bytes()).ok_or_else(malformed)?;
         let page: proto::ReadPage = read(&bytes)?;
         if !verifier_w45_step::canonical(&page.encode_to_vec(), &bytes) { return Err(malformed()); }
+        let verified = Self::read_cut(&self.anchors, database, &page)?;
+        if !verifier_w45_step::at_version(verified.cut().basis.version().0, version.0) { return Err(malformed()); }
+        if !verified.is_committed() { return Err(unproven(Invalid::Downgrade.anomaly())); }
+        Ok((verified, page))
+    }
+
+    /// Online reads and kept proofs use the same frame and keeper checks.
+    /// A signed idle bound cannot authenticate the recorded time of an earlier transaction.
+    pub(super) fn read_cut(
+        anchors: &CellTrustAnchors, database: DatabaseId, page: &proto::ReadPage,
+    ) -> Result<VerifiedCut, Anomaly> {
         let cut = crate::answers::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
-        if !verifier_w45_step::at_version(cut.basis.version().0, version.0) { return Err(malformed()); }
-        let verifier = self.anchors.replies(database);
-        let record = super::record_of(verifier.page_record(&page).map_err(unproven)?);
-        let _committed = verifier.read_page(&page).and_then(|signed| signed.committed()).map_err(unproven)?;
-        Ok((VerifiedCut::new(cut, record, true), page))
+        let verifier = anchors.replies(database);
+        let record = verified_record(verifier.page_record(page).map_err(unproven)?)?;
+        let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page)).transpose().map_err(unproven)?;
+        let committed = signed.map(|signed| signed.standing == CutStanding::Committed);
+        Ok(VerifiedCut::new(cut.into(), record, super::evidence_w40_step::shows_committed(committed)))
     }
 
     /// Reconstructs the expected decision from the caller's submission, never from the proof.
@@ -206,6 +218,15 @@ impl EvidenceVerifier {
     }
 }
 
+fn verified_record(record: PageRecord) -> Result<CutRecord, Anomaly> {
+    match record {
+        PageRecord::Empty => Ok(CutRecord::Empty),
+        PageRecord::Frame { digest, signs_time: true } => Ok(CutRecord::Frame { digest }),
+        PageRecord::Frame { signs_time: false, .. } => Err(unproven(Invalid::Judge.anomaly())),
+        PageRecord::Birth { digest, .. } => Ok(CutRecord::Birth { digest }),
+    }
+}
+
 fn malformed() -> Anomaly { unproven(Invalid::Malformed.anomaly()) }
 
 fn read<M: prost::Message + Default>(bytes: &[u8]) -> Result<M, Anomaly> { M::decode(bytes).map_err(|_| malformed()) }
@@ -276,6 +297,13 @@ mod tests {
         let member = HandleEvidence::member(cell, [7; 32]);
         assert_ne!(member.owner, HandleEvidence::member(anchors("other"), [7; 32]).owner);
         assert_eq!(member.owner, HandleEvidence::member(anchors("cell"), [7; 32]).owner);
+    }
+
+    #[test]
+    fn a_verified_cut_requires_the_recorded_timestamp_to_be_bound() {
+        let digest = [7; 32];
+        assert!(verified_record(PageRecord::Frame { digest, signs_time: false }).is_err());
+        assert_eq!(verified_record(PageRecord::Frame { digest, signs_time: true }).unwrap(), CutRecord::Frame { digest });
     }
 
     #[test]

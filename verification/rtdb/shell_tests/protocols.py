@@ -247,8 +247,8 @@ class ProtocolsShellTests(ShellCase):
             (ruling, "statement_digest: statement.to_vec()", "statement_digest: Vec::new()"),
             (ruling, "Coverage::TargetOnly => drop_statement::Coverage::TargetOnly(TargetOnly {}),", "Coverage::TargetOnly => drop_statement::Coverage::Family(Family::default()),"),
             (ruling, "parent_database_id: parent.as_bytes().to_vec(),", "parent_database_id: statement.listed.as_bytes().to_vec(),"),
-            ("Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal",
-             "Refusal::Unbound =>", "Refusal::Unexpected =>"),
+            ("The serving log admits valid bounds and requires them on capability routes",
+             "Some(bounds) if bounds.is_valid() =>", "Some(_) =>"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -1889,12 +1889,12 @@ class ProtocolsShellTests(ShellCase):
             ("Ok(Verdict::Embedded)",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })",
-            ("Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })",
+            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token })",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,",
-            ("custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())),",))
+            "evidence: CutEvidence::Embedded { cut }, cut_token,",
+            ("evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token,",))
 
     def test_live_feed_observes_an_inherited_mask_while_idle(self):
         shell = "change-feed"

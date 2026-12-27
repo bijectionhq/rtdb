@@ -3,7 +3,7 @@ use rtdb_typed_model::{
     filter::Predicate, model::Value, query::{Answer, Query, Shape}, read::AdapterRow,
     view::{ViewContent, ViewDef, ViewKind},
 };
-use {rtdb_value::{coord::TimedCut, error::{Anomaly, FaultKind, Kind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
+use {rtdb_value::error::{Anomaly, FaultKind, Kind}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 
 use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, Verify, invalid};
 
@@ -35,8 +35,7 @@ type Told = Answer<AdapterRow, Continuation, ()>;
 /// What a view holds at a cut. Its other fields are those of a [`crate::ReadPage`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewPage {
-    pub cut: TimedCut,
-    pub order_time: Option<Timestamp>,
+    pub cut: crate::Cut,
     pub versions: Option<ObservedVersions>,
     pub verified: Option<VerifiedCut>,
     pub content: ViewContent<AdapterRow>,
@@ -57,7 +56,7 @@ pub(crate) async fn read(database: &(impl Database + ?Sized), request: &ViewRequ
         ViewKind::Sum { .. } | ViewKind::Distinct { .. } => answer,
     };
     let content = view.content(answer).ok_or_else(broken)?;
-    Ok(ViewPage { cut: page.cut, order_time: page.order_time, versions: page.versions, verified: page.verified, content })
+    Ok(ViewPage { cut: page.cut, versions: page.versions, verified: page.verified, content })
 }
 
 /// Goes on at the cut of the first page, because a page can end at its work or its bytes before it has every row.

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, future::pending, sync::Arc, time::Duration};
 use bijection_effects::{Monotonic, Tick};
 use futures::{FutureExt, future::select_all};
 use rtdb_client_api::CursorEnd;
-use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
+use rtdb_value::{coord::Version, error::Anomaly};
 
 use super::{Followed, FollowedPage, Follower};
 
@@ -23,7 +23,7 @@ pub enum Wake {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Touched {
     /// A read at this cut or later shows every change that is told here.
-    pub at: TimedCut,
+    pub at: rtdb_client_api::Cut,
     /// The selections that changed, by their place in the order in which they were given.
     pub selections: BTreeSet<usize>,
 }
@@ -39,7 +39,7 @@ impl Touched {
         self.selections.extend(later.selections);
     }
 
-    fn move_to(&mut self, told: TimedCut) {
+    fn move_to(&mut self, told: rtdb_client_api::Cut) {
         if subscription_step::moves_cut(self.at.basis.version().0, told.basis.version().0) { self.at = told; }
     }
 }

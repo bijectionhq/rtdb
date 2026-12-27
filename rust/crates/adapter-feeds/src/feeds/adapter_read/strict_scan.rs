@@ -41,15 +41,17 @@ fn require_unrestricted(scope: &ScopeFilter, governed: bool) -> Result<()> {
 
 /// The versions that hold at the cut and match, in the order of their cells, and by valid time within one row.
 async fn matching_rows(
-    captured: &OrderedRanges<'_>, cut: Cut, valid_time: bool, query: &Query, project: &Projection,
+    captured: &OrderedRanges<'_>, head: &HeadAt<'_>, valid_time: bool, query: &Query, project: &Projection,
     histories: Vec<(Iid, Vec<ProjectedEvent<TypedPut>>)>, budget: &mut ReadBudget,
 ) -> Result<Vec<AdapterRow>> {
+    let cut = head.selected();
+    let live_at = query.predicate.expiry_instant(head.expiry_at(cut));
     let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate)
         .map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
     let mut delivered = Vec::new();
     for (_, events) in histories {
         let mut rows = Vec::new();
-        visit_row_versions(captured, cut, Some(cut.system_time), valid_time, events, budget, |_, row| {
+        visit_row_versions(captured, cut, Some(live_at), valid_time, events, budget, |_, row| {
             rows.push(row);
             Ok(())
         }).await?;
@@ -134,7 +136,7 @@ pub async fn read_strict_scan_at(
         ).await?;
         (end, resume) = plan_page_step::scan_page(page.next, run.end);
         examined = page.histories.len();
-        delivered = matching_rows(&captured, cut, defined.def.valid_time(), query, project, page.histories, &mut budget).await?;
+        delivered = matching_rows(&captured, head, defined.def.valid_time(), query, project, page.histories, &mut budget).await?;
     }
 
     let window = CellRange::new(start, end)?;
@@ -155,7 +157,6 @@ pub async fn read_strict_scan_at(
     Ok(AdapterRows {
         custody: None,
         witnessed_lo: head.witnessed_lo(),
-        order_time: head.order_time(cut),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true,
         answers, join: None, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],

@@ -36,7 +36,6 @@ pub struct RetainedFootprint {
     pub head_version: u64,
     pub position: u64,
     pub time_micros: Option<i64>,
-    pub order_time: Option<rtdb_value::order_time::OrderTime>,
     pub restorable_floor: RestorableFloor,
     pub bytes: FootprintBound,
 }
@@ -197,7 +196,7 @@ impl HeadAccess {
         };
         Ok(RetainedFootprint {
             head_version: head.version.0, position: head.value.recorded().0,
-            time_micros: observed.cut.time_micros, order_time: observed.order_time(&log.db)?,
+            time_micros: observed.cut.time_micros,
             restorable_floor: floor, bytes,
         })
     }

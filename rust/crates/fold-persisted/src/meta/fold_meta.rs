@@ -416,7 +416,7 @@ impl DbHead {
         self.read_order_time(None).map_or(Timestamp::MIN, OrderTime::timestamp)
     }
 
-    /// The order time of a read that this head answers, whose data has the time `recorded`. A client judges expiry at it.
+    /// The internal expiry floor for a read whose data has the time `recorded`.
     /// `None` where no clock has been recorded yet.
     pub fn read_order_time(&self, recorded: Option<Timestamp>) -> Option<OrderTime> {
         let known = |time: Timestamp| (time != Timestamp::MIN).then_some(time);

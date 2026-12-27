@@ -86,8 +86,9 @@ pub(crate) fn unanswered() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The server did not answer in time").with_prior_use_unknown()
 }
 
-/// The keepers' time on the page of an opened head. A page of an exact cut has an old one, so only an opening is asked for it.
-pub(crate) fn witnessed(page: &proto::ReadPage) -> Result<Timestamp, Anomaly> {
+/// Only an empty head opening may report a witnessed time.
+pub(crate) fn witnessed(id: DatabaseId, page: &proto::ReadPage) -> Result<Timestamp, Anomaly> {
+    typed::read_admission::Page::admit(id, typed::ReadAt::Head, std::iter::empty(), false, true, page).map_err(unreadable)?;
     page.witnessed_lo_micros.map(Timestamp).ok_or_else(|| {
         Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "No keeper round witnessed the time of the call")
     })
@@ -165,8 +166,8 @@ pub(crate) fn joined(
     let cut = typed::read_admission::Page::admit(id, selector(asked.at), std::iter::empty(), false, true, page).map_err(unreadable)?.cut();
     if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
     let answer = typed::join_answer(&asked.join, page.join.as_ref().ok_or_else(malformed)?).map_err(unreadable)?;
-    let verified = evidence.map(|evidence| evidence.page(id, cut, page)).transpose()?;
-    Ok(JoinedPage { cut, order_time: page.order_time_micros.map(Timestamp), versions, verified, answer })
+    let verified = evidence.map(|evidence| evidence.page(id, page)).transpose()?;
+    Ok(JoinedPage { cut: cut.into(), versions, verified, answer })
 }
 
 /// No result escapes until every slot answers the request at this cut.
@@ -183,7 +184,7 @@ pub(crate) fn page(
     ).map_err(unreadable)?;
     let cut = admitted.cut();
     if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
-    let verified = evidence.map(|evidence| evidence.page(id, cut, page)).transpose()?;
+    let verified = evidence.map(|evidence| evidence.page(id, page)).transpose()?;
     let answers = asked.asks.iter().zip(&sent.queries).zip(&page.answers).map(|((ask, query), wire)| {
         let after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose().map_err(unreadable)?;
         let slot = admitted.answer(&ask.query, after.as_ref(), wire).map_err(unreadable)?;
@@ -195,7 +196,7 @@ pub(crate) fn page(
         let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
         Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
     }).collect::<Result<_, Anomaly>>()?;
-    Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), versions, verified, answers })
+    Ok(ReadPage { cut: cut.into(), versions, verified, answers })
 }
 
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
@@ -299,6 +300,16 @@ mod tests {
     use super::*;
 
     const ID: DatabaseId = DatabaseId([7; 16]);
+
+    #[test]
+    fn a_witnessed_interval_must_be_ordered() {
+        let mut page = proto::ReadPage { cut: Some(at(1)), complete: true, witnessed_hi_micros: Some(5), ..Default::default() };
+        assert!(witnessed(ID, &page).is_err());
+        page.witnessed_lo_micros = Some(6);
+        assert!(witnessed(ID, &page).is_err());
+        page.witnessed_lo_micros = Some(5);
+        assert_eq!(witnessed(ID, &page).unwrap(), Timestamp(5));
+    }
 
     fn at(position: u64) -> proto::Cut {
         proto::Cut { database_id: ID.0.to_vec().into(), position: Some(position), time_micros: Some(9) }
@@ -433,11 +444,11 @@ mod tests {
         });
         let row = proto::join_rows::Row { values: vec![typed::value_to_wire(&Value::Id(vec![1]))] };
         let page = proto::ReadPage {
-            cut: Some(at(4)), complete: true, order_time_micros: Some(9),
+            cut: Some(at(4)), complete: true,
             join: Some(proto::JoinRows { rows: vec![row.clone()], more: true }), ..Default::default()
         };
         let answered = joined(ID, &asked, None, &page).unwrap();
-        assert_eq!((answered.cut.basis.version(), answered.order_time), (Version(4), Some(Timestamp(9))));
+        assert_eq!((answered.cut.basis.version(), answered.cut.timestamp), (Version(4), Timestamp(9)));
         assert_eq!((answered.answer.rows, answered.answer.more), (vec![vec![Value::Id(vec![1])]], true));
         for wrong in [
             proto::ReadPage { join: None, ..page.clone() },

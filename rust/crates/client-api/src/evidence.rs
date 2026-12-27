@@ -8,8 +8,7 @@
 //! nothing by itself. `rtdb_client::evidence::EvidenceVerifier` reads one under the trust anchors of a cell and gives the
 //! conclusion, which is a type whose name begins with `Verified`.
 use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, hash::Digest, timestamp::Timestamp};
-
+use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, timestamp::Timestamp};
 
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37,9 +36,8 @@ pub enum CutWriter {
 pub enum CutRecord {
     /// The database is empty there, and no record exists.
     Empty,
-    /// The record of the cut, by the digest of its header. A record without a transaction signs no time, and then the time
-    /// of the cut is the word of the server. The digest at the marker of a restore names the cut that it went back to.
-    Frame { digest: Digest, signs_time: bool },
+    /// The record binds the timestamp at this position.
+    Frame { digest: Digest },
     /// The cut is the one at which this database began with the history of another one. The record is that of its birth.
     Birth { digest: Digest },
 }
@@ -50,7 +48,7 @@ pub enum CutRecord {
 /// the server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct VerifiedCut {
-    cut: TimedCut,
+    cut: crate::Cut,
     record: CutRecord,
     committed: bool,
     writer: CutWriter,
@@ -59,14 +57,14 @@ pub struct VerifiedCut {
 impl VerifiedCut {
     /// For an implementation of [`crate::Database`]. `committed` says that a certified writer signed that its log was committed
     /// at or after the cut.
-    pub fn new(cut: TimedCut, record: CutRecord, committed: bool) -> Self { Self { cut, record, committed, writer: CutWriter::Certified } }
+    pub fn new(cut: crate::Cut, record: CutRecord, committed: bool) -> Self { Self { cut, record, committed, writer: CutWriter::Certified } }
 
     /// For a database of this process, which answers only at a cut that its own log committed.
-    pub fn of_own_log(cut: TimedCut, record: CutRecord) -> Self { Self { cut, record, committed: true, writer: CutWriter::Own } }
+    pub fn of_own_log(cut: crate::Cut, record: CutRecord) -> Self { Self { cut, record, committed: true, writer: CutWriter::Own } }
 
     pub fn writer(&self) -> CutWriter { self.writer }
 
-    pub fn cut(&self) -> TimedCut { self.cut }
+    pub fn cut(&self) -> crate::Cut { self.cut }
 
     pub fn record(&self) -> CutRecord { self.record }
 
@@ -79,7 +77,7 @@ impl VerifiedCut {
 /// says, at this cut.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommitReceipt {
-    cut: TimedCut,
+    cut: crate::Cut,
     record: Digest,
     evidence: CommitEvidence,
     proof: CommitProof,
@@ -87,13 +85,13 @@ pub struct CommitReceipt {
 
 impl CommitReceipt {
     /// For an implementation of [`crate::Database`].
-    pub fn new(cut: TimedCut, record: Digest, evidence: CommitEvidence, proof: CommitProof) -> Self {
+    pub fn new(cut: crate::Cut, record: Digest, evidence: CommitEvidence, proof: CommitProof) -> Self {
         Self { cut, record, evidence, proof }
     }
 
     pub fn proof(&self) -> &CommitProof { &self.proof }
 
-    pub fn cut(&self) -> TimedCut { self.cut }
+    pub fn cut(&self) -> crate::Cut { self.cut }
 
     /// The digest of the header of the record that holds the decision.
     pub fn record(&self) -> Digest { self.record }

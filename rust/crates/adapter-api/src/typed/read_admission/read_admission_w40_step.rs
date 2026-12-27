@@ -35,17 +35,6 @@ pub(super) fn is_based(speculative: bool, head: Option<u64>, evidence: bool, pos
     }
 }
 
-/// Whether the order time of a page is not before the time of its cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (cut matches Some(cut) && !(order matches Some(order) && cut <= order)),
-))]
-pub(super) fn covers_cut(cut: Option<i64>, order: Option<i64>) -> bool {
-    match cut {
-        None => true,
-        Some(cut) => match order { Some(order) => cut <= order, None => false },
-    }
-}
-
 /// Whether a page answers each of the `asked` queries. An answer without a witness is never recorded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (asked == answered && (record ==> !unwitnessed))))]
 pub(super) fn answers_each(record: bool, unwitnessed: bool, asked: usize, answered: usize) -> bool {

@@ -8,7 +8,7 @@ use futures::{Stream, stream};
 use rtdb_typed_model::{filter::{Keyset, Predicate}, model::Value, query::{Projection, Query, Shape}};
 use rtdb_value::{
     MAX_ANSWER_ROWS,
-    coord::{TimedCut, Version},
+    coord::Version,
     error::{Anomaly, FaultKind, IncorrectKind, Kind, LimitKind},
 };
 
@@ -45,7 +45,7 @@ impl ArrowScan {
 /// Rows in the order of their primary keys. A page can hold none and still not be the last one.
 #[derive(Clone, Debug)]
 pub struct ArrowPage {
-    pub cut: TimedCut,
+    pub cut: crate::Cut,
     pub batches: Vec<RecordBatch>,
 }
 

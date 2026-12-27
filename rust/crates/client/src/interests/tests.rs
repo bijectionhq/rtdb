@@ -42,7 +42,7 @@ impl Database for Listed {
         }
     }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { panic!("not asked") }
-    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { panic!("not asked") }
+    async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> { panic!("not asked") }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { panic!("not asked") }
     async fn apply_schema(&self, _: &Schema) -> Result<SchemaStatus, SchemaError> { panic!("not asked") }
 }
@@ -98,7 +98,7 @@ fn selection(table: &str) -> Selection {
     }
 }
 
-fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new(ID, at), system_time: Timestamp(1) } }
+fn cut(at: u64) -> rtdb_client_api::Cut { rtdb_client_api::Cut { basis: Cut::new(ID, at), timestamp: Timestamp(1) } }
 
 fn event() -> ChangeEvent { ChangeEvent::Unnamed { table: TableName::new("app", "notes").unwrap() } }
 

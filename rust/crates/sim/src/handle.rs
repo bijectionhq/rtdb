@@ -8,7 +8,7 @@ use rtdb_client_api::{
 };
 use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{filter::Keyset, submit::Submit};
-use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use crate::{database::{Lost, Machine}, trace::Call};
 
@@ -87,7 +87,7 @@ impl Database for SimHandle {
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.ask(Call::RetainedFloor, |session| now(session.retained_floor())) }
 
-    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
+    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
         self.ask(Call::RaiseFloor, |session| now(session.raise_floor(floor)))
     }
 

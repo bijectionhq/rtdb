@@ -10,7 +10,7 @@
       "paths": ["rust/crates/native-api/src/grpc/query.rs"],
       "require": {
         "Native admits scoped rows before it opens any progress-bearing query": "let progress = catalog_access\\(\\&admitted, \\&request, selection, checks\\)\\?;\\s*let start = self\\.catalog_start\\(\\&database, \\&admitted, \\&request, selection\\)\\.await\\?;[\\s\\S]*?let progress = query_step::query_progress\\(\\s*\\*admitted\\.reader_scope\\(\\) == ScopeFilter::Unrestricted,\\s*request\\.track, request\\.page\\.is_some\\(\\), request\\.observe_applied_position,\\s*matches!\\(selection, None \\| Some\\(Selection::Latest\\(_\\)\\)\\),\\s*\\)\\.ok_or_else\\(\\|\\| status::unsupported\\(rtdb_trust::principal::ROW_VISIBILITY\\)\\)\\?;",
-        "Native suppresses the basis and system time for a scoped query": "let \\(basis, system_time_micros, order_time_micros, applied_position\\) = query_step::trailer_progress\\(\\s*progress, view_cut\\.basis, view_cut\\.recorded_time\\.unwrap_or\\(Timestamp::MIN\\)\\.0,\\s*view_cut\\.order_time\\(\\)\\.map\\(\\|time\\| time\\.as_micros\\(\\)\\), view_cut\\.basis\\.position\\(\\),\\s*\\);\\s*proto::QueryTrailer \\{\\s*basis: basis\\.map\\(Into::into\\), system_time_micros, claim, next: None, applied_position, ranked_ivf: None, order_time_micros,\\s*\\}"
+        "Native suppresses the basis and system time for a scoped query": "let \\(basis, system_time_micros, applied_position\\) = query_step::trailer_progress\\(\\s*progress, view_cut\\.basis, view_cut\\.recorded_time\\.unwrap_or\\(Timestamp::MIN\\)\\.0,\\s*view_cut\\.basis\\.position\\(\\),\\s*\\);\\s*proto::QueryTrailer \\{\\s*basis: basis\\.map\\(Into::into\\), system_time_micros, claim, next: None, applied_position, ranked_ivf: None,\\s*\\}"
       }
     },
     {
