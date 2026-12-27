@@ -492,7 +492,8 @@ mod tests {
         assert!(Restored::read(b"MIRROR01", &managed, Opening::Independent { id, key }).is_err());
         let mut writer = WriterRegister::detached(Standing::<_, u64, ()>::serving(Initial(id)));
         writer.bind(&db).map_err(io::Error::other)?;
-        writer.suspend(&mut db, Initial(id), 42).unwrap();
+        let fence = db.family_cut();
+        writer.suspend(&directory, &mut db, Initial(id), fence, 42).unwrap();
         assert!(Restored::read(b"MIRROR01", &encode(&db)?, Opening::Installation).is_err());
         Ok(())
     }

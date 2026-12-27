@@ -620,6 +620,19 @@ impl<A: FamilyWriters> FamilySet<A> {
 
     pub fn root(&self, id: Id) -> Option<Id> { Some(self.members.get(&id)?.root) }
 
+    /// Whether `id` is currently the active root of its family: either the
+    /// founder itself (`member.root == id`) or an attached `ForkKind::Continue`
+    /// replacement whose predecessors have all retired.
+    pub fn is_family_root(&self, id: Id) -> bool {
+        let Some(member) = self.members.get(&id) else { return false };
+        if member.root == id {
+            return true;
+        }
+        matches!(member.origin, Origin::Fork { kind: ForkKind::Continue, .. })
+            && member.origin.route().published()
+            && member.ancestors.iter().all(|ancestor| !self.members.contains_key(ancestor))
+    }
+
     pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
 
     pub fn route(&self, id: Id) -> Option<MemberRoute> { Some(self.members.get(&id)?.origin.route()) }
@@ -1148,11 +1161,11 @@ impl<A: FamilyWriters> FamilySet<A> {
         admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
     ) -> Result<FamilyPage, ScanError<E>> {
         let SubjectRequest { routes, subject, scope, after, grant, member_bytes, cursor_bytes } = request;
-        let roster = self.scanned_roster(root.id, grant, member_bytes).map_err(ScanError::Database)?;
+        let (family_root, roster) = self.scanned_roster(root.id, grant, member_bytes).map_err(ScanError::Database)?;
         let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| ScanError::InvalidCursor)?;
         let seal = CursorSeal {
             sealer: TokenSealer::new(root.id), key: &root.key, context: Sha256::digest(binding).into(),
-            revision: self.revisions.get(&root.id).copied().unwrap_or_default(), cursor_bytes,
+            revision: self.revisions.get(&family_root).copied().unwrap_or_default(), cursor_bytes,
         };
         let read = MemberRead { routes, subject, scope, limit: grant.hits(), member_bytes };
         let place = match after {
@@ -1168,14 +1181,16 @@ impl<A: FamilyWriters> FamilySet<A> {
         Ok(FamilyPage { rows_scanned: grant.rows() - scan.rows, hits: scan.hits, next, custody_edep: *observed })
     }
 
-    /// The members of a family by birth, for a scan that its grant funds.
-    fn scanned_roster(&self, root: Id, grant: SubjectGrant, member_bytes: usize) -> Result<&BTreeMap<u64, Id>, Anomaly> {
-        let roster = self.roots.get(&root).filter(|_| self.root(root) == Some(root))
+    /// The family root and members of a family by birth, for a scan that its grant funds.
+    fn scanned_roster(&self, id: Id, grant: SubjectGrant, member_bytes: usize) -> Result<(Id, &BTreeMap<u64, Id>), Anomaly> {
+        let family_root = self.root(id).filter(|_| self.is_family_root(id))
+            .ok_or_else(|| invalid("The database is not a family root"))?;
+        let roster = self.roots.get(&family_root)
             .ok_or_else(|| invalid("The database is not a family root"))?;
         if !family_step::scan_budget(grant.visits(), grant.rows(), member_bytes, grant.hits()) {
             return Err(invalid("Empty family scan budget"));
         }
-        Ok(roster)
+        Ok((family_root, roster))
     }
 
     /// Reads one page of the next member. The answer says whether the scan ends here, and then whether it drained the family.
@@ -1678,7 +1693,7 @@ mod tests {
         for stamp in [999, reservation_end(1) * 1_000] {
             let mut image: Snapshot = bincode::deserialize(&opened.snapshot().unwrap()).unwrap();
             let entry = image.2.iter_mut().find(|row| row.0 == child).unwrap();
-            let (_, Some((_, _, _, Some((_, _, _, attached_at))))) = &mut entry.5 else { panic!("missing fork admission") };
+            let (_, Some((_, _, _, Some((_, _, _, _, attached_at))))) = &mut entry.5 else { panic!("missing fork admission") };
             *attached_at = Some(Timestamp(stamp));
             assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
         }
@@ -2004,5 +2019,37 @@ mod tests {
         copy.trim(root, 3).unwrap();
         assert_eq!(copy.head_at(root, old), None);
         assert_eq!(copy.head_at(root, intake), Some(3));
+    }
+
+    #[test]
+    fn a_continuing_successor_becomes_the_family_root_after_predecessor_retirement() {
+        let (root, replacement, branch) = ([1; 16], [2; 16], [3; 16]);
+        let mut db = MemoryDatabase::create(root, [7; 32]);
+        let mut directory = Families::default();
+        directory.register_root(&db, None).unwrap();
+        let next = directory.fork(&db, 0, KeptCopy { id: replacement, token_key: [8; 32] }, ForkShare::Continue).unwrap();
+        let child = directory.fork(&db, 0, KeptCopy { id: branch, token_key: [9; 32] }, ForkShare::Branch(None)).unwrap();
+        assert!(directory.is_family_root(root));
+        assert!(!directory.is_family_root(replacement));
+        assert!(!directory.is_family_root(branch));
+
+        directory.attach_fork(&next).unwrap();
+        directory.attach_fork(&child).unwrap();
+        assert!(!directory.is_family_root(replacement));
+
+        let grant = SubjectGrant::new(8, 8, 4).unwrap();
+        assert!(directory.scanned_roster(replacement, grant, 1 << 20).is_err());
+        assert!(directory.scanned_roster(branch, grant, 1 << 20).is_err());
+
+        directory.drop_member(&mut db).unwrap();
+        assert!(!directory.is_family_root(root));
+        assert!(directory.is_family_root(replacement));
+        assert!(!directory.is_family_root(branch));
+
+        let (family_root, roster) = directory.scanned_roster(replacement, grant, 1 << 20).unwrap();
+        assert_eq!(family_root, root);
+        assert!(roster.values().any(|&id| id == replacement));
+        assert!(roster.values().any(|&id| id == branch));
+        assert!(directory.scanned_roster(branch, grant, 1 << 20).is_err());
     }
 }
