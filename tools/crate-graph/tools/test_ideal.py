@@ -82,6 +82,9 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-adapter-api'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
+        self.assertIn('rtdb-grpc-flight', third_party.purity.DECIDING)
+        self.assertTrue(ideal.permits('rtdb-grpc-flight', 'rtdb-grpc', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-grpc-flight', 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
 

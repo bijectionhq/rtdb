@@ -560,11 +560,12 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 13. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-client`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-client`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-native-api`, `rtdb-pgwire`.
 
-**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the message that tells a caller its own rights (`caller`), the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
+**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the message that tells a caller its own rights (`caller`), the shared gRPC Status rendering helpers, the gRPC path router and the node's one HTTP/2 gRPC listener (`server::{ServerHandle, ServerDriver}`).
 It also owns the client half of gRPC over one connected `NetStream` (`client::channel`): every relay, ingress and operator client opens its channel there, and the stream's leaf (dial, TLS, relay) stays with its caller.
-`rtdb-adapter-api::whole_stream` owns the check of the end of a gRPC stream, for every answer that is sent or read and for every request that is received.
+`rtdb-grpc-flight` owns funded Arrow Flight carriage for the native and Flight SQL services.
+`rtdb-wire::whole_stream` owns the check of the end of a gRPC stream, for every answer that is sent or read and for every request that is received.
 That listener accepts connections from its own socket, a pool member's relay or the cell ingress, fences each one's answer egress, and dispatches every call through the router.
 The host assembles the router from the services it serves: `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell`, `rtdb.admin.v1.Admin` and, when configured, Flight SQL. `rtdb.admin.v1.RegionAdmin` is not among them: Control serves it to operators.
 `rtdb-flight-sql` is a protocol service (its `FlightService`, sessions and tickets) that registers itself on that router and owns no listener.
@@ -610,7 +611,8 @@ Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections, and `rtdb-identity::ingress` to admit the cell ingress's client certificates.
 `rtdb-grpc` checks its egress hold against the plaintext limit in `rtdb-reclaim`.
-`rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-database` for their answer-egress fence.
+`rtdb-grpc` uses `rtdb-net` for the streams its HTTP/2 listener accepts and `rtdb-delivery` for their answer-egress fence.
+The adapter, Flight SQL and native services use the same delivery fence.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and Transit, `rtdb-net` for streams and `rtdb-scratch` for the sealed spool of a COPY; it terminates no TLS and declines an SSLRequest.
 
 ## 14. Provider leaves
@@ -837,7 +839,7 @@ No entry under [Known violations](#known-violations) can exempt one.
 The crates below have no normal or build edge to `keyhome`, `logkeeper`, `logkeeper-contract`, `logkeeper-durable`, `logkeeper-keeper`, `logkeeper-net`, `logkeeper-proto`, and no entry under [Known violations](#known-violations) can exempt one.
 A dev edge stays allowed, since a test builds the evidence that it checks.
 
-**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
+**Quarantined crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-auth`, `rtdb-catalog`, `rtdb-cell-due`, `rtdb-cell-membership`, `rtdb-client`, `rtdb-database`, `rtdb-dues`, `rtdb-embedded`, `rtdb-erase-ledger`, `rtdb-erasure`, `rtdb-eval`, `rtdb-file-rewrite`, `rtdb-flight-sql`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-gc`, `rtdb-grpc`, `rtdb-grpc-flight`, `rtdb-history`, `rtdb-lang`, `rtdb-maintenance`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-resolve`, `rtdb-restore-plan`, `rtdb-row-deadlines`, `rtdb-session`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-trust`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-xtql`.
 
 `rtdb_log::physical` is the one list of contract types that these crates may still name.
 They are Logkeeper's own types under RTDB's path, so the rule cuts the dependency and does not yet hide the types: a change of Logkeeper's `Lsn`, `Head`, `Checkpoint` or `Refusal` still reaches the crates that name it.

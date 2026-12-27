@@ -30,7 +30,7 @@ BANDS = {
     'Operations': 'telemetry',
     'Control plane': 'cell-records cell-bridge cell-membership cell-due cell head-look',
     'Data plane': 'session',
-    'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
+    'Protocols': 'adapter-api adapter-server client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs s3 store-fs',
     'Assembly': 'deploy engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
@@ -136,12 +136,13 @@ USES = {
     'auth': 'outbound trust',
     'session': 'database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-bridge cell-records grpc identity log net trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-bridge cell-records delivery grpc identity log net trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
-    'flight-sql': 'grpc lang',
+    'flight-sql': 'delivery grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
-    'grpc': 'net reclaim',  # Stream transport and the plaintext hold bound for egress.
-    'native-api': 'grpc trust',
+    'grpc-flight': 'grpc',
+    'grpc': 'delivery net reclaim',  # Stream transport and the plaintext hold bound for egress.
+    'native-api': 'delivery grpc grpc-flight trust',
     'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
@@ -362,6 +363,8 @@ def permits(src_crate, dst_crate, kind):
         return target in PASSIVE
     if src == 'session':
         return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
+    if src == 'grpc-flight':
+        return target in PASSIVE
     if src in PROTOCOL_SERVERS:
         return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target in PASSIVE
     return target in LOWER_LAYERS[source]

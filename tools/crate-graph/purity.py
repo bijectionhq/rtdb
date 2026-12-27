@@ -1,7 +1,7 @@
 """purity.py: ambient-effect guard for RTDB's pure crates, and clock guard for all below the roots.
 
 Production code in PURE crates (the passive bands, Index, Query engine and Write resolution,
-minus `rtdb-effects` and the build-script helper `rtdb-wire-build`) may not reach the async runtime, the file system, the
+minus test support, `rtdb-effects` and the build-script helper `rtdb-wire-build`) may not reach the async runtime, the file system, the
 network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
@@ -46,7 +46,7 @@ PURE = {
 # deciding crates of the other bands.
 DECIDING = PURE | {name for name, band in ideal.MAP.items() if band == 'Write path'} | {f'rtdb-{name}' for name in (
     'adapter-server', 'auth', 'blob', 'cell', 'cell-due', 'cow-tree', 'database', 'delivery', 'flight-sql',
-    'grpc', 'identity', 'keys', 'lineage', 'log', 'pgwire', 'reclaim', 'reclaim-ledger', 'session', 'store', 'trust',
+    'grpc', 'grpc-flight', 'identity', 'keys', 'lineage', 'log', 'pgwire', 'reclaim', 'reclaim-ledger', 'session', 'store', 'trust',
 )}
 HASH_ALLOWANCE = re.compile(
     r'#!?\s*\[\s*allow\s*\(\s*clippy::disallowed_types\s*,\s*reason\s*=\s*"[^"]+"\s*,?\s*\)\s*\]'
