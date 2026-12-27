@@ -208,7 +208,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "an embedded read uses the cut and time from the opened basis": "let basis = self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\.map_err\\([\\s\\S]*?let cut = TimedCut \\{ basis: basis\\.cut\\(\\), system_time: basis\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\) \\};\\s*let state = basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
+        "an embedded read uses the cut and time from the opened basis": "(?s)fn\\s+evaluation_basis\\(&self,\\s+at:\\s+Option<u64>,\\s+now:\\s+Timestamp,\\s+redeeming:\\s+bool\\)\\s+->\\s+Result<OpenedBasis<&Arc<State>>>\\s+\\{.*?self\\.open_retained\\(BasisSelector::Exact\\(Version\\(at\\)\\)\\)\\.map_err\\(\\|error\\|\\s+\\{\\s+reads_w31_step::disclose_basis\\(redeeming,\\s+error\\)\\.unwrap_or_else\\(AnswerReadToken::invalid\\)\\s+\\}\\)\\s+\\}\\s+fn\\s+seal_read_cut\\(&self,\\s+basis:\\s+&OpenedBasis<&Arc<State>>\\)\\s+->\\s+Result<\\(TimedCut,\\s+Vec<u8>\\)>\\s+\\{\\s+let\\s+cut\\s+=\\s+TimedCut\\s+\\{\\s+basis:\\s+basis\\.cut\\(\\),\\s+system_time:\\s+basis\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\)\\s+\\};\\s+let\\s+cut_token\\s+=\\s+TokenSealer::new\\(self\\.id\\)\\.seal::<ReadCutToken>\\(\\s+cut\\.basis\\.position\\(\\),\\s+&self\\.key,\\s+&cut\\.system_time\\.0\\.to_be_bytes\\(\\),\\s+\\)\\?\\.into_bytes\\(\\);\\s+Ok\\(\\(cut,\\s+cut_token\\)\\).*?let\\s+basis\\s+=\\s+self\\.evaluation_basis\\(at,\\s+now,\\s+held\\.is_some\\(\\)\\)\\?;\\s+let\\s+\\(cut,\\s+cut_token\\)\\s+=\\s+self\\.seal_read_cut\\(&basis\\)\\?;\\s+let\\s+state\\s+=\\s+basis\\.into_coverage\\(\\)\\.as_ref\\(\\);"
       }
     },
     {

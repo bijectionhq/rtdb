@@ -29,7 +29,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "(?s)return Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses: vec!\\[None\\],\\s+recorded_answers: if recorded \\{ vec!\\[None\\] \\} else \\{ vec!\\[\\] \\},\\s+fuse_records: BTreeMap::new\\(\\),\\s+evidence: CutEvidence::Embedded \\{ cut \\}, cut_token,?\\s+\\}\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+evidence: CutEvidence::Embedded \\{ cut \\}, cut_token\\s+\\}\\)"
+        "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "(?s)fn\\s+redeemed_read\\(\\s+&self,\\s+redemption:\\s+&Redemption<'_>,\\s+cut:\\s+TimedCut,\\s+cut_token:\\s+Vec<u8>,\\s+result:\\s+ReadResult,\\s+recorded:\\s+bool,\\s+\\)\\s+->\\s+Result<MemoryRead>\\s+\\{.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses:\\s+vec!\\[None\\],\\s+recorded_answers:\\s+if\\s+recorded\\s+\\{\\s+vec!\\[None\\]\\s+\\}\\s+else\\s+\\{\\s+vec!\\[\\]\\s+\\},\\s+fuse_records:\\s+BTreeMap::new\\(\\),\\s+evidence:\\s+CutEvidence::Embedded\\s+\\{\\s+cut\\s+\\},\\s+cut_token,\\s+\\}\\).*?if\\s+let\\s+Some\\(redemption\\)\\s+=\\s+&redemption\\s+\\{\\s+return\\s+self\\.redeemed_read\\(redemption,\\s+cut,\\s+cut_token,\\s+result,\\s+recorded\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+evidence:\\s+CutEvidence::Embedded\\s+\\{\\s+cut\\s+\\},\\s+cut_token\\s+\\}\\)"
       }
     },
     {
