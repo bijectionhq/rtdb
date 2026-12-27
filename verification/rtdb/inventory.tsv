@@ -1772,7 +1772,6 @@ rust/crates/client/src/window.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pur
 rust/crates/client/src/window/window_w39_step.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series. (w39_c08_steps)	design	active
 rust/crates/client/src/window_step.rs	w39_c08_steps	verus	keep	r-w1-core	W39-C08: Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series. (w39_c08_steps)	design	active
 rust/crates/codec-derive/Cargo.toml	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/codec-derive/Cargo.toml	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
 rust/crates/codec-derive/Cargo.toml	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/codec-derive/Cargo.toml	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/codec-derive/Cargo.toml	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -1783,7 +1782,6 @@ rust/crates/codec-derive/src/codec_step.rs	w18_c10_steps	verus	keep	r-w1-core	W1
 rust/crates/codec-derive/src/codec_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/codec-derive/src/derive_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/codec-derive/src/lib.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/codec-derive/src/lib.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: the macro that writes the codec of a stored floor, which the area compiles (generation_floor)	design	active
 rust/crates/codec-derive/src/lib.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/codec-derive/src/lib.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/codec-derive/src/lib.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -3329,8 +3327,6 @@ rust/crates/fold-persisted/src/history/fork_child.rs	definition_line	verus	keep	
 rust/crates/fold-persisted/src/history/fork_child.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	inferred	active
 rust/crates/fold-persisted/src/history/fork_child.rs	w23_c15_steps	verus	keep	r-w1-core	W23-C15: Worker assignment, erase charges, pool KEK dispatch, fork coordinates, lineage edge keys and Arrow page assembly. (w23_c15_steps)	inferred	active
 rust/crates/fold-persisted/src/history/fork_child_step.rs	w23_c15_steps	verus	keep	r-w1-core	W23-C15: Worker assignment, erase charges, pool KEK dispatch, fork coordinates, lineage edge keys and Arrow page assembly. (w23_c15_steps)	design	active
-rust/crates/fold-persisted/src/history/generation_floors.rs	generation_floor	verus	keep	r-w2-fold	Checkpoint entries carry the minimum of each raised protection	inferred	active
-rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs	generation_floor	verus	keep	r-w2-fold	Raised generation floors round trip through checkpoints and exhausted protections stay closed	design	active
 rust/crates/fold-persisted/src/history/global_generations.rs	value_line	verus	keep	r-w2-fold	A value along one version line: standing, rewound, kept_reads, entered, rise_of (custody dependency, named global generations); trimmed and replayed as a FoldableLog (fold line_log)	inferred	active
 rust/crates/fold-persisted/src/history/global_generations.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	inferred	active
 rust/crates/fold-persisted/src/history/global_generations_step.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
@@ -7194,7 +7190,6 @@ rust/crates/scalar/src/big_endian.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Q
 rust/crates/scalar/src/big_endian.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
 rust/crates/scalar/src/big_endian.rs	filter_shape	verus	keep	r-w4-query	Every row that passes a filter meets the shape that the interest index files it under [rtdb-typed-engine, rtdb-typed-model]	design	active
 rust/crates/scalar/src/big_endian.rs	frame_keys	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
-rust/crates/scalar/src/big_endian.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/scalar/src/big_endian.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
 rust/crates/scalar/src/big_endian.rs	group_steps	verus	keep	r-w2-fold	Shared input of group_steps for the lengths and epoch in a count key	inferred	active
 rust/crates/scalar/src/big_endian.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
@@ -7271,7 +7266,6 @@ rust/crates/scalar/src/byte_order_keys.rs	flat_key	verus	keep	r-w4-query	FLAT-KE
 rust/crates/scalar/src/byte_order_keys.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	footprint_cover	verus	keep	r-w1-core	Shared input of footprint_cover: the one trusted sentence on the order of byte strings	inferred	active
 rust/crates/scalar/src/byte_order_keys.rs	frame_keys	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
-rust/crates/scalar/src/byte_order_keys.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
 rust/crates/scalar/src/byte_order_keys.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
@@ -7484,7 +7478,6 @@ rust/crates/scalar/src/lex.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: t
 rust/crates/scalar/src/lex.rs	flat_truth	verus	keep	r-w4-query	A row, a page of rows and the bounds of a page give a comparison of integers, booleans and texts one meaning (flat_truth)	design	active
 rust/crates/scalar/src/lex.rs	footprint_cover	verus	keep	r-w1-core	Shared input of footprint_cover: the lexicographic order of bytes	inferred	active
 rust/crates/scalar/src/lex.rs	frame_keys	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
-rust/crates/scalar/src/lex.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/scalar/src/lex.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
 rust/crates/scalar/src/lex.rs	held_windows	verus	keep	r-w4-query	HELD-WINDOWS-1: a read opens every range that it seeks, and no entry between them that its scope does not admit	design	active
 rust/crates/scalar/src/lex.rs	history_directory	verus	keep	r-w1-core	Stored directory of an entity history (no Lean rule): a root and an entry read back from their bytes, and a directory is accepted only where its ranges tile the object (history_directory)	design	active
@@ -8992,7 +8985,6 @@ rust/crates/typed-engine/src/count_contributors.rs	w20_c15_steps	verus	keep	r-w1
 rust/crates/typed-engine/src/count_contributors.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/typed-engine/src/erase.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	inferred	active
 rust/crates/typed-engine/src/erase.rs	w29_c19_steps	verus	retire	r-w1-core	Area no longer reads this source. Former target: W29-C19: Pure decisions for the turns of the local writer, installed submissions, stated settings and the unit columns of stored puts. (w29_c19_steps)	inferred	retired
-rust/crates/typed-engine/src/erase/binding.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	inferred	active
 rust/crates/typed-engine/src/erase/binding.rs	keyset_order	verus	keep	r-w1-core	The order of positions of an ordered listing (no Lean rule) (keyset_order)	inferred	active
 rust/crates/typed-engine/src/erase/binding.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/typed-engine/src/erase/binding.rs	subject_order	verus	keep	r-w1-core	The order of the positions of the subject pages is lawful, the premise of a merged page (subject_order)	inferred	active
@@ -9014,7 +9006,6 @@ rust/crates/typed-engine/src/interest.rs	decision_support	verus	keep	r-w1-core	W
 rust/crates/typed-engine/src/interest.rs	registry_scan	verus	keep	r-w2-fold	Registry scan compares consecutive positions. RTDB.Read.FeedPage.Assembly.told_iff_no_delivery_owed: a partial cursor still owes its invalidating commit	inferred	active
 rust/crates/typed-engine/src/interest.rs	w17_c10_steps	verus	keep	r-w1-core	W17-C10: Pure decisions for paid containers, Arrow message buffers, change interests, typed pages, geometry spaces and key births. (w17_c10_steps)	inferred	active
 rust/crates/typed-engine/src/judge.rs	adapter_submit_judge	verus	keep	pass-A	adapter_submit_judge SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	design	active
-rust/crates/typed-engine/src/judge.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	inferred	active
 rust/crates/typed-engine/src/judge.rs	change_reach	verus	keep	r-w4-query	RTDB.Core.ChangePosting CHANGE-REACH-1: the ranges a guard seeks hold the change entry of every later batch at its places and families	inferred	active
 rust/crates/typed-engine/src/judge.rs	decision_support	verus	keep	r-w1-core	What a decision may rest on over a table that its caller does not read whole	inferred	active
 rust/crates/typed-engine/src/judge.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.allium a reached row: the deadline index holds the ends of the versions that are left (expiry_step)	inferred	active
@@ -9732,10 +9723,8 @@ rust/crates/typed-model/src/count_contributors/value_bytes.rs	written_value	veru
 rust/crates/typed-model/src/count_contributors_step.rs	w20_c15_steps	verus	keep	r-w1-core	W20-C15: Decimal IPC parameters, join estimates, meter charges, count redemption, authentication grants and regex transitions. (w20_c15_steps)	design	active
 rust/crates/typed-model/src/digest_step.rs	w19_c11_steps	verus	keep	r-w1-core	W19-C11: Pure decisions for sample retention, digest buffering, log-space recovery, router commits and table versions. (w19_c11_steps)	design	active
 rust/crates/typed-model/src/erase/binding/binding_step.rs	w13_c06_steps	verus	keep	r-w1-core	W13-C06: typed maintenance, binding, index projection, ranked seeds, tuple expressions and text decisions (w13_c06_steps)	design	active
-rust/crates/typed-model/src/erase/binding/probe.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/typed-model/src/erase/binding/probe.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
 rust/crates/typed-model/src/erase/binding/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/typed-model/src/erase/binding/unit.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/typed-model/src/erase/binding/unit.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
 rust/crates/typed-model/src/erase/binding/verdict.rs	w21_c10_steps	verus	keep	r-w1-core	W21-C10: Geometry admission, raw cell interpretation, group totals, binding effects, pool writer replies and CPU counters. (w21_c10_steps)	inferred	active
 rust/crates/typed-model/src/erase/binding/verdict.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
@@ -9816,10 +9805,7 @@ rust/crates/typed-model/src/filter/shape.rs	filter_shape	verus	keep	r-w1-core	Ev
 rust/crates/typed-model/src/filter/unmet.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	design	active
 rust/crates/typed-model/src/filter/valid.rs	series_window	verus	keep	r-w4-query	SERIES-WINDOW-1..2: a series read looks at the instants that it was asked for, and depends on the gaps that it passed	design	active
 rust/crates/typed-model/src/filter/valid.rs	valid_selection	verus	keep	r-w4-query	RTDB.Query.IndexBounds: an index window meets the stored slices of exactly the versions that a valid-time selection admits	design	active
-rust/crates/typed-model/src/generation_floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
 rust/crates/typed-model/src/generation_floor.rs	w22_c17_steps	verus	keep	r-w1-core	W22-C17: Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage. (w22_c17_steps)	inferred	active
-rust/crates/typed-model/src/generation_floor/floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-rust/crates/typed-model/src/generation_floor/held.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/typed-model/src/generation_floor/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/typed-model/src/generation_floor_step.rs	w22_c17_steps	verus	keep	r-w1-core	W22-C17: Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage. (w22_c17_steps)	design	active
 rust/crates/typed-model/src/index_projection.rs	adapter_submit_judge	verus	keep	pass-A	Caller input for kept total coverage on declarations and projected field names [P6]	design	active
@@ -10619,7 +10605,6 @@ rust/crates/value/src/client_input.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17
 rust/crates/value/src/client_input/parameter_step.rs	w22_c19_steps	verus	keep	r-w1-core	W22-C19: Row ranks, patch endpoints, scan admission, terminal counters and client input. (w22_c19_steps)	design	active
 rust/crates/value/src/client_input_w43_step.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
 rust/crates/value/src/codec.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/value/src/codec.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/codec.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/codec.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/value/src/codec.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -10628,7 +10613,6 @@ rust/crates/value/src/codec.rs	staged_payload	verus	keep	r-w1-core	Canonical sta
 rust/crates/value/src/codec.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 rust/crates/value/src/codec.rs	w17_c07_steps	verus	keep	r-w1-core	W17-C07: Pure decisions for floor seals, held erase frames, SQL text counts, primitive codecs, persisted sections and compaction inputs. (w17_c07_steps)	inferred	active
 rust/crates/value/src/codec/codec_step.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/value/src/codec/codec_step.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/codec/codec_step.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/codec/codec_step.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/value/src/codec/codec_step.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -10678,7 +10662,6 @@ rust/crates/value/src/coord.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure 
 rust/crates/value/src/coord/coord_step.rs	uuid_layout	verus	keep	r-w1-core	Every UUID stamped by the entropy layout recovers from its producer space.	design	active
 rust/crates/value/src/coord/coord_step.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names and the passive log follower. (w21_c02_steps)	design	active
 rust/crates/value/src/coord/cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
-rust/crates/value/src/coord/cut.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/value/src/coord/cut.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/coord/cut.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/coord/cut.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
@@ -10733,7 +10716,6 @@ rust/crates/value/src/coord/cut_line.rs	cut_line	verus	keep	r-w1-core	the order 
 rust/crates/value/src/coord/line.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/value/src/coord/line.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
-rust/crates/value/src/coord/line.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/value/src/coord/line.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/coord/line.rs	birth_step	verus	keep	r-w2-fold	Shared input of birth_step: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
 rust/crates/value/src/coord/line.rs	block_dates	verus	keep	r-w2-fold	Shared input of block_dates: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
@@ -10985,13 +10967,11 @@ rust/crates/value/src/flat_truth.rs	page_bounds	verus	keep	r-w2-fold	RTDB.Read.F
 rust/crates/value/src/flat_truth.rs	page_choice	verus	keep	r-w2-fold	RTDB.Read.FileReach: which file and page a read of keys or histories may leave out, by what it looks for and what the page records [spec/read.allium]	inferred	active
 rust/crates/value/src/flat_truth.rs	primary_walk	verus	keep	r-w4-query	Shared input of primary_walk: the comparison that the bounds of a page are asked about	design	active
 rust/crates/value/src/format_tag.rs	format_tag	verus	keep	r-w1-core	Each stored object is decoded only behind the tag of its own format and version: stored bodies read back whole, and any other version, format or short object is refused	design	active
-rust/crates/value/src/format_tag.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/format_tag.rs	pool_envelope	verus	keep	r-w1-core	An envelope names the one pool whose key opens it (pool_envelope)	design	active
 rust/crates/value/src/format_tag.rs	stored_key	verus	keep	r-w1-core	A slot's bytes say whether its key is destroyed (stored_key)	design	active
 rust/crates/value/src/format_tag.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	design	active
 rust/crates/value/src/framing.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
 rust/crates/value/src/framing.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	design	active
-rust/crates/value/src/framing.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/framing.rs	header_commitment	verus	retire	r-w10-system	no longer an input of this area; was: RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome (Framing, framed_ends)	design	retired
 rust/crates/value/src/framing.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/framing.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
@@ -11233,13 +11213,10 @@ rust/crates/value/src/interval_step.rs	interval_intersection	verus	keep	r-w4-tem
 rust/crates/value/src/interval_step.rs	row_span	verus	keep	r-w1-core	A write reads from the least start that it can have, and its row lives exactly until it expires (row_span)	design	active
 rust/crates/value/src/interval_step.rs	shown_fragments	verus	keep	r-w2-fold	A read shows each instant of a version once, and only where no newer version took it over	design	active
 rust/crates/value/src/interval_step.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the intersection of two half-open intervals and the check of a fragment	inferred	active
-rust/crates/value/src/key_id.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
 rust/crates/value/src/key_id.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/value/src/key_id.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	inferred	active
 rust/crates/value/src/key_id.rs	w28_c01_steps	verus	keep	r-w1-core	W28-C01: Pure decisions of archived birth evidence, units that end in a tagged digest and the negative zeros of a value. (w28_c01_steps)	inferred	active
 rust/crates/value/src/key_id/generation.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/value/src/key_id/generation.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-rust/crates/value/src/key_id/generation_name.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/key_id/key_id_step.rs	w16_c06_steps	verus	keep	r-w1-core	W16-C06: Pure decisions for held units, session inquiries, process settings, hold gates, restore cuts and typed answer pages. (w16_c06_steps)	design	active
 rust/crates/value/src/key_id/stored.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/key_id/stored.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
@@ -11517,7 +11494,6 @@ rust/crates/value/src/proto_field_w44_step.rs	section_fields	verus	keep	r-w2-fol
 rust/crates/value/src/proto_field_w44_step.rs	w44_a11_steps	verus	keep	r-w1-core	W44-A11: Protobuf field diagnostics preserve the field number across wire types. (w44_a11_steps)	design	active
 rust/crates/value/src/reach.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-value]	design	active
 rust/crates/value/src/record_field.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/value/src/record_field.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/record_field.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/record_field.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/value/src/record_field.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
@@ -11639,7 +11615,6 @@ rust/crates/value/src/timestamp.rs	adapter_submit_judge	verus	keep	r-w1-core	The
 rust/crates/value/src/timestamp.rs	answer_footprint	verus	keep	r-w1-core	A held answer keeps the ranges and the instant of its read, and its matcher goes back on them alone (answer_footprint)	design	active
 rust/crates/value/src/timestamp.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
-rust/crates/value/src/timestamp.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 rust/crates/value/src/timestamp.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/value/src/timestamp.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/timestamp.rs	bound_fit	verus	keep	r-w2-fold	The earliest representable planning instant for an erase given its rewrite and collection budgets	design	active
@@ -11954,7 +11929,6 @@ rust/crates/writer/src/pipeline/erasure.rs	owed_run	verus	keep	r-w1-core	The mas
 rust/crates/writer/src/pipeline/erasure.rs	retry_identity	verus	keep	r-w1-core	Quiet receipt work separates pending files and the next witnessed deadline [P7-06]	design	active
 rust/crates/writer/src/pipeline/erasure.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	inferred	active
 rust/crates/writer/src/pipeline/erasure.rs	system_time	verus	keep	r-w4-temporal	Caller of the committed erase time and ordinal comparison in ledger publication and archive [P6]	design	active
-rust/crates/writer/src/pipeline/erasure/adoption.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	inferred	active
 rust/crates/writer/src/pipeline/erasure/adoption.rs	w25_c17_steps	verus	keep	r-w1-core	W25-C17: Provider diagnostics, move seals, session identity, history builds, lineage projection and literal decoding. (w25_c17_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure/adoption.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs	w35_c04_steps	verus	keep	r-w1-core	W35-C04: Pure decisions for planned Arrow columns, the outputs of a rewrite, replayed ranked rows, adoptions and the verdict at a binding point. (w35_c04_steps)	design	active
@@ -14170,12 +14144,6 @@ verification/verus/binding_horizon/laws.rs	-	verus	keep	r-w1-core	Every key that
 verification/verus/binding_horizon/laws.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 verification/verus/binding_horizon/proof.rs	-	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 verification/verus/binding_horizon/proof.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
-verification/verus/binding_probe/area.json	-	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
-verification/verus/binding_probe/area.json	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
-verification/verus/binding_probe/laws.rs	-	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
-verification/verus/binding_probe/laws.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
-verification/verus/binding_probe/proof.rs	-	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
-verification/verus/binding_probe/proof.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 verification/verus/birth_debt/area.json	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 verification/verus/birth_debt/area.json	birth_debt	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
 verification/verus/birth_debt/laws.rs	-	verus	keep	r-w1-core	Which birth erases a root owes at its cut (birth_debt)	design	active
@@ -16076,12 +16044,6 @@ verification/verus/gathered_parts/laws.rs	-	verus	keep	r-w11-adapter	Transaction
 verification/verus/gathered_parts/laws.rs	gathered_parts	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active
 verification/verus/gathered_parts/proof.rs	-	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active
 verification/verus/gathered_parts/proof.rs	gathered_parts	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active
-verification/verus/generation_floor/area.json	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-verification/verus/generation_floor/area.json	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-verification/verus/generation_floor/laws.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-verification/verus/generation_floor/laws.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-verification/verus/generation_floor/proof.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
-verification/verus/generation_floor/proof.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 verification/verus/generation_gaps/area.json	-	verus	keep	r-w7-erase	RTDB.Reclaim (no Lean rule): a generation that nothing certifies is named before its database is destroyed [spec/erasure.allium] (generation_gaps)	design	active
 verification/verus/generation_gaps/area.json	generation_gaps	verus	keep	r-w7-erase	RTDB.Reclaim (no Lean rule): a generation that nothing certifies is named before its database is destroyed [spec/erasure.allium] (generation_gaps)	design	active
 verification/verus/generation_gaps/laws.rs	-	verus	keep	r-w7-erase	RTDB.Reclaim (no Lean rule): a generation that nothing certifies is named before its database is destroyed [spec/erasure.allium] (generation_gaps)	design	active

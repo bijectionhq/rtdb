@@ -4928,10 +4928,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/binding_probe",
-      "status": "unproved"
-    },
-    {
       "id": "verus/birth_debt",
       "status": "unproved"
     },
@@ -6197,10 +6193,6 @@
     },
     {
       "id": "verus/gathered_parts",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/generation_floor",
       "status": "unproved"
     },
     {
