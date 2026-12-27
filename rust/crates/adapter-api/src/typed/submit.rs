@@ -44,8 +44,8 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
     }
 }
 
-fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::ReactionEdit, Status> {
-    use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw};
+fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::WakeupEdit, Status> {
+    use proto::wakeup_edit::{Advance, Edit, Repartition, Withdraw};
 
     edit.check().map_err(|_| invalid("invalid wakeup edit"))?;
     let edit = match edit {
@@ -64,11 +64,11 @@ fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::ReactionEdit, Status> 
         }),
         WakeupMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
     };
-    Ok(proto::ReactionEdit { edit: Some(edit) })
+    Ok(proto::WakeupEdit { edit: Some(edit) })
 }
 
-fn enrollment_to_wire(interest: &WakeupInterest) -> proto::reaction_edit::Edit {
-    use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange};
+fn enrollment_to_wire(interest: &WakeupInterest) -> proto::wakeup_edit::Edit {
+    use proto::wakeup_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange};
 
     let enrollment = Enroll {
         id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
@@ -84,8 +84,8 @@ fn enrollment_to_wire(interest: &WakeupInterest) -> proto::reaction_edit::Edit {
     }
 }
 
-fn members_to_wire(members: Option<&Selector>) -> proto::reaction_edit::enroll::Members {
-    use proto::reaction_edit::{Places, enroll::Members};
+fn members_to_wire(members: Option<&Selector>) -> proto::wakeup_edit::enroll::Members {
+    use proto::wakeup_edit::{Places, enroll::Members};
 
     match reach(members) {
         Reach::Everything => Members::EveryPlace(proto::Empty {}),
@@ -96,8 +96,8 @@ fn members_to_wire(members: Option<&Selector>) -> proto::reaction_edit::enroll::
     }
 }
 
-fn owed_to_wire(owed: OwedWork) -> proto::reaction_edit::withdraw::Owed {
-    use proto::reaction_edit::withdraw::Owed;
+fn owed_to_wire(owed: OwedWork) -> proto::wakeup_edit::withdraw::Owed {
+    use proto::wakeup_edit::withdraw::Owed;
 
     match owed {
         OwedWork::Refuse => Owed::Refuse,
@@ -106,7 +106,7 @@ fn owed_to_wire(owed: OwedWork) -> proto::reaction_edit::withdraw::Owed {
 }
 
 fn owed_from_wire(owed: i32) -> Result<OwedWork, Status> {
-    use proto::reaction_edit::withdraw::Owed;
+    use proto::wakeup_edit::withdraw::Owed;
 
     match Owed::try_from(owed) {
         Ok(Owed::Refuse) => Ok(OwedWork::Refuse),
@@ -116,8 +116,8 @@ fn owed_from_wire(owed: i32) -> Result<OwedWork, Status> {
 }
 
 /// The interest of an enrollment that names no key.
-fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<WakeupInterest, Status> {
-    use proto::reaction_edit::enroll::Members;
+fn ordinary_interest(enroll: &proto::wakeup_edit::Enroll) -> Result<WakeupInterest, Status> {
+    use proto::wakeup_edit::enroll::Members;
 
     let id = wakeup_id(&enroll.id).ok_or_else(invalid_wakeup_id)?;
     let told = enroll.members.as_ref().map(|members| match members {
@@ -142,7 +142,7 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<WakeupInte
 }
 
 /// The interest of an enrollment that names a key. Its lanes divide the key hashes, so it has no range of them.
-fn keyed_interest(enroll: &proto::reaction_edit::EnrollKeyed) -> Result<WakeupInterest, Status> {
+fn keyed_interest(enroll: &proto::wakeup_edit::EnrollKeyed) -> Result<WakeupInterest, Status> {
     let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
     if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary wakeup range")); }
     let interest = ordinary_interest(ordinary)?;
@@ -154,8 +154,8 @@ fn keyed_interest(enroll: &proto::reaction_edit::EnrollKeyed) -> Result<WakeupIn
 
 fn invalid_wakeup_id() -> Status { invalid("a wakeup id must be a nonzero UUID") }
 
-pub fn wakeup_from_wire(wire: &proto::ReactionEdit) -> Result<WakeupMutation, Status> {
-    use proto::reaction_edit::Edit;
+pub fn wakeup_from_wire(wire: &proto::WakeupEdit) -> Result<WakeupMutation, Status> {
+    use proto::wakeup_edit::Edit;
 
     let id = |bytes: &[u8]| wakeup_id(bytes).ok_or_else(invalid_wakeup_id);
     let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing wakeup edit"))? {
@@ -410,7 +410,7 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
 
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
-        Mutation::Wakeup(edit) => Op::Reaction(wakeup_to_wire(edit)?),
+        Mutation::Wakeup(edit) => Op::Wakeup(wakeup_to_wire(edit)?),
         Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         _ => return Ok(None),
     }))
@@ -678,7 +678,7 @@ mod tests {
 
     #[test]
     fn a_withdrawal_states_what_happens_to_work_still_owed() {
-        use proto::reaction_edit::{Edit, withdraw::Owed};
+        use proto::wakeup_edit::{Edit, withdraw::Owed};
         let id = uuid::Uuid::from_u128(74);
         for (owed, sent) in [(OwedWork::Refuse, Owed::Refuse), (OwedWork::GiveUp, Owed::GiveUp)] {
             let edit = WakeupMutation::Withdraw { id, owed };
@@ -687,14 +687,14 @@ mod tests {
             assert_eq!(wakeup_from_wire(&wire).unwrap(), edit);
         }
         for owed in [Owed::Unspecified as i32, 3] {
-            let edit = Edit::Withdraw(proto::reaction_edit::Withdraw { id: Bytes::copy_from_slice(id.as_bytes()), owed });
-            assert!(wakeup_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+            let edit = Edit::Withdraw(proto::wakeup_edit::Withdraw { id: Bytes::copy_from_slice(id.as_bytes()), owed });
+            assert!(wakeup_from_wire(&proto::WakeupEdit { edit: Some(edit) }).is_err());
         }
     }
 
     #[test]
     fn keyed_enrollment_is_encoded_with_an_explicit_validated_count() {
-        use proto::reaction_edit::Edit;
+        use proto::wakeup_edit::Edit;
         let id = uuid::Uuid::from_u128(74);
         let interest = WakeupInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
             KeySelector::DeclaredColumn("tenant".into()), rtdb_typed::changes::lanes::LaneCount::try_from(16).unwrap()).unwrap();
@@ -705,8 +705,8 @@ mod tests {
         assert_eq!(keyed.key.as_ref().unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
         assert_eq!(keyed.lane_count, Some(16));
         for count in [None, Some(0), Some(3), Some(512)] {
-            let edit = Edit::EnrollKeyed(proto::reaction_edit::EnrollKeyed { lane_count: count, ..keyed.clone() });
-            assert!(wakeup_from_wire(&proto::ReactionEdit { edit: Some(edit) }).is_err());
+            let edit = Edit::EnrollKeyed(proto::wakeup_edit::EnrollKeyed { lane_count: count, ..keyed.clone() });
+            assert!(wakeup_from_wire(&proto::WakeupEdit { edit: Some(edit) }).is_err());
         }
         let enrollment = keyed.enrollment.unwrap();
         assert_eq!(enrollment.id.as_ref(), id.as_bytes());

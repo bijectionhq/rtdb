@@ -11504,7 +11504,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
     let refused = writer.apply_serial_transaction(&gated, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
-    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::WakeupSourcesRetired))));
     assert!(refused.adapter.is_none(), "the frameless refusal records no adapter evidence");
     assert!(!refused.replayed);
     assert_eq!(adapter_rows(&writer).await, [(b"a".to_vec(), b"source".to_vec())], "no effect derived from a refused source publishes");
@@ -11620,7 +11620,7 @@ async fn non_keyed_firing(erase_source: bool) {
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Retire)));
     let revoked = admitted(submission(&cell, &writer, 98, vec![], vec![put_value(b"derived", b"effect"), advance.clone()]));
     let refused = writer.apply_serial_transaction(&revoked, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
-    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+    assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::WakeupSourcesRetired))));
 
     writer.options.firing_authority = Some(Arc::new(Answering(SourceClass::Live)));
     if erase_source {
@@ -11630,7 +11630,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let live = admitted(submission(&cell, &writer, 99, vec![], vec![put_value(b"derived", b"effect"), advance]));
     let applied = writer.apply_serial_transaction(&live, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises::NONE).await.unwrap().into_receipt();
     if erase_source {
-        assert!(matches!(&applied.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))));
+        assert!(matches!(&applied.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::WakeupSourcesRetired))));
         assert!(adapter_rows(&writer).await.is_empty());
         return;
     }
@@ -12167,7 +12167,7 @@ async fn a_wakeup_on_an_instant_series_wakes_and_its_firing_passes_until_an_eras
         }),
     ]);
     let receipt = followed.order(consume).await.unwrap();
-    assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::ReactionSourcesRetired))),
+    assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&Kind::Conflict(ConflictKind::WakeupSourcesRetired))),
         "nothing derived from an erased sample publishes: {receipt:?}");
     assert!(head.meta.instant_series().events.contains_key(&next));
 }

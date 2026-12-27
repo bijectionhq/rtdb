@@ -59,7 +59,7 @@ No primitive names a pool, a member, a shard or a route.
 | `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
-| `LookupReactionLane`, `LookupReactionLayout`, `ReactionDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |
+| `LookupWakeupLane`, `LookupWakeupLayout`, `WakeupDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |
 | `Capabilities` | `Capabilities`. |
 
 ### `rtdb.cell.v1.Cell`
@@ -169,8 +169,9 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.
    The names are cut (built, unverified): the lane, its debt and its retirement say `wakeup` in RTDB's own code, from `rtdb_row_deadlines::wakeup_debt` to `rtdb_typed::submit::wakeup_lane`, and a lane's deadline has the reserved purpose `wakeup-lane`.
    It differs from the purpose `wakeup` of the [wakeup pair](#the-order-of-the-cut), because a caller may name that one and not this one.
-   `reaction` stood on 2,559 lines of the storage crates and stands on 82. Those name wire messages, wire fields, error codes and the error kinds of these codes.
-   The mechanism itself has not moved yet, and neither have the wire names `ReactionEdit`, `ReactionDebt` and `LookupReaction*`.
+   `reaction` stood on 2,559 lines of the storage crates and stands on none, stored forms included.
+   The wire says `wakeup` too: `WakeupEdit`, `WakeupLaneGuard`, `WakeupDebt`, `LookupWakeupLane`, `LookupWakeupLayout`, the capabilities `typed.wakeup-*` and the codes `rtdb.wakeup/*`.
+   The mechanism itself has not moved yet.
 5. **Retention holds in place of legal holds (built in `rtdb-lineage`, unverified).**
    In `rtdb-lineage` a retention hold is a set of opaque unit digests that the family's `ForkFence` keeps from erasure.
    `fork_retention` records which children keep a parent's files, and `unconfirmed_holds` what an ended database left undecided.

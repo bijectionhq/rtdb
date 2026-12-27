@@ -795,7 +795,7 @@ pub fn change_feed<P: ChangeFeedPort>(
 /// What one interest costs its feed beyond its encoded selection, held four times over.
 const INTEREST_OVERHEAD: usize = 512;
 
-fn lane_cursor_for_target(target: &Target, id: InterestId) -> Option<proto::ReactionLaneCursor> {
+fn lane_cursor_for_target(target: &Target, id: InterestId) -> Option<proto::WakeupLaneCursor> {
     match target {
         Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, id)),
         _ => None,
@@ -830,7 +830,7 @@ async fn register<P: ChangeFeedPort>(
     after: &FeedCursor,
     open: &DecodedChangesOpen,
     report: &ReadReport,
-) -> Outcome<(Option<WallTime>, Option<proto::ReactionLaneCursor>)> {
+) -> Outcome<(Option<WallTime>, Option<proto::WakeupLaneCursor>)> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let id = interest.id.ok_or_else(invalid)?;

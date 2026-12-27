@@ -92,7 +92,7 @@ pub(super) struct Recorded {
     pub(super) column_key: Vec<u8>,
     pub(super) column_namespace: Option<[u8; 32]>,
     pub(super) wire: Vec<u8>,
-    /// The interpreter recognizes ReactionSourcesRetired in the typed details.
+    /// The interpreter recognizes WakeupSourcesRetired in the typed details.
     pub(super) retired: bool,
 }
 

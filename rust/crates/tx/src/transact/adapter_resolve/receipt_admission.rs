@@ -44,7 +44,7 @@ fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
 }
 
 fn retirement(error: &Anomaly) -> bool {
-    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired))
+    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired))
 }
 
 impl Receipt {

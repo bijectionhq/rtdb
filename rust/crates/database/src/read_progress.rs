@@ -451,7 +451,7 @@ fn conflict_loss_tag(kind: &ConflictKind) -> read_progress_step::PageLossKindTag
             | ConflictKind::GenerationEnded | ConflictKind::PoolNotEmpty | ConflictKind::PoolClosed
             | ConflictKind::GrantRootRotationStale | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
             | ConflictKind::FencesUnconfirmed | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
-            | ConflictKind::ReactionFiringNotPending | ConflictKind::ReactionSourcesRetired
+            | ConflictKind::WakeupFiringNotPending | ConflictKind::WakeupSourcesRetired
             | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => PageLossKindTag::Other,
     }
 }
@@ -480,7 +480,7 @@ fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
             | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
+            | ForbiddenKind::WakeupAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
         _ => transient_or_fault_loss_tag(kind),
     }
 }

@@ -1157,7 +1157,7 @@ impl rtdb_row_deadlines::LaneHistory for OwesEachLane {
 async fn wakeup_debt_observes_the_armed_successor_at_the_conversion_root() {
     use std::collections::BTreeMap;
 
-    use proto::reaction_debt_reply::Outcome;
+    use proto::wakeup_debt_reply::Outcome;
     use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex};
     use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowAddress, Slots};
     use rtdb_log::deadline::RowDeadlineRoots;
@@ -1168,8 +1168,8 @@ async fn wakeup_debt_observes_the_armed_successor_at_the_conversion_root() {
     use rtdb_value::coord::Version;
 
     async fn observe(
-        client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>, request: &proto::ReactionDebtRequest,
-    ) -> proto::ReactionDebtObservation {
+        client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>, request: &proto::WakeupDebtRequest,
+    ) -> proto::WakeupDebtObservation {
         let reply = client.wakeup_debt(directory_request("full", request.clone())).await.unwrap().into_inner();
         let Some(Outcome::Observation(observation)) = reply.outcome else { panic!("{reply:?}"); };
         observation
@@ -1220,10 +1220,10 @@ async fn wakeup_debt_observes_the_armed_successor_at_the_conversion_root() {
         })),
         ("full", rtdb_auth::PolicyGrant::rights(read.with(Right::ReadProtected))),
     ]).await;
-    let request = proto::ReactionDebtRequest {
+    let request = proto::WakeupDebtRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()),
         table: Some(proto::Table { schema: address.row().table.schema.clone(), name: address.row().table.table.clone() }),
-        reaction_id: Bytes::copy_from_slice(id.as_bytes()),
+        wakeup_id: Bytes::copy_from_slice(id.as_bytes()),
         place: Bytes::from_static(PLACE),
     };
     let empty = observe(&mut client, &request).await;

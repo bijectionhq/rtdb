@@ -1507,9 +1507,9 @@ Fixed fan-out derives one to 256 equal half-open lanes over the unsigned 32-bit 
 Every place stores one canonical map of exclusive receipt frontiers, and each lane clips that map to its derived range.
 Repartition changes the layout generation and count in the same decision as the Program head while preserving the map byte for byte.
 A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
-LookupReactionLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
-LookupReactionLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
-For a wakeup without a key it takes the cursor of the host and answers a `ReactionMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
+LookupWakeupLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
+LookupWakeupLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
+For a wakeup without a key it takes the cursor of the host and answers a `WakeupMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
 It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the wakeup checkpoint before that commit.
 The firing gate uses the same proof, so a firing after a long quiet time states no lost history.
 A sealed layout witness also guards an unchanged-count deployment.
@@ -1694,7 +1694,7 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`ReadFences`, `LookupReactionLane`, `LookupReactionLayout`), from `ReadCall::answer_release` after the capture.
+  - The writer-port unary reads (`ReadFences`, `LookupWakeupLane`, `LookupWakeupLayout`), from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.

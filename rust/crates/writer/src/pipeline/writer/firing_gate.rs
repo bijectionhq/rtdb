@@ -110,7 +110,7 @@ pub enum GateVerdict<C> {
     Withhold(Anomaly),
     /// The definite configuration drift refusal: nothing is recorded or retired.
     Drift(Anomaly),
-    /// The recorded `ReactionSourcesRetired` refusal, retiring exactly these sources of keyed edits.
+    /// The recorded `WakeupSourcesRetired` refusal, retiring exactly these sources of keyed edits.
     Retire { observation: RetirementObservation, retired: Vec<GatedSource<C>> },
 }
 
@@ -334,6 +334,6 @@ mod tests {
 
     #[test]
     fn the_retirement_refusal_is_the_recorded_re_evaluate_conflict() {
-        assert_eq!(rtdb_tx::transact::firing_sources_retired().kind, Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired));
+        assert_eq!(rtdb_tx::transact::firing_sources_retired().kind, Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired));
     }
 }

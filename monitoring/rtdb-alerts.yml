@@ -198,7 +198,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: A row deadline, such as a reaction wake or the expiry of a row, is more than ten minutes past its time and has not fired. The warning "A row due is past its time and did not fire" names the database, the table and the last error code
+          summary: A row deadline, such as a wakeup or the expiry of a row, is more than ten minutes past its time and has not fired. The warning "A row due is past its time and did not fire" names the database, the table and the last error code
       - alert: RtdbDueShardsIdle
         expr: max by (rtdb_cell, rtdb_pool) (rtdb_due_shards_idle_seconds{job="rtdb"}) > 300
         for: 5m

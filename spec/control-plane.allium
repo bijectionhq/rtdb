@@ -499,7 +499,7 @@ value PendingRowDuesPage {
     read: List<FiredKey>
 }
 
-value ReactionDebtObservation {
+value WakeupDebtObservation {
     holder: Bytes
     through: Integer
     slots_root: Bytes?
@@ -1560,7 +1560,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase, DeleteDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase under the host's database administration grants and dispatches the lifecycle's create, drop, fork, restore, suspend and resume.
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
--- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no reaction. It needs no Attach.
+-- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no wakeup. It needs no Attach.
 -- RestoreDatabase and ResumeDatabase name the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence. Neither carries a statement about legal holds: an administrator that has any decides about them before it orders a restore.
 -- An administrator that knows a suspension lifts it whoever began it, unless a Drop was ordered over it or a fence rebuild relies on it.
 -- An account credential carries no public cell lifecycle authority.
@@ -3307,22 +3307,22 @@ value WakeupSlotTransition {
     -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
     -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
     -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
-    -- The Data capabilities advertise typed.keyed-reactions-fixed-fanout for the base serving path with signed receipt history.
+    -- The Data capabilities advertise typed.keyed-wakeups-fixed-fanout for the base serving path with signed receipt history.
     -- A keyed pending due carries the wakeup id, layout generation, lane start and member place under the keyed wakeup address prefix.
-    -- LookupReactionLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
+    -- LookupWakeupLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
     -- One deadline root selects the pending firing, the enrollment layout and the member's exclusive hash frontiers.
     -- A lane reopened by a restore uses the restore marker generation and keeps its receipt frontiers.
-    -- LookupReactionLane returns the enrollment key selector, the exact lane range and guard, and all exclusive receipt-frontier windows.
+    -- LookupWakeupLane returns the enrollment key selector, the exact lane range and guard, and all exclusive receipt-frontier windows.
     -- Bound registration and lane edits recheck the returned generation and revision when they are used.
-    -- For a wakeup without a key LookupReactionLane takes the cursor that its host keeps, and says where the host can start to read for the pending wake.
+    -- For a wakeup without a key LookupWakeupLane takes the cursor that its host keeps, and says where the host can start to read for the pending wake.
     -- The event of a wake that a commit arms at an empty slot is a digest of the version and the address. So a commit that the head still names as a change of the place, and that gives this event, armed the wake.
     -- The wakeup checkpoint before that commit has the empty slot, so nothing was owed there, and the position that the host had consumed by then.
     -- The host starts just before that commit if its cursor covers that position and neither a restore nor a definition that changes what it is owed lies in between. The floor does not matter then.
     -- A host that consumed ahead of its cursor is told so: it still owes itself what lies in between.
     -- Everything else is answered with the cursor of the host: a commit that the head no longer names, a wake that a consume in parts, a restore, a fork or an erase of an ancestor armed.
-    -- LookupReactionLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
+    -- LookupWakeupLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
     -- Lookup requires the enroller and unrestricted read authority.
-    -- A firing that no longer occupies the pending slot refuses ReactionFiringNotPending.
+    -- A firing that no longer occupies the pending slot refuses WakeupFiringNotPending.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
     -- Lookup, CheckFiring and Advance all match the event UUID of a fired-pending slot in the current layout generation.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
@@ -3642,7 +3642,7 @@ rule WakeupDebtProjectionMatchesSlotRoot {
 }
 
 rule WakeupDebtReadsOneSlotRoot {
-    -- Data.ReactionDebt selects one database, table, enrollment identifier and exact member place.
+    -- Data.WakeupDebt selects one database, table, enrollment identifier and exact member place.
     -- One exact counter lookup and at most one ordered first-due seek supply the observation independently of the size of the slot tree.
     -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
     -- The reply identifies the same holder, cut and slot root, whose root can change while its cut stays fixed.

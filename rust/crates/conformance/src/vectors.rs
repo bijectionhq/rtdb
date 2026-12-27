@@ -865,7 +865,7 @@ impl Fixture {
         };
         Vector {
             name: "a terminal deadline walk preserves its exact fired image",
-            features: &["typed.reaction-dues"],
+            features: &["typed.wakeup-dues"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![
@@ -909,7 +909,7 @@ impl Fixture {
         by_family.predicate.families.insert(b"tenant".to_vec());
         Vector {
             name: "C4 place closure of rows, ranking, aggregates, change images and row dues",
-            features: &["typed.family-admission", "typed.reaction-dues"],
+            features: &["typed.family-admission", "typed.wakeup-dues"],
             setup: vec![],
             operation: vec![
                 applied(
@@ -2592,7 +2592,7 @@ impl Fixture {
         };
         Vector {
             name: "a keyed wakeup fires one exact lane wake that its enroller looks up and settles",
-            features: &["typed.keyed-reactions", "typed.keyed-reactions-fixed-fanout", "typed.reaction-debt", "typed.reaction-lane-lookup"],
+            features: &["typed.keyed-wakeups", "typed.keyed-wakeups-fixed-fanout", "typed.wakeup-debt", "typed.wakeup-lane-lookup"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]), "enrolled"),

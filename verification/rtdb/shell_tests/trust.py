@@ -625,7 +625,7 @@ class TrustShellTests(ShellCase):
     def test_firing_gate_call_site_mutants(self):
         for law, original, mutant in (
             ("the retirement refusal is the recorded re-evaluate conflict",
-             "rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code()",
+             "rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired).code()",
              "rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code()"),
             ("L14 the gate runs after the exact-retry dedupe and before any arm is judged",
              "        let gated = self.gate_firing(request).await?;\n        if let super::firing_sources::Gated::Refuse",
@@ -1328,7 +1328,7 @@ class TrustShellTests(ShellCase):
             ("seal and restore pages release after reading history",
              "self.directory_release(admitted.uuid(), &pool)", "self.directory_release(other, &pool)"),
             ("wakeup debt and both pending dues answers release after the post-read scope checks",
-             "self.sealed_read_release(database).await?;\n        Ok((closure.over(proto::ReactionDebtObservation", "old;\n        Ok((closure.over(proto::ReactionDebtObservation"),
+             "self.sealed_read_release(database).await?;\n        Ok((closure.over(proto::WakeupDebtObservation", "old;\n        Ok((closure.over(proto::WakeupDebtObservation"),
             ("wakeup debt and both pending dues answers release after the post-read scope checks",
              "self.sealed_read_release(database).await?;\n                return Ok((restored, release))", "old;\n                return Ok((restored, release))"),
             ("wakeup debt and both pending dues answers release after the post-read scope checks",

@@ -61,8 +61,8 @@
     "typed.held-answer-interest-recipe",
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
-    "typed.keyed-reactions",
-    "typed.keyed-reactions-fixed-fanout",
+    "typed.keyed-wakeups",
+    "typed.keyed-wakeups-fixed-fanout",
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.observation-standing",
@@ -87,10 +87,6 @@
     "typed.put-names-erased-row",
     "typed.query-work-plan",
     "typed.range-completeness",
-    "typed.reaction-debt",
-    "typed.reaction-dues",
-    "typed.reaction-lane-lookup",
-    "typed.reaction-member-start",
     "typed.read-page-bytes",
     "typed.read-request-bytes",
     "typed.refusal-query-work",
@@ -110,6 +106,10 @@
     "typed.unwitnessed-read",
     "typed.vector-closed-distance",
     "typed.vector-route",
+    "typed.wakeup-debt",
+    "typed.wakeup-dues",
+    "typed.wakeup-lane-lookup",
+    "typed.wakeup-member-start",
     "units.home-prefix"
   ]
 }

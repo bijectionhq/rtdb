@@ -2803,7 +2803,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn a_submit_commits_a_keyed_layout_and_its_program_head_at_one_cut() {
         use std::sync::atomic::{AtomicI64, Ordering};
-        use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition, enroll::Members};
+        use proto::wakeup_edit::{Edit, Enroll, EnrollKeyed, Repartition, enroll::Members};
         use rtdb_cell_due::due_runner::CellDueReporter;
         use rtdb_store::register::Pool;
 
@@ -2830,7 +2830,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let database_id: Bytes = DATABASE.as_bytes().to_vec().into();
         let id: Bytes = Uuid::from_u128(74).as_bytes().to_vec().into();
-        let wakeup = |edit| proto::mutation::Op::Reaction(proto::ReactionEdit { edit: Some(edit) });
+        let wakeup = |edit| proto::mutation::Op::Wakeup(proto::WakeupEdit { edit: Some(edit) });
         let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
         let enroll = wakeup(Edit::EnrollKeyed(EnrollKeyed {
             enrollment: Some(Enroll { id: id.clone(), table: Some(table()), members: Some(Members::EveryPlace(proto::Empty {})), range: None }),
@@ -2839,7 +2839,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }));
         assert!(matches!(send(&mut client, submit(1, vec![define, enroll], vec![])).await, submit_reply::Outcome::Applied(_)));
 
-        let lookup = || proto::LookupReactionLayoutRequest {
+        let lookup = || proto::LookupWakeupLayoutRequest {
             database: "tenant".into(), database_id: database_id.clone(), id: id.clone(), writer_epoch: Some(epoch),
         };
         let request = client.request(lookup());

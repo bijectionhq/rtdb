@@ -387,7 +387,7 @@ pub struct FiringRefusal {
 /// The recorded, definite refusal of a firing some of whose sources retired: the client re-evaluates the rest.
 pub fn firing_sources_retired() -> Anomaly {
     Anomaly::from_code(
-        rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(),
+        rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired).code(),
         "A source of the wakeup firing is no longer authorized; re-evaluate the remaining sources",
     )
 }

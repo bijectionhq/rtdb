@@ -19,7 +19,7 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 use crate::family::proto::{
-    self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind, reaction_edit::lost_history::Reason,
+    self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind, wakeup_edit::lost_history::Reason,
     row_deadline_edited::MinimumArm, typed_column::Kind as ColumnKind, typed_index_def::total::OnExpire as ExpiryWord,
     valid_select::Kind as SelectKind, CompareOp, Empty,
 };

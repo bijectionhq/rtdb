@@ -236,7 +236,7 @@ pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::dec
         Reason::ClockExhausted(_) => Some(RefusalClass::ClockExhausted),
         Reason::CapacityExceeded(_) => Some(RefusalClass::Capacity),
         Reason::Fenced(proto::refusal::Fenced { fence: Some(_), .. }) => Some(RefusalClass::Fence),
-        Reason::ReactionSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
+        Reason::WakeupSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
         _ => None,
     }
 }
@@ -411,7 +411,7 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
         Reason::CapacityExceeded(cause) => return capacity_received(cause),
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
-        Reason::ReactionSourcesRetired(_) | Reason::ReactionAuthorityRevoked(_) => {
+        Reason::WakeupSourcesRetired(_) | Reason::WakeupAuthorityRevoked(_) => {
             tx::Refusal::Wakeup(Box::new(crate::status::anomaly_of_reason(reason)))
         }
         Reason::Fenced(cause) => return fence_received(cause),
@@ -436,7 +436,7 @@ mod tests {
         let fence = rtdb_typed::fence::FenceId {
             namespace: rtdb_typed::fence::FenceNamespace([1; 32]), key: rtdb_typed::fence::FenceKey::from_bytes([2; 32]),
         };
-        let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(), "retired");
+        let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(), "retired");
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
             Refusal::Fence(FenceRefusal::Fenced { fence, current: None }), Refusal::Fence(FenceRefusal::FencesUnconfirmed { fence }),

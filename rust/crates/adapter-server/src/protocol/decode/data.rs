@@ -995,15 +995,15 @@ pub struct DecodedWakeupDebt {
     pub place: rtdb_typed::submit::wakeup_lane::WakeupDebtSelection,
 }
 
-impl TryFrom<proto::ReactionDebtRequest> for DecodedWakeupDebt {
+impl TryFrom<proto::WakeupDebtRequest> for DecodedWakeupDebt {
     type Error = Status;
 
-    fn try_from(request: proto::ReactionDebtRequest) -> std::result::Result<Self, Status> {
+    fn try_from(request: proto::WakeupDebtRequest) -> std::result::Result<Self, Status> {
         use rtdb_typed::submit::wakeup_lane::{WakeupDebtSelection, wakeup_id};
 
         let database = database(&request.database_id)?;
         let table = typed_wire::table(request.table.as_ref())?;
-        let id = wakeup_id(&request.reaction_id)
+        let id = wakeup_id(&request.wakeup_id)
             .ok_or_else(|| invalid_request_status("Wakeup debt requires a nonzero wakeup UUID"))?;
         let place = WakeupDebtSelection::new(table.table_ref(), &request.place, id)
             .ok_or_else(|| invalid_request_status("Wakeup debt requires a valid exact place"))?;

@@ -62,7 +62,7 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub async fn wakeup_debt(&self, request: DecodedWakeupDebt) -> Reply<(Cleared<proto::ReactionDebtObservation>, AnswerRelease)> {
+    pub async fn wakeup_debt(&self, request: DecodedWakeupDebt) -> Reply<(Cleared<proto::WakeupDebtObservation>, AnswerRelease)> {
         let database = request.database.uuid();
         let (admitted, pool, scope) = self.sealed_read_scope(database).await?;
         rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
@@ -73,7 +73,7 @@ impl BoundHeads {
         let (read, closure) = read.split();
         let cut = read.through;
         let release = self.sealed_read_release(database).await?;
-        Ok((closure.over(proto::ReactionDebtObservation {
+        Ok((closure.over(proto::WakeupDebtObservation {
             through: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: Some(cut.basis.position()),
                 time_micros: due_step::cut_time(cut.basis.position(), cut.system_time.0),

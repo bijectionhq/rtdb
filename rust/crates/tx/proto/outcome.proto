@@ -1356,7 +1356,7 @@ message ScopedUnique {
   optional uint64 held_through = 6;
 }
 
-message ReactionEdit {
+message WakeupEdit {
   message Places { repeated bytes place = 1; }
   message KeyHashRange {
     optional uint32 start = 1;
@@ -1440,7 +1440,7 @@ message ReactionEdit {
     }
     reserved 4, 5;
     reserved "split", "merge";
-    optional bytes reaction = 1;
+    optional bytes wakeup = 1;
     optional bytes place = 2;
     oneof edit {
       Advance advance = 3;
@@ -1554,7 +1554,7 @@ message Mutation {
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 12;
-    ReactionEdit reaction = 13;
+    WakeupEdit wakeup = 13;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
     TypedGuard observe = 18;
@@ -2183,11 +2183,10 @@ message SubmitFrame {
     repeated BoundGroup fit_denials = 8;
     enum EmptyOrder {
       EMPTY_ORDER_UNSPECIFIED = 0;
-      EMPTY_ORDER_REACTION = 1;
+      EMPTY_ORDER_WAKEUP = 1;
       EMPTY_ORDER_PROCEDURE_DENIAL = 2;
     }
     reserved 9;
-    reserved "reaction_only";
     EmptyOrder empty_order = 10;
   }
   optional bytes database_id = 1;

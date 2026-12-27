@@ -7,7 +7,7 @@ import "rtdb.admission.v1.proto";
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
 import "data/fences_and_generations.proto";
-import "data/reactions_and_deadlines.proto";
+import "data/wakeups_and_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -240,7 +240,7 @@ message Mutation {
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
-    ReactionEdit reaction = 12;
+    WakeupEdit wakeup = 12;
     RaiseFence raise_fence = 14;
     SealFenceRange seal_fence_range = 15;
     ConfirmFences confirm_fences = 16;

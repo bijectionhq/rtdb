@@ -118,7 +118,7 @@ impl SubmitFrame {
         match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), orders_wakeups(ops)) {
             Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
             Ordered::ProcedureDenial => Ok(EmptyOrder::ProcedureDenial),
-            Ordered::Wakeup => Ok(EmptyOrder::Reaction),
+            Ordered::Wakeup => Ok(EmptyOrder::Wakeup),
             Ordered::Unfounded => Err(invalid_frame()),
         }
     }
@@ -543,7 +543,7 @@ mod tests {
 
         let mut frame = applied(Vec::new(), Vec::new());
         let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
-        writes.empty_order = EmptyOrder::Reaction as i32;
+        writes.empty_order = EmptyOrder::Wakeup as i32;
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
         let mut submit = rtdb_typed::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,

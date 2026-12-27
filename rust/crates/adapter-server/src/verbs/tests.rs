@@ -1623,8 +1623,8 @@ async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_f
         place: Bytes::from_static(b"home"),
         key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
         lane_range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
-        reaction: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
-        lane: Some(proto::ReactionLaneGuard { start: Some(17), layout_generation: Some(3), revised_at: Some(3) }),
+        wakeup: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
+        lane: Some(proto::WakeupLaneGuard { start: Some(17), layout_generation: Some(3), revised_at: Some(3) }),
         ..Default::default()
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {

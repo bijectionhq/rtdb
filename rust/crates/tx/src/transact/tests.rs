@@ -3498,7 +3498,7 @@ fn a_wakeup_retirement_rides_only_the_frameless_sources_retired_refusal() -> Res
             policy: None,
         },
     };
-    let retired = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired).code(), "retired");
+    let retired = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired).code(), "retired");
     let record = |outcome: Outcome, frame: Option<Vec<u8>>| ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: Receipt { outcome, erasure: None, ..receipt(b"key") }, metadata: Metadata::default(),
@@ -3528,7 +3528,7 @@ fn only_a_frameless_sources_retired_refusal_projects_its_re_evaluate_evidence() 
     use rtdb_typed::submit::{Evidence, Refusal};
     use rtdb_value::error::{Anomaly, ConflictKind, Kind};
 
-    let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(), "retired");
+    let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(), "retired");
     let refused = |error: Anomaly| Receipt { outcome: Outcome::Refused { error }, erasure: None, ..receipt(b"key") };
     let original = refused(retired.clone());
     assert!(original.sources_retired());

@@ -682,7 +682,7 @@ The table says who finds the mark when the process dies between the two.
 | A Publish, or the root of a flush | Nobody has to, so no due item is armed. What stands in the log is taken up by the next writer, and what does not is uploaded objects that no root names. The collection of the database removes them. | At the next open or collection | None. A caller of the Publish repeats it and gets the decision that stands. |
 | A Drop that was judged and did not end the head | The `Dispose` due item, armed before the Drop is judged. It tells an operator (`rtdb_drop_unfinished_total`), who looks at the legal holds again and repeats the Drop or resumes the database. | After 30 minutes, and again about every minute | The database stays stopped, as [below](#receipts-of-a-suspension). |
 | A fence rebuild that is not published | An operator, by the same rebuild identity. Every control process reports the identity as an incident (`report_open_rebuilds`). | After 30 minutes, which one call can take, and again after each 30 minutes | The fences of that one lineage are refused. |
-| A terminal revocation that the published grant roots lack | Every control process (`run_revocation_carry`), and each start of one | A minute. After three minutes of failures an incident. | Reactions to the events of the revoked writer go on ([What a revocation stops](trust.md#what-a-revocation-stops)). |
+| A terminal revocation that the published grant roots lack | Every control process (`run_revocation_carry`), and each start of one | A minute. After three minutes of failures an incident. | Wakeups to the events of the revoked writer go on ([What a revocation stops](trust.md#what-a-revocation-stops)). |
 | A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
 
 ### What stands still while Control or a pool is away
@@ -1540,18 +1540,18 @@ A withdrawal ends its pending or armed slots and returns its stock in the same r
 A cursor advance names its member and pending event id and settles alongside the handler's guarded writes.
 A stale event refuses the append before any of those writes can land.
 A keyed lane uses the ordered version of its last cursor edit as a guard.
-Clients use `ReactionEdit.enroll_keyed` to select the key and `ReactionEdit.lane` to edit the partition.
+Clients use `WakeupEdit.enroll_keyed` to select the key and `WakeupEdit.lane` to edit the partition.
 The signed Submit arm retains the generation, lane revision, exact firing and consumed writer cursor of an advance.
 The hosted append stages the selected arm's lane edits with the handler's signed receipts and row-deadline effects.
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
 Embedded cursors resolve the original receipt to its ordinal, and a fork opens the inherited lanes under its birth version. A lane with a pending wake keeps its cursor, and any other starts at the birth.
-The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for base history.
-The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
-Under `typed.reaction-member-start` the same call takes the cursor of a host whose wakeup has no key and says where that host can start to read.
-The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
-`LookupReactionLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
+The Data capability `typed.keyed-wakeups` advertises live enrollment, delivery and atomic cursor settlement for base history.
+The `typed.wakeup-lane-lookup` capability exposes `LookupWakeupLane` to an enroller with unrestricted database read authority.
+Under `typed.wakeup-member-start` the same call takes the cursor of a host whose wakeup has no key and says where that host can start to read.
+The `typed.keyed-wakeups-fixed-fanout` capability requires an explicit validated enrollment count and a generation-bearing exact firing.
+`LookupWakeupLayout` returns the layout and its common-guard witness to the enroller before any place needs to materialize progress.
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
-The `typed.reaction-debt` capability exposes the per-enrollment, exact-place `Data.ReactionDebt` read under the `PendingRowDues` database admission.
+The `typed.wakeup-debt` capability exposes the per-enrollment, exact-place `Data.WakeupDebt` read under the `PendingRowDues` database admission.
 The read requires unrestricted row visibility and uses the database's deadline root.
 The slot-root fold maintains per-table, per-enrollment, exact-place armed and fired counts and an ordered armed due index, covering the ordinary address and all keyed generations.
 Each slot change updates the projection in the same root, and hosted and embedded build the observation using the same count and due rules.

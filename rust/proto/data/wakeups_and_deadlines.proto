@@ -9,9 +9,9 @@ import "data/types.proto";
 message RowDeadlineAddress {
   Table table = 1;
   // Ordinary deadlines use the row's place length (two bytes, big-endian), place and id.
-  // Unkeyed reaction events use 0xffff, the 16-byte enrollment id and the member place.
-  // Keyed reaction events use 0xfffd, the 16-byte enrollment id, the eight-byte big-endian layout generation, the four-byte big-endian lane start hash and the member place.
-  // Both reaction address forms use purpose "wakeup-lane".
+  // Unkeyed wakeup events use 0xffff, the 16-byte enrollment id and the member place.
+  // Keyed wakeup events use 0xfffd, the 16-byte enrollment id, the eight-byte big-endian layout generation, the four-byte big-endian lane start hash and the member place.
+  // Both wakeup address forms use purpose "wakeup-lane".
   bytes row_key = 2;
   string purpose = 3;
 }
@@ -83,25 +83,25 @@ message RowDueEvent {
   optional bytes lineage_id = 13;
 }
 
-// Resolve the current lane of an exact keyed RowDueEvent under typed.reaction-lane-lookup.
+// Resolve the current lane of an exact keyed RowDueEvent under typed.wakeup-lane-lookup.
 // The address locates the slot and the UUID must still be pending in this database.
 // Requires the enrolling principal and unrestricted database read authority.
-message LookupReactionLaneRequest {
+message LookupWakeupLaneRequest {
   string database = 1;
   bytes database_id = 2;
   optional uint64 writer_epoch = 3;
   RowDeadlineAddress address = 4;
   bytes event_id = 5;
-  // Only for a reaction without a key, under typed.reaction-member-start: the cursor that its host keeps.
-  // The address and the event then name a pending wake of that reaction, and the reply says only where the host can start.
+  // Only for a wakeup without a key, under typed.wakeup-member-start: the cursor that its host keeps.
+  // The address and the event then name a pending wake of that wakeup, and the reply says only where the host can start.
   // The wake of a whole enrollment, keyed or not, has a row key without a place. It is asked about in the same way, with any
   // cursor, and is always refused with history_lost, which names the loss to settle.
   ChangeCursor host = 6;
 }
 
-// Where the host of a pending wake of a reaction without a key can start to read.
+// Where the host of a pending wake of a wakeup without a key can start to read.
 // It holds as long as that wake is pending.
-message ReactionMemberStart {
+message WakeupMemberStart {
   oneof start {
     // Every change that the host is owed lies after this version, however far the history floor has moved.
     uint64 after = 1;
@@ -113,30 +113,30 @@ message ReactionMemberStart {
   }
 }
 
-message LookupReactionLaneReply {
+message LookupWakeupLaneReply {
   reserved 5, 6;
   reserved "previous", "next";
   // The pending slot and current lane come from the same committed deadline root.
   // Use this guard in a lane edit, which checks its revision again at ordering.
-  ReactionLaneGuard guard = 1;
+  WakeupLaneGuard guard = 1;
   CoordinateRange lane_range = 2;
   // Ordered, disjoint ranges tiling lane_range, each with its own exclusive cursor.
   // Event positions have interest 0.
-  repeated ReactionLaneCursor.Window windows = 3;
+  repeated WakeupLaneCursor.Window windows = 3;
   ChangeKeySelector key = 4;
   // Set if and only if the request names the cursor of a host. No other field is set then.
-  ReactionMemberStart member = 7;
+  WakeupMemberStart member = 7;
 }
 
 // Returns one never-placed keyed enrollment's layout and its common-guard witness.
-message LookupReactionLayoutRequest {
+message LookupWakeupLayoutRequest {
   string database = 1;
   bytes database_id = 2;
   optional uint64 writer_epoch = 3;
   bytes id = 4;
 }
 
-message LookupReactionLayoutReply {
+message LookupWakeupLayoutReply {
   Cut cut = 1;
   optional uint64 layout_generation = 2;
   optional uint32 lane_count = 3;
@@ -161,7 +161,7 @@ message PendingRowDuesRequest {
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 5;
   // Scope the read to the dues in one half-open window of the placement coordinate (the lineage-keyed hash of the due's row
-  // within its place; a row at home and a reaction custody address lie at coordinate 0). Absent selects every coordinate.
+  // within its place; a row at home and a wakeup custody address lie at coordinate 0). Absent selects every coordinate.
   optional PlaceHashRange place_hash = 6;
   // Scope the read to the dues one owner (shard) holds; absent selects every owner. A database of one shard has the one
   // owner 0. A scoped read reads only its owner's head, so a continuation over it expires only on that owner's changes.
@@ -190,30 +190,30 @@ message PendingRowDuesReply {
   }
 }
 
-// Exact outstanding reaction slots at one deadline root. Requires unrestricted row visibility on the database.
+// Exact outstanding wakeup slots at one deadline root. Requires unrestricted row visibility on the database.
 // The place must have one live deadline holder. A place spanning holders is refused as unsupported.
-message ReactionDebtRequest {
+message WakeupDebtRequest {
   bytes database_id = 1;
   Table table = 2;
-  // The nonzero, 16-byte reaction enrollment UUID.
-  bytes reaction_id = 3;
-  // The exact canonical member-place bytes from the reaction address.
+  // The nonzero, 16-byte wakeup enrollment UUID.
+  bytes wakeup_id = 3;
+  // The exact canonical member-place bytes from the wakeup address.
   bytes place = 4;
 }
 
-message ReactionDebtReply {
+message WakeupDebtReply {
   oneof outcome {
-    ReactionDebtObservation observation = 1;
+    WakeupDebtObservation observation = 1;
     Refusal refusal = 2;
   }
 }
 
-message ReactionDebtObservation {
+message WakeupDebtObservation {
   // The cut of the one deadline holder whose slot tree was read.
   Cut through = 1;
   // The authoritative slot-tree root, which can change without advancing through. Absent for an empty tree.
   optional bytes slots_root = 2;
-  // Counts include every outstanding reaction slot for this tuple, including superseded keyed generations.
+  // Counts include every outstanding wakeup slot for this tuple, including superseded keyed generations.
   // Two zero counts certify that this tuple has no slots at this root.
   // This is a slot observation; it does not certify the absence of receipts or the existence of an enrollment.
   // Always present, so that a zero is stated. An absent count certifies nothing.
@@ -304,9 +304,9 @@ message RowDeadlineEdited {
   optional MinimumArm minimum_arm = 5;
 }
 
-// An ordered reaction enrollment or cursor mutation. The Submit principal owns and pays for the enrollment.
+// An ordered wakeup enrollment or cursor mutation. The Submit principal owns and pays for the enrollment.
 // The owner applies the selected branch's enrollments and withdrawals before matching its row changes.
-message ReactionEdit {
+message WakeupEdit {
   message Places { repeated bytes place = 1; }
   message KeyHashRange {
     optional uint32 start = 1;
@@ -334,7 +334,7 @@ message ReactionEdit {
       OWED_UNSPECIFIED = 0;
       // Refuse the withdrawal with a conflict and change nothing. Withdraw again once every wake is consumed.
       OWED_REFUSE = 1;
-      // End every such wake. No reaction follows for the changes behind them.
+      // End every such wake. No wakeup follows for the changes behind them.
       OWED_GIVE_UP = 2;
     }
     bytes id = 1;
@@ -362,7 +362,7 @@ message ReactionEdit {
     reserved "lane_range";
     optional uint32 lane_count = 4;
   }
-  // This is the only reaction edit for its ID in that arm.
+  // This is the only wakeup edit for its ID in that arm.
   message Repartition {
     bytes id = 1;
     optional uint64 expected_generation = 2;
@@ -373,12 +373,12 @@ message ReactionEdit {
     Withdraw withdraw = 2;
     Advance advance = 3;
     EnrollKeyed enroll_keyed = 4;
-    ReactionLaneEdit lane = 5;
+    WakeupLaneEdit lane = 5;
     Repartition repartition = 6;
   }
 }
 
-// Selects the immutable key hashed by a keyed Changes interest or reaction enrollment.
+// Selects the immutable key hashed by a keyed Changes interest or wakeup enrollment.
 message ChangeKeySelector {
   oneof by {
     Empty row_id = 1;
@@ -386,7 +386,7 @@ message ChangeKeySelector {
   }
 }
 
-message ReactionLaneGuard {
+message WakeupLaneGuard {
   optional uint32 start = 1;
   // The committed version that last changed or reopened this lane.
   // On restore this is the R60 marker's version, even when the start hash is unchanged.
@@ -395,12 +395,12 @@ message ReactionLaneGuard {
   optional uint64 layout_generation = 3;
 }
 
-message ReactionLaneCursor {
+message WakeupLaneCursor {
   message Window {
     CoordinateRange range = 1;
     ChangeCursor after = 2;
   }
-  ReactionLaneGuard guard = 1;
+  WakeupLaneGuard guard = 1;
   CoordinateRange lane_range = 2;
   // Ordered, disjoint ranges tiling lane_range. Each has its own exclusive cursor.
   // A durable lane holds feed history from its oldest window while enrolled.
@@ -412,23 +412,23 @@ message ReactionLaneCursor {
 }
 
 // These edits settle with the selected Submit arm and its other effects.
-message ReactionLaneEdit {
+message WakeupLaneEdit {
   message Advance {
-    ReactionLaneGuard lane = 1;
+    WakeupLaneGuard lane = 1;
     bytes event_id = 2;
     ChangeCursor through = 3;
-    // As in ReactionEdit.Advance.
+    // As in WakeupEdit.Advance.
     LostHistory lost = 4;
   }
   message CheckFiring {
-    ReactionLaneGuard lane = 1;
+    WakeupLaneGuard lane = 1;
     bytes event_id = 2;
     // Inclusive end of the exact lane prefix checked for this firing.
     ChangeCursor through = 3;
   }
   reserved 4, 5;
   reserved "split", "merge";
-  bytes reaction = 1;
+  bytes wakeup = 1;
   bytes place = 2;
   oneof edit {
     Advance advance = 3;

@@ -4243,11 +4243,11 @@ class HistoryShellTests(ShellCase):
 
     def test_retired_wakeup_sources_refusal_mutants(self):
         self.check_rejected_replacements("keyed-changes", "retired wakeup sources have a distinct typed refusal",
-            "Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),",
-            ("Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionAuthorityRevoked(Empty {}),",))
+            "Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupSourcesRetired(Empty {}),",
+            ("Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupAuthorityRevoked(Empty {}),",))
         self.check_rejected_replacements("keyed-changes", "a retired prefix reports a definite mutation refusal even after handoff",
-            "| Reason::ReactionFiringNotPending(_) | Reason::ReactionSourcesRetired(_)",
-            ("| Reason::ReactionFiringNotPending(_)",))
+            "| Reason::WakeupFiringNotPending(_) | Reason::WakeupSourcesRetired(_)",
+            ("| Reason::WakeupFiringNotPending(_)",))
 
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"

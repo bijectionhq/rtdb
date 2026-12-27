@@ -42,8 +42,8 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::ClockExhausted(_)
             // Tenure fences, wakeups and founders.
             | Reason::IncarnationChanged(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
-            | Reason::ConfigurationDrift(_) | Reason::ReactionAuthorityRevoked(_) | Reason::ReactionSourcesRetired(_)
-            | Reason::ReactionFiringNotPending(_) | Reason::HistoryLost(_) | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
+            | Reason::ConfigurationDrift(_) | Reason::WakeupAuthorityRevoked(_) | Reason::WakeupSourcesRetired(_)
+            | Reason::WakeupFiringNotPending(_) | Reason::HistoryLost(_) | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
             | Reason::NotAFounder(_)
             // The writer decided, and its own record of the decision was refused before any append.
             | Reason::UnrecordableDecision(_),

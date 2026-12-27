@@ -172,8 +172,8 @@ message GrantRootsEdited {
 // read, no watch, no submission without a fence and no login. What it stops depends on which digest it names:
 // - the Submit principal ID: typed submissions that write or claim a fence;
 // - the terminal digest of an actor: new keys and key lookups of that actor for native and SQL writes, its lifecycle
-//   orders, and the reactions to events that it wrote;
-// - the terminal digest of a credential or grant: lifecycle orders under it, and the reactions to events written under it;
+//   orders, and the wakeups to events that it wrote;
+// - the terminal digest of a credential or grant: lifecycle orders under it, and the wakeups to events written under it;
 // - the digest of an operator: every call of that operator.
 // The digests of one person differ from each other, and those of the person's account from those of the person's key. Nothing
 // here says which kind a digest is or whether it names anybody.

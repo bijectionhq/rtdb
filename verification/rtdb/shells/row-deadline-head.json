@@ -85,7 +85,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "public wakeup edits lower into the selected Submit mutation (R73)": "Some\\(Op::Reaction\\(edit\\)\\) => Ok\\(tx::Mutation::Wakeup\\(typed_wire::wakeup_from_wire\\(edit\\)\\?\\)\\)"
+        "public wakeup edits lower into the selected Submit mutation (R73)": "Some\\(Op::Wakeup\\(edit\\)\\) => Ok\\(tx::Mutation::Wakeup\\(typed_wire::wakeup_from_wire\\(edit\\)\\?\\)\\)"
       }
     },
     {

@@ -23,14 +23,14 @@ impl DataService {
         }).await
     }
 
-    pub(super) async fn wakeup_debt(&self, request: Request<proto::ReactionDebtRequest>) -> Result<Response<proto::ReactionDebtReply>, Status> {
+    pub(super) async fn wakeup_debt(&self, request: Request<proto::WakeupDebtRequest>) -> Result<Response<proto::WakeupDebtReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         read_right(&request.admitted)?;
         let bytes = request.body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(request.admitted.memory(), bytes, 2)?;
         self.unary_directory(Verb::WakeupDebt, request, None, |heads, body, _| async move {
-            use proto::reaction_debt_reply::Outcome;
+            use proto::wakeup_debt_reply::Outcome;
 
             let decoded = DecodedWakeupDebt::try_from(body)?;
             let answer = UnaryAnswer::from_read(heads.wakeup_debt(decoded).await, |result| {
@@ -38,7 +38,7 @@ impl DataService {
                     Ok(observation) => Outcome::Observation(observation),
                     Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::WakeupDebt, reason, true)),
                 };
-                proto::ReactionDebtReply { outcome: Some(outcome) }
+                proto::WakeupDebtReply { outcome: Some(outcome) }
             });
             released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
         }).await

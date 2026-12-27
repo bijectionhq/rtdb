@@ -39,7 +39,7 @@
       ],
       "require": {
         "a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal": "(?s)Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\).*?if !receipt_step::comparable\\(receipt\\.adapter\\.is_some\\(\\), receipt\\.sources_retired\\(\\)\\) \\{\\s*return Err\\(crate::transact::receipts::conflicting_key\\(\\)\\);\\s*\\}\\s*crate::transact::outcome::check_adapter_receipt\\(receipt\\)\\?;\\s*Ok\\(RetainedReceipt::Comparable \\{ fingerprint: stored\\.fingerprint, recorded: stored\\.receipt \\}\\)",
-        "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Wakeup\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
+        "the projection is decided from the receipt alone": "(?s)fn retirement\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::WakeupSourcesRetired\\)\\)\\s*\\}.*?self\\.frameless_refusal\\(\\)\\.is_some_and\\(retirement\\).*?pub fn into_answer\\(self\\) -> Self \\{\\s*self\\.project_answer\\(\\|error\\| retirement\\(error\\)\\.then\\(\\|\\| Refusal::Wakeup\\(Box::new\\(error\\.clone\\(\\)\\)\\)\\)\\)\\s*\\}"
       },
       "forbid": {}
     },
@@ -83,7 +83,7 @@
         "rust/crates/tx/src/model.rs"
       ],
       "require": {
-        "the retirement refusal is the recorded re-evaluate conflict": "rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::ReactionSourcesRetired\\)\\.code\\(\\)"
+        "the retirement refusal is the recorded re-evaluate conflict": "rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::WakeupSourcesRetired\\)\\.code\\(\\)"
       },
       "forbid": {}
     },

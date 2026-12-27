@@ -17,22 +17,22 @@ enum Lookup {
 
 impl DataService {
     pub(super) async fn lookup_wakeup_layout(
-        &self, request: Request<proto::LookupReactionLayoutRequest>,
-    ) -> Result<Response<proto::LookupReactionLayoutReply>, Status> {
+        &self, request: Request<proto::LookupWakeupLayoutRequest>,
+    ) -> Result<Response<proto::LookupWakeupLayoutReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
         let id = rtdb_typed::submit::wakeup_lane::wakeup_id(&body.id)
             .ok_or_else(|| rtdb_adapter_api::status::invalid_request_status("The layout lookup requires a nonzero wakeup UUID"))?;
         self.unary_writer_read(
-            WriterRead::LookupReactionLayout, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Wakeup layout lookup refused",
+            WriterRead::LookupWakeupLayout, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Wakeup layout lookup refused",
             move |call, body, admitted| async move {
-                let refused = |why| refusal(Verb::LookupReactionLayout, why, "Wakeup layout lookup refused");
+                let refused = |why| refusal(Verb::LookupWakeupLayout, why, "Wakeup layout lookup refused");
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let read = run(&admitted, call.lookup_wakeup_layout(id), RefusalEffect::NotApplied).await?.map_err(pre)?;
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let release = read_release(&admitted, &call).await?;
-                Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::LookupReactionLayoutReply {
+                Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::LookupWakeupLayoutReply {
                     cut: Some(rtdb_adapter_api::typed::epochs::cut_to_wire(read.cut)),
                     layout_generation: Some(read.layout.generation.0),
                     lane_count: Some(read.layout.count.get()),
@@ -44,8 +44,8 @@ impl DataService {
     }
 
     pub(super) async fn lookup_wakeup_lane(
-        &self, request: Request<proto::LookupReactionLaneRequest>,
-    ) -> Result<Response<proto::LookupReactionLaneReply>, Status> {
+        &self, request: Request<proto::LookupWakeupLaneRequest>,
+    ) -> Result<Response<proto::LookupWakeupLaneReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
@@ -54,9 +54,9 @@ impl DataService {
             None => Lookup::Lane(wakeup_firing(body)?),
         };
         self.unary_writer_read(
-            WriterRead::LookupReactionLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Wakeup lane lookup refused",
+            WriterRead::LookupWakeupLane, request, |body| (&body.database, body.writer_epoch, &body.database_id), "Wakeup lane lookup refused",
             move |call, body, admitted| async move {
-                let refused = |why| refusal(Verb::LookupReactionLane, why, "Wakeup lane lookup refused");
+                let refused = |why| refusal(Verb::LookupWakeupLane, why, "Wakeup lane lookup refused");
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let reply = match lookup {
                     Lookup::Lane(firing) => {

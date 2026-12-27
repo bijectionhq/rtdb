@@ -9362,7 +9362,7 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
     assert_eq!(db.open_wakeup_lane([4; 32], wakeup, &selection, guard).unwrap(), lookup.lane);
     assert!(matches!(apply(&mut db, 5, vec![edit(LaneCommit::Advance { lane: guard, firing: event, through, lost: None })]), Evidence::Applied { .. }));
     assert_eq!(db.wakeup_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
-        Kind::Conflict(ConflictKind::ReactionFiringNotPending));
+        Kind::Conflict(ConflictKind::WakeupFiringNotPending));
     assert!(dues(&db).is_empty());
 
     let child = db.fork([2; 16], 5, [8; 32], ForkShare::Continue).unwrap();

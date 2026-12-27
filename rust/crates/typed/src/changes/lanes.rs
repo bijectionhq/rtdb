@@ -449,7 +449,7 @@ impl<C: LaneCursor> LanePublication<C> {
     ) -> Result<Lane<C>> {
         let lane = prior.guarded(layout, guard)?;
         if !slot.is_some_and(|slot| slot.is_pending_event(firing)) {
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupFiringNotPending).code(),
                 "The exact lane firing is no longer pending"));
         }
         Ok(lane)
@@ -745,7 +745,7 @@ mod tests {
         assert!(retire(BTreeMap::from([(WriterChangeCursor::commit(Version(6)), 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_err());
         assert!(retire(BTreeMap::from([(WriterChangeCursor::event(Version(4), [1; 32]), 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_err());
         assert!(retire(BTreeMap::from([(owed, 7)]), Version(6), slots.get(WAKEUP_PURPOSE)).is_err());
-        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), None).unwrap_err().is(&Kind::Conflict(ConflictKind::ReactionFiringNotPending)));
+        assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), None).unwrap_err().is(&Kind::Conflict(ConflictKind::WakeupFiringNotPending)));
         assert!(retire(BTreeMap::from([(owed, 7)]), Version(10), slots.get(WAKEUP_PURPOSE)).is_ok());
     }
 

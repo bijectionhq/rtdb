@@ -909,7 +909,7 @@ mod tests {
     #[test]
     fn every_declared_receipted_refusal_preserves_its_code_and_context() {
         let codes = REFUSAL_CODES.iter().map(|(_, code)| code.clone())
-            .chain([rtdb_value::error::ConflictKind::Conflict, rtdb_value::error::ConflictKind::ReactionSourcesRetired]
+            .chain([rtdb_value::error::ConflictKind::Conflict, rtdb_value::error::ConflictKind::WakeupSourcesRetired]
                 .map(|kind| rtdb_value::error::Kind::Conflict(kind).code()));
         for code in codes {
             let error = Anomaly::from_code(code, "a definite refusal").with_context("before", 12.into());

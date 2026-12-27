@@ -25,7 +25,7 @@ service Admin {
   // the database and its whole fork tree.
   rpc DeleteDatabase(DeleteDatabaseRequest) returns (ErasureProof);
   // Branches a database at one of its versions, under a name and an id of its own. The child inherits every row, the
-  // audience and the birth statement of its parent, and no row deadline and no reaction. The parent goes on unchanged.
+  // audience and the birth statement of its parent, and no row deadline and no wakeup. The parent goes on unchanged.
   // The parent's place, a filtered fork and a fork for another audience are orders of its tenant, not of an administrator.
   rpc ForkDatabase(ForkDatabaseRequest) returns (NamedDatabase);
   // Takes a suspended database back to one of its own versions. The database keeps its id and its name. A restore that

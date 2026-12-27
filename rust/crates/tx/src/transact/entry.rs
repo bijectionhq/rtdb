@@ -552,13 +552,13 @@ impl ResolvedTransact {
     }
 
     /// A wakeup retirement rides only in the frameless refused entry of the firing the gate refused: no frame, no
-    /// metadata, no effect and the recorded `ReactionSourcesRetired` refusal.
+    /// metadata, no effect and the recorded `WakeupSourcesRetired` refusal.
     fn check_wakeup_retirements(&self) -> Result<()> {
         if self.wakeup_retirements.is_none() {
             return Ok(());
         }
         let retired = matches!(&self.receipt.outcome, super::Outcome::Refused { error }
-            if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReactionSourcesRetired)));
+            if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired)));
         if !retired || self.adapter_frame.is_some() || !self.effects.is_empty() || !self.metadata.is_empty() {
             return Err(invalid_record());
         }

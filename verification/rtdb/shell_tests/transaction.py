@@ -5243,8 +5243,8 @@ class TransactionShellTests(ShellCase):
     def test_a_wakeup_has_one_public_submit_path(self):
         self.check_rejected_replacements(
             "row-deadline-head", "public wakeup edits lower into the selected Submit mutation (R73)",
-            "Some(Op::Reaction(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),",
-            ("Some(Op::Reaction(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
+            "Some(Op::Wakeup(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),",
+            ("Some(Op::Wakeup(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
         )
 
     def test_a_wakeup_interest_matches_a_group_of_changes_once(self):

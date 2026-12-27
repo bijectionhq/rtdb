@@ -213,8 +213,8 @@ impl AdmittedRoutes for DataService {
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OBSERVE_TRANSITIONS
-            | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
-            data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
+            | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT => Some(Route::Read),
+            data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS | data_paths::READ_FENCE_ACTOR => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
@@ -245,7 +245,7 @@ impl AdmittedRoutes for DataService {
     fn statement_time(&self, path: &str) -> Option<Duration> {
         matches!(path, data_paths::READ | data_paths::FAMILY_MEMBER_PAGE
             | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OBSERVE_TRANSITIONS
-            | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
+            | data_paths::LOOKUP_WAKEUP_LANE | data_paths::LOOKUP_WAKEUP_LAYOUT).then_some(self.0.read_time)
     }
 }
 
@@ -2166,8 +2166,8 @@ fn route_group_code(path: &str) -> u8 {
         data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR
         | data_paths::OBSERVE_TRANSITIONS
-        | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
-        data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
+        | data_paths::LOOKUP_WAKEUP_LAYOUT | data_paths::LOOKUP_WAKEUP_LANE => 2,
+        data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
         | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
         | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
         | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => 3,
@@ -2192,7 +2192,7 @@ fn control_ops_subgroup(path: &str) -> u8 {
 
 fn lifecycle_ops_subgroup(path: &str) -> u8 {
     match path {
-        data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT | data_paths::PIN_FEED
+        data_paths::PENDING_ROW_DUES | data_paths::WAKEUP_DEBT | data_paths::PIN_FEED
         | data_paths::RELEASE_FEED_PIN | data_paths::READ_PIN_REGISTER => 1,
         data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::RAISE_FLOOR => 2,
         _ => 3,
@@ -2289,8 +2289,8 @@ impl DataService {
         let service = self.clone();
         match request.uri().path() {
             data_paths::OBSERVE_TRANSITIONS => unary_route!(service, request, observe_transitions, proto::ObserveTransitionsRequest, proto::ObserveTransitionsReply),
-            data_paths::LOOKUP_REACTION_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupReactionLayoutRequest, proto::LookupReactionLayoutReply),
-            data_paths::LOOKUP_REACTION_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupReactionLaneRequest, proto::LookupReactionLaneReply),
+            data_paths::LOOKUP_WAKEUP_LAYOUT => unary_route!(service, request, lookup_wakeup_layout, proto::LookupWakeupLayoutRequest, proto::LookupWakeupLayoutReply),
+            data_paths::LOOKUP_WAKEUP_LANE => unary_route!(service, request, lookup_wakeup_lane, proto::LookupWakeupLaneRequest, proto::LookupWakeupLaneReply),
             _ => Box::pin(async move { Ok(unimplemented()) }),
         }
     }
@@ -2301,7 +2301,7 @@ impl DataService {
             data_paths::PENDING_ROW_DUES => {
                 unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
-            data_paths::REACTION_DEBT => unary_route!(service, request, wakeup_debt, proto::ReactionDebtRequest, proto::ReactionDebtReply),
+            data_paths::WAKEUP_DEBT => unary_route!(service, request, wakeup_debt, proto::WakeupDebtRequest, proto::WakeupDebtReply),
             data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply),
             data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply),
             data_paths::READ_PIN_REGISTER => unary_route!(service, request, read_pin_register, proto::ReadPinRegisterRequest, proto::ReadPinRegisterReply),
@@ -2535,7 +2535,7 @@ mod tests {
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
             Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
-            Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ObserveTransitions,
+            Verb::LookupWakeupLayout, Verb::LookupWakeupLane, Verb::ObserveTransitions,
             Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {
@@ -2737,7 +2737,7 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT,
+            data_paths::PENDING_ROW_DUES, data_paths::WAKEUP_DEBT,
             data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
@@ -2879,14 +2879,14 @@ mod tests {
 
     #[test]
     fn capabilities_publish_wakeup_lane_lookup() {
-        assert_eq!(DataService::route(data_paths::LOOKUP_REACTION_LANE), Some(Route::Read));
+        assert_eq!(DataService::route(data_paths::LOOKUP_WAKEUP_LANE), Some(Route::Read));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::FIRING_LOOKUP_FEATURE));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::MEMBER_START_FEATURE));
     }
 
     #[test]
     fn capabilities_publish_wakeup_debt() {
-        assert_eq!(DataService::route(data_paths::REACTION_DEBT), Some(Route::Ordinary));
+        assert_eq!(DataService::route(data_paths::WAKEUP_DEBT), Some(Route::Ordinary));
         assert!(verbs::data_features().iter().any(|name| name == rtdb_adapter_api::typed::changes::keyed::DEBT_FEATURE));
     }
 

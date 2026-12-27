@@ -87,7 +87,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift
+            | ForbiddenKind::WakeupAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift
             | ForbiddenKind::IdTaken => {
                 SqlState("42501")
             }
@@ -115,8 +115,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
             | ConflictKind::GlobalChanged
             | ConflictKind::LayoutGenerationStale
-            | ConflictKind::ReactionFiringNotPending
-            | ConflictKind::ReactionSourcesRetired
+            | ConflictKind::WakeupFiringNotPending
+            | ConflictKind::WakeupSourcesRetired
             | ConflictKind::RetryBirthRebound
             | ConflictKind::RetryHistoryLost
             | ConflictKind::RetryAnotherPlace => SqlState("55000"),

@@ -39,10 +39,10 @@ pub mod data_paths {
     pub const READ_FENCE_ACTOR: &str = "/rtdb.data.v1.Data/ReadFenceActor";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const LOOKUP_REACTION_LAYOUT: &str = "/rtdb.data.v1.Data/LookupReactionLayout";
-    pub const LOOKUP_REACTION_LANE: &str = "/rtdb.data.v1.Data/LookupReactionLane";
+    pub const LOOKUP_WAKEUP_LAYOUT: &str = "/rtdb.data.v1.Data/LookupWakeupLayout";
+    pub const LOOKUP_WAKEUP_LANE: &str = "/rtdb.data.v1.Data/LookupWakeupLane";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
-    pub const REACTION_DEBT: &str = "/rtdb.data.v1.Data/ReactionDebt";
+    pub const WAKEUP_DEBT: &str = "/rtdb.data.v1.Data/WakeupDebt";
     pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
     pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
     pub const READ_PIN_REGISTER: &str = "/rtdb.data.v1.Data/ReadPinRegister";
@@ -289,9 +289,9 @@ where
     unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
-    unary!(lookup_wakeup_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
-    unary!(wakeup_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
-    unary!(lookup_wakeup_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
+    unary!(lookup_wakeup_layout, data_paths::LOOKUP_WAKEUP_LAYOUT, data::LookupWakeupLayoutRequest, data::LookupWakeupLayoutReply);
+    unary!(wakeup_debt, data_paths::WAKEUP_DEBT, data::WakeupDebtRequest, data::WakeupDebtReply);
+    unary!(lookup_wakeup_lane, data_paths::LOOKUP_WAKEUP_LANE, data::LookupWakeupLaneRequest, data::LookupWakeupLaneReply);
     unary!(observe_transitions, data_paths::OBSERVE_TRANSITIONS, data::ObserveTransitionsRequest, data::ObserveTransitionsReply);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);
@@ -515,7 +515,7 @@ mod tests {
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
-        client.wakeup_debt(data::ReactionDebtRequest::default()).await.unwrap_err();
+        client.wakeup_debt(data::WakeupDebtRequest::default()).await.unwrap_err();
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
         client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.read_pin_register(data::ReadPinRegisterRequest::default()).await.unwrap_err();
@@ -532,7 +532,7 @@ mod tests {
         client.read_fence_actor(data::ReadFenceActorRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::PENDING_ROW_DUES, data_paths::REACTION_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
+            data_paths::PENDING_ROW_DUES, data_paths::WAKEUP_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,

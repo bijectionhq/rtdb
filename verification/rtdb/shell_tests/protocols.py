@@ -331,7 +331,7 @@ class ProtocolsShellTests(ShellCase):
             ("Cut encoding keeps the position and delegates timestamp presence to the same cut",
              "epoch_step::write_cut_time(position, cut.system_time.0)", "Some(cut.system_time.0)"),
             ("The layout lookup binds the writer read to the supplied database and wakeup",
-             "WriterRead::LookupReactionLayout, request,", "WriterRead::LookupReactionLane, request,"),
+             "WriterRead::LookupWakeupLayout, request,", "WriterRead::LookupWakeupLane, request,"),
             (layout, "Some(rtdb_adapter_api::typed::epochs::cut_to_wire(read.cut))", "None"),
             (layout, "witness: read.witness.into(),", "witness: Default::default(),"),
             (layout, "NoErasable::WakeupLayout), release", "NoErasable::WakeupLayout), other"),

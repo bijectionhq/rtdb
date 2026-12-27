@@ -44,7 +44,7 @@ The changes below raised the fold encoder to 15, for the same reason. Encoder 16
 |---|---|---|
 | The binding of a unit in a stored submit (`rtdb.tx.Mutation.BindingRef`) | `must_exist` and `attach_only` are always written and are required | A row that asked for a live binding made a new one, and a unit that was only to be attached was adopted |
 | The removal of history in a stored submit (`rtdb.tx.Mutation.Retract`) | `from` and `to` have the numbers 7 and 8 and are required; `unbounded` says that there is no limit | A replay removed the whole history of the row on that side |
-| The enrollment of a wakeup (`rtdb.tx.ReactionEdit.Enroll`) | `members` is required, and `every_place` says that it takes every place | The wakeup ran for every place of the table |
+| The enrollment of a wakeup (`rtdb.tx.WakeupEdit.Enroll`) | `members` is required, and `every_place` says that it takes every place | The wakeup ran for every place of the table |
 | The erase in a stored submit (`rtdb.tx.Mutation.EraseUnits`) | `hold` is an arm of the required choice `spared`; `no_hold` says that there is none | A replay erased without the copies that the hold asks for |
 | The delete in a stored transaction (`rtdb.tx.Write.Delete`) | the required choice `valid` in place of `all_valid_time` and an optional interval | A delete of a past interval, or of the whole row, ended the row from the commit on |
 | A valid time (`rtdb.tx.TypedValidTime`) | `to` is an arm of the required choice `end`; `unbounded` says that there is none | A row that ended was valid for ever |

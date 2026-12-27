@@ -43,7 +43,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
 
         Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::Withheld(_) | Reason::ImmutableLineage(_)
         | Reason::GrantRootRotationNotAuthorized(_) | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_)
-        | Reason::FenceEnrolledCellMove(_) | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_)
+        | Reason::FenceEnrolledCellMove(_) | Reason::WakeupAuthorityRevoked(_) | Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_) | Reason::BirthPoolUncovered(_) => Because::ScopeDenied,
 
         Reason::Gone(_) | Reason::UnknownTable(_) | Reason::NoDecision(_) | Reason::CutUnsealable(_)
@@ -73,9 +73,9 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::Erased(_) | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::PoolNotEmpty(_)
         | Reason::Duplicate(_)
         | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_)
-        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_) | Reason::ReactionFiringNotPending(_)
+        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_) | Reason::WakeupFiringNotPending(_)
         | Reason::FusionImageConflict(_) | Reason::LayoutGenerationStale(_)
-        | Reason::ReactionSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::EpochMismatch(_)
+        | Reason::WakeupSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::EpochMismatch(_)
         | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) => Because::GuardConflict,
 
         Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)

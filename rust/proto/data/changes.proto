@@ -6,7 +6,7 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/reactions_and_deadlines.proto";
+import "data/wakeups_and_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -65,9 +65,9 @@ message Interest {
     ChangeKeySelector key = 3;
     CoordinateRange lane_range = 4;
     bool ids_only = 5;
-    // Both fields identify a durable reaction lane. Omit both for a range filter without an enrollment.
-    bytes reaction = 6;
-    ReactionLaneGuard lane = 7;
+    // Both fields identify a durable wakeup lane. Omit both for a range filter without an enrollment.
+    bytes wakeup = 6;
+    WakeupLaneGuard lane = 7;
   }
 
   // Required: 0 is an id.
@@ -314,8 +314,8 @@ message InterestRegistered {
   // in microseconds since the Unix epoch. Absent, it does not lapse.
   optional sint64 lapses_at_micros = 3;
   ChangeEventPosition after_event = 4;
-  // The current durable cursor when registration binds a reaction lane.
-  ReactionLaneCursor lane_cursor = 5;
+  // The current durable cursor when registration binds a wakeup lane.
+  WakeupLaneCursor lane_cursor = 5;
 }
 
 // A handle accepts interest registrations until it is unregistered or ends.

@@ -396,7 +396,7 @@ pub struct ResolvedTransact {
     /// The Control-signed authority used at the original issuer decision.
     write_admission: Option<rtdb_format::event::EventAdmission>,
     /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it
-    /// refused with `ReactionSourcesRetired`.
+    /// refused with `WakeupSourcesRetired`.
     wakeup_retirements: Option<rtdb_fold_persisted::history::WakeupRetirements>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,

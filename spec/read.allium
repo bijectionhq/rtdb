@@ -1717,7 +1717,7 @@ entity KeyedWakeupLayout {
     -- Place progress stores a contiguous layout-independent map of exclusive cursors on the finest grid.
     -- Adjacent equal runs coalesce and the clipped layout has at most 256 windows.
     -- Each lane's revision starts at the generation and changes only at an advance.
-    -- LookupReactionLayout requires the enroller and unrestricted read authority and opens the by-ID layout even before any matching posting.
+    -- LookupWakeupLayout requires the enroller and unrestricted read authority and opens the by-ID layout even before any matching posting.
     -- Its sealed witness binds the database, incarnation, principal, unrestricted scope, enrollment, cut and layout.
     generation: Integer
     count: Integer

@@ -770,7 +770,7 @@ message FloorClamp {
   reserved "shard";
   // With HOLD, the pins that hold below the cut asked for. Absent for a caller
   // who may not read every row of the database, and where no pin is the clamp
-  // but a reaction lane.
+  // but a wakeup lane.
   HoldingPins pins = 4;
 }
 

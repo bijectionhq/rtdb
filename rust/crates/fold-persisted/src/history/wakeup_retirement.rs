@@ -71,18 +71,18 @@ impl Schema for WakeupRetirements {
             let (place, wakeup) = WakeupLaneAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid wakeup address"))?;
             let LaneGuard { start, layout_generation, revised_at } = keyed.retirement.lane;
             let (lane_start, layout_generation, revised_at) = fields::write_lane(start, layout_generation.0, revised_at.0);
-            Ok(proto::reaction_retirements::Retirement {
+            Ok(proto::wakeup_retirements::Retirement {
                 table_schema: row.table.schema.clone(),
                 table_name: row.table.table.clone(),
                 place: Some(place.to_vec()),
-                reaction: wakeup.as_bytes().to_vec(),
+                wakeup: wakeup.as_bytes().to_vec(),
                 lane_start,
                 layout_generation,
                 revised_at,
                 firing: keyed.retirement.firing.as_bytes().to_vec(),
                 sources: keyed.retirement.sources.iter().map(|(cursor, &hash)| {
                     let receipt = cursor.receipt().ok_or_else(|| invalid("Invalid wakeup retirement"))?;
-                    Ok(proto::reaction_retirements::Source {
+                    Ok(proto::wakeup_retirements::Source {
                         version: Some(cursor.version().0), receipt: receipt.to_vec(), hash: Some(hash),
                     })
                 }).collect::<Result<_>>()?,
@@ -92,9 +92,9 @@ impl Schema for WakeupRetirements {
         let (policy_digest, policy_version) = fields::write_policy(
             observation.policy.map(|policy| (policy.digest.to_vec(), policy.version)),
         );
-        Ok(proto::ReactionRetirements {
+        Ok(proto::WakeupRetirements {
             retirements,
-            observation: Some(proto::reaction_retirements::Observation {
+            observation: Some(proto::wakeup_retirements::Observation {
                 realm: observation.realm.as_str().to_owned(),
                 epoch: observation.current.epoch(),
                 source: observation.current.source().to_vec(),
@@ -107,9 +107,9 @@ impl Schema for WakeupRetirements {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = proto::ReactionRetirements::decode(bytes).map_err(malformed)?;
+        let wire = proto::WakeupRetirements::decode(bytes).map_err(malformed)?;
         let retirements = wire.retirements.into_iter().map(|retirement| {
-            let wakeup = uuid(&retirement.reaction)?;
+            let wakeup = uuid(&retirement.wakeup)?;
             let table = TableRef { schema: retirement.table_schema, table: retirement.table_name };
             let place = SNAPSHOT.required(retirement.place, "the place of a retirement")?;
             let address = WakeupLaneAddress::new(table, &place, wakeup).ok_or_else(|| invalid("Invalid wakeup address"))?;
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_repeated_source_refuses_even_if_its_hash_has_not_changed() {
         let bytes = retirements().encode().unwrap();
-        let mut wire = proto::ReactionRetirements::decode(bytes.as_slice()).unwrap();
+        let mut wire = proto::WakeupRetirements::decode(bytes.as_slice()).unwrap();
         let sources = &mut wire.retirements[0].sources;
         let mut repeat = sources[0].clone();
         sources.push(repeat.clone());
@@ -222,7 +222,7 @@ mod tests {
         section.retirements[0].retirement.lane.layout_generation = Version(u64::MAX);
         let bytes = section.encode().unwrap();
         assert_eq!(WakeupRetirements::try_decode(&bytes).unwrap(), section);
-        let mut wire = proto::ReactionRetirements::decode(bytes.as_slice()).unwrap();
+        let mut wire = proto::WakeupRetirements::decode(bytes.as_slice()).unwrap();
         wire.observation.as_mut().unwrap().policy_digest = None;
         assert!(WakeupRetirements::try_decode(&wire.encode_to_vec()).is_err());
         wire.observation.as_mut().unwrap().policy_digest = Some(vec![0; 31]);
@@ -245,13 +245,13 @@ mod tests {
         let mut empty = retirements();
         empty.retirements[0].retirement.sources.clear();
         assert!(empty.encode().is_err());
-        let mut wire = proto::ReactionRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
+        let mut wire = proto::WakeupRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
         wire.observation = None;
         assert!(WakeupRetirements::try_decode(&wire.encode_to_vec()).is_err());
-        let mut half = proto::ReactionRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
+        let mut half = proto::WakeupRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
         half.observation.as_mut().unwrap().policy_version = None;
         assert!(WakeupRetirements::try_decode(&half.encode_to_vec()).is_err());
-        let mut lost = proto::ReactionRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
+        let mut lost = proto::WakeupRetirements::decode(retirements().encode().unwrap().as_slice()).unwrap();
         lost.retirements[0].revised_at = None;
         assert!(WakeupRetirements::try_decode(&lost.encode_to_vec()).is_err());
     }

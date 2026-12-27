@@ -404,7 +404,7 @@ impl Runner for Adapter {
     }
 
     async fn wakeup_layout(&mut self, wakeup: Uuid) -> Result<(Version, LaneCount)> {
-        let request = self.request(wire::LookupReactionLayoutRequest {
+        let request = self.request(wire::LookupWakeupLayoutRequest {
             database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch, id: Bytes::copy_from_slice(wakeup.as_bytes()),
         });
@@ -432,11 +432,11 @@ impl Runner for Adapter {
     }
 
     async fn wakeup_debt(&mut self, table: &TableName, wakeup: Uuid, place: &[u8]) -> Result<crate::WakeupDebt> {
-        use wire::reaction_debt_reply::Outcome;
+        use wire::wakeup_debt_reply::Outcome;
 
-        let request = self.request(wire::ReactionDebtRequest {
+        let request = self.request(wire::WakeupDebtRequest {
             database_id: Bytes::copy_from_slice(&self.target.id), table: Some(typed::table_to_wire(table)),
-            reaction_id: Bytes::copy_from_slice(wakeup.as_bytes()), place: Bytes::copy_from_slice(place),
+            wakeup_id: Bytes::copy_from_slice(wakeup.as_bytes()), place: Bytes::copy_from_slice(place),
         });
         match self.data.wakeup_debt(request).await?.into_inner().outcome {
             Some(Outcome::Observation(debt)) if debt.through.as_ref().is_some_and(|cut| cut.database_id.as_ref() == self.target.id) => {
@@ -450,7 +450,7 @@ impl Runner for Adapter {
     }
 
     async fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> Result<WakeupLane> {
-        let request = self.request(wire::LookupReactionLaneRequest {
+        let request = self.request(wire::LookupWakeupLaneRequest {
             database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch,
             address: Some(wire::RowDeadlineAddress {

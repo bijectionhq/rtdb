@@ -443,7 +443,7 @@ fn window_of((not_before, before): Window) -> Result<HistoryWindow> {
 /// for some erases, so its next firing had another name. Nothing is damaged, and the record is refused as another form.
 fn older_wakes(refusal: Refusal) -> Refusal {
     match refusal {
-        Refusal::Wakeup(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::ReactionFiringNotPending)) =>
+        Refusal::Wakeup(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::WakeupFiringNotPending)) =>
             Refusal::Wakeup(Box::new(super::snapshot::other_format(
                 "a journal of an older build, which did not wake an interest for every erase; take a checkpoint with that build before the upgrade",
                 "a journal in which every erase wakes its interests",

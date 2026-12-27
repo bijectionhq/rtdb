@@ -282,6 +282,19 @@ A `Changes` feed opens with `until.sealed`, which carries the interests, the wri
 Such an open with a name, `require_seal_evidence`, `event_pages`, `cursor_pin_id`, `cursor_account` or `holds_nothing` is refused `InvalidRequest`.
 Both answer through a cell ingress under a fresh keeper witness, like every other read and feed.
 
+=== The wire says wakeup where it said reaction
+
+Every name of `rtdb.data.v1` and `rtdb.error.v1` that said `reaction` says `wakeup`, at the same tag and with the same meaning.
+
+* The calls `LookupReactionLane`, `LookupReactionLayout` and `ReactionDebt` are `LookupWakeupLane`, `LookupWakeupLayout` and `WakeupDebt`, and so are their messages.
+* `ReactionEdit`, `ReactionLaneEdit`, `ReactionLaneGuard`, `ReactionLaneCursor` and `ReactionMemberStart` are `WakeupEdit`, `WakeupLaneEdit`, `WakeupLaneGuard`, `WakeupLaneCursor` and `WakeupMemberStart`.
+* The fields `Mutation.reaction`, `Interest.KeyedRows.reaction` and `reaction_id` are `wakeup` and `wakeup_id`, and the refusals `reaction_*` are `wakeup_*`.
+* The capabilities `typed.reaction-*` and `typed.keyed-reactions*` are `typed.wakeup-*` and `typed.keyed-wakeups*`.
+* The codes `rtdb.reaction/*` are `rtdb.wakeup/*`, and `conflict-reaction-firing-not-pending` and `forbidden-reaction-authority-revoked` of `rtdb.error` say `wakeup` too.
+
+A caller of the former method paths is answered `Unimplemented`.
+The stored messages `rtdb.tx.ReactionEdit` and `rtdb.fold.ReactionRetirements` have the new name too. A section or a receipt under a former name is not read, so make a database with wakeups anew.
+
 === No caller of the wire reads or writes a global
 
 `ReadGlobalGenerations` and `SubscribeGlobalChanges` are gone from `rtdb.data.v1.Data`, with their messages.

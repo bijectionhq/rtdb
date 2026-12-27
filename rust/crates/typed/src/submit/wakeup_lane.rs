@@ -583,7 +583,7 @@ impl WakeupFiring {
 }
 
 fn firing_not_pending() -> Anomaly {
-    Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
+    Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupFiringNotPending).code(),
         "The exact wakeup firing is no longer pending")
 }
 

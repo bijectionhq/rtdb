@@ -758,7 +758,7 @@ fn lower_mutations(
                 }))
             }
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
-            Some(Op::Reaction(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),
+            Some(Op::Wakeup(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),
             Some(Op::RaiseFence(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::raise(wire)?)),
             Some(Op::SealFenceRange(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::seal(wire)?)),
             Some(Op::ConfirmFences(wire)) => Ok(tx::Mutation::Fence(typed_wire::fences::confirm(wire)?)),
@@ -862,8 +862,8 @@ mod tests {
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().0, ops);
-        let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a wakeup mutation"); };
-        let Some(proto::reaction_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
+        let Some(proto::mutation::Op::Wakeup(advance)) = &mut wire.mutations[1].op else { panic!("expected a wakeup mutation"); };
+        let Some(proto::wakeup_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
         advance.through = None;
         assert!(matches!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::Malformed(_))));
     }

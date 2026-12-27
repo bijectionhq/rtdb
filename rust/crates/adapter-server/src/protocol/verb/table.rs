@@ -27,8 +27,8 @@ pub enum Verb {
     PlaceCensus,
     Submit,
     Changes,
-    LookupReactionLane,
-    LookupReactionLayout,
+    LookupWakeupLane,
+    LookupWakeupLayout,
     PendingRowDues,
     WakeupDebt,
     PinFeed,
@@ -127,7 +127,7 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::Place | Verb::PlaceCensus | Verb::Changes
-        | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
+        | Verb::LookupWakeupLane | Verb::LookupWakeupLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus
         | Verb::Capabilities | Verb::ReadCellRecovery | Verb::ReadSurvivingRecoveryCertificate | Verb::GetCellAccount

@@ -13,7 +13,7 @@ enum PinClass {
   PIN_CLASS_READ = 1;
   // A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
   PIN_CLASS_DURABLE = 2;
-  // A hold the database's host takes for its own machinery (a deployment, a fork reservation, a lagging reaction, a copy).
+  // A hold the database's host takes for its own machinery (a deployment, a fork reservation, a lagging wakeup, a copy).
   // Its class is the host's reserve: no application pin occupies it, and it never takes an application pin's slot.
   PIN_CLASS_SYSTEM = 3;
 }
@@ -927,8 +927,8 @@ message Refusal {
     Empty reservation_disabled = 122;
     // NOT_APPLIED: an open family legal-hold fence prevents the commit.
     Empty erasure_fenced = 124;
-    // The exact keyed reaction firing is armed, settled, or absent from the current slot.
-    Empty reaction_firing_not_pending = 129;
+    // The exact keyed wakeup firing is armed, settled, or absent from the current slot.
+    Empty wakeup_firing_not_pending = 129;
     // NOT_APPLIED: an endpoint admitted to Cell member networking must use native IPv6.
     Empty member_ipv4 = 137;
     Empty fusion_image_conflict = 138;
@@ -940,12 +940,12 @@ message Refusal {
     // The original owner proved absence and the admitting name now binds another birth.
     Empty retry_birth_rebound = 150;
     // The current authority snapshot revokes the permit recorded by the triggering event.
-    Empty reaction_authority_revoked = 151;
+    Empty wakeup_authority_revoked = 151;
     Empty founder_undeclared = 152;
     Empty founder_authority_integrity = 153;
     Empty not_a_founder = 154;
     // NOT_APPLIED: the owner retired refused sources. Re-read and submit newly evaluated effects under a new key.
-    Empty reaction_sources_retired = 155;
+    Empty wakeup_sources_retired = 155;
     // NOT_APPLIED: the principal has no stable actor, so it writes no fence and reads no fence actor.
     Empty no_stable_actor = 156;
     // NOT_APPLIED: the answering node's configured access policy differs from the cell's recorded revision. The

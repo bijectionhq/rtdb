@@ -997,7 +997,7 @@ entity TypedRecord {
     -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.
     recorded_fingerprint: Bytes
     canonical_fingerprint: Bytes
-    -- ReactionSourcesRetired is a recorded refusal without an application frame.
+    -- WakeupSourcesRetired is a recorded refusal without an application frame.
     sources_retired: Boolean
     frame_fingerprint: Bytes?
     -- A whole applied frame supplies ordered storage declarations and ordered row effects, including empty lists.
@@ -2406,7 +2406,7 @@ rule RefuseIncompatibleDefinition {
 -- A withdrawal states whether it gives up the wakes, armed or fired, that its enrollment holds. One that does not is refused as an unrecorded conflict while a slot exists, in every arm before the append and in the selected arm in the append that would end the slots. A request without the statement is invalid.
 -- The cursor's event and consumed version settle with the handler's guarded writes.
 -- An Advance or CheckFiring beside any other effect is re-authorized against every source it consumes before its arm is judged.
--- A refused source of a keyed firing is retired in the frameless recorded ReactionSourcesRetired refusal, which moves the lane guard so a stale arm is refused.
+-- A refused source of a keyed firing is retired in the frameless recorded WakeupSourcesRetired refusal, which moves the lane guard so a stale arm is refused.
 -- A non-keyed handler progresses past a refused commit only by a bare consume, which publishes no effect derived from it.
 -- An edit of an instant series is a change that a non-keyed wakeup on its table observes, under the place and series id as its row key. It is no row effect and signs no address.
 -- The gate names the commits of such a range by the edits that the head retains. A range that starts before the oldest of them has lost its start for the reason below-floor, also where no floor was raised, and the firing states it as any other loss. An erase blanks an edit down to its table, so it names its commit for every place and key range, and the committed entry says whether it was of this one. A source whose committed sample is erased is refused, and so is a commit whose entry is no longer retained and that only a blanked edit names.
@@ -2422,8 +2422,8 @@ rule RefuseIncompatibleDefinition {
 -- Where an entry retires after that judgement, the restore tells every enrollment of every table that a wakeup followed at the cut. So after an accepted restore each enrollment whose row an erase took is told (area restored_wake).
 -- Both an embedded lookup and a hosted lookup authenticate the enrollment principal and require unrestricted visibility.
 -- From one committed root they bind the table, enrollment and pending event, reporting the merged loss through its latest observation even when the head has moved on.
--- A stale or merely armed firing yields ReactionFiringNotPending and discloses no outstanding loss of a different firing.
--- The host reads the version from the refusal HistoryLost of LookupReactionLane, rebuilds what the wakeup derived, and settles the loss with an Advance that has an empty place, the wake's event and exactly that version as both its cursor and its loss. Any other version is refused with the one that is owed, so a second loss that joined the first stays owed. As with every loss, the Advance stands beside an effect.
+-- A stale or merely armed firing yields WakeupFiringNotPending and discloses no outstanding loss of a different firing.
+-- The host reads the version from the refusal HistoryLost of LookupWakeupLane, rebuilds what the wakeup derived, and settles the loss with an Advance that has an empty place, the wake's event and exactly that version as both its cursor and its loss. Any other version is refused with the one that is owed, so a second loss that joined the first stays owed. As with every loss, the Advance stands beside an effect.
 -- An Advance names an empty place for no other reason, and no caller can arm such a wake. A place never has the row key of an enrollment (Verus area wakeup_key).
 -- A handler that rebuilds nothing keeps what it derived from the erased data.
 -- A firing can consume every record that is applied before it, also one that wrote no batch.
@@ -2590,7 +2590,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.
 -- Neither durable writer accepts that reply, and no staged or reopened transaction may apply it.
 -- The database forwards the receipt itself, including its reservation guard, on status and adapter frame lookup.
--- Its answer adds derived adapter evidence only for a frameless ReactionSourcesRetired refusal.
+-- Its answer adds derived adapter evidence only for a frameless WakeupSourcesRetired refusal.
 -- This projection preserves eligibility at every cut, is idempotent and commutes with the replay marker.
 -- A different decision or ambiguous key is an anomaly, never an empty disclosure.
 -- A refusal, a validation answered without a record, and an entry beyond retention (below the log floor, trimmed, or inherited from a fork parent) disclose no evidence, which means the evidence is not retained there.

@@ -213,7 +213,7 @@ pub enum ForbiddenKind {
     /// The caller cannot observe the domain of an ordered constraint.
     ConstraintAboveWriter,
     FenceEnrolledCellMove,
-    ReactionAuthorityRevoked,
+    WakeupAuthorityRevoked,
     /// The principal has no stable actor, so it may not act where an act is owned by its actor (a fence write, a
     /// fence-actor read). Definite: the same principal is refused again.
     NoStableActor,
@@ -332,9 +332,9 @@ pub enum ConflictKind {
     IncarnationChanged,
     FenceLineageSuperseded,
     GlobalChanged,
-    ReactionFiringNotPending,
+    WakeupFiringNotPending,
     /// The owner retired refused sources from a firing. The wakeup must re-evaluate its effects.
-    ReactionSourcesRetired,
+    WakeupSourcesRetired,
     LayoutGenerationStale,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
     HoldGated,
@@ -634,8 +634,8 @@ impl Kind {
                 | ConflictKind::IncarnationChanged
                 | ConflictKind::FenceLineageSuperseded
                 | ConflictKind::GlobalChanged
-                | ConflictKind::ReactionFiringNotPending
-                | ConflictKind::ReactionSourcesRetired
+                | ConflictKind::WakeupFiringNotPending
+                | ConflictKind::WakeupSourcesRetired
                 | ConflictKind::LayoutGenerationStale,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
@@ -755,8 +755,8 @@ impl Kind {
                 | ConflictKind::IncarnationChanged
                 | ConflictKind::FenceLineageSuperseded
                 | ConflictKind::GlobalChanged
-                | ConflictKind::ReactionFiringNotPending
-                | ConflictKind::ReactionSourcesRetired
+                | ConflictKind::WakeupFiringNotPending
+                | ConflictKind::WakeupSourcesRetired
                 | ConflictKind::LayoutGenerationStale
                 | ConflictKind::HoldGated
                 | ConflictKind::FenceRebuildConflict,
@@ -854,7 +854,7 @@ impl Kind {
                 | ForbiddenKind::ProtectedRowUnreadable
                 | ForbiddenKind::ConstraintAboveWriter
                 | ForbiddenKind::FenceEnrolledCellMove
-                | ForbiddenKind::ReactionAuthorityRevoked
+                | ForbiddenKind::WakeupAuthorityRevoked
                 | ForbiddenKind::NoStableActor
                 | ForbiddenKind::ConfigurationDrift,
             )

@@ -301,7 +301,7 @@ mod tests {
             assert!(check_request_fields::<data::SubmitRequest>(&field(6, alternative)).is_err());
         }
         for tag in [5, 6] {
-            assert!(check_request_fields::<data::LookupReactionLaneReply>(&field(tag, Vec::new())).is_err());
+            assert!(check_request_fields::<data::LookupWakeupLaneReply>(&field(tag, Vec::new())).is_err());
         }
     }
 

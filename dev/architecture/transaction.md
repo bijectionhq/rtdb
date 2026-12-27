@@ -1026,7 +1026,7 @@ The normal typed receipt-retention bound and key-conflict outcomes apply.
 
 ## Wakeup interest edits (R73)
 
-The hosted and embedded Data Submit routes admit the additive wakeup mutation under the release capability `typed.reaction-dues`.
+The hosted and embedded Data Submit routes admit the additive wakeup mutation under the release capability `typed.wakeup-dues`.
 On a single owner, Stage stores the edit in the part, and Publish applies the selected branch's edits through the inline Submit decision.
 `MemoryDatabase` runs the common wakeup decision on the selected branch before publishing its rows or recording its receipt.
 The embedded owner uses its root's private creation key to derive the lineage IID subkey and shares that subkey with its forks.

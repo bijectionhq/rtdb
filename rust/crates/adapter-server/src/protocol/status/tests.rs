@@ -79,7 +79,7 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
 fn retired_wakeup_sources_require_reevaluation_after_a_definite_refusal() {
     use rtdb_value::error::{ConflictKind, Kind, Retry};
 
-    let error = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(),
+    let error = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(),
         "The owner retired refused sources from the firing");
     assert_eq!(error.retry(), Retry::Never);
     let status = status_from_anomaly(error, RefusalEffect::NotApplied);
@@ -87,7 +87,7 @@ fn retired_wakeup_sources_require_reevaluation_after_a_definite_refusal() {
     let refusal = decode_status_refusal(&status).unwrap();
     assert_eq!(refusal.effect(), Effect::NotApplied);
     let reason = refusal.reason.unwrap();
-    assert_eq!(reason, Reason::ReactionSourcesRetired(Empty {}));
+    assert_eq!(reason, Reason::WakeupSourcesRetired(Empty {}));
     assert_eq!(WriteRefused::settled(reason).effect(Verb::Submit), RefusalEffect::NotApplied);
 }
 
@@ -299,10 +299,10 @@ fn all_reasons() -> Vec<Reason> {
         Reason::RetryBirthRebound(Empty {}),
         Reason::RetryHistoryLost(Empty {}),
         Reason::RetryAnotherPlace(Empty {}),
-        Reason::ReactionAuthorityRevoked(Empty {}),
+        Reason::WakeupAuthorityRevoked(Empty {}),
         Reason::NoStableActor(Empty {}),
         Reason::ConfigurationDrift(Empty {}),
-        Reason::ReactionSourcesRetired(Empty {}),
+        Reason::WakeupSourcesRetired(Empty {}),
         Reason::HistoryLost(Default::default()),
         Reason::NothingLost(Empty {}),
         Reason::ReadOvertaken(Empty {}),

@@ -167,7 +167,7 @@ The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
-| `Read`, `ReadFences`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
+| `Read`, `ReadFences`, `Changes`, `LookupWakeupLane`, `LookupWakeupLayout` | A grant to read | Nothing |
 | `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `PlaceCensus` | The right to footprints | Nothing |
 | `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |

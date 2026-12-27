@@ -1597,7 +1597,7 @@ entity Reordering {
 
 ---- Invariants
 
--- A recorded ReactionSourcesRetired refusal stages only lane state: its keyed retirements and their guard moves, never a row write.
+-- A recorded WakeupSourcesRetired refusal stages only lane state: its keyed retirements and their guard moves, never a row write.
 invariant RefusalNeverStagesWrites {
     for r in Resolution:
         r.kind == refused implies r.writes_count == 0
@@ -1644,12 +1644,12 @@ invariant SpeculativeReadObservesDecided {
 -- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
 -- Recording that refusal requires an assigned instant and a legal census, like every other decision.
 -- On clock exhaustion the response is unrecorded ClockExhausted and the prefix remains pending.
--- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
--- An exact replay preserves its ReactionSourcesRetired outcome.
+-- WakeupSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
+-- An exact replay preserves its WakeupSourcesRetired outcome.
 -- The stored receipt of that frameless refusal carries no adapter evidence; the fresh answer, an exact retry and every TxStatus project the recorded re-evaluate refusal from the receipt alone, and never store it.
 -- A source with unverified evidence withholds both the effects and the retirements.
 -- A keyed retirement is carried only by the frameless refused entry of the firing it refused, beside its transaction batch, with the one authority observation that justified it.
--- That entry has no frame, no metadata and no effect, and its recorded refusal is ReactionSourcesRetired.
+-- That entry has no frame, no metadata and no effect, and its recorded refusal is WakeupSourcesRetired.
 -- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
 -- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
 -- An arm computed before a retirement of its lane carries the old guard and is refused by the structural check before the gate.
