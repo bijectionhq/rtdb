@@ -1,0 +1,23 @@
+[
+  {
+    "name": "erase_folded",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "if fold { true } else { false }",
+    "replace": "if fold { false } else { true }",
+    "theorem": "link_keeps_erased_spec"
+  },
+  {
+    "name": "truncate_page",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "    32\n}",
+    "replace": "    31\n}",
+    "theorem": "link_page_limit_spec"
+  },
+  {
+    "name": "replace_separator",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "116u8, 0u8, 104u8",
+    "replace": "116u8, 1u8, 104u8",
+    "theorem": "link_home_spec"
+  }
+]

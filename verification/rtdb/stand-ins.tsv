@@ -7,6 +7,22 @@ verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	
 verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/byte_budget/proof.rs	top_k::RefillReason	model	crate	The real type has more reasons. The mounted code gives only this one
+verification/verus/conformance_vectors/proof.rs	Batch	carrier	crate	The submitted batch is an opaque payload whose identity the operation must preserve.
+verification/verus/conformance_vectors/proof.rs	Expected	carrier	crate	The applied, described and read variants retain their fields. Other expectations pass through unchanged.
+verification/verus/conformance_vectors/proof.rs	Operation	carrier	crate	The builders construct only Submit and Read. Each retains the supplied request and Read names its database and mark.
+verification/verus/conformance_vectors/proof.rs	ReadAnswer	carrier	crate	Only the total answer is constructed. Other answers are opaque.
+verification/verus/conformance_vectors/proof.rs	Stage	carrier	crate	The description carries the supplied optional stage without inspecting it.
+verification/verus/conformance_vectors/proof.rs	filter::Predicate	carrier	crate	Table names and filters are opaque. Both sets use the actual ordered byte vectors.
+verification/verus/conformance_vectors/proof.rs	filter::ValidSelect	carrier	crate	Only All is selected. Other time selectors are distinct opaque values.
+verification/verus/conformance_vectors/proof.rs	model::ColumnType	carrier	crate	The type passes through without inspection.
+verification/verus/conformance_vectors/proof.rs	model::IndexKind	model	crate	Text and Total retain their options. The default text analyzer selects Simple and bounds are opaque.
+verification/verus/conformance_vectors/proof.rs	model::TableDef	model	crate	The table and remaining schema fields are opaque tokens. Derived Clone retains them and the index list.
+verification/verus/conformance_vectors/proof.rs	model::Value	carrier	crate	The optional backfill passes through without inspection.
+verification/verus/conformance_vectors/proof.rs	query::Projection	carrier	crate	The fixture chooses All. Other projections are distinct opaque values.
+verification/verus/conformance_vectors/proof.rs	query::Query	model	crate	Empty staged edits model the default with neither rows nor instant series. Section cursors are opaque.
+verification/verus/conformance_vectors/proof.rs	query::Shape	carrier	crate	Rows, Text and Total retain their fields. Cursor, order and group elements and other shapes are opaque.
+verification/verus/conformance_vectors/proof.rs	submit::Mutation	carrier	crate	Only Define and PrepareIndex are constructed. Both carry the schema and the latter carries the lease.
+verification/verus/conformance_vectors/proof.rs	total::TotalFrame	carrier	crate	The optional frame passes through without inspection.
 verification/verus/contributor_page/proof.rs	filter::Column	model	crate	The real type has more columns. The mounted code builds only these two
 verification/verus/contributor_page/proof.rs	filter::Compare	model	crate	The real type has more comparisons. The mounted code builds only these two
 verification/verus/contributor_page/proof.rs	filter::Filter	model	crate	The real type has more filters. The mounted code builds only these

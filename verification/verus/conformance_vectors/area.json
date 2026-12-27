@@ -1,0 +1,319 @@
+{
+  "summary": "Vector builders preserve schema and lease inputs, select the exact fixture place and query shape, and retain each operation's expected answer.",
+  "caller_sources": [
+    "rust/crates/conformance/src/vectors.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::builders::column": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::define": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::text_index": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::with_text": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::total_index": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::stage": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::predicate": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::shape": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::rows": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::ranked": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::total": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::read": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::described": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::submit": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::applied": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::count": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::copy_bytes": "rust/crates/conformance/src/vectors/builders.rs"
+  },
+  "controls": {
+    "vector_column": {
+      "defect": "Inverts column nullability.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "        nullable,",
+          "replace": "        nullable: !nullable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_define": {
+      "defect": "Drops the declared indexes.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "Mutation::Define(def.clone())",
+          "replace": "Mutation::Define(TableDef { indexes: vec![], ..def.clone() })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "define",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_text_index": {
+      "defect": "Indexes the wrong field.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "column: \"body\".to_owned()",
+          "replace": "column: \"title\".to_owned()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "text_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_with_text": {
+      "defect": "Appends the total index in place of text.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "def.indexes.push(text_index());",
+          "replace": "def.indexes.push(total_index(OnExpire::Drop));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "with_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_total_index": {
+      "defect": "Retains dropped contributions.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "matches!(on_expire, OnExpire::Fold)",
+          "replace": "matches!(on_expire, OnExpire::Drop)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "total_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_stage": {
+      "defect": "Loses the lease deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "expires_at_micros: expires_at.0",
+          "replace": "expires_at_micros: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_predicate": {
+      "defect": "Discards the place restriction.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "        places,",
+          "replace": "        places: BTreeSet::new(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_shape": {
+      "defect": "Targets the empty place.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "predicate: predicate(def, HERE)",
+          "replace": "predicate: predicate(def, &[])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_rows": {
+      "defect": "Truncates the row window.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "order: vec![],\n            limit: 32",
+          "replace": "order: vec![],\n            limit: 31"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_ranked": {
+      "defect": "Searches for the wrong token.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "query: \"fox\".to_owned()",
+          "replace": "query: \"cat\".to_owned()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "ranked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_total": {
+      "defect": "Discards the total frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "            frame,",
+          "replace": "            frame: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_read": {
+      "defect": "Reads from the fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "            database: Database::Parent,",
+          "replace": "            database: Database::Fork,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_described": {
+      "defect": "Hides a pending index stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "        stage,",
+          "replace": "        stage: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "described",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_submit": {
+      "defect": "Replaces the expected submit outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "operation: Operation::Submit(batch),\n        expected,",
+          "replace": "operation: Operation::Submit(batch),\n        expected: count(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "submit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_applied": {
+      "defect": "Invents a bounded addition.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "mark, adds: vec![]",
+          "replace": "mark, adds: vec![1]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_count": {
+      "defect": "Reports zero for every total.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "count: number,",
+          "replace": "count: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_copy_bytes": {
+      "defect": "Omits all key bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "    copy.extend_from_slice(bytes);",
+          "replace": "    copy.clear();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "copy_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

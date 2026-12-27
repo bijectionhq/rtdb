@@ -31,7 +31,7 @@ use crate::{
 };
 
 mod builders;
-pub(crate) use builders::HERE;
+pub(crate) const HERE: &[u8] = builders::HERE;
 use builders::*;
 const THERE: &[u8] = b"other_\0here";
 const DESCRIBE: &str = "typed.describe";
