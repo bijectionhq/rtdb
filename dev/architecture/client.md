@@ -68,7 +68,11 @@ Feeds have four of their own, because a feed holds a stream for as long as it is
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.
 
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
-The host configures no pool, and reads no route and no pool envelope.
+The standalone client configures no pool, and reads no route and no pool envelope.
+An adapter that admits evidence under one pool signer can restrict the selector to that pool.
+A change of signer requires fresh admission by that adapter.
+`DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
+An adapter passes only unobserved, retryable failures to the session and retains custody of all other answers.
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
 A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 

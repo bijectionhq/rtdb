@@ -173,7 +173,7 @@ The node presents its own renewed pool certificate.
 * For gRPC and Flight SQL, use ALPN `h2`.
 The edge presents the cell's client wildcard and verifies the workload certificate against `ingress.client_ca_pem`, which defaults to the cell CA.
 The certificate must name this cell and each authorized pool in its URI SANs.
-On every RPC send the 16 bytes of the database id in `x-rtdb-database-target-bin`, or a serialized `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
+On every RPC send the database selector (16 id bytes, generation presence byte, pool restriction length byte, optional big-endian uint64 generation, then the restriction bytes) in `x-rtdb-database-target-bin`, or a serialized `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
 The edge finds the pool of a database that is named.
 The edge authorizes the target and relays the call over the member's peer listener.
 

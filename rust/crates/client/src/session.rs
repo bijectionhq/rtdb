@@ -1,0 +1,103 @@
+//! The route a client learns for one database, shared by every caller of its handle.
+use std::{future::Future, time::Duration};
+
+use bijection_effects::Entropy;
+use parking_lot::Mutex;
+use rtdb_value::{coord::DatabaseId, error::Anomaly};
+use rtdb_wire::grpc::pool::DatabaseTarget;
+
+use crate::retry::{Sends, may_repeat};
+
+/// Passive state of one database session. A move can raise the lower bound on
+/// routing, never change the database or grant authority in another pool.
+pub struct DatabaseSession {
+    database: DatabaseId,
+    told: Mutex<Option<u64>>,
+}
+
+impl DatabaseSession {
+    pub fn new(database: DatabaseId) -> Self { Self { database, told: Mutex::default() } }
+
+    /// Take a fresh destination for each send, including further copies.
+    pub fn target(&self) -> DatabaseTarget {
+        DatabaseTarget { database: self.database, told: *self.told.lock() }
+    }
+
+    pub(crate) fn learn(&self, anomaly: &Anomaly) {
+        let Some((_, generation)) = anomaly.moved_to() else { return };
+        let mut told = self.told.lock();
+        *told = (*told).max(Some(generation));
+    }
+
+    /// Repeat a read with no side effect. Each attempt can race two copies at
+    /// one exact cut. The host supplies its clock and transport and reports only
+    /// failures it may discard. Never pass an observed answer or a judgement
+    /// of authority as a retry signal. No timer means one attempt.
+    pub async fn read<T, F, P>(
+        &self, entropy: &dyn Entropy, wait: impl Fn(Duration) -> Option<P>,
+        send: impl Fn() -> F, retry: impl Fn(&T) -> Option<Anomaly>,
+    ) -> T
+    where
+        F: Future<Output = T>,
+        P: Future<Output = ()>,
+    {
+        let mut sends = Sends::new();
+        loop {
+            let answer = send().await;
+            let Some(anomaly) = retry(&answer) else { return answer };
+            self.learn(&anomaly);
+            if !may_repeat(&anomaly) { return answer; }
+            let Some(pause) = sends.pause(&anomaly, entropy).and_then(&wait) else { return answer };
+            pause.await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::VecDeque, future::ready};
+
+    use bijection_effects::EntropyFailed;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    use super::*;
+
+    struct NoDraw;
+    impl Entropy for NoDraw {
+        fn fill_bytes(&self, _: &mut [u8]) -> Result<(), EntropyFailed> { Err(EntropyFailed) }
+    }
+
+    #[tokio::test]
+    async fn a_delayed_move_never_rolls_back_the_database_target() {
+        let database = DatabaseId([7; 16]);
+        let session = DatabaseSession::new(database);
+        let answers = Mutex::new(VecDeque::from([Some(8), Some(3), None]));
+        let targets = Mutex::new(Vec::new());
+        let reply = session.read(&NoDraw, |_| Some(ready(())), || {
+            targets.lock().push(session.target());
+            ready(answers.lock().pop_front().unwrap().map(|generation| Anomaly::moved("home", generation)))
+        }, Clone::clone).await;
+        assert_eq!(reply, None);
+        assert_eq!(*targets.lock(), [None, Some(8), Some(8)].map(|told| DatabaseTarget { database, told }));
+        assert_eq!(session.target().told, Some(8));
+        assert_eq!(DatabaseSession::new(DatabaseId([8; 16])).target().told, None);
+    }
+
+    #[tokio::test]
+    async fn retries_are_bounded_and_do_not_wait_for_a_future_cut_or_a_missing_timer() {
+        let session = DatabaseSession::new(DatabaseId([7; 16]));
+        for (error, timer, expected) in [
+            (Anomaly::moved("home", 4), true, 4),
+            (Anomaly::moved("home", 5), false, 1),
+            (Anomaly::from_code(Kind::Busy(BusyKind::BasisAhead).code(), "ahead"), true, 1),
+        ] {
+            let sends = Mutex::new(0);
+            let answer = session.read(&NoDraw, |_| timer.then(|| ready(())), || {
+                *sends.lock() += 1;
+                ready(error.clone())
+            }, |failure| Some(failure.clone())).await;
+            assert_eq!(answer, error);
+            assert_eq!(*sends.lock(), expected);
+        }
+    }
+}

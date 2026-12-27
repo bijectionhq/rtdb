@@ -49,8 +49,9 @@ import public "data/types.proto";
 //
 // A client process multiplexes requests to several pools on one HTTP/2
 // connection to the cell ingress. Each RPC names its database in the metadata
-// entry x-rtdb-database-target-bin (the 16 id bytes, then optionally the last
-// route generation it was told, big-endian), or its pool in
+// entry x-rtdb-database-target-bin (16 id bytes, one generation presence byte
+// 0 or 1, one pool restriction length byte 0..63, the optional big-endian
+// uint64 generation and the specified pool name bytes), or its pool in
 // x-rtdb-pool-target-bin (rtdb.gateway.v1.PoolTarget). The client TLS
 // certificate must authorize the pool named or found. Each protected request authenticates
 // separately using a capability chain rooted at a grant root registered via

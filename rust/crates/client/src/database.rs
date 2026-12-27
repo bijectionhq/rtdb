@@ -15,11 +15,11 @@ use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, OutcomeEffect},
     timestamp::Timestamp,
 };
-use rtdb_wire::grpc::pool::{DatabaseTarget, target_database};
+use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
-    answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Heard, LiveFeed},
+    DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Heard, LiveFeed},
     footprint::Footprint, hedge::Copied, pipeline::Pipeline, retry::{self, Next, Sends, Told},
 };
 
@@ -44,9 +44,7 @@ pub struct HostedConfig {
 pub struct HostedDatabase {
     connections: Arc<Connections>,
     config: HostedConfig,
-    /// The highest route generation that a node told. The router of the cell finds the pool, and no older route sends a
-    /// call back to a pool that the database has left.
-    told: Mutex<Option<u64>>,
+    session: DatabaseSession,
     pipeline: Pipeline,
     idle: IdleFeeds,
 }
@@ -82,7 +80,7 @@ impl Drop for Followed<'_> {
 
 impl HostedDatabase {
     pub fn new(connections: Arc<Connections>, config: HostedConfig) -> Self {
-        Self { told: Mutex::default(), connections, config, pipeline: Pipeline::new(), idle: IdleFeeds(Mutex::default()) }
+        Self { session: DatabaseSession::new(config.id), connections, config, pipeline: Pipeline::new(), idle: IdleFeeds(Mutex::default()) }
     }
 
     fn id_bytes(&self) -> Bytes { Bytes::copy_from_slice(&self.config.id.0) }
@@ -90,14 +88,7 @@ impl HostedDatabase {
     fn now(&self) -> Tick { self.connections.effects.clock.now() }
 
     fn address<T>(&self, request: &mut Request<T>) {
-        target_database(request, DatabaseTarget { database: self.config.id, told: *self.told.lock() });
-    }
-
-    /// Follows a database that has moved. Whether the call is sent again is for its caller to say.
-    fn learn(&self, anomaly: &Anomaly) {
-        let Some((_, generation)) = anomaly.moved_to() else { return };
-        let mut told = self.told.lock();
-        *told = (*told).max(Some(generation));
+        target_database(request, self.session.target(), None);
     }
 
     async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
@@ -136,7 +127,7 @@ impl HostedDatabase {
                 Ok(answer) => return Ok(answer),
                 Err(anomaly) => retry::after(effect, anomaly),
             };
-            self.learn(&anomaly);
+            self.session.learn(&anomaly);
             if !retry::may_repeat(&anomaly) { return Err(anomaly); }
             effect = anomaly.effect();
             self.pause(&mut sends, anomaly).await?;
@@ -249,7 +240,7 @@ impl Database for HostedDatabase {
                 Next::Return(answer) => return answer,
                 Next::SendAgain(error) => error,
             };
-            self.learn(error.anomaly());
+            self.session.learn(error.anomaly());
             let effects = &self.connections.effects;
             let Some(pause) = sends.pause(error.anomaly(), &*effects.entropy) else { return Err(error) };
             effects.clock.sleep(pause).await;
@@ -269,12 +260,17 @@ impl Database for HostedDatabase {
         };
         // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
         let twice = matches!(request.at, ReadAt::Exact(_)) && !request.record;
-        self.repeated(|| async {
+        let send = || async {
             let lane = self.connections.turn();
             if !twice { return self.read_once(request, &message, lane).await; }
             self.connections.hedges.ask(&*self.connections.effects.clock, |copy| {
                 self.read_once(request, &message, if copy == Copied::First { lane } else { lane.beside() })
             }).await
+        };
+        if !twice { return self.repeated(send).await; }
+        let effects = &self.connections.effects;
+        self.session.read(&*effects.entropy, |pause| Some(effects.clock.sleep(pause)), send, |answer| {
+            answer.as_ref().err().cloned()
         }).await
     }
 
@@ -300,7 +296,7 @@ impl Database for HostedDatabase {
                 Err(Ended::Failed(anomaly)) => return Err(anomaly),
                 Err(Ended::Broken(anomaly)) => anomaly,
             };
-            self.learn(&anomaly);
+            self.session.learn(&anomaly);
             self.pause(&mut sends, anomaly).await?;
         }
     }

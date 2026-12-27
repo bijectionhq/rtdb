@@ -164,7 +164,11 @@ An unmet prerequisite such as `rtdb.shard/merge-folding` or `rtdb.shard/floor-un
 Hosted replies and gRPC adapter status details carry non-overload Busy as `Refusal.busy` with `Busy.code`, or use the existing typed arm for staging, erasure, or SPAN.
 Connection and admission limits carry their actual overload dimension.
 Each RPC on the cell ingress, including a streaming one, names its database or its pool in metadata, and never both.
-A database is named in `x-rtdb-database-target-bin`: the 16 bytes of its id, then the route generation of the last `Moved` that the caller was told, as eight big-endian bytes, if there was one.
+The selector in `x-rtdb-database-target-bin` carries the 16 id bytes, a byte indicating generation presence (0 or 1) and a byte giving the pool restriction length (0 to 63).
+The eight big-endian bytes of the last known route generation follow when present, then the pool name bytes when restricted.
+A restriction pins the pool whose signer the caller admits.
+It cannot choose a destination or grant access.
+The ingress refuses a mismatch before forwarding, just as it refuses an unknown database.
 The ingress reads the pool from the database's route and caches it for `route_ttl`, and reads it again when the cached generation is below the one that the caller was told.
 It then checks that pool against the client certificate, as if the caller had named it.
 A database without a route gets the same refusal as a pool that the certificate does not grant, so the refusal does not say which of the two it was.

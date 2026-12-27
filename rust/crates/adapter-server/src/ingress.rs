@@ -435,7 +435,10 @@ async fn route_database<B>(router: &dyn PoolRouter, request: &mut http::Request<
     *call.metadata_mut() = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let database = take_database_target(call.metadata_mut()).map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
     if let Some(database) = database {
-        let pool = router.home(database).await.and_then(|pool| pool.ok_or_else(unauthorized_pool))
+        let pool = router.home(database.target).await.and_then(|pool| {
+            pool.filter(|home| database.granted_pool.as_ref().is_none_or(|grant| grant == home))
+                .ok_or_else(unauthorized_pool)
+        })
             .map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         target(&mut call, &pool);
     }
@@ -677,7 +680,7 @@ mod tests {
         let homes = Homes([(granted, "home"), (elsewhere, "owner")].into(), Mutex::default());
         let request = |database: [u8; 16], told: Option<u64>| {
             let mut call = tonic::Request::new(());
-            target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId(database), told });
+            target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId(database), told }, None);
             let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
             *request.headers_mut() = call.metadata().clone().into_headers();
             request
@@ -701,6 +704,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_pool_scoped_grant_cannot_follow_a_database_outside_its_pool() {
+        let homes = Homes([([1; 16], "home"), ([2; 16], "owner")].into(), Mutex::default());
+        let pool = PoolName::try_from("home".to_owned()).unwrap();
+        let request = |id| {
+            let mut call = tonic::Request::new(());
+            let target = DatabaseTarget { database: rtdb_value::coord::DatabaseId(id), told: Some(8) };
+            target_database(&mut call, target, Some(&pool));
+            let mut request = http::Request::builder().uri(DATA_READ).body(()).unwrap();
+            *request.headers_mut() = call.metadata().clone().into_headers();
+            request
+        };
+        let mut home = request([1; 16]);
+        route_database(&homes, &mut home).await.unwrap();
+        let (client, now, _) = client_of_home();
+        assert_eq!(admit_route(&mut home, &client, now, None).unwrap(), pool);
+        let moved = route_database(&homes, &mut request([2; 16])).await.unwrap_err();
+        let absent = route_database(&homes, &mut request([3; 16])).await.unwrap_err();
+        assert_eq!(moved.code(), tonic::Code::PermissionDenied);
+        assert_eq!((absent.code(), absent.message(), absent.details()), (moved.code(), moved.message(), moved.details()));
+        assert_eq!(*homes.1.lock(), [Some(8); 3]);
+    }
+
+    #[tokio::test]
     async fn a_request_that_names_its_pool_does_not_ask_the_router_for_a_home() {
         let homes = Homes(BTreeMap::new(), Mutex::default());
         let mut call = tonic::Request::new(());
@@ -712,7 +738,7 @@ mod tests {
         assert_eq!(*request.headers(), named);
         assert!(homes.1.lock().is_empty());
 
-        target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId([1; 16]), told: None });
+        target_database(&mut call, DatabaseTarget { database: rtdb_value::coord::DatabaseId([1; 16]), told: None }, None);
         *request.headers_mut() = call.metadata().clone().into_headers();
         assert_eq!(route_database(&homes, &mut request).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     }

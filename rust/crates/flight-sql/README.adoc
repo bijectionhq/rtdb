@@ -58,7 +58,7 @@ Session closure leaves dedicated transaction handles independently owned.
 Authentication accepts Basic, Client, Bearer, and anonymous trust calls according to `rtdb-auth` rules.
 A placed endpoint uses the `x-rtdb-database` header on the first authenticated call to bind the session to its local deployment.
 Use `grpc+tls://<pool>.<host>:5432` for the cell edge, on the same port as direct TLS pgwire.
-Offer only `h2`, present a client certificate naming the cell and pool and send on each RPC the 16 bytes of the database id in `x-rtdb-database-target-bin`, or a serialized `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
+Offer only `h2`, present a client certificate naming the cell and pool and send on each RPC the database selector (16 id bytes, generation presence byte, pool restriction length byte, optional big-endian uint64 generation, then the restriction bytes) in `x-rtdb-database-target-bin`, or a serialized `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin`.
 The edge checks that target against the client certificate and relays the proved key and client address to the selected member.
 After a writer move, establish a new Flight SQL session.
 The transport peer address comes from the accepted socket.

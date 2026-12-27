@@ -1,4 +1,7 @@
 -- allium: 3
+-- A hosted session retains the greatest move generation it has heard for its own database across read copies and repeats.
+-- Only a transient unobserved refusal permits another attempt under the read budget.
+-- A recorded answer, authority decision or custody dependency ends that read.
 -- A guard's maximum length includes its version.
 -- A memory binding covers that versioned guard, the database, the cut and the caller's selection digest.
 -- Opening a binding leaves the inner guard to the normal premise check on submission.

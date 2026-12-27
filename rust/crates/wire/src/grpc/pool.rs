@@ -9,8 +9,7 @@ use crate::{gateway::v1::PoolTarget, pool_rule::{self, Selector, SoleHeaderFault
 
 pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
 
-/// Names the database of a request whose pool the ingress finds: the 16 bytes of its id, then the route generation that
-/// its caller was told, big-endian, if it was told one.
+/// Names a database whose pool the ingress finds. A grant can additionally restrict forwarding to one pool.
 pub const DATABASE_TARGET_HEADER: &str = "x-rtdb-database-target-bin";
 
 /// Selects the pool for this RPC on a shared ingress channel.
@@ -36,16 +35,30 @@ pub struct DatabaseTarget {
     pub told: Option<u64>,
 }
 
-/// Leaves it to the ingress to find the pool of this RPC's database.
-pub fn target_database<T>(request: &mut Request<T>, target: DatabaseTarget) {
+/// A grant restriction can veto a route, never select one.
+#[derive(Debug, Eq, PartialEq)]
+pub struct DatabaseSelection {
+    pub target: DatabaseTarget,
+    pub granted_pool: Option<PoolName>,
+}
+
+/// A single selector carries the id, an optional generation and an optional
+/// restriction. The flags and pool length precede both optional fields so
+/// truncation cannot silently remove the restriction.
+pub fn target_database<T>(request: &mut Request<T>, target: DatabaseTarget, granted_pool: Option<&PoolName>) {
+    let pool = granted_pool.map_or("", PoolName::as_str);
     let mut bytes = target.database.0.to_vec();
+    bytes.push(u8::from(target.told.is_some()));
+    // A validated pool name contains at most 63 bytes.
+    bytes.push(pool.len() as u8);
     bytes.extend(target.told.into_iter().flat_map(u64::to_be_bytes));
+    bytes.extend_from_slice(pool.as_bytes());
     request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER, MetadataValue::from_bytes(&bytes));
 }
 
 /// Decodes and consumes the database that the request names, or `None` if it names none. A request that names a pool too
 /// is refused, because the two can disagree.
-pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<DatabaseTarget>, Status> {
+pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<DatabaseSelection>, Status> {
     let invalid = || Status::invalid_argument("Invalid target database metadata");
     let values = metadata.get_all_bin(DATABASE_TARGET_HEADER);
     let mut values = values.iter();
@@ -58,13 +71,22 @@ pub fn take_database_target(metadata: &mut MetadataMap) -> Result<Option<Databas
         return Err(Status::invalid_argument("The request names both its target database and a target pool"));
     }
     let bytes = value.to_bytes().map_err(|_| invalid())?;
-    let (id, told) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
-    let told = match told {
-        [] => None,
-        told => Some(u64::from_be_bytes(told.try_into().map_err(|_| invalid())?)),
+    let (id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid)?;
+    let ([has_generation, width], rest) = rest.split_first_chunk::<2>().ok_or_else(invalid)?;
+    let (told, pool) = match *has_generation {
+        0 => (None, rest),
+        1 => {
+            let (generation, pool) = rest.split_first_chunk::<8>().ok_or_else(invalid)?;
+            (Some(u64::from_be_bytes(*generation)), pool)
+        }
+        _ => return Err(invalid()),
+    };
+    if usize::from(*width) != pool.len() { return Err(invalid()); }
+    let granted_pool = if pool.is_empty() { None } else {
+        Some(PoolName::try_from(std::str::from_utf8(pool).map_err(|_| invalid())?.to_owned()).map_err(|_| invalid())?)
     };
     metadata.remove_bin(DATABASE_TARGET_HEADER);
-    Ok(Some(DatabaseTarget { database: DatabaseId(*id), told }))
+    Ok(Some(DatabaseSelection { target: DatabaseTarget { database: DatabaseId(*id), told }, granted_pool }))
 }
 
 fn set_target<T>(request: &mut Request<T>, selector: Selector<&PoolName>) {
@@ -135,9 +157,11 @@ mod tests {
         assert_eq!(take_database_target(request.metadata_mut()).unwrap(), None);
         for told in [None, Some(0), Some(u64::MAX - 1)] {
             let target = DatabaseTarget { database, told };
-            target_database(&mut request, target);
-            assert_eq!(take_database_target(request.metadata_mut()).unwrap(), Some(target));
-            assert!(request.metadata().get_bin(DATABASE_TARGET_HEADER).is_none());
+            for granted_pool in [None, Some(PoolName::try_from("orders".to_owned()).unwrap())] {
+                target_database(&mut request, target, granted_pool.as_ref());
+                assert_eq!(take_database_target(request.metadata_mut()).unwrap(), Some(DatabaseSelection { target, granted_pool }));
+                assert!(request.metadata().get_bin(DATABASE_TARGET_HEADER).is_none());
+            }
         }
 
         let refused = |request: &mut Request<()>| {
@@ -148,12 +172,19 @@ mod tests {
             request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER, MetadataValue::from_bytes(bytes));
             refused(&mut request);
         }
-        target_database(&mut request, DatabaseTarget { database, told: None });
+        let pool = PoolName::try_from("orders".to_owned()).unwrap();
+        target_database(&mut request, DatabaseTarget { database, told: Some(3) }, Some(&pool));
+        let scoped = request.metadata().get_bin(DATABASE_TARGET_HEADER).unwrap().to_bytes().unwrap();
+        for end in 0..scoped.len() {
+            request.metadata_mut().insert_bin(DATABASE_TARGET_HEADER, MetadataValue::from_bytes(&scoped[..end]));
+            refused(&mut request);
+        }
+        target_database(&mut request, DatabaseTarget { database, told: None }, None);
         let duplicate = request.metadata().get_bin(DATABASE_TARGET_HEADER).unwrap().clone();
         request.metadata_mut().append_bin(DATABASE_TARGET_HEADER, duplicate);
         refused(&mut request);
 
-        target_database(&mut request, DatabaseTarget { database, told: None });
+        target_database(&mut request, DatabaseTarget { database, told: None }, None);
         target(&mut request, &PoolName::try_from("orders".to_owned()).unwrap());
         refused(&mut request);
         assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());

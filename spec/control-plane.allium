@@ -1,4 +1,7 @@
 -- allium: 3
+-- A database selector has one id, at most one known route generation and an optional admitted pool restriction.
+-- Only the cell resolves the destination and checks the caller's certificate before forwarding.
+-- A pool restriction can only veto forwarding. A mismatch and an absent database have the same denial.
 -- A follower installs a complete pool listing at one cut and invalidates routes for omissions without inferring retirement.
 -- Regressing pages do not replace the roster and a capacity hint expires at its refresh deadline.
 -- A live recovery read answers its own challenge, commissioned region, route and writer.

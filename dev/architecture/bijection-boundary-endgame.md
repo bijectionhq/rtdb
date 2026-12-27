@@ -91,7 +91,10 @@ A caller names a database. RTDB finds the pool, the member and the writer.
 
 A caller names the database in `x-rtdb-database-target-bin`, and the ingress finds the pool (built, unverified).
 A caller can still find the pool itself: it reads `Route`, follows `RouteChanges` and `PoolWatch`, and names the pool in `x-rtdb-pool-target-bin`.
-A move of a database is then a protocol between RTDB and that caller. Bijection's hosted store is one.
+A move of a database is then a protocol between RTDB and that caller.
+Bijection uses database routing for ordinary exact reads on cell ingress.
+Its signer-bound sessions restrict the resolved pool and need fresh authority after a move outside that restriction.
+Its control calls and pool feeds still address pools directly.
 
 `rtdb_adapter_server::ingress::PoolRouter` is the boundary.
 The cell ingress takes from it the home of a database id and the members that can answer a call, and nothing else.
