@@ -31,13 +31,12 @@ proof fn unverifiable_retry_needs_its_position(at: Option<u64>)
 {
 }
 
-/// Full erasures always retain a row identity, even with valid statements.
-proof fn erased_event_identifies_its_row(
-    table: bool, identified: bool, transition: bool, replacement: bool, naming: bool,
-)
-    requires complete(table, true, identified, transition, replacement, naming),
-    ensures table && identified && transition && replacement && naming,
-{
+/// A point erase must keep its row identity even when every statement is otherwise valid.
+fn erased_event_identifies_its_row(
+    table: bool, id: usize, transition: bool, replacement: bool, naming: bool,
+) {
+    let accepted = crate::changes_step::event_evidence(table, true, id, transition, replacement, naming);
+    assert(accepted ==> table && id > 0 && transition && replacement && naming);
 }
 
 }

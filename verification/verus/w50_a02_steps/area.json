@@ -17,7 +17,7 @@
     "proof::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
-    "proof::changes_w50_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_w50_step.rs",
+    "proof::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::submit_refusal_w50_step::unnamed": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs",
     "proof::laws::unnamed_fault_round_trip": "verification/verus/w50_a02_steps/laws.rs",
     "proof::laws::occupied_key_precedes_spent_fork": "verification/verus/w50_a02_steps/laws.rs",
@@ -107,6 +107,40 @@
           "file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs",
           "function": "unnamed",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "point_erase_without_row": {
+      "defect": "An erase of a single row omits its row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "if !table || (point_erase && id == 0)",
+          "replace": "if !table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "function": "event_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_projected_as_range": {
+      "defect": "The point erase uses the range rule and can omit its row id.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "find": "event_evidence(table, true, id,",
+          "replace": "event_evidence(table, false, id,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a02_steps/laws.rs",
+          "function": "erased_event_identifies_its_row",
+          "category": "assertion failed"
         }
       ]
     }
