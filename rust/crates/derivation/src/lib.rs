@@ -12,3 +12,4 @@ pub mod frame;
 pub mod lifecycle;
 mod decisions;
 pub mod population;
+pub mod publication;

@@ -9946,6 +9946,37 @@ rust/crates/derivation/src/population.rs	shorten	shell	shortened decides the end
 rust/crates/derivation/src/population.rs	source	shell	gives back the cause that a failure carries
 rust/crates/derivation/src/population.rs	step	shell	reads one capture and has one arm for each continuation
 rust/crates/derivation/src/population.rs	text	shell	names each failure
+rust/crates/derivation/src/publication.rs	advance	shell	names the step and whether it fits; moved, at and agrees decide
+rust/crates/derivation/src/publication.rs	after_fencing	shell	refuses an empty fence or receipt, then removes the claim that settles accepts
+rust/crates/derivation/src/publication.rs	asked	shell	maps each purpose to its scope; a capture passes target_is_free first
+rust/crates/derivation/src/publication.rs	at	shell	pairs a stage with the proposal that it needs
+rust/crates/derivation/src/publication.rs	beside	shell	compares the receipt of the transport with the empty and the primary one
+rust/crates/derivation/src/publication.rs	check_groups	shell	walks the assigned groups; commissioned and assigns decide
+rust/crates/derivation/src/publication.rs	complete	shell	asks completes for a delivery, then removes the claim
+rust/crates/derivation/src/publication.rs	contends	shell	compares the destination and the operation of two targets
+rust/crates/derivation/src/publication.rs	disclosure	shell	returns the selected disclosure or wraps the receipt as answered says
+rust/crates/derivation/src/publication.rs	enter	shell	refuses a used attempt, then installs the claim that asked, idle, agrees and leaves_room let in
+rust/crates/derivation/src/publication.rs	epoch	shell	takes the group of the database to idle
+rust/crates/derivation/src/publication.rs	group	shell	finds the group of a database or takes the shared one; projects the group of a scope
+rust/crates/derivation/src/publication.rs	held	shell	names what the purpose holds
+rust/crates/derivation/src/publication.rs	idle	shell	asks overlaps of each claim, then reads the revision at register_index
+rust/crates/derivation/src/publication.rs	initial	shell	puts the shared group first and passes the groups to check_groups
+rust/crates/derivation/src/publication.rs	intent	shell	projects the intent of a capture or a delivery
+rust/crates/derivation/src/publication.rs	invalidate	shell	raises each group that overlaps the scope; raised decides
+rust/crates/derivation/src/publication.rs	is_named	shell	compares the four names with the empty digest; names_target decides
+rust/crates/derivation/src/publication.rs	leaves_room	shell	finds a group at its last revision; leaves_room decides
+rust/crates/derivation/src/publication.rs	locate	shell	finds the exact claim or refuses
+rust/crates/derivation/src/publication.rs	may_complete	shell	asks completes of the stage
+rust/crates/derivation/src/publication.rs	observe	shell	puts the observation into the claim of a capture
+rust/crates/derivation/src/publication.rs	path	shell	lists the five actions in order; takes decides
+rust/crates/derivation/src/publication.rs	proposal	shell	projects the proposal of a phase
+rust/crates/derivation/src/publication.rs	remove	shell	locates the claim, invalidates its scope if asked, and drops it
+rust/crates/derivation/src/publication.rs	replay	shell	enters, observes and advances the claim along its path
+rust/crates/derivation/src/publication.rs	settles	shell	compares target and proposal of a selection; settles and discloses decide
+rust/crates/derivation/src/publication.rs	stage	shell	names the stage of a phase
+rust/crates/derivation/src/publication.rs	target_is_free	shell	asks is_named, then contends of the target of each claim
+rust/crates/derivation/src/publication.rs	told	shell	names a verdict that selects nothing
+rust/crates/derivation/src/publication.rs	validate	shell	replays each claim in a register of its own and compares the result
 rust/crates/domain/src/admission.rs	actor	shell	Reads the key that every arm carries.
 rust/crates/domain/src/admission.rs	clock	shell	Reads the nonzero epoch and version into the verified clock pair.
 rust/crates/domain/src/admission.rs	epoch	shell	authz-write-admission-evidence checks the stored nonzero epoch through the clock pair and its first projection.
@@ -18701,37 +18732,6 @@ rust/crates/history/src/archive.rs	retire_before	shell	finds the epoch with the 
 rust/crates/history/src/archive.rs	select	shell	splits epochs and segments at the target; lies_past, reaches and last_of decide
 rust/crates/history/src/archive.rs	tip	shell	reads the last segment, or the base of an epoch without one
 rust/crates/history/src/archive.rs	try_from	shell	walks the epochs; is_admitted and is_ordered decide
-rust/crates/history/src/archive/publication.rs	advance	shell	names the step and whether it fits; moved, at and agrees decide
-rust/crates/history/src/archive/publication.rs	after_fencing	shell	refuses an empty fence or receipt, then removes the claim that settles accepts
-rust/crates/history/src/archive/publication.rs	asked	shell	maps each purpose to its scope; a capture passes target_is_free first
-rust/crates/history/src/archive/publication.rs	at	shell	pairs a stage with the proposal that it needs
-rust/crates/history/src/archive/publication.rs	beside	shell	compares the receipt of the transport with the empty and the primary one
-rust/crates/history/src/archive/publication.rs	check_groups	shell	walks the assigned groups; commissioned and assigns decide
-rust/crates/history/src/archive/publication.rs	complete	shell	asks completes for a delivery, then removes the claim
-rust/crates/history/src/archive/publication.rs	contends	shell	compares the destination and the operation of two targets
-rust/crates/history/src/archive/publication.rs	disclosure	shell	returns the selected disclosure or wraps the receipt as answered says
-rust/crates/history/src/archive/publication.rs	enter	shell	refuses a used attempt, then installs the claim that asked, idle, agrees and leaves_room let in
-rust/crates/history/src/archive/publication.rs	epoch	shell	takes the group of the database to idle
-rust/crates/history/src/archive/publication.rs	group	shell	finds the group of a database or takes the shared one; projects the group of a scope
-rust/crates/history/src/archive/publication.rs	held	shell	names what the purpose holds
-rust/crates/history/src/archive/publication.rs	idle	shell	asks overlaps of each claim, then reads the revision at register_index
-rust/crates/history/src/archive/publication.rs	initial	shell	puts the shared group first and passes the groups to check_groups
-rust/crates/history/src/archive/publication.rs	intent	shell	projects the intent of a capture or a delivery
-rust/crates/history/src/archive/publication.rs	invalidate	shell	raises each group that overlaps the scope; raised decides
-rust/crates/history/src/archive/publication.rs	is_named	shell	compares the four names with the empty digest; names_target decides
-rust/crates/history/src/archive/publication.rs	leaves_room	shell	finds a group at its last revision; leaves_room decides
-rust/crates/history/src/archive/publication.rs	locate	shell	finds the exact claim or refuses
-rust/crates/history/src/archive/publication.rs	may_complete	shell	asks completes of the stage
-rust/crates/history/src/archive/publication.rs	observe	shell	puts the observation into the claim of a capture
-rust/crates/history/src/archive/publication.rs	path	shell	lists the five actions in order; takes decides
-rust/crates/history/src/archive/publication.rs	proposal	shell	projects the proposal of a phase
-rust/crates/history/src/archive/publication.rs	remove	shell	locates the claim, invalidates its scope if asked, and drops it
-rust/crates/history/src/archive/publication.rs	replay	shell	enters, observes and advances the claim along its path
-rust/crates/history/src/archive/publication.rs	settles	shell	compares target and proposal of a selection; settles and discloses decide
-rust/crates/history/src/archive/publication.rs	stage	shell	names the stage of a phase
-rust/crates/history/src/archive/publication.rs	target_is_free	shell	asks is_named, then contends of the target of each claim
-rust/crates/history/src/archive/publication.rs	told	shell	names a verdict that selects nothing
-rust/crates/history/src/archive/publication.rs	validate	shell	replays each claim in a register of its own and compares the result
 rust/crates/history/src/audit.rs	anchored	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/history/src/audit.rs	audit_dir_commitment	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/history/src/audit.rs	audit_page_leaf	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment

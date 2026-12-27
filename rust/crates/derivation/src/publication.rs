@@ -2,8 +2,8 @@
 //! Installation custody commissions disjoint dependency groups once per
 //! birth. Unassigned writers share a conservative group. Linked erasure
 //! and administrative changes always exclude the entire domain.
+use rtdb_history::archive::{Digest, Refusal};
 use serde::{Deserialize, Serialize};
-use super::{Digest, Refusal};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_step;

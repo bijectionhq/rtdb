@@ -30933,7 +30933,21 @@
         "rtdb_derivation::population::population_step::shortened": "rust/crates/derivation/src/population/population_step.rs",
         "rtdb_derivation::population::population_step::stands_at": "rust/crates/derivation/src/population/population_step.rs",
         "rtdb_derivation::population::population_step::summed": "rust/crates/derivation/src/population/population_step.rs",
-        "rtdb_derivation::population::population_step::turn_limit": "rust/crates/derivation/src/population/population_step.rs"
+        "rtdb_derivation::population::population_step::turn_limit": "rust/crates/derivation/src/population/population_step.rs",
+        "rtdb_derivation::publication::publication_step::agrees": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::answered": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::assigns": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::commissioned": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::completes": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::discloses": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::leaves_room": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::moved": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::names_target": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::overlaps": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::raised": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::register_index": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::settles": "rust/crates/derivation/src/publication/publication_step.rs",
+        "rtdb_derivation::publication::publication_step::takes": "rust/crates/derivation/src/publication/publication_step.rs"
       },
       "controls": {
         "w31_c04_archive_fits": {
@@ -31319,6 +31333,90 @@
           "file": "rust/crates/derivation/src/lifecycle/lifecycle_w37_step.rs",
           "find": "Shape::Published => generation != 0,",
           "replace": "Shape::Published => true,"
+        },
+        "w37_c05_publication_agrees": {
+          "function": "rtdb_derivation::publication::publication_step::agrees",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "        Some(met) => met,\n",
+          "replace": "        Some(_) => true,\n"
+        },
+        "w37_c05_publication_answered": {
+          "function": "rtdb_derivation::publication::publication_step::answered",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "Told::Excluded) => Some(false),",
+          "replace": "Told::Excluded) => None,"
+        },
+        "w37_c05_publication_assigns": {
+          "function": "rtdb_derivation::publication::publication_step::assigns",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "    fresh && assigned <= most\n",
+          "replace": "    assigned <= most\n"
+        },
+        "w37_c05_publication_commissioned": {
+          "function": "rtdb_derivation::publication::publication_step::commissioned",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "    named && open_first && groups > 0 && groups - 1 <= most\n",
+          "replace": "    named && groups > 0 && groups - 1 <= most\n"
+        },
+        "w37_c05_publication_completes": {
+          "function": "rtdb_derivation::publication::publication_step::completes",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "        Stage::Prepared | Stage::Sending => false,\n",
+          "replace": "        Stage::Prepared | Stage::Sending => true,\n"
+        },
+        "w37_c05_publication_discloses": {
+          "function": "rtdb_derivation::publication::publication_step::discloses",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "receipt.independent && receipt.delivered,",
+          "replace": "receipt.independent,"
+        },
+        "w37_c05_publication_leaves_room": {
+          "function": "rtdb_derivation::publication::publication_step::leaves_room",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "    revision != u64::MAX && !(whole && full)\n",
+          "replace": "    revision != u64::MAX\n"
+        },
+        "w37_c05_publication_moved": {
+          "function": "rtdb_derivation::publication::publication_step::moved",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "    if !fits {\n        return None;\n    }\n",
+          "replace": "    let _ = fits;\n"
+        },
+        "w37_c05_publication_names_target": {
+          "function": "rtdb_derivation::publication::publication_step::names_target",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "    epoch && authority && operation && destination\n",
+          "replace": "    epoch && authority && operation\n"
+        },
+        "w37_c05_publication_overlaps": {
+          "function": "rtdb_derivation::publication::publication_step::overlaps",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "        (Some(one), Some(other)) => one == other,\n        _ => true,\n",
+          "replace": "        (Some(one), Some(other)) => one == other,\n        _ => false,\n"
+        },
+        "w37_c05_publication_raised": {
+          "function": "rtdb_derivation::publication::publication_step::raised",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "{ Some(revision + 1) }",
+          "replace": "{ Some(revision) }"
+        },
+        "w37_c05_publication_register_index": {
+          "function": "rtdb_derivation::publication::publication_step::register_index",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "        Some(group) => group as usize,\n",
+          "replace": "        Some(_) => 0,\n"
+        },
+        "w37_c05_publication_settles": {
+          "function": "rtdb_derivation::publication::publication_step::settles",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "            Stage::Sending => !proposed,\n            Stage::Selected",
+          "replace": "            Stage::Sending => true,\n            Stage::Selected"
+        },
+        "w37_c05_publication_takes": {
+          "function": "rtdb_derivation::publication::publication_step::takes",
+          "file": "rust/crates/derivation/src/publication/publication_step.rs",
+          "find": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => proposed,\n",
+          "replace": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => false,\n"
         }
       }
     },
@@ -58231,20 +58329,6 @@
         "rtdb_history::archive::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
         "rtdb_history::archive::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
         "rtdb_history::archive::archive_w38_step::prefix_of": "rust/crates/history/src/archive/archive_w38_step.rs",
-        "rtdb_history::archive::publication::publication_step::agrees": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::answered": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::assigns": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::commissioned": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::completes": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::discloses": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::leaves_room": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::moved": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::names_target": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::overlaps": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::raised": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::register_index": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::settles": "rust/crates/history/src/archive/publication/publication_step.rs",
-        "rtdb_history::archive::publication::publication_step::takes": "rust/crates/history/src/archive/publication/publication_step.rs",
         "rtdb_history::audit::bound_step::anchor_for_database": "rust/crates/history/src/audit/bound_step.rs",
         "rtdb_history::audit::bound_step::anchor_holds": "rust/crates/history/src/audit/bound_step.rs",
         "rtdb_history::audit::bound_step::canonical_f32_bits": "rust/crates/history/src/audit/bound_step.rs",
@@ -60912,90 +60996,6 @@
           "file": "rust/crates/history/src/historical_cut/historical_cut_w35_step.rs",
           "find": "    asked > 0 && version == asked\n",
           "replace": "    version == asked\n"
-        },
-        "w37_c05_publication_agrees": {
-          "function": "rtdb_history::archive::publication::publication_step::agrees",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "        Some(met) => met,\n",
-          "replace": "        Some(_) => true,\n"
-        },
-        "w37_c05_publication_answered": {
-          "function": "rtdb_history::archive::publication::publication_step::answered",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "Told::Excluded) => Some(false),",
-          "replace": "Told::Excluded) => None,"
-        },
-        "w37_c05_publication_assigns": {
-          "function": "rtdb_history::archive::publication::publication_step::assigns",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "    fresh && assigned <= most\n",
-          "replace": "    assigned <= most\n"
-        },
-        "w37_c05_publication_commissioned": {
-          "function": "rtdb_history::archive::publication::publication_step::commissioned",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "    named && open_first && groups > 0 && groups - 1 <= most\n",
-          "replace": "    named && groups > 0 && groups - 1 <= most\n"
-        },
-        "w37_c05_publication_completes": {
-          "function": "rtdb_history::archive::publication::publication_step::completes",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "        Stage::Prepared | Stage::Sending => false,\n",
-          "replace": "        Stage::Prepared | Stage::Sending => true,\n"
-        },
-        "w37_c05_publication_discloses": {
-          "function": "rtdb_history::archive::publication::publication_step::discloses",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "receipt.independent && receipt.delivered,",
-          "replace": "receipt.independent,"
-        },
-        "w37_c05_publication_leaves_room": {
-          "function": "rtdb_history::archive::publication::publication_step::leaves_room",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "    revision != u64::MAX && !(whole && full)\n",
-          "replace": "    revision != u64::MAX\n"
-        },
-        "w37_c05_publication_moved": {
-          "function": "rtdb_history::archive::publication::publication_step::moved",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "    if !fits {\n        return None;\n    }\n",
-          "replace": "    let _ = fits;\n"
-        },
-        "w37_c05_publication_names_target": {
-          "function": "rtdb_history::archive::publication::publication_step::names_target",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "    epoch && authority && operation && destination\n",
-          "replace": "    epoch && authority && operation\n"
-        },
-        "w37_c05_publication_overlaps": {
-          "function": "rtdb_history::archive::publication::publication_step::overlaps",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "        (Some(one), Some(other)) => one == other,\n        _ => true,\n",
-          "replace": "        (Some(one), Some(other)) => one == other,\n        _ => false,\n"
-        },
-        "w37_c05_publication_raised": {
-          "function": "rtdb_history::archive::publication::publication_step::raised",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "{ Some(revision + 1) }",
-          "replace": "{ Some(revision) }"
-        },
-        "w37_c05_publication_register_index": {
-          "function": "rtdb_history::archive::publication::publication_step::register_index",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "        Some(group) => group as usize,\n",
-          "replace": "        Some(_) => 0,\n"
-        },
-        "w37_c05_publication_settles": {
-          "function": "rtdb_history::archive::publication::publication_step::settles",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "            Stage::Sending => !proposed,\n            Stage::Selected",
-          "replace": "            Stage::Sending => true,\n            Stage::Selected"
-        },
-        "w37_c05_publication_takes": {
-          "function": "rtdb_history::archive::publication::publication_step::takes",
-          "file": "rust/crates/history/src/archive/publication/publication_step.rs",
-          "find": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => proposed,\n",
-          "replace": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => false,\n"
         },
         "w38_c05_fork_descriptors_align": {
           "function": "rtdb_history::fork_scope::fork_scope_step::descriptors_align",

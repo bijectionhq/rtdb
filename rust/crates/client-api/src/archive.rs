@@ -24,7 +24,7 @@ mod journal;
 pub mod provider;
 /// The conditional register that excludes two publications of one database from each other.
 pub mod register {
-    pub use rtdb_history::archive::publication::{
+    pub use rtdb_derivation::publication::{
         Action, Claim, Destination, Disclosure, Epoch, Intent, Observation, Phase, Proposal, Purpose, Settlement, State, Verdict,
     };
 }

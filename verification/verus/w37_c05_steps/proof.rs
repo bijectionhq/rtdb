@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/history/src/archive/publication/publication_step.rs"]
+#[path = "../../../rust/crates/derivation/src/publication/publication_step.rs"]
 mod publication_step;
 #[path = "../../../rust/crates/client-api/src/decision/decision_step.rs"]
 mod decision_step;

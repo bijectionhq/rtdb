@@ -6,7 +6,7 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 
 ## Hosted publication
 
-The [publication state](../../rust/crates/history/src/archive/publication.rs) belongs to one installation family and one permanent birth.
+The [publication state](../../rust/crates/derivation/src/publication.rs) belongs to one installation family and one permanent birth.
 Every participant must address the same private conditional register.
 The host enters a capture before sampling the writer.
 The claim names the request, writer epoch, authority, destination, operation and committed versions.
