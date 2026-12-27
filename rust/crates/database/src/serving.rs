@@ -848,9 +848,8 @@ impl HostedDatabase {
             let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let cut = head.cut();
-                let register = head.census_register().clone();
                 let options = crate::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
-                let rows = crate::feeds::read_typed_at(&head, &storage, queries, cut, register, scope, options, None, work).await;
+                let rows = crate::feeds::read_typed_at(&head, &storage, queries, cut, scope, options, None, work).await;
                 self.recheck_family_on_read_err(head.as_ref(), rows.is_err(), work).await?;
                 rows
             }).await?;
@@ -887,7 +886,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn execute_typed_read_queries(
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
-        cut: Cut, register: rtdb_value::census::CensusRegister, scope: &ScopeFilter,
+        cut: Cut, scope: &ScopeFilter,
         strict_scan: bool, options: crate::feeds::TypedReadOptions, work: &rtdb_typed::read::ReadReport,
     ) -> Result<crate::feeds::AdapterRows> {
         let rows = if strict_scan {
@@ -902,9 +901,9 @@ impl HostedDatabase {
             let [query] = queries else {
                 return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
             };
-            crate::feeds::read_strict_scan_at(head, storage, query, cut, register, scope, work).await
+            crate::feeds::read_strict_scan_at(head, storage, query, cut, scope, work).await
         } else {
-            crate::feeds::read_typed_at(head, storage, queries, cut, register, scope, options, Some(&self.tokens), work).await
+            crate::feeds::read_typed_at(head, storage, queries, cut, scope, options, Some(&self.tokens), work).await
         };
         self.recheck_family_on_read_err(head, rows.is_err(), work).await?;
         rows
@@ -953,19 +952,18 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn run_typed_read_inner(
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
-        cut: Cut, exact: Option<u64>, admission: &ReadAdmission,
+        cut: Cut, admission: &ReadAdmission,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, strict_scan: bool,
         options: crate::feeds::TypedReadOptions, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         work: &rtdb_typed::read::ReadReport,
     ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::StructuralEpochView, Option<rtdb_value::epochs::ObservedEpochs>), TypedReadInner>> {
-        let register = exact.map_or_else(|| head.census_register().clone(), |p| head.census_register_at(p).clone());
         admission.require_cut(cut.basis.position())?;
         let epochs = head.fold().meta.index().structural_epoch_view();
         let observed_epochs = match Self::check_typed_read_epochs(&epochs, cut, expect_epochs) {
             Ok(observed) => observed,
             Err(early) => return Ok(Err(early)),
         };
-        let mut rows = self.execute_typed_read_queries(head, storage, queries, cut, register, scope, strict_scan, options, work).await?;
+        let mut rows = self.execute_typed_read_queries(head, storage, queries, cut, scope, strict_scan, options, work).await?;
         self.attach_cut_opening(&mut rows, strict_scan, evidence).await?;
         Ok(Ok((rows, epochs, observed_epochs)))
     }
@@ -974,10 +972,9 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn answer_join(
         &self, head: &CapturedHead, storage: &DatabaseFiles, join: &rtdb_typed::query::join_read::JoinQuery, cut: Cut,
-        exact: Option<u64>, scope: &ScopeFilter, work: &rtdb_typed::read::ReadReport, rows: &mut crate::feeds::AdapterRows,
+        scope: &ScopeFilter, work: &rtdb_typed::read::ReadReport, rows: &mut crate::feeds::AdapterRows,
     ) -> Result<()> {
-        let register = exact.map_or_else(|| head.census_register().clone(), |p| head.census_register_at(p).clone());
-        let joined = crate::feeds::read_join_at(head, storage, join, cut, register, scope, work).await;
+        let joined = crate::feeds::read_join_at(head, storage, join, cut, scope, work).await;
         self.recheck_family_on_read_err(head, joined.is_err(), work).await?;
         let (answer, held) = joined?;
         rows.join = Some(answer);
@@ -1014,13 +1011,13 @@ impl HostedDatabase {
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
                 let (mut rows, epochs, observed_epochs) = match self.run_typed_read_inner(
-                    &head, &storage, queries, cut, exact, admission, evidence, scope, strict_scan, options, expect_epochs, work,
+                    &head, &storage, queries, cut, admission, evidence, scope, strict_scan, options, expect_epochs, work,
                 ).await? {
                     Ok(done) => done,
                     Err(early) => return Ok(early),
                 };
                 if let Some(join) = asks.join() {
-                    self.answer_join(&head, &storage, join, cut, exact, scope, work, &mut rows).await?;
+                    self.answer_join(&head, &storage, join, cut, scope, work, &mut rows).await?;
                 }
                 if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
                 Ok(TypedReadInner::Read { rows, epochs, observed_epochs })
