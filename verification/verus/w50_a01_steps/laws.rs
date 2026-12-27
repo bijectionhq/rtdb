@@ -3,6 +3,7 @@
 use crate::collection_w50_step::{claim_waits_spec, log_complete_spec, probe_upload_spec, release_ring_spec};
 use crate::collector_w50_step::destroys_spec;
 use crate::disposal_evidence_w50_step::{SweptWith, sweep_phase_spec};
+use crate::erasure_step::{archive_audit_stands, archive_barrier, member_cleared, recovery_confirmed, stable_coverage};
 use crate::swap_w50_step::{check_sections_spec, conflicts_spec};
 use vstd::prelude::*;
 
@@ -23,10 +24,18 @@ proof fn sweep_precedes_completion(patch: bool, progress: bool, prepared: bool)
 {
 }
 
-proof fn completion_needs_review(same: bool, reviewed: bool, reached: bool)
-    requires made_progress_spec(false, archive_stands_spec(true, same, true, true, true, reviewed), reached),
-    ensures same, reviewed, reached,
+fn completion_needs_review(
+    same_digest: bool, settled: bool, same_step: bool, expired: bool, covered: bool, losses: bool,
+    origins: bool, passed: bool, same_failures: bool, frames: bool, images: bool,
+) -> (ready: bool)
+    ensures ready == (same_digest && settled && same_step && expired && covered && losses
+        && origins && passed && same_failures && frames && images),
 {
+    archive_barrier(
+        recovery_confirmed(same_digest, settled), same_step, expired,
+        stable_coverage(covered, losses, origins), archive_audit_stands(passed, same_failures),
+        member_cleared(frames, images),
+    )
 }
 
 proof fn clean_sections_do_not_release_a_dependency(whole: bool, page: bool, no_data: bool, routed: bool)

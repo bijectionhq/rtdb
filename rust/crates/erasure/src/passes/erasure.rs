@@ -367,7 +367,7 @@ impl LineageSuccessors {
                 Some(overlay) => overlay,
                 None => self.overlay(&key, seal, pages, read).await?,
             };
-            if !overlay.is_empty() {
+            if erasure_step::attach_overlay(overlay.len()) {
                 for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());

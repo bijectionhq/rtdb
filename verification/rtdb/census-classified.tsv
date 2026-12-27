@@ -12499,7 +12499,7 @@ rust/crates/erasure/src/passes/erasure.rs	erase_scope	shell	passes the call to E
 rust/crates/erasure/src/passes/erasure.rs	failed_audit	shell	Publishes the failed audit before withdrawing the proposal and raising any post-purge incident.
 rust/crates/erasure/src/passes/erasure.rs	failure	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	follow	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
-rust/crates/erasure/src/passes/erasure.rs	follow_data	shell	Installs the patch overlay or reads it from successors, naming each patching erase.
+rust/crates/erasure/src/passes/erasure.rs	follow_data	shell	Resolves the overlay from the metadata patch or data successors and installs a page view only when attach_overlay accepts its length.
 rust/crates/erasure/src/passes/erasure.rs	follow_patch	shell	Dispatches new page patches to the queue and metadata patches to the descriptor reader.
 rust/crates/erasure/src/passes/erasure.rs	follow_successors	shell	Drains the successor inventory through unit headers and primary keyrings and returns all links and the first gap.
 rust/crates/erasure/src/passes/erasure.rs	follow_with	shell	Follows bounded metadata successors, composes overlay_after, prunes derived files and passes patch provenance through follow_data.

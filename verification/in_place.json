@@ -29387,6 +29387,7 @@
         "rtdb_erasure::passes::erasure::deadline::until_instant": "rust/crates/erasure/src/passes/erasure/deadline.rs",
         "rtdb_erasure::passes::erasure::erasure_step::archive_audit_stands": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::archive_barrier": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::attach_overlay": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::attests_mask": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -29910,6 +29911,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "    recovered && same_step && expired && stable && audited && cleared\n}",
           "replace": "    recovered && expired && stable && audited && cleared\n}"
+        },
+        "attach_empty_overlay": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::attach_overlay",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    pages != 0\n}",
+          "replace": "    pages == 0\n}"
         },
         "audit_footer_after_any_error": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::require_lost_route",

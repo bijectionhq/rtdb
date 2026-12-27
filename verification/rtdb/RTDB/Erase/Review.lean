@@ -558,6 +558,8 @@ theorem a_claim_does_not_discharge_a_retired_database : ¬ (⟨true, true, false
 def PostingRelative (issuer below : Bool) : Prop :=
   issuer = false ∧ below = true
 
+def AttachOverlay (pages : Nat) : Prop := pages ≠ 0
+
 def ArchiveBarrier (recovered same_step expired stable audited cleared : Bool) : Prop :=
   recovered = true ∧ same_step = true ∧ expired = true ∧ stable = true ∧ audited = true ∧ cleared = true
 

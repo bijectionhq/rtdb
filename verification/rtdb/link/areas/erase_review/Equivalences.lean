@@ -472,6 +472,13 @@ theorem link_posting_relative (issuer below : Bool) :
 
 #print axioms link_posting_relative
 
+theorem link_attach_overlay (pages : Nat) :
+    attach_overlay pages ↔ Review.AttachOverlay pages := by
+  unfold attach_overlay Review.AttachOverlay
+  omega
+
+#print axioms link_attach_overlay
+
 theorem link_archive_barrier (recovered same_step expired stable audited cleared : Bool) :
     archive_barrier recovered same_step expired stable audited cleared ↔ Review.ArchiveBarrier recovered same_step expired stable audited cleared := by
   simp [archive_barrier, Review.ArchiveBarrier]

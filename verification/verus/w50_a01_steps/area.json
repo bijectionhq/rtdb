@@ -21,11 +21,15 @@
     "proof::collection_w50_step::release_ring": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::probe_upload": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
-    "proof::erasure_w50_step::attach_overlay": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
-    "proof::erasure_w50_step::missing_patch": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
-    "proof::erasure_w50_step::contended": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
-    "proof::erasure_w50_step::made_progress": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
-    "proof::erasure_w50_step::archive_stands": "rust/crates/erasure/src/passes/erasure/erasure_w50_step.rs",
+    "proof::erasure_step::attach_overlay": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::patch_lost": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::skip_damaged_patch": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::pass_contended": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::recovery_confirmed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::stable_coverage": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::archive_audit_stands": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::member_cleared": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::archive_barrier": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::collector_w50_step::destroys": "rust/crates/erasure/src/passes/collector/collector_w50_step.rs",
     "proof::swap_w50_step::conflicts": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
     "proof::swap_w50_step::check_sections": "rust/crates/erasure/src/passes/erasure/swap/swap_w50_step.rs",
@@ -202,6 +206,176 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
           "function": "sweep_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-attach-overlay": {
+      "defect": "Drops a single patched page.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    pages != 0\n",
+          "replace": "    pages > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "attach_overlay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-patch-lost": {
+      "defect": "Fails to recognize an unavailable key.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    missing || lost || unavailable\n",
+          "replace": "    missing || lost\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "patch_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-skip-damaged-patch": {
+      "defect": "Skips corrupt patches outside disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    disposal && corrupt\n",
+          "replace": "    corrupt\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "skip_damaged_patch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-pass-contended": {
+      "defect": "Reports contention over a specific blocker.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    !blocked && moved\n",
+          "replace": "    moved\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "pass_contended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-recovery-confirmed": {
+      "defect": "Accepts recovery for different keyrings.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    same_digest && settled\n",
+          "replace": "    settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "recovery_confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-stable-coverage": {
+      "defect": "Ignores a change in lost regions.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    covered && losses && origins\n",
+          "replace": "    covered && origins\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "stable_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-archive-audit-stands": {
+      "defect": "Ignores a new audit failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    passed && same_failures\n",
+          "replace": "    passed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "archive_audit_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-member-cleared": {
+      "defect": "Clears a member with outstanding images.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    frames && images\n",
+          "replace": "    frames\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "member_cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-archive-barrier": {
+      "defect": "Archives before reader leases expire.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    recovered && same_step && expired && stable && audited && cleared\n",
+          "replace": "    recovered && same_step && stable && audited && cleared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "archive_barrier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-review-ignores-images": {
+      "defect": "Checks frames twice instead of checking the member’s images.",
+      "mutate": [
+        {
+          "file": "verification/verus/w50_a01_steps/laws.rs",
+          "find": "member_cleared(frames, images)",
+          "replace": "member_cleared(frames, frames)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w50_a01_steps/laws.rs",
+          "function": "completion_needs_review",
           "category": "postcondition not satisfied"
         }
       ]

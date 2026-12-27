@@ -462,6 +462,13 @@
     "theorem": "link_posting_relative"
   },
   {
+    "name": "drops_single_page_overlay",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (pages > 0)",
+    "replace": "ensures out == (pages > 1)",
+    "theorem": "link_attach_overlay"
+  },
+  {
     "name": "archive_barrier_changed",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "ensures out == (recovered && same_step && expired && stable && audited && cleared)",
