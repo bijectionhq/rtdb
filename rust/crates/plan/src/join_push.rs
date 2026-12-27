@@ -236,6 +236,29 @@ pub(crate) fn inherits_equalities(kind: JoinKind) -> bool {
     matches!(kind, JoinKind::Inner | JoinKind::Cross)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match kind {
+        JoinKind::Inner => "inner-join"@,
+        JoinKind::Cross => "cross-join"@,
+        JoinKind::Left | JoinKind::Right => "left-join"@,
+        JoinKind::Full => "full-join"@,
+        JoinKind::Semi => "semi-join"@,
+        JoinKind::Anti => "anti-join"@,
+        JoinKind::Single => "single-join"@,
+    },
+))]
+pub(crate) fn join_name_step(kind: JoinKind) -> &'static str {
+    match kind {
+        JoinKind::Inner => "inner-join",
+        JoinKind::Cross => "cross-join",
+        JoinKind::Left | JoinKind::Right => "left-join",
+        JoinKind::Full => "full-join",
+        JoinKind::Semi => "semi-join",
+        JoinKind::Anti => "anti-join",
+        JoinKind::Single => "single-join",
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

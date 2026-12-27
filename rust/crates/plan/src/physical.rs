@@ -256,35 +256,14 @@ impl ScanPath {
 }
 
 /// The execution parameters for one operator. Inputs are in the same order as `PhysicalNode::children`.
-#[derive(Clone, Copy)]
-pub enum PhysicalOperator<'a> {
-    Values { rows: &'a Vec<Vec<Expr>> },
-    LiteralPages { pages: &'a Vec<Vec<Vec<Expr>>> },
-    ArrowLiteralPages { pages: &'a LiteralArrowPages },
-    List { expr: &'a Expr, element: &'a Field, page_rows: Option<NonZeroUsize> },
-    ColumnTable { expr: &'a Expr, element: &'a Field },
-    Ordinality { field: &'a Field, scope: OrdinalityScope },
-    Scan { scan: &'a Scan, source: TableSource, path: ScanPath },
-    Project { expressions: &'a Vec<NamedExpr> },
-    Extend { expressions: &'a Vec<NamedExpr> },
-    Rename { prefix: &'a str, expressions: &'a Vec<NamedExpr> },
-    Let { binding: &'a Arc<MaterializedBinding> },
-    Reference { binding: &'a Arc<MaterializedBinding> },
-    Filter { predicate: &'a Expr, row_number_limit: Option<&'a WindowRowNumberLimit> },
-    Join { kind: JoinKind, condition: &'a Option<Expr>, evidence: Option<JoinPlanEvidence> },
-    Apply { arguments: &'a Vec<(usize, Expr)>, kind: ApplyKind, output: &'a Option<Field> },
-    Mark { arguments: &'a Vec<(usize, Expr)>, condition: &'a Option<Expr>, comparison: &'a Expr, output: &'a Field },
-    Aggregate { groups: &'a Vec<NamedExpr>, aggregates: &'a Vec<AggregateExpr> },
-    Window { partition_by: &'a Vec<ColumnId>, order_by: &'a Vec<SortExpr>, expressions: &'a Vec<WindowExpr>, input_order: Option<&'a WindowInputOrder> },
-    Sort { order_by: &'a Vec<SortExpr> },
-    SortLimit { order_by: &'a Vec<SortExpr>, offset: &'a Option<Expr>, fetch: &'a Option<Expr> },
-    Limit { offset: &'a Option<Expr>, fetch: &'a Option<Expr> },
-    Distinct,
-    Set { operator: SetOperator, all: bool },
-    Unnest { expr: &'a Expr, element: &'a Field, ordinality: &'a Option<Field>, outer: bool },
-    PatchGaps { iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId, from: crate::PatchEndpoint, to: crate::PatchEndpoint },
-    Effect { dispatch: &'a rtdb_lang::EffectDispatch, args: &'a Vec<Expr>, output: &'a Field },
-}
+pub type PhysicalOperator<'a> = physical_step::Operator<
+    &'a Vec<Vec<Expr>>, &'a Vec<Vec<Vec<Expr>>>, &'a LiteralArrowPages, &'a Expr, &'a Field,
+    Option<NonZeroUsize>, OrdinalityScope, &'a Scan, TableSource, ScanPath, &'a Vec<NamedExpr>, &'a str,
+    &'a Arc<MaterializedBinding>, Option<&'a WindowRowNumberLimit>, JoinKind, &'a Option<Expr>,
+    Option<JoinPlanEvidence>, &'a Vec<(usize, Expr)>, ApplyKind, &'a Option<Field>, &'a Vec<AggregateExpr>,
+    &'a Vec<ColumnId>, &'a Vec<SortExpr>, &'a Vec<WindowExpr>, Option<&'a WindowInputOrder>, SetOperator,
+    ColumnId, crate::PatchEndpoint, &'a rtdb_lang::EffectDispatch, &'a Vec<Expr>,
+>;
 
 impl PhysicalNode {
     pub fn lower(relation: Arc<Relation>) -> Arc<Self> {
@@ -392,51 +371,15 @@ impl PhysicalNode {
 
 impl PhysicalOperator<'_> {
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Values { .. } | Self::ColumnTable { .. } => "table",
-            Self::LiteralPages { .. } | Self::ArrowLiteralPages { .. } => "pages",
-            Self::Scan { .. } => "scan",
-            Self::Project { .. } | Self::Extend { .. } => "project",
-            Self::Rename { .. } => "rename",
-            Self::Let { .. } => "let",
-            Self::Reference { .. } => "relation",
-            Self::Filter { .. } => "select",
-            Self::Limit { .. } => "top",
-            Self::Distinct => "distinct",
-            Self::Sort { .. } => "order-by",
-            Self::SortLimit { .. } => "sort",
-            Self::Join { kind, .. } => match kind {
-                JoinKind::Inner => "inner-join",
-                JoinKind::Cross => "cross-join",
-                JoinKind::Left | JoinKind::Right => "left-join",
-                JoinKind::Full => "full-join",
-                JoinKind::Semi => "semi-join",
-                JoinKind::Anti => "anti-join",
-                JoinKind::Single => "single-join",
-            },
-            Self::Aggregate { .. } => "group-by",
-            Self::Window { .. } => "window",
-            Self::Set { operator, .. } => match operator {
-                SetOperator::Union => "union-all",
-                SetOperator::Intersect => "intersection",
-                SetOperator::Except => "difference",
-            },
-            Self::Unnest { .. } => "unnest",
-            Self::List { .. } => "list",
-            Self::Ordinality { .. } => "map",
-            Self::Mark { arguments, .. } => {
-                if physical_step::correlated_mark(arguments.len()) { "apply-mark-join" } else { "mark-join" }
-            }
-            Self::Apply { kind, .. } => match kind {
-                ApplyKind::Inner => "apply-cross-join",
-                ApplyKind::Left | ApplyKind::LeftUnnest => "apply-left-join",
-                ApplyKind::Semi => "apply-semi-join",
-                ApplyKind::Anti => "apply-anti-join",
-                ApplyKind::Exists | ApplyKind::Mark => "apply-mark-join",
-                ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany => "apply-single-join",
-            },
-            Self::PatchGaps { .. } => "patch-gaps",
-            Self::Effect { .. } => "effect",
+        use physical_step::Label;
+        match physical_step::label_step(self) {
+            Label::Fixed(name) => name,
+            Label::Join(kind) => crate::join_push::join_name_step(kind),
+            Label::Apply(kind) => crate::apply_push::apply_name_step(kind),
+            Label::Set(SetOperator::Union) => "union-all",
+            Label::Set(SetOperator::Intersect) => "intersection",
+            Label::Set(SetOperator::Except) => "difference",
+            Label::Mark(arguments) => if physical_step::correlated_mark(arguments.len()) { "apply-mark-join" } else { "mark-join" },
         }
     }
 }
@@ -446,6 +389,19 @@ mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType}, value::Value};
+
+    #[test]
+    fn operator_names_preserve_join_kind_and_distinguish_partial_sorts() {
+        let keys = Vec::new();
+        let sort = PhysicalOperator::Sort { order_by: &keys };
+        let limited = PhysicalOperator::SortLimit { order_by: &keys, offset: &None, fetch: &None };
+        assert_eq!(sort.name(), "order-by");
+        assert_eq!(limited.name(), "sort");
+        let join = PhysicalOperator::Join { kind: JoinKind::Right, condition: &None, evidence: None };
+        assert_eq!(join.name(), "left-join");
+        let apply = PhysicalOperator::Apply { arguments: &Vec::new(), kind: ApplyKind::LeftUnnest, output: &None };
+        assert_eq!(apply.name(), "apply-left-join");
+    }
 
     fn i64_field(id: u32, name: &str) -> Field {
         Field {

@@ -3,6 +3,116 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Operator arguments are borrowed from the bound relation. Naming needs only the discriminant,
+/// the join, apply or set kind, or the parameter list of a mark.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Operator<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+> {
+    Values { rows: Rows },
+    LiteralPages { pages: Pages },
+    ArrowLiteralPages { pages: Arrow },
+    List { expr: ExprRef, element: FieldRef, page_rows: PageSize },
+    ColumnTable { expr: ExprRef, element: FieldRef },
+    Ordinality { field: FieldRef, scope: Scope },
+    Scan { scan: ScanRef, source: Source, path: Path },
+    Project { expressions: Projections },
+    Extend { expressions: Projections },
+    Rename { prefix: Prefix, expressions: Projections },
+    Let { binding: Binding },
+    Reference { binding: Binding },
+    Filter { predicate: ExprRef, row_number_limit: RowLimit },
+    Join { kind: Join, condition: Bound, evidence: Evidence },
+    Apply { arguments: Arguments, kind: Apply, output: OptionalField },
+    Mark { arguments: Arguments, condition: Bound, comparison: ExprRef, output: FieldRef },
+    Aggregate { groups: Projections, aggregates: Aggregates },
+    Window { partition_by: Partition, order_by: Order, expressions: Windows, input_order: InputOrder },
+    Sort { order_by: Order },
+    SortLimit { order_by: Order, offset: Bound, fetch: Bound },
+    Limit { offset: Bound, fetch: Bound },
+    Distinct,
+    Set { operator: Set, all: bool },
+    Unnest { expr: ExprRef, element: FieldRef, ordinality: OptionalField, outer: bool },
+    PatchGaps { iid: Id, valid_from: Id, valid_to: Id, document: Id, from: Endpoint, to: Endpoint },
+    Effect { dispatch: Dispatch, args: Args, output: FieldRef },
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Label<J, A, S, M> {
+    Fixed(&'static str),
+    Join(J),
+    Apply(A),
+    Set(S),
+    Mark(M),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match op {
+        Operator::Values { .. } | Operator::ColumnTable { .. } => Label::Fixed("table"),
+        Operator::LiteralPages { .. } | Operator::ArrowLiteralPages { .. } => Label::Fixed("pages"),
+        Operator::Scan { .. } => Label::Fixed("scan"),
+        Operator::Project { .. } | Operator::Extend { .. } => Label::Fixed("project"),
+        Operator::Rename { .. } => Label::Fixed("rename"),
+        Operator::Let { .. } => Label::Fixed("let"),
+        Operator::Reference { .. } => Label::Fixed("relation"),
+        Operator::Filter { .. } => Label::Fixed("select"),
+        Operator::Limit { .. } => Label::Fixed("top"),
+        Operator::Distinct => Label::Fixed("distinct"),
+        Operator::Sort { .. } => Label::Fixed("order-by"),
+        Operator::SortLimit { .. } => Label::Fixed("sort"),
+        Operator::Aggregate { .. } => Label::Fixed("group-by"),
+        Operator::Window { .. } => Label::Fixed("window"),
+        Operator::Unnest { .. } => Label::Fixed("unnest"),
+        Operator::List { .. } => Label::Fixed("list"),
+        Operator::Ordinality { .. } => Label::Fixed("map"),
+        Operator::PatchGaps { .. } => Label::Fixed("patch-gaps"),
+        Operator::Effect { .. } => Label::Fixed("effect"),
+        Operator::Join { kind, .. } => Label::Join(kind),
+        Operator::Apply { kind, .. } => Label::Apply(kind),
+        Operator::Set { operator, .. } => Label::Set(operator),
+        Operator::Mark { arguments, .. } => Label::Mark(arguments),
+    },
+))]
+pub(crate) fn label_step<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>(op: Operator<
+    Rows, Pages, Arrow, ExprRef, FieldRef, PageSize, Scope, ScanRef, Source, Path, Projections, Prefix,
+    Binding, RowLimit, Join, Bound, Evidence, Arguments, Apply, OptionalField, Aggregates, Partition, Order,
+    Windows, InputOrder, Set, Id, Endpoint, Dispatch, Args,
+>) -> Label<Join, Apply, Set, Arguments> {
+    use Label::Fixed;
+    match op {
+        Operator::Values { .. } | Operator::ColumnTable { .. } => Fixed("table"),
+        Operator::LiteralPages { .. } | Operator::ArrowLiteralPages { .. } => Fixed("pages"),
+        Operator::Scan { .. } => Fixed("scan"),
+        Operator::Project { .. } | Operator::Extend { .. } => Fixed("project"),
+        Operator::Rename { .. } => Fixed("rename"),
+        Operator::Let { .. } => Fixed("let"),
+        Operator::Reference { .. } => Fixed("relation"),
+        Operator::Filter { .. } => Fixed("select"),
+        Operator::Limit { .. } => Fixed("top"),
+        Operator::Distinct => Fixed("distinct"),
+        Operator::Sort { .. } => Fixed("order-by"),
+        Operator::SortLimit { .. } => Fixed("sort"),
+        Operator::Aggregate { .. } => Fixed("group-by"),
+        Operator::Window { .. } => Fixed("window"),
+        Operator::Unnest { .. } => Fixed("unnest"),
+        Operator::List { .. } => Fixed("list"),
+        Operator::Ordinality { .. } => Fixed("map"),
+        Operator::PatchGaps { .. } => Fixed("patch-gaps"),
+        Operator::Effect { .. } => Fixed("effect"),
+        Operator::Join { kind, .. } => Label::Join(kind),
+        Operator::Apply { kind, .. } => Label::Apply(kind),
+        Operator::Set { operator, .. } => Label::Set(operator),
+        Operator::Mark { arguments, .. } => Label::Mark(arguments),
+    }
+}
+
 /// A sort can supply an entire window only when it neither skips nor trims rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (!offset && !fetch),

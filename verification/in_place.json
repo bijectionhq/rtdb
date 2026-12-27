@@ -83060,7 +83060,10 @@
         "rtdb_plan::tests_beneath::scalar_domain": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::tests_beneath::split_candidates": "rust/crates/plan/src/tests_beneath.rs",
         "rtdb_plan::relation::relation_node::RelationNode::rewrite_inputs_step": "rust/crates/plan/src/relation/relation_node.rs",
-        "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs"
+        "rtdb_plan::relation::relation_node::RelationNode::rewrite_step": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::join_push::join_name_step": "rust/crates/plan/src/join_push.rs",
+        "rtdb_plan::apply_push::apply_name_step": "rust/crates/plan/src/apply_push.rs",
+        "rtdb_plan::physical_step::label_step": "rust/crates/plan/src/physical_step.rs"
       },
       "controls": {
         "an_outer_unnest_loses_its_absent_row_witness": {
@@ -84820,6 +84823,24 @@
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "Self::Let { body, .. } => ChildInputs::One(body),",
           "replace": "Self::Let { binding, .. } => ChildInputs::One(&binding.relation),"
+        },
+        "join_prints_anti_as_semi": {
+          "function": "rtdb_plan::join_push::join_name_step",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "JoinKind::Anti => \"anti-join\",",
+          "replace": "JoinKind::Anti => \"semi-join\","
+        },
+        "apply_prints_anti_as_semi": {
+          "function": "rtdb_plan::apply_push::apply_name_step",
+          "file": "rust/crates/plan/src/apply_push.rs",
+          "find": "ApplyKind::Anti => \"apply-anti-join\",",
+          "replace": "ApplyKind::Anti => \"apply-semi-join\","
+        },
+        "physical_label_drops_sort_limit": {
+          "function": "rtdb_plan::physical_step::label_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "Operator::SortLimit { .. } => Fixed(\"sort\"),",
+          "replace": "Operator::SortLimit { .. } => Fixed(\"order-by\"),"
         }
       }
     },

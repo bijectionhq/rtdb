@@ -51,6 +51,27 @@ pub fn selection_moves(kind: ApplyKind, outer: bool) -> bool {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match kind {
+        ApplyKind::Inner => "apply-cross-join"@,
+        ApplyKind::Left | ApplyKind::LeftUnnest => "apply-left-join"@,
+        ApplyKind::Semi => "apply-semi-join"@,
+        ApplyKind::Anti => "apply-anti-join"@,
+        ApplyKind::Exists | ApplyKind::Mark => "apply-mark-join"@,
+        ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany => "apply-single-join"@,
+    },
+))]
+pub(crate) fn apply_name_step(kind: ApplyKind) -> &'static str {
+    match kind {
+        ApplyKind::Inner => "apply-cross-join",
+        ApplyKind::Left | ApplyKind::LeftUnnest => "apply-left-join",
+        ApplyKind::Semi => "apply-semi-join",
+        ApplyKind::Anti => "apply-anti-join",
+        ApplyKind::Exists | ApplyKind::Mark => "apply-mark-join",
+        ApplyKind::Single | ApplyKind::Scalar | ApplyKind::Pull | ApplyKind::PullMany => "apply-single-join",
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
