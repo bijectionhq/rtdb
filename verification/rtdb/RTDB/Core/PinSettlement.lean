@@ -603,9 +603,9 @@ def localRenewal (held asked : Time) (release : Bool) : Option Time :=
 theorem renewal_same_record (held asked : Time) (release : Bool) :
     writerRenewal held asked release = localRenewal held asked release := by
   by_cases later : held < asked
-  · have h : ¬ asked ≤ held := by omega
+  · have h : ¬ asked ≤ held := Int.not_le.mpr later
     simp [writerRenewal, localRenewal, later, h, Int.max_eq_right (Int.le_of_lt later)]
-  · have h : asked ≤ held := by omega
+  · have h : asked ≤ held := Int.not_lt.mp later
     cases release <;> simp [writerRenewal, localRenewal, later, h, Int.max_eq_left h]
 
 /-- The trace records each append or replay for an admitted sequence on one hold.
@@ -629,8 +629,8 @@ A still-live record cannot turn an already elapsed request into success. -/
 theorem elapsed_repeat_refused (basis lo asked held : Time)
     (live : lo < held) (elapsed : asked ≤ lo) :
     writerRenewal held asked false = none ∧ ¬ (basis < asked ∧ lo < asked) := by
-  have h : ¬ held < asked := by omega
-  simp [writerRenewal, h, show ¬ lo < asked by omega]
+  have h : ¬ held < asked := Int.not_lt.mpr (Int.le_trans elapsed (Int.le_of_lt live))
+  simp [writerRenewal, h, Int.not_lt.mpr elapsed]
 
 /-- **The fence settlement is sound in true time** (`Logkeeper.Lease.expire_sound`): a request the witness fold settles
 by an arming's fence was truly past that fence, at every true instant `e` the folded floor bounds (`lo ≤ e`, premise
@@ -906,7 +906,7 @@ theorem replay_merges (s : Register) (g : Gate) (asked : Time) (pruned : Pruned 
           by_cases more : t < asked
           · simp [delta, extendsEnd, replay, merged, Closed.merge, Closed.holds,
               more, Int.max_eq_right (Int.le_of_lt more)]
-          · have le : asked ≤ t := by omega
+          · have le : asked ≤ t := Int.not_lt.mp more
             have live := (Logkeeper.Lease.liveAt_iff lo t).mpr (pruned t rfl)
             simp [delta, extendsEnd, replay, merged, Closed.merge, Closed.holds,
               more, Int.max_eq_left le, live]
@@ -918,7 +918,7 @@ theorem replay_merges (s : Register) (g : Gate) (asked : Time) (pruned : Pruned 
       | some t =>
         by_cases more : t < asked
         · simp [delta, extendsEnd, replay, merged, Closed.merge, more, Int.max_eq_right (Int.le_of_lt more)]
-        · have le : asked ≤ t := by omega
+        · have le : asked ≤ t := Int.not_lt.mp more
           simp [delta, extendsEnd, replay, merged, Closed.merge, more, Int.max_eq_left le]
 
 inductive Input where

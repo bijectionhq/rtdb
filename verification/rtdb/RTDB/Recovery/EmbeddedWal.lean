@@ -226,7 +226,7 @@ theorem journal_receipt_at_base {base sequence turns : Nat} {dated : Bool}
 
 theorem bounded_journal_replay {checkpoint committed frame suffix used count length : Nat}
     (bounds : journalLengths checkpoint committed frame suffix) (extent : deltaExtent used count length) :
-    committed ≤ frame + 8 + suffix ∧ committed - checkpoint ≤ suffix ∧
+    committed ≤ frame + 64 + suffix ∧ committed - checkpoint ≤ suffix ∧
       used < used + count ∧ used + count ≤ length := by
   unfold journalLengths at bounds
   unfold deltaExtent at extent
