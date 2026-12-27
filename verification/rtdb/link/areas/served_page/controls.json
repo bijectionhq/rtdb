@@ -145,5 +145,19 @@
     "find": "from <= at && at < to && #[trigger] newest",
     "replace": "from <= at && at <= to && #[trigger] newest",
     "theorem": "link_keeps_newest"
+  },
+  {
+    "name": "expiry_posting_ignores_place",
+    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "find": "out == (same_place && inside)",
+    "replace": "out == inside",
+    "theorem": "link_posting_belongs"
+  },
+  {
+    "name": "expiry_hit_ignores_renewal",
+    "file": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "find": "out == (current && selected && beyond)",
+    "replace": "out == (selected && beyond)",
+    "theorem": "link_visible"
   }
 ]

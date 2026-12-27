@@ -181,12 +181,14 @@ pub(super) fn needs_batch(is_open: bool, held: usize, start: usize, limit: usize
     is_open && start <= held && held - start <= limit
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !same_place || !inside))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_place && inside)))]
+// lean-link: served_page = RTDB.Read.PageLaws.expiryPosting
 pub(super) fn posting_belongs(same_place: bool, inside: bool) -> bool {
     same_place && inside
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !current || !selected || !beyond))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (current && selected && beyond)))]
+// lean-link: served_page = RTDB.Read.PageLaws.expiryVisible
 pub(super) fn visible(current: bool, selected: bool, beyond: bool) -> bool {
     current && selected && beyond
 }

@@ -22,6 +22,19 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- The expiry posting belongs to this place and the unconsumed key range. -/
+def expiryPosting (samePlace inside : Bool) : Prop :=
+  samePlace = true ∧ inside = true
+
+/-- The row at the cut must still have a posted expiry, match the predicate and follow the cursor. -/
+def expiryVisible (current selected beyond : Bool) : Prop :=
+  current = true ∧ selected = true ∧ beyond = true
+
+theorem expiry_hit_requires_live_posting {samePlace inside current selected beyond : Bool}
+    (posting : expiryPosting samePlace inside) (row : expiryVisible current selected beyond) :
+    samePlace = true ∧ inside = true ∧ current = true ∧ beyond = true :=
+  ⟨posting.1, posting.2, row.1, row.2.2⟩
+
 def pointEligible (placed retentionHold closed rows : Bool) : Prop :=
   placed = true ∧ retentionHold = false ∧ closed = true ∧ rows = true
 

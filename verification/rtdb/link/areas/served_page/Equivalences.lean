@@ -9,6 +9,18 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_posting_belongs (samePlace inside : Bool) :
+    posting_belongs samePlace inside ↔ PageLaws.expiryPosting samePlace inside := by
+  rfl
+
+theorem link_visible (current selected beyond : Bool) :
+    visible current selected beyond ↔ PageLaws.expiryVisible current selected beyond := by
+  simp [visible, PageLaws.expiryVisible, and_assoc]
+
+#print axioms link_posting_belongs
+#print axioms link_visible
+#print axioms PageLaws.expiry_hit_requires_live_posting
+
 theorem link_admits_point_key_query (placed retentionHold closed rows : Bool) :
     admits_point_key_query placed retentionHold closed rows ↔ PageLaws.pointEligible placed retentionHold closed rows := by
   cases retentionHold <;> simp [admits_point_key_query, PageLaws.pointEligible, and_assoc]
