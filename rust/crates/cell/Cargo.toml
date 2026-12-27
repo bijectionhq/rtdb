@@ -44,6 +44,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-delivery.workspace = true
 rtdb-buggify.workspace = true
 rtdb-cell-bridge.workspace = true
 rtdb-telemetry.workspace = true

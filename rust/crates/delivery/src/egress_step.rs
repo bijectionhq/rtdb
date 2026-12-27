@@ -45,7 +45,7 @@ pub open spec fn told<T>(live: bool, value: T) -> Option<T> {
         other matches Some(b) ==> (one is None ==> out == Meet::One(b)),
         one matches Some(a) ==> (other matches Some(b) ==> out == Meet::Both(a, b)),
 ))]
-pub(crate) fn meeting<T>(one: Option<T>, other: Option<T>) -> Meet<T> {
+pub fn meeting<T>(one: Option<T>, other: Option<T>) -> Meet<T> {
     match (one, other) {
         (None, None) => Meet::Unbounded,
         (Some(one), None) => Meet::One(one),
@@ -57,7 +57,7 @@ pub(crate) fn meeting<T>(one: Option<T>, other: Option<T>) -> Meet<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == first(one, other),
 ))]
-pub(crate) fn either<T>(one: Option<T>, other: Option<T>) -> Option<T> {
+pub fn either<T>(one: Option<T>, other: Option<T>) -> Option<T> {
     match one {
         Some(bound) => Some(bound),
         None => other,
@@ -68,7 +68,7 @@ pub(crate) fn either<T>(one: Option<T>, other: Option<T>) -> Option<T> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> covers == Some(false),
 ))]
-pub(crate) fn falls_short(covers: Option<bool>) -> bool {
+pub fn falls_short(covers: Option<bool>) -> bool {
     match covers {
         Some(enough) => !enough,
         None => false,
@@ -78,7 +78,7 @@ pub(crate) fn falls_short(covers: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> holds(live),
 ))]
-pub(crate) fn stands(live: Option<bool>) -> bool {
+pub fn stands(live: Option<bool>) -> bool {
     match live {
         Some(live) => live,
         None => true,
@@ -88,7 +88,7 @@ pub(crate) fn stands(live: Option<bool>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == told(live, value),
 ))]
-pub(crate) fn while_live<T>(live: bool, value: T) -> Option<T> {
+pub fn while_live<T>(live: bool, value: T) -> Option<T> {
     if !live { return None; }
     Some(value)
 }
@@ -100,7 +100,7 @@ pub(crate) fn while_live<T>(live: bool, value: T) -> Option<T> {
         out is Reset <==> armed == Some(false),
         out is Keep <==> armed == Some(true),
 ))]
-pub(crate) fn timer_act(armed: Option<bool>) -> TimerAct {
+pub fn timer_act(armed: Option<bool>) -> TimerAct {
     match armed {
         None => TimerAct::Arm,
         Some(false) => TimerAct::Reset,

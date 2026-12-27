@@ -63,11 +63,11 @@ impl<T> ReleasedFrames<T> {
 }
 
 fn unbounded() -> Anomaly {
-    Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window cannot bound this stream")
+    Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The answer release window cannot bound this stream")
 }
 
 fn lapsed() -> Anomaly {
-    Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window lapsed before the frame entered its stream")
+    Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The answer release window lapsed before the frame entered its stream")
 }
 
 #[cfg(test)]

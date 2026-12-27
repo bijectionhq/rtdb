@@ -21,7 +21,7 @@ use bytes::Bytes;
 use http_body::{Frame, SizeHint};
 use logkeeper_effects::Monotonic;
 use rtdb_wire::whole_stream::whole_answer;
-use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
+use rtdb_delivery::egress::{EgressGate, StreamEgress};
 use rtdb_effects::HeldSince;
 use rtdb_value::error::Anomaly;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -132,7 +132,7 @@ impl EgressBody {
         let unsent = held(&self.answer).body.take();
         drop(unsent);
         Poll::Ready(Some(Err(rtdb_wire::grpc::anomaly(Anomaly::from_code(
-            rtdb_database::errors::ANSWER_EGRESS, error.to_string(),
+            rtdb_delivery::errors::ANSWER_EGRESS, error.to_string(),
         )))))
     }
 }
@@ -186,7 +186,7 @@ mod tests {
 
     use futures::future::poll_fn;
     use logkeeper_effects::{Pause, Tick};
-    use rtdb_database::delivery::DeliveryCutoff;
+    use rtdb_delivery::delivery::{DeliveryDeadline, PlaintextView};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
     use super::*;
@@ -201,11 +201,11 @@ mod tests {
         let effects = det.effects();
         det.block_on(async {
             let answered = Arc::new(StreamEgress::default());
-            let view = rtdb_database::delivery::AnswerRead::new(
-                rtdb_budget::memory::MemoryBudget::new(64 << 10), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()),
+            let view = PlaintextView::new(
+                rtdb_budget::memory::MemoryBudget::new(64 << 10), Arc::clone(effects.monotonic()), Some(Arc::clone(effects.wall())),
             );
-            let cutoff = DeliveryCutoff::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
-            answered.admit(view.unjudged_fixture().await.unwrap(), rtdb_auth::Principal::embedded_owner(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap().configured_read("fixture").unwrap().into_answer_release(), Some(cutoff)).unwrap();
+            let cutoff = DeliveryDeadline::answer_window(Arc::clone(effects.monotonic()), Arc::clone(effects.wall()));
+            answered.hold(view.grant().await.unwrap(), cutoff).unwrap();
             let fenced_body = |egress| fenced(
                 http::Response::new(Body::new(String::from("page"))), egress, AnswerConnection::default(), Arc::clone(effects.monotonic()),
             ).into_body();

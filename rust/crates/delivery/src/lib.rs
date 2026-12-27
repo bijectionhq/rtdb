@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod delivery;
+pub mod egress;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delivery_step;
 pub mod errors;

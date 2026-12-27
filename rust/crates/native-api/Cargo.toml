@@ -29,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-delivery.workspace = true
 rtdb-grpc-flight.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true

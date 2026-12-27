@@ -53,10 +53,10 @@ pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(
 
 /// The status that leaves for `error`. A read that goes on from an earlier page, or under the ticket of an earlier answer
 /// (`continues`), says of no event which one ended it.
-pub fn page_status(continues: bool, error: Status) -> Status {
+pub fn page_status(continues: bool, error: Status, refusal: fn(bool, Anomaly) -> Anomaly) -> Status {
     if !step::page_context(continues, has_detail(&error)) { return error; }
     match decode_status_anomaly(&error) {
-        Some(native) => anomaly(rtdb_database::read_progress::page_refusal(continues, native)),
+        Some(native) => anomaly(refusal(continues, native)),
         None => error,
     }
 }

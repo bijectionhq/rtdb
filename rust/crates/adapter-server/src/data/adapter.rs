@@ -2176,7 +2176,8 @@ mod tests {
 
         #[tokio::test(start_paused = true)]
         async fn an_exact_read_permit_bounds_the_frames_of_its_stream() {
-            use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
+            use rtdb_delivery::egress::{EgressGate, StreamEgress};
+            use rtdb_database::delivery::egress::AdmitAnswer;
             use logkeeper_effects::WallTime;
             use rtdb_trust::{
                 capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},

@@ -11,7 +11,7 @@ use std::{
 };
 
 use logkeeper_effects::Monotonic;
-use rtdb_database::delivery::egress::StreamEgress;
+use rtdb_delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};
 use rtdb_wire::pool_relay::{authorized_pool_feature, ingress_only_path};

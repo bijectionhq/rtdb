@@ -153,7 +153,7 @@ impl NativeService {
         request: proto::QueryRequest,
     ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
         let continues = request.page.as_ref().is_some_and(|page| !page.after.is_empty());
-        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error))?;
+        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal))?;
         let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, inflight, held } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
@@ -240,7 +240,7 @@ impl NativeService {
             call.handoff(grant.cleared(closure), release, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
-        let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error)));
+        let stream: Output<proto::QueryFrame> = Box::pin(stream.map_err(move |error| status::page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)

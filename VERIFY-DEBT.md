@@ -943,6 +943,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(wire): own gRPC framing and relay paths below the adapter API (unverified)**
   Owes wire framing and relay path tests, adapter-api truncated stream tests, shared gRPC login refusals and listener interoperability and the affected static and proof gates.
+
+- **refactor(delivery): let gRPC poll the stream fence without a database dependency (unverified)**
+  Owes delivery and database egress tests, gRPC transport, page refusal, relay and adapter service tests and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 

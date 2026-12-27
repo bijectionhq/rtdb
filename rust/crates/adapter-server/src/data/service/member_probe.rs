@@ -12,7 +12,8 @@ use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, NotFoundKind, Unavai
 
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
 use rtdb_net::relay::relay_witness::RelayWitness;
-use rtdb_database::delivery::{DeliveryCutoff, egress::StreamEgress};
+use rtdb_delivery::egress::StreamEgress;
+use rtdb_database::delivery::{DeliveryCutoff, egress::AdmitAnswer};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use tonic::{Status, metadata::MetadataMap};
 

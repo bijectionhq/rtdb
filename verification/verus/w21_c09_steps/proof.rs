@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/database/src/delivery/egress_step.rs"]
+#[path = "../../../rust/crates/delivery/src/egress_step.rs"]
 mod egress_step;
 #[path = "../../../rust/crates/index/src/generation_step.rs"]
 mod generation_step;

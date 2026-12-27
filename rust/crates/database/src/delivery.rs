@@ -155,7 +155,7 @@ impl UnjudgedGrant {
     /// evidence in the custody, and custody without it was judged by nothing.
     pub fn judged(mut self) -> Result<DeliveryGrant> {
         let region = self.0.take_region().ok_or_else(|| Anomaly::from_code(
-            crate::errors::ANSWER_EGRESS, "No check judged this answer against the erases that followed its read"))?;
+            rtdb_delivery::errors::ANSWER_EGRESS, "No check judged this answer against the erases that followed its read"))?;
         Ok(self.cleared(cleared::Cleared::checked((), region)))
     }
 }
@@ -186,10 +186,10 @@ impl DeliveryGrant {
     fn release_deadline(&self, release: AnswerRelease) -> Result<Option<DeliveryDeadline>> {
         release.into_bounds().into_iter().try_fold(None, |earliest: Option<DeliveryDeadline>, window| {
             if delivery_step::clock_changed(window.applies_to(self.0.monotonic())) {
-                return Err(Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The relay clock changed before delivery"));
+                return Err(Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The relay clock changed before delivery"));
             }
             let deadline = self.0.release_deadline(window.sampled, window.clock, window.allowance).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer release window cannot bound this delivery")
+                Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The answer release window cannot bound this delivery")
             })?;
             Ok(Some(earliest.map_or_else(|| deadline.clone(), |earliest| earliest.earlier(&deadline))))
         })

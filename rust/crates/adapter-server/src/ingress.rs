@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rtdb_cell::{edge::pool_connections::{PoolConnection, PoolConnections, PoolRouter}, peer::Dialer};
-use rtdb_database::delivery::egress::StreamEgress;
+use rtdb_delivery::egress::StreamEgress;
 use rtdb_identity::network_caps::RelaySession;
 use crate::data::service::{MAX_MESSAGE_BYTES, RelayAnswer, deadline_exceeded_status, forwarded_commands, relayed_feed};
 use logkeeper_effects::RelayAnchor;

@@ -994,13 +994,13 @@ impl Service {
             Ok::<_, Status>(redeemed)
         };
         call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result)
-            .map_err(|error| call.error(page_status(continues, error)))
+            .map_err(|error| call.error(page_status(continues, error, rtdb_database::read_progress::page_refusal)))
     }
 
     async fn answer_stream(&self, call: Call, answer: FirstBatch, continues: bool) -> Result<Response<Output<FlightData>>, Status> {
         let FirstBatch { mut cursor, read, schema, first } = answer;
         let stream_memory = read.analytical_memory.clone().unwrap_or_else(|| Arc::clone(self.memory()));
-        let initial = cursor.delivery_grant().await.map_err(|error| page_status(continues, read.told(error)))?;
+        let initial = cursor.delivery_grant().await.map_err(|error| page_status(continues, read.told(error), rtdb_database::read_progress::page_refusal))?;
         let (headers, cutoff) = call.delivery_headers(&initial, true).await?;
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
@@ -1021,7 +1021,7 @@ impl Service {
             }
             finish_answer(&service, &_call, &read).await?;
         });
-        let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error)));
+        let stream: Output<FlightData> = Box::pin(stream.map_err(move |error| page_status(continues, error, rtdb_database::read_progress::page_refusal)));
         let mut response = Response::new(stream); *response.metadata_mut() = headers; Ok(response)
     }
 }

@@ -17,12 +17,12 @@
   ],
   "required_functions": {
     "proof::idle_owner_step::session_failure": "rust/crates/adapter-server/src/idle_owner/idle_owner_step.rs",
-    "proof::egress_step::meeting": "rust/crates/database/src/delivery/egress_step.rs",
-    "proof::egress_step::either": "rust/crates/database/src/delivery/egress_step.rs",
-    "proof::egress_step::falls_short": "rust/crates/database/src/delivery/egress_step.rs",
-    "proof::egress_step::stands": "rust/crates/database/src/delivery/egress_step.rs",
-    "proof::egress_step::while_live": "rust/crates/database/src/delivery/egress_step.rs",
-    "proof::egress_step::timer_act": "rust/crates/database/src/delivery/egress_step.rs",
+    "proof::egress_step::meeting": "rust/crates/delivery/src/egress_step.rs",
+    "proof::egress_step::either": "rust/crates/delivery/src/egress_step.rs",
+    "proof::egress_step::falls_short": "rust/crates/delivery/src/egress_step.rs",
+    "proof::egress_step::stands": "rust/crates/delivery/src/egress_step.rs",
+    "proof::egress_step::while_live": "rust/crates/delivery/src/egress_step.rs",
+    "proof::egress_step::timer_act": "rust/crates/delivery/src/egress_step.rs",
     "proof::generation_step::holds_routers": "rust/crates/index/src/generation_step.rs",
     "proof::generation_step::committed_row": "rust/crates/index/src/generation_step.rs",
     "proof::generation_step::surfaces": "rust/crates/index/src/generation_step.rs",
@@ -80,14 +80,14 @@
       "defect": "Swaps the two cutoffs that hold at once.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "Meet::Both(one, other),",
           "replace": "Meet::Both(other, one),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "meeting",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Drops the only bound of an answer.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "        None => other,\n",
           "replace": "        None => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "either",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Admits custody that ends before the relayed cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "Some(enough) => !enough,",
           "replace": "Some(enough) => enough,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "falls_short",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Lapses a stream that has no cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "        None => true,\n",
           "replace": "        None => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "stands",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Tells the cutoff of a stream that lapsed.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "    if !live { return None; }\n    Some(value)\n",
           "replace": "    Some(value)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "while_live",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Keeps a timer that waits for an older cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "find": "Some(false) => TimerAct::Reset,",
           "replace": "Some(false) => TimerAct::Keep,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/database/src/delivery/egress_step.rs",
+          "file": "rust/crates/delivery/src/egress_step.rs",
           "function": "timer_act",
           "category": "postcondition not satisfied"
         }

@@ -1031,7 +1031,7 @@ impl HostedDatabase {
     pub async fn relay_witness(&self, cutoff: &crate::delivery::DeliveryCutoff) -> Result<rtdb_net::relay::relay_witness::RelayWitness> {
         let (floor, ceiling) = self.keeper_round().await?;
         cutoff.relay_witness(floor, ceiling).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::ANSWER_EGRESS, "The answer's delivery window has no time left to route")
+            Anomaly::from_code(rtdb_delivery::errors::ANSWER_EGRESS, "The answer's delivery window has no time left to route")
         })
     }
 

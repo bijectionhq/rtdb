@@ -1,3 +1,4 @@
+use rtdb_database::delivery::egress::AdmitAnswer;
 use rtdb_session::node_runtime::registry::{Leased, Lookup, Registry, lease_duration};
 use std::{pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
@@ -127,7 +128,7 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Arc<rtdb_database::delivery::egress::StreamEgress>,
+    egress: Arc<rtdb_delivery::egress::StreamEgress>,
     routed_delivery: bool,
 }
 
