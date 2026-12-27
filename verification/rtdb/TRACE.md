@@ -1061,7 +1061,6 @@ The table says what is registered. A run record says what passed.
 | [`due_marker`](../verus/due_marker/area.json) | 10 | 9 | `rust/crates/cell/src/maintenance/marker_token.rs` |
 | [`due_meeting`](../verus/due_meeting/area.json) | 6 | 6 | `rust/crates/cell/src/maintenance/meet_step.rs` |
 | [`due_pacing`](../verus/due_pacing/area.json) | 6 | 4 | `rust/crates/cell/src/maintenance/pacing.rs` |
-| [`due_page`](../verus/due_page/area.json) | 2 | 2 | `rust/crates/cell/src/head_access/due_page.rs` |
 | [`due_pass`](../verus/due_pass/area.json) | 4 | 3 | `rust/crates/cell/src/maintenance/pass_step.rs` |
 | [`due_report`](../verus/due_report/area.json) | 22 | 17 | `rust/crates/history/src/attachment/due/first_step.rs`, `rust/crates/history/src/attachment/due/purpose.rs`, `rust/crates/history/src/attachment/due/report_step.rs` |
 | [`due_room`](../verus/due_room/area.json) | 8 | 11 | `rust/crates/tx/src/index_derive/due_room.rs` |
@@ -1171,7 +1170,6 @@ The table says what is registered. A run record says what passed.
 | [`fork_catalog`](../verus/fork_catalog/area.json) | 5 | 7 | `rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs` |
 | [`fork_genesis`](../verus/fork_genesis/area.json) | 11 | 12 | `rust/crates/history/src/lineage/fork_genesis.rs` |
 | [`fork_keeps`](../verus/fork_keeps/area.json) | 10 | 16 | `rust/crates/lineage/src/lineage/birth_edge.rs`, `rust/crates/reclaim/src/counted_roots.rs` |
-| [`fork_staging`](../verus/fork_staging/area.json) | 22 | 18 | `rust/crates/fork-staging/src/staging_step.rs` |
 | [`fork_wire`](../verus/fork_wire/area.json) | 38 | 23 | `rust/crates/history/src/lineage/fork_wire.rs`, `rust/crates/value/src/proto_field.rs` |
 | [`format_col_engine_steps`](../verus/format_col_engine_steps/area.json) | 104 | 95 | `rust/crates/columnar/src/batch_step.rs`, `rust/crates/columnar/src/batch_work_step.rs`, `rust/crates/format/src/batch/batch_step.rs`, `rust/crates/format/src/ipc/file_step.rs`, `rust/crates/format/src/metadata/metadata_step.rs`, `rust/crates/ipc/src/read_step.rs` |
 | [`format_tag`](../verus/format_tag/area.json) | 5 | 4 | `rust/crates/value/src/format_tag.rs` |
@@ -2296,7 +2294,6 @@ The table says what is registered. A run record says what passed.
 | [`w42_a16_steps`](../verus/w42_a16_steps/area.json) | 7 | 4 | `rust/crates/adapter-api/src/status/storage/storage_w42_step.rs`, `rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w42_step.rs`, `rust/crates/adapter-services/src/protocol/status/status_step.rs` |
 | [`w42_a18_steps`](../verus/w42_a18_steps/area.json) | 3 | 2 | `rust/crates/adapter-services/src/protocol/decode/data_step.rs` |
 | [`w42_a19_steps`](../verus/w42_a19_steps/area.json) | 5 | 3 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/node/node_w42_step.rs` |
-| [`w42_a20_steps`](../verus/w42_a20_steps/area.json) | 4 | 2 | `rust/crates/history/src/attachment/timer/timer_w42_step.rs` |
 | [`w43_a01_steps`](../verus/w43_a01_steps/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs`, `rust/crates/typed-memory/src/memory/purge_w43_step.rs` |
 | [`w43_a02_steps`](../verus/w43_a02_steps/area.json) | 14 | 10 | `rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_w43_step.rs` |
 | [`w43_a03_steps`](../verus/w43_a03_steps/area.json) | 9 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs`, `rust/crates/typed-engine/src/read/read_w43_step.rs` |
@@ -3666,7 +3663,7 @@ The write and listing storage roots must agree, and the qualified register mount
 With one, its length and one extra separator must fit as well.
 The production `listing` and `listed` methods round-trip the qualified row inside the requested directory before stripping begins.
 `sibling` shows that any present name outside that directory is skipped before interpreting the rest of the path.
-The [S3](../../rust/crates/s3/src/blob_store.rs), [GCS](../../rust/crates/gcs/src/blob_store.rs) and [Azure](../../rust/crates/azure/src/blob_store.rs) adapters use the shared [listing entry points](../../rust/crates/blob/src/key.rs).
+The [S3](../../rust/crates/s3/src/open.rs), [GCS](../../rust/crates/gcs/src/open.rs) and [Azure](../../rust/crates/azure/src/open.rs) adapters use the shared [listing entry points](../../rust/crates/blob/src/key.rs).
 The wrappers' choice of request prefix, metadata validation and actual responses remain external.
 [Routing](../verus/page_reach/routing.rs) invokes the production [family selector](../../rust/crates/unit-store/src/unit_name/family.rs).
 It accepts the catalog and collection families exactly on their respective first components with a nonempty remainder.

@@ -12,7 +12,8 @@ from gate import ERRORS, HERE, ROOT
 from run_area import PINS, area_inputs, manifests
 
 MODEL_ROOTS = (
-    "verification/in_place_verified.json",
+    # The proof run record exists only after a successful in-place run.
+    str((HERE.parent / "in_place_verified.json").relative_to(ROOT)),
     "verification/verus",
     "verification/rtdb/shells/",
     "verification/rtdb/dependencies/",
