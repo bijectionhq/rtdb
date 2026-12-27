@@ -72,3 +72,13 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
     assert_eq!(batch.columns[1].value(1).unwrap(), Value::Binary(vec![]));
     assert_eq!(batch.columns[1].value(2).unwrap(), Value::Binary(vec![0, 255]));
 }
+
+#[test]
+fn only_an_unevaluated_singleton_probes_for_a_borrow() {
+    use literals_step::prepared_step;
+    let pending = ColumnInput::<()>::Evaluate;
+    assert!(matches!(prepared_step(&pending, 1), PreparedCell::TryBorrow));
+    assert!(matches!(prepared_step(&pending, 2), PreparedCell::Evaluate));
+    assert!(matches!(prepared_step(&ColumnInput::Borrow(()), 1), PreparedCell::Ready));
+    assert!(matches!(prepared_step(&ColumnInput::<()>::Gather { nulls: 1 }, 2), PreparedCell::Ready));
+}

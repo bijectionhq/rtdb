@@ -27416,16 +27416,25 @@ rust/crates/query-operators/src/list_collection.rs	list_source	shell	borrows the
 rust/crates/query-operators/src/list_collection.rs	retain_ordered_list_span	shell	reserves and slices an Arrow source using the span and layout decisions in list_collection_step
 rust/crates/query-operators/src/list_collection.rs	retain_view	shell	checks the view for compaction and excess backing using the charged and visible sizes
 rust/crates/query-operators/src/list_collection.rs	shared_source	shell	matches the exact row iterator and borrows the eligible source and scalar child
+rust/crates/query-operators/src/literals.rs	borrowed_cell	shell	Looks up the Arrow source, field and adopted reservation for singleton
 rust/crates/query-operators/src/literals.rs	bound_table_cell	shell	Borrows an Arrow parameter matching the declared logical type after plain_field and cell_allowed
 rust/crates/query-operators/src/literals.rs	bound_values_nulls	shell	Visits same-type parameter cells with cancellation and returns the null count from measure_cell under the signed offset limit.
 rust/crates/query-operators/src/literals.rs	cell_payload	shell	Reads validity before the Arrow UTF-8 or binary length and reports no variable payload for fixed width cells.
+rust/crates/query-operators/src/literals.rs	compatible_rows	shell	Feeds the Arrow layouts of each row to gather_row and gather_cell with cancellation
+rust/crates/query-operators/src/literals.rs	fill_columns	shell	Prepares cells in row order and follows prepared_step before evaluating and charging a value
+rust/crates/query-operators/src/literals.rs	finish_columns	shell	Packs each gathered or evaluated column or retains the borrowed cell backing and releases scratch before append
+rust/crates/query-operators/src/literals.rs	gather_column	shell	Follows plan_gather to append a funded Arrow column after gather_measure
+rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
-rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies Arrow layout checks to gather_row and gather_cell, validates prepared parameter types and performs the allocation and copy selected by measure_cell and plan_gather.
-rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves checked scratch, prepares invocations in row order and dispatches each column to evaluation, a funded singleton or a gather using try_gather, gather_result and singleton.
+rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Checks compatibility then preparation before gathering the columns in position order
+rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the inventory and follows try_gather and gather_result before the per-column path
 rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Reserves scratch using value_bytes and plus, delegates scalar typing and packing and transfers each charge to the batch.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and wraps its Arrow buffers under field_bytes charges or delegates row evaluation to materialize_columns.
-rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Invokes the Arrow packer selected by packing, funds the copy with copy_bound and settles the reservation to the array size.
+rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Checks that every cell is bound and constructs the field and column for the selected packing
+rust/crates/query-operators/src/literals.rs	pack_cells	shell	Follows packing for null, UTF-8 or copy output, charging copy_bound and settling actual array bytes
+rust/crates/query-operators/src/literals.rs	pending_columns	shell	Reserves checked scratch for each column and records the gathered null count when available
 rust/crates/query-operators/src/literals.rs	plain_field	shell	Supplies physical equality, extension metadata and the supported primitive kinds to plain_arrow
+rust/crates/query-operators/src/literals.rs	prepared_rows	shell	Prepares parameters in row order and compares the program result with the declared parameter type
 rust/crates/query-operators/src/literals.rs	supports_literal_rows	shell	Checks row_width and literal membership and delegates column compatibility to scalar_result_type
 rust/crates/query-operators/src/mark.rs	absorb_build_key	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	append_candidate_batch	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step

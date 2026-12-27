@@ -212,6 +212,30 @@ pub(super) fn gather_row<F: Fn(usize) -> bool>(cells: usize, width: usize, compa
     true
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ColumnInput<T> {
+    Evaluate,
+    Gather { nulls: usize },
+    Borrow(T),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PreparedCell { Ready, TryBorrow, Evaluate }
+
+/// All expressions are prepared, even if an Arrow column supplies the value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ready <==> ((*input) is Gather || (*input) is Borrow),
+    out is TryBorrow <==> ((*input) is Evaluate && rows == 1),
+    out is Evaluate <==> ((*input) is Evaluate && rows != 1),
+))]
+pub(super) fn prepared_step<T>(input: &ColumnInput<T>, rows: usize) -> PreparedCell {
+    match input {
+        ColumnInput::Gather { .. } | ColumnInput::Borrow(_) => PreparedCell::Ready,
+        ColumnInput::Evaluate if rows == 1 => PreparedCell::TryBorrow,
+        ColumnInput::Evaluate => PreparedCell::Evaluate,
+    }
+}
+
 /// A borrowed singleton has no nullable wrapper and must retain the adopted source reservation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if rows == 1 && plain && valid && same_type { owner } else { None },

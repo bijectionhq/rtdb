@@ -16,7 +16,9 @@ use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_er
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod literals_step;
-use literals_step::{Gather, MeasureLimit, Packing};
+use literals_step::{ColumnInput, Gather, MeasureLimit, Packing, PreparedCell};
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_columnar::FundedArrowCell;
 
 pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
     let Some(first) = rows.first() else { return true; };
@@ -52,17 +54,11 @@ fn literal_cell(expression: &Expr) -> Option<&Value> {
     match expression { Expr::Literal(value) => Some(value), _ => None }
 }
 
-enum ColumnInput<'a> {
-    Evaluate,
-    Gather { nulls: usize },
-    Borrow(rtdb_columnar::FundedArrowCell<'a>),
-}
+type PendingColumn<'a> = (Vec<Value>, Arc<MemoryReservation>, ColumnInput<FundedArrowCell<'a>>);
 
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell, pack_evaluated_column};
-
     if rows.is_empty() { return Ok(None); }
     let memory = execution.context.memory();
     let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
@@ -75,9 +71,19 @@ pub async fn materialize_columns(
         });
         if let Some(batch) = literals_step::gather_result(attempt)? { return Ok(Some(batch)); }
     }
+    let mut columns = pending_columns(rows, width, execution, gather)?;
+    fill_columns(rows, execution, &mut columns).await?;
+    finish_columns(rows, execution, columns).map(Some)
+}
+
+fn pending_columns<'a>(
+    rows: &[Vec<Expr>], width: usize, execution: &'a ExpressionExecution, gather: bool,
+) -> Result<Vec<PendingColumn<'a>>> {
+    let memory = execution.context.memory();
+    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
     let bytes = literals_step::value_bytes(rows.len(), std::mem::size_of::<Value>())
         .and_then(|bytes| literals_step::plus(bytes, 256)).ok_or_else(size)?;
-    let mut columns = (0..width).map(|position| {
+    (0..width).map(|position| {
         let reservation = memory.reserve(bytes)?;
         let gathered = if gather { bound_values_nulls(rows, position, execution)? } else { None };
         let values = Vec::with_capacity(literals_step::scratch_capacity(rows.len(), gathered.is_some()));
@@ -86,29 +92,43 @@ pub async fn materialize_columns(
             None => ColumnInput::Evaluate,
         };
         Ok((values, reservation, input))
-    }).collect::<Result<Vec<_>>>()?;
+    }).collect()
+}
+
+fn borrowed_cell<'a>(
+    rows: usize, expression: &Expr, execution: &'a ExpressionExecution, result: &LogicalType,
+) -> Option<FundedArrowCell<'a>> {
+    let Expr::Parameter { index, .. } = expression else { return None };
+    let (source, row) = execution.parameters.arrow_input(*index)?;
+    let array = source.as_record_batch().columns().get(*index)?;
+    let field = source.schema().fields().get(*index)?;
+    let adopted = source.columns().get(*index)?;
+    let plain = plain_field(array, field);
+    let valid = plain && array.is_valid(row);
+    let same_type = valid && rtdb_columnar::from_field(field).as_ref().ok() == Some(result);
+    let owner = literals_step::singleton(rows, plain, valid, same_type, adopted.sole_adopted_reservation())?;
+    Some(FundedArrowCell { array, field, logical: None, owner, row })
+}
+
+async fn fill_columns<'a>(
+    rows: &[Vec<Expr>], execution: &'a ExpressionExecution, columns: &mut [PendingColumn<'a>],
+) -> Result<()> {
     let input = Schema::default();
     for (index, expressions) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
-        if !literals_step::row_width(expressions.len(), width) { return Err(invalid(crate::errors::TABLE_WIDTH, "Table row does not match its declared width")); }
+        if !literals_step::row_width(expressions.len(), columns.len()) { return Err(invalid(crate::errors::TABLE_WIDTH, "Table row does not match its declared width")); }
         let scope = execution.scope()?;
-        for (expression, (column, reservation, mode)) in expressions.iter().zip(&mut columns) {
+        for (expression, (column, reservation, mode)) in expressions.iter().zip(columns.iter_mut()) {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
-            if !matches!(mode, ColumnInput::Evaluate) { continue; }
-            if rows.len() == 1
-                && let Expr::Parameter { index, .. } = expression
-                && let Some((source, row)) = execution.parameters.arrow_input(*index)
-                && let Some(array) = source.as_record_batch().columns().get(*index)
-                && let Some(field) = source.schema().fields().get(*index)
-                && let Some(adopted) = source.columns().get(*index)
-            {
-                let plain = plain_field(array, field);
-                let valid = plain && array.is_valid(row);
-                let same_type = valid && rtdb_columnar::from_field(field).as_ref().ok() == Some(invocation.result_type());
-                if let Some(owner) = literals_step::singleton(rows.len(), plain, valid, same_type, adopted.sole_adopted_reservation()) {
-                    *mode = ColumnInput::Borrow(FundedArrowCell { array, field, logical: None, owner, row });
-                    continue;
+            match literals_step::prepared_step(mode, rows.len()) {
+                PreparedCell::Ready => continue,
+                PreparedCell::TryBorrow => {
+                    if let Some(cell) = borrowed_cell(rows.len(), expression, execution, invocation.result_type()) {
+                        *mode = ColumnInput::Borrow(cell);
+                        continue;
+                    }
                 }
+                PreparedCell::Evaluate => {}
             }
             let value = execution.evaluate_invocation(&scope, &invocation, &[]).await?;
             let lease = crate::sole(reservation)?;
@@ -116,6 +136,14 @@ pub async fn materialize_columns(
             column.push(value);
         }
     }
+    Ok(())
+}
+
+fn finish_columns(
+    rows: &[Vec<Expr>], execution: &ExpressionExecution, columns: Vec<PendingColumn<'_>>,
+) -> Result<ColumnBatch> {
+    use rtdb_columnar::{Column, pack_evaluated_column};
+    let memory = execution.context.memory();
     let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
     for (position, (values, scratch, mode)) in columns.into_iter().enumerate() {
         let (column, reservation) = match mode {
@@ -134,7 +162,7 @@ pub async fn materialize_columns(
         drop((values, scratch));
         output.append_column(column, reservation, memory)?;
     }
-    Ok(Some(output))
+    Ok(output)
 }
 
 fn plain_field(array: &arrow_array::ArrayRef, field: &Field) -> bool {
@@ -186,7 +214,6 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
 pub fn pack_bound_values_column(
     rows: &[Vec<Expr>], position: usize, nulls: usize, execution: &ExpressionExecution,
 ) -> Result<(rtdb_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    use arrow_array::cast::AsArray;
     use rtdb_columnar::Column;
 
     let cell = |row: &Vec<Expr>| row.get(position).and_then(|expression| bound_table_cell(expression, execution));
@@ -198,8 +225,18 @@ pub fn pack_bound_values_column(
     let data_type = if packing == Packing::Null { DataType::Null } else { first.data_type().clone() };
     let field = Arc::new(Field::new("value", data_type, literals_step::nullable(nulls)));
     let logical = rtdb_columnar::from_field(&field)?;
+    let (array, reservation) = pack_cells(packing, rows, position, &field, execution)?;
+    execution.context.check_cancelled()?;
+    Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation))
+}
+
+fn pack_cells(
+    packing: Packing, rows: &[Vec<Expr>], position: usize, field: &Field, execution: &ExpressionExecution,
+) -> Result<(arrow_array::ArrayRef, Arc<MemoryReservation>)> {
+    use arrow_array::cast::AsArray;
     let memory = execution.context.memory();
-    let (array, reservation) = match packing {
+    let cell = |row: &Vec<Expr>| row.get(position).and_then(|expression| bound_table_cell(expression, execution));
+    Ok(match packing {
         Packing::Null => {
             let reservation = memory.reserve(256)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
@@ -213,7 +250,7 @@ pub fn pack_bound_values_column(
             let mut positions = Vec::with_capacity(rows.len());
             for (index, (array, row)) in rows.iter().filter_map(cell).enumerate() {
                 execution.context.check_cancelled_at(index)?;
-                let cell = rtdb_columnar::estimate_copy_cell_bytes(&field, array.as_ref(), row)?;
+                let cell = rtdb_columnar::estimate_copy_cell_bytes(field, array.as_ref(), row)?;
                 bound = literals_step::copy_bound(bound, cell).ok_or_else(size_error)?;
                 arrays.push(array.as_ref());
                 positions.push((index, row));
@@ -225,16 +262,25 @@ pub fn pack_bound_values_column(
             lease.settle_to(actual)?;
             (array, reservation)
         }
-    };
-    execution.context.check_cancelled()?;
-    Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation))
+    })
 }
 
 fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    use rtdb_columnar::{Column, ColumnBatch};
+    if !compatible_rows(rows, width, execution)? { return Ok(None); }
+    if !prepared_rows(rows, execution)? { return Ok(None); }
+    let memory = execution.context.memory();
+    let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
+    for position in 0..width {
+        if gather_column(rows, position, execution, &mut output)?.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(output))
+}
 
+fn compatible_rows(rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution) -> Result<bool> {
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
-    let Some(leading) = rows.first() else { return Ok(None); };
+    let Some(leading) = rows.first() else { return Ok(false); };
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
         if !literals_step::gather_row(row.len(), width, |at| {
@@ -242,60 +288,75 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
                 .map(|((array, row), (first, _))| ((array, row), array.data_type() == first.data_type()));
             literals_step::gather_cell(candidate).is_some()
         }) {
-            return Ok(None);
+            return Ok(false);
         }
     }
+    Ok(true)
+}
 
-    let memory = execution.context.memory();
-    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
+fn prepared_rows(rows: &[Vec<Expr>], execution: &ExpressionExecution) -> Result<bool> {
     let input = Schema::default();
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
         let scope = execution.scope()?;
         for expression in row {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
-            let Expr::Parameter { index, .. } = expression else { return Ok(None); };
-            if Some(invocation.result_type()) != execution.parameters.types().get(*index) { return Ok(None); }
+            let Expr::Parameter { index, .. } = expression else { return Ok(false); };
+            if Some(invocation.result_type()) != execution.parameters.types().get(*index) { return Ok(false); }
         }
     }
+    Ok(true)
+}
 
-    let mut output = ColumnBatch::settled(Vec::new(), rows.len(), memory.reserve(256)?)?;
-    for position in 0..width {
-        // The loop above admitted each cell, so this skips none.
-        let picks = || rows.iter().filter_map(|row| row.get(position).and_then(cell));
-        let mut payload = 0usize;
-        let mut nulls = 0;
-        for (index, (array, row)) in picks().enumerate() {
-            execution.context.check_cancelled_at(index)?;
-            (payload, nulls) = literals_step::measure_cell(
-                payload, nulls, cell_payload(array, row), MeasureLimit::Allocation,
-            ).ok_or_else(size)?;
-        }
-        let (array, reservation) = match literals_step::plan_gather(rows.len(), nulls, payload) {
-            Gather::Decline => return Ok(None),
-            Gather::Overflow => return Err(size()),
-            Gather::Null(bytes) => {
-                let reservation = memory.reserve(bytes)?;
-                (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
-            }
-            Gather::Copy(bytes) => {
-                let reservation = memory.reserve(bytes)?;
-                let mut arrays = Vec::with_capacity(rows.len());
-                let mut positions = Vec::with_capacity(rows.len());
-                for (index, (array, row)) in picks().enumerate() {
-                    execution.context.check_cancelled_at(index)?;
-                    arrays.push(array.as_ref());
-                    positions.push((index, row));
-                }
-                (rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation)
-            }
-        };
-        execution.context.check_cancelled()?;
-        let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
-        let logical = Some(rtdb_columnar::from_field(&field)?);
-        output.append_column(Column::Arrow { array, field, logical }, reservation, memory)?;
+fn gather_measure<'a>(
+    cells: impl Iterator<Item = (&'a arrow_array::ArrayRef, usize)>, execution: &ExpressionExecution,
+) -> Result<(usize, usize)> {
+    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
+    let mut payload = 0usize;
+    let mut nulls = 0;
+    for (index, (array, row)) in cells.enumerate() {
+        execution.context.check_cancelled_at(index)?;
+        (payload, nulls) = literals_step::measure_cell(
+            payload, nulls, cell_payload(array, row), MeasureLimit::Allocation,
+        ).ok_or_else(size)?;
     }
-    Ok(Some(output))
+    Ok((payload, nulls))
+}
+
+fn gather_column(
+    rows: &[Vec<Expr>], position: usize, execution: &ExpressionExecution, output: &mut ColumnBatch,
+) -> Result<Option<()>> {
+    use rtdb_columnar::Column;
+    let cell = |expression: &Expr| bound_table_cell(expression, execution);
+    let memory = execution.context.memory();
+    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
+    // compatible_rows admitted each cell, so this skips none.
+    let picks = || rows.iter().filter_map(|row| row.get(position).and_then(cell));
+    let (payload, nulls) = gather_measure(picks(), execution)?;
+    let (array, reservation) = match literals_step::plan_gather(rows.len(), nulls, payload) {
+        Gather::Decline => return Ok(None),
+        Gather::Overflow => return Err(size()),
+        Gather::Null(bytes) => {
+            let reservation = memory.reserve(bytes)?;
+            (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
+        }
+        Gather::Copy(bytes) => {
+            let reservation = memory.reserve(bytes)?;
+            let mut arrays = Vec::with_capacity(rows.len());
+            let mut positions = Vec::with_capacity(rows.len());
+            for (index, (array, row)) in picks().enumerate() {
+                execution.context.check_cancelled_at(index)?;
+                arrays.push(array.as_ref());
+                positions.push((index, row));
+            }
+            (rtdb_columnar::copy_selected_cells(&arrays, &positions)?, reservation)
+        }
+    };
+    execution.context.check_cancelled()?;
+    let field = Arc::new(Field::new("value", array.data_type().clone(), literals_step::nullable(nulls)));
+    let logical = Some(rtdb_columnar::from_field(&field)?);
+    output.append_column(Column::Arrow { array, field, logical }, reservation, memory)?;
+    Ok(Some(()))
 }
 
 pub struct ArrowLiteralCursor { physical: Arc<PhysicalNode>, next: usize, context: Arc<dyn BatchWork + Send> }
