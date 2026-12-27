@@ -43,6 +43,19 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
+
+/// The persistent read ports and the incident history of the instance replaying them.
+#[derive(Clone)]
+pub struct ReplayCatalogs {
+    pub roots: Catalogs,
+    pub reports: Arc<crate::unexplained::Reports>,
+}
+
+impl std::ops::Deref for ReplayCatalogs {
+    type Target = Catalogs;
+    fn deref(&self) -> &Catalogs { &self.roots }
+}
+
 use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
 use {rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
@@ -599,7 +612,7 @@ impl RetainedAdmissions {
     /// The basis of a log whose first retained frame is its database's first record. An imported birth starts from the
     /// admissions and the chain of its image, which that record binds; any other birth starts from none and the seed.
     async fn born(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, first: Option<&Retained<DecodedEntry>>,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, first: Option<&Retained<DecodedEntry>>,
     ) -> Result<Self> {
         let Some(first) = first.filter(|first| first.entry.imported.is_some()) else {
             return Ok(Self::new(AdmittedSchemas::default(), chain_seed(database)));
@@ -614,7 +627,7 @@ impl RetainedAdmissions {
     // A publication beyond the requested end is represented at its covered cut.
     // That position can also be the real publication position of the floor basis.
     async fn at_basis(
-        database: Uuid, basis: &RootPublish, selected: &RootPublish, head: &HeadState, catalogs: &Catalogs,
+        database: Uuid, basis: &RootPublish, selected: &RootPublish, head: &HeadState, catalogs: &ReplayCatalogs,
     ) -> Result<Self> {
         let map = if basis == selected {
             head.meta.admitted_schemas().clone()
@@ -882,7 +895,7 @@ fn invalid_import(reason: birth::Refusal) -> Anomaly {
 /// The birth root of a log that starts at its first position and names no other root. Its creator wrote that object before
 /// the log, so an absent one is a lost object and not a new database.
 async fn birth_root(
-    database: Uuid, catalogs: &Catalogs,
+    database: Uuid, catalogs: &ReplayCatalogs,
 ) -> Result<birth::Opening<rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>>> {
     use rtdb_fold_persisted::durable_roots::{ColdRoot, Opened, birth_object};
     let stored = birth_object(catalogs.store.as_ref(), database).await?.map(|image| image.opened()).transpose()?;
@@ -1142,7 +1155,7 @@ impl Committed {
     /// the cut (`Held::appended`, `Held::restored_to_its_end`), and every other change of the head goes through
     /// `Held::replaced`, which refuses another cut. A fold that fails rolls the head back and leaves the standing. So the
     /// check in [`Committed::shown`] refuses no valid replay.
-    pub async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
+    pub async fn over(head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let head = over_head_with_root(head, root.as_ref())?;
         let predecessor = floor.previous().ok_or_else(|| invalid("Replay starts after a physical cut"))?;
         let standing = over_standing(&head, predecessor, root.as_ref())?;
@@ -1165,7 +1178,7 @@ impl Committed {
 
     #[allow(clippy::too_many_arguments)]
     fn assemble_over(
-        head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         floor: Lsn, predecessor: Lsn, standing: standing::Standing,
         fixed: Option<FrameCoordinates>, chain: Option<FrameChain>, root: Option<RootPublished>,
     ) -> Result<Self> {
@@ -1175,7 +1188,7 @@ impl Committed {
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
         Ok(Self {
-            transactions: TransactState::new(head, Arc::clone(&catalogs.memory)).with_adapter_receipt_retention(receipt_retention),
+            transactions: TransactState::new(head, Arc::clone(&catalogs.memory)).with_reports(Arc::clone(&catalogs.reports)).with_adapter_receipt_retention(receipt_retention),
             frame_facts: &rtdb_frame_evidence::frame_facts::AlignedFacts, replication: rtdb_log::physical::Replication::Standard,
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?, wal_schemas: Arc::new(rtdb_format::batch_ipc::SchemaRegistry::new()),
@@ -1205,7 +1218,7 @@ impl Committed {
     /// root's `through`, and replay continues above it. It takes only a root this build opened (`Opened`), so the state
     /// it folds is one that a base of this build's fold encoder names.
     pub async fn from_cold(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         opened: &rtdb_fold_persisted::durable_roots::Opened<rtdb_fold_persisted::durable_roots::ColdRoot>,
     ) -> Result<Self> {
         let mut state = Self::from_cold_kind(database, catalogs, receipt_retention, opened.root()).await?;
@@ -1214,7 +1227,7 @@ impl Committed {
     }
 
     async fn from_cold_kind(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
     ) -> Result<Self> {
         use rtdb_fold_persisted::durable_roots::ColdRoot;
@@ -1258,7 +1271,7 @@ impl Committed {
     }
 
     async fn from_cold_empty(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         window: std::time::Duration, lost: Option<Uuid>,
         custody_edep: &Option<u64>,
     ) -> Result<Self> {
@@ -1273,7 +1286,7 @@ impl Committed {
     }
 
     async fn from_cold_root(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         root: &rtdb_fold_persisted::durable_roots::RootRef, cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
     ) -> Result<Self> {
         let mut state = Self::from_root_object(database, catalogs, receipt_retention, root.root_publish.clone()).await?;
@@ -1283,7 +1296,7 @@ impl Committed {
     }
 
     async fn from_cold_imported(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         imported: &rtdb_fold_persisted::durable_roots::ImportedRoot, cold: &rtdb_fold_persisted::durable_roots::ColdRoot,
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
@@ -1297,7 +1310,7 @@ impl Committed {
     /// Opens a stored root object and resumes at its covered cut. Its flush publications may lie in the retained
     /// suffix even though their catalog effects are already present in the object.
     pub async fn from_root_object(
-        database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, publish: RootPublish,
+        database: Uuid, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, publish: RootPublish,
     ) -> Result<Self> {
         let object = rtdb_fold_persisted::catalog::roots::root(database, &publish);
         let head = rtdb_fold_persisted::catalog::roots::open(object, &publish, catalogs).await?;
@@ -1309,7 +1322,7 @@ impl Committed {
 
     /// The published root's retention advances as it did on the writer. Replay starts above the root's position.
     async fn over_published(
-        head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, root: RootPublished,
+        head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, root: RootPublished,
     ) -> Result<Self> {
         Self::over(head, catalogs, receipt_retention, next(root.at)?, Some(root)).await
     }
@@ -1332,7 +1345,7 @@ impl Committed {
 
     pub async fn read_through(
         db_log: &SegmentLog,
-        catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
@@ -1341,7 +1354,7 @@ impl Committed {
 
     /// Reads the log to its end, and answers the round that gave the end it read to. No other reading of the head says what the prefix holds.
     pub async fn read_head(
-        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
+        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
     ) -> std::result::Result<(Self, FreshEnd), ReplayError> {
         let end = match db_log.held_end().await {
             Ok(end) => end,
@@ -1353,7 +1366,7 @@ impl Committed {
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
         db_log: &SegmentLog,
-        catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
@@ -1463,7 +1476,7 @@ impl Committed {
     /// ([`Self::from_root_object`]). The retained suffix is at most one flush cut plus the unpublished budget, so reading
     /// all of it before choosing the root is bounded by configuration.
     async fn open(
-        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
+        db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, end: Lsn,
         expected: Option<FrameCoordinates>,
     ) -> std::result::Result<Self, ReplayError> {
         let (floor, mut decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
@@ -3686,7 +3699,7 @@ mod stream_index_tests {
             rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()),
         );
         let mut catalogs = crate::follower::tests::test_catalogs();
-        catalogs.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
+        catalogs.roots.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
         let unit = rtdb_value::key_id::KeyId::of(b"unit/closed");
         let sample = |at, attachment: &[u8]| rtdb_typed_model::instant::Sample {

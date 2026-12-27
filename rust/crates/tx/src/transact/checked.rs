@@ -24,7 +24,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed_model::{client_write::posts_units, model::TableName};
 use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
-use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records, record_shape};
+use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Piece, held::Records, record_shape};
 use crate::{errors::{EVIDENCE_NOT_READ, invalid_record}, record_effect::Effect};
 use rtdb_tx_contract::errors::{STORED_CONTRADICTION, UNRECORDABLE_DECISION};
 
@@ -35,7 +35,7 @@ impl Appendable {
     pub(super) fn after(before: &HeadState, tx: &ResolvedTransact) -> Result<Self> {
         let refused = |cause| unrecordable(before, cause);
         units_are_posted(&tx.effects).map_err(refused)?;
-        check(before, tx.receipt.basis.position(), tx, Occasion::BeforeAppend).map(|_| Self(())).map_err(refused)
+        check(before, tx.receipt.basis.position(), tx, None).map(|_| Self(())).map_err(refused)
     }
 }
 
@@ -110,10 +110,10 @@ pub(super) struct Checked<'a> {
 
 impl<'a> Checked<'a> {
     /// The record that the log holds at `position`, right after `before`.
-    pub(super) fn after(before: &HeadState, position: u64, tx: &'a ResolvedTransact) -> Result<Self> {
-        let records = check(before, position, tx, Occasion::Recorded)?;
+    pub(super) fn after(before: &HeadState, position: u64, tx: &'a ResolvedTransact, reports: &crate::unexplained::Reports) -> Result<Self> {
+        let records = check(before, position, tx, Some(reports))?;
         if is_early(tx) {
-            crate::unexplained::report_early(
+            reports.report_early(
                 tx.receipt.basis.database_id(), position, tx.receipt.system_time, tx.census_moment,
             );
         }
@@ -135,7 +135,7 @@ impl<'a> Checked<'a> {
 
 /// The checks a record must pass at `position`, right after `before`. A follower holds no read set, so a check that
 /// needs prior rows or receipts is the leader's, made when it resolved.
-fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occasion) -> Result<Records> {
+fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Option<&crate::unexplained::Reports>) -> Result<Records> {
     tx.check_custody_edep()?;
     tx.check_owner_sections()?;
     let receipt = &tx.receipt;
@@ -156,7 +156,7 @@ fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, occasion: Occ
     }
     // A typed refusal can carry R95 reclamation. The frame check verifies its exact effects.
     let records = Records::of(&order);
-    super::adapter_resolve::check_record(tx, before, order, occasion)?;
+    super::adapter_resolve::check_record(tx, before, order, reports)?;
     Ok(records)
 }
 

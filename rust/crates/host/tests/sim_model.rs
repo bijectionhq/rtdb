@@ -2048,7 +2048,7 @@ async fn typed_batches(world: &World) {
     /// what `all` of them left to the actor.
     async fn replayed(world: &World, all: &Batches, batches: &BTreeSet<Batch>) {
         all.assert_owned(&world.placed.seat(DB).maintenance().applied_head().await.unwrap().meta);
-        let unexplained = rtdb_tx::unexplained::totals();
+        let unexplained = world.placed.cell.storage().reports().totals();
         assert!(unexplained.iter().all(|(_, records)| *records == 0), "seed {}: a replay cannot explain {unexplained:?}", world.seed);
         if !batches.is_empty() { world.reached("typed_batch_replayed"); }
         if batches.contains(&Batch::Bind) { world.reached("typed_binding_replayed"); }

@@ -1,7 +1,7 @@
-//! What this process found in the logs that it holds and no operation of the batch explains.
+//! What this instance found in the logs that it holds and no operation of the batch explains.
 //!
 //! A record of an earlier build can hold such a change, and every holder of the log replays it. It is an incident once for
-//! each record and process, however often the database opens again, and each kind of change has a count for the metric.
+//! each record and instance, however often the database opens again, and each kind of change has a count for the metric.
 //! A batch whose commit time lies before its census moment is told in the same way.
 
 use std::{collections::BTreeSet, sync::{Mutex, PoisonError}};
@@ -53,32 +53,58 @@ impl Reported {
     }
 }
 
-static REPORTED: Mutex<Reported> = Mutex::new(Reported::new());
-static EARLY: Mutex<Records> = Mutex::new(Records(BTreeSet::new()));
-
-/// Tells the incident of one record of the log, with each change and the table it is of.
-pub(crate) fn report(database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
-    let kinds = changes.iter().fold(step::empty(), |kinds, (_, kind)| step::include(kinds, *kind));
-    if !step::reportable(kinds) || !REPORTED.lock().unwrap_or_else(PoisonError::into_inner).first(database, position, kinds) { return; }
-    tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?changes, code = crate::errors::invalid_record().code.name,
-        "No operation of a recorded batch names these changes. The record replays, as it did in the build that wrote it");
+/// Replay diagnostics shared by the databases of one opener and its metric reader.
+pub struct Reports {
+    reported: Mutex<Reported>,
+    early: Mutex<Records>,
 }
 
-/// Tells the incident of a recorded batch whose commit time lies before its census moment. A census promises that no later batch
-/// is timed below the moment that it answers with, by either time, and a caller may have billed by that.
-pub(crate) fn report_early(database: [u8; 16], position: u64, committed: Timestamp, census: Timestamp) {
-    if !EARLY.lock().unwrap_or_else(PoisonError::into_inner).first(database, position) { return; }
-    tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, committed_micros = committed.0,
-        census_micros = census.0, code = crate::errors::invalid_record().code.name,
-        "The commit time of a recorded batch lies before its census moment. A census that answered with a moment between the two does not hold the batch, so take it again before you bill by it. The record replays");
+impl Default for Reports {
+    fn default() -> Self {
+        Self { reported: Mutex::new(Reported::new()), early: Mutex::new(Records(BTreeSet::new())) }
+    }
 }
 
-/// How many records held an unexplained change, by the kind of the change. No row names a database.
-pub fn totals() -> [(&'static str, u64); 4] { REPORTED.lock().unwrap_or_else(PoisonError::into_inner).totals() }
+impl Reports {
+    /// Tells the incident of one record of the log, with each change and the table it is of.
+    pub(crate) fn report(&self, database: [u8; 16], position: u64, changes: &BTreeSet<(String, Kind)>) {
+        let kinds = changes.iter().fold(step::empty(), |kinds, (_, kind)| step::include(kinds, *kind));
+        if !step::reportable(kinds) || !self.reported.lock().unwrap_or_else(PoisonError::into_inner).first(database, position, kinds) { return; }
+        tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, ?changes, code = crate::errors::invalid_record().code.name,
+            "No operation of a recorded batch names these changes. The record replays, as it did in the build that wrote it");
+    }
+
+    /// Tells the incident of a recorded batch whose commit time lies before its census moment. A census promises that no later batch
+    /// is timed below the moment that it answers with, by either time, and a caller may have billed by that.
+    pub(crate) fn report_early(&self, database: [u8; 16], position: u64, committed: Timestamp, census: Timestamp) {
+        if !self.early.lock().unwrap_or_else(PoisonError::into_inner).first(database, position) { return; }
+        tracing::error!(target: "rtdb::incident", database = %DatabaseId(database), position, committed_micros = committed.0,
+            census_micros = census.0, code = crate::errors::invalid_record().code.name,
+            "The commit time of a recorded batch lies before its census moment. A census that answered with a moment between the two does not hold the batch, so take it again before you bill by it. The record replays");
+    }
+
+    /// How many records held an unexplained change, by the kind of the change. No row names a database.
+    pub fn totals(&self) -> [(&'static str, u64); 4] { self.reported.lock().unwrap_or_else(PoisonError::into_inner).totals() }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_instances_report_the_same_record_independently() {
+        let first = Reports::default();
+        let other = Reports::default();
+        let changes = BTreeSet::from([("table".into(), Kind::Put)]);
+        first.report([1; 16], 7, &changes);
+        first.report([1; 16], 7, &changes);
+        assert_eq!(first.totals()[0].1, 1);
+        assert_eq!(other.totals()[0].1, 0);
+        other.report([1; 16], 7, &changes);
+        assert_eq!(other.totals()[0].1, 1);
+        assert!(first.early.lock().unwrap().first([1; 16], 7));
+        assert!(other.early.lock().unwrap().first([1; 16], 7));
+    }
 
     #[test]
     fn a_record_is_reported_once_and_each_of_its_kinds_is_counted_once() {

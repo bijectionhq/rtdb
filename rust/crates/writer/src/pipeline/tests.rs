@@ -173,7 +173,7 @@ async fn a_log_whose_birth_root_is_lost_is_refused_rather_than_opened_as_new() {
     let writer = cell.writer(DATABASE, 1).await;
     let retention = writer.options.adapter_receipt_retention;
     let mut lost = writer.catalogs().clone();
-    lost.store = rtdb_unit_store::memory::writer();
+    lost.roots.store = rtdb_unit_store::memory::writer();
     let end = writer.state().head;
     assert!(Committed::read_through(&writer.db_log, writer.catalogs(), retention, end, None).await.is_ok());
     assert!(matches!(

@@ -42,7 +42,7 @@ fn telemetry(
     let memory = rtdb_budget::memory::MemoryBudget::new(TELEMETRY_BYTES);
     let registry = Registry::new(&process.instance, memory, Arc::clone(effects.monotonic()))?;
     let doors = doors.iter().map(|(listener, accepts)| registry.register_accept(listener, Arc::clone(accepts))).collect::<Result<_>>()?;
-    Ok(MetricsExporter::open(modules, #[cfg(feature = "cloudwatch")] None, registry, process, crate::meters::unexplained_changes(), effects, network)?.map(|(_, exporter)| (exporter, doors)))
+    Ok(MetricsExporter::open(modules, #[cfg(feature = "cloudwatch")] None, registry, process, crate::meters::unexplained_changes(Default::default()), effects, network)?.map(|(_, exporter)| (exporter, doors)))
 }
 
 #[cfg(feature = "servers")]

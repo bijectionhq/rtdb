@@ -5,6 +5,7 @@
 -- A hedged keyed submission holds one pipeline turn and repeats identical content on a second connection.
 -- A recorded decision settles both sends.
 -- A refusal of one send cannot erase uncertainty about another send.
+-- Replay incident counts and duplicate suppression belong to one opener instance, keyed by database and record position.
 -- A signed cut is self-contained and cannot rely on evidence held by a previous connection.
 -- An exact commit proof binds the requested database and version to a record under an independently trusted writer.
 -- An embedded writer can establish its own record only.

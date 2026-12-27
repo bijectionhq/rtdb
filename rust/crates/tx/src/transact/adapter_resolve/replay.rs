@@ -136,8 +136,9 @@ impl<'a> Asked<'a> {
 /// A check that is newer than records which this build opens may refuse a record only [`Occasion::BeforeAppend`]. Of a record
 /// that the log holds it reports the finding as an incident, and it refuses what each earlier build refused.
 pub(in crate::transact) fn check_record(
-    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder, occasion: Occasion,
+    tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, order: crate::model::RecordOrder, reports: Option<&crate::unexplained::Reports>,
 ) -> Result<()> {
+    let occasion = if reports.is_some() { Occasion::Recorded } else { Occasion::BeforeAppend };
     let head = order.head();
     let meta = &view.meta;
     if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }
@@ -525,8 +526,10 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
-            let unexplained = unexplained.into_iter().map(|(table, change)| (table.to_string(), kind_of(change))).collect();
-            crate::unexplained::report(receipt.basis.database_id(), receipt.basis.position(), &unexplained);
+            if let Some(reports) = reports {
+                let unexplained = unexplained.into_iter().map(|(table, change)| (table.to_string(), kind_of(change))).collect();
+                reports.report(receipt.basis.database_id(), receipt.basis.position(), &unexplained);
+            }
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;

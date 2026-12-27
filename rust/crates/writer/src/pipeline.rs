@@ -96,6 +96,7 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 256 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct WriterOptions {
+    pub reports: Arc<rtdb_tx::unexplained::Reports>,
     pub head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub wall: Arc<dyn logkeeper_effects::WallClock>,
@@ -360,7 +361,7 @@ pub struct WriterCore {
     write_state: writer::WriteState,
     recovery_watch: writer::RecoveryWatch,
     space_watch: writer::SpaceWatch,
-    catalogs: Catalogs,
+    catalogs: rtdb_tx::replay::ReplayCatalogs,
     flush_cut: FlushCut,
     residual_sweep: Option<flush::ResidualSweep>,
     /// Where the newest root was published, once the head could not name its checkpoint. A new root is due.
@@ -417,7 +418,7 @@ impl WriterCore {
 
     pub fn unit_store(&self) -> &Arc<UnitStore> { &self.store }
 
-    pub fn catalogs(&self) -> &Catalogs { &self.catalogs }
+    pub fn catalogs(&self) -> &rtdb_tx::replay::ReplayCatalogs { &self.catalogs }
 
     pub fn erasure_reader(&self) -> &Arc<rtdb_erase_ledger::erase_ledger::ErasureReader> {
         &self.erasure_reader
@@ -444,14 +445,17 @@ impl WriterCore {
             options.database,
             options.masking_marks.clone(),
         ).charged_to(Arc::clone(&options.ledger_memory)));
-        let catalogs = Catalogs {
-            head_extension: options.head_extension,
-            monotonic: Arc::clone(&options.monotonic),
-            store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
-            head_memory: Arc::clone(&options.ledger_memory),
-            erase_reader: Arc::clone(&erasure_reader),
-            fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
+        let catalogs = rtdb_tx::replay::ReplayCatalogs {
+            reports: Arc::clone(&options.reports),
+            roots: Catalogs {
+                head_extension: options.head_extension,
+                monotonic: Arc::clone(&options.monotonic),
+                store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
+                head_memory: Arc::clone(&options.ledger_memory),
+                erase_reader: Arc::clone(&erasure_reader),
+                fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
+                successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
+            },
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
@@ -794,7 +798,7 @@ impl WriterCore {
         let target_head = state.head;
         let recorded_cut = state.recorded_cut();
         let mut catalogs = self.catalogs.clone();
-        catalogs.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
+        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
         let observed = self.db_log.observe();
         let mut follower = match &self.seat.opening_root {
             Some(opening) => rtdb_tx::follower::Follower::from_cold(

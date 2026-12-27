@@ -10,7 +10,8 @@ mod compared_step;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{catalog::roots::Catalogs, head::HeadState, persisted::{ReadKey, prefetch, replay_admission}};
+use super::ReplayCatalogs;
+use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, prefetch, replay_admission}};
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, id::TableRef};
@@ -56,7 +57,7 @@ impl Served {
     /// The newest witness of the state itself is not compared: a replay from a root folds only the records above the root, so
     /// it knows an equal or an older one, or none. The bound that the head folded is compared, and it has to be equal.
     pub async fn differences(
-        &self, db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration,
+        &self, db_log: &SegmentLog, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration,
     ) -> Result<Vec<String>> {
         let read = |end, previous| Committed::read_through(db_log, catalogs, receipt_retention, end, previous);
         let newest = read(self.through, None).await.map_err(super::ReplayError::into_anomaly)?;

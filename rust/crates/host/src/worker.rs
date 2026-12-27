@@ -62,7 +62,7 @@ fn telemetry(
         rtdb_maintenance::incidents::REWRITE_METRICS.into_iter().chain(rtdb_unit_store::damaged::METRICS),
     )?;
     let opened = MetricsExporter::open(
-        &configuration.modules, #[cfg(feature = "cloudwatch")] configuration.cloudwatch.as_ref(), registry, process, crate::meters::unexplained_changes(), effects, network,
+        &configuration.modules, #[cfg(feature = "cloudwatch")] configuration.cloudwatch.as_ref(), registry, process, crate::meters::unexplained_changes(Default::default()), effects, network,
     )?;
     Ok(opened.map(|(_, exporter)| Telemetry { exporter, incidents, registrations }))
 }

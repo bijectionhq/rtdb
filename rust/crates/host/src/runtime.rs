@@ -244,7 +244,7 @@ impl ServerDriver {
         let process = rtdb_telemetry::metric_export::Process::fixture(rtdb_telemetry::metric_export::Role::Node, &config.node_id);
         let ((handle, driver), ()) = Self::open_hosted_application_with(
             config, allocation_limit_bytes, memory, session_state, effects, network, process,
-            |_, _, _| Ok((placed, ())),
+            |_, _, _, _| Ok((placed, ())),
         ).await?;
         Ok((handle, driver))
     }
@@ -255,7 +255,7 @@ impl ServerDriver {
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
         process: rtdb_telemetry::metric_export::Process,
         place: impl FnOnce(
-            &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry,
+            &mut NodeConfiguration, Option<&Arc<rtdb_read_tiers::DiskCache>>, &Registry, Arc<rtdb_tx::unexplained::Reports>,
         ) -> Result<(HostedOptions, T)>,
     ) -> Result<((ServerHandle, Self), T)> {
         config.validate_client_auth()?;
@@ -279,8 +279,9 @@ impl ServerDriver {
             &network,
             &memory,
         ));
+        let reports = Arc::default();
         let metric_export = rtdb_telemetry::metric_export::MetricsExporter::open(
-            &config.modules, #[cfg(feature = "cloudwatch")] config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(), &effects, &network,
+            &config.modules, #[cfg(feature = "cloudwatch")] config.cloudwatch.as_ref(), metrics.clone(), process, crate::meters::unexplained_changes(Arc::clone(&reports)), &effects, &network,
         )?;
         let tracing = if let Some(export) = telemetry {
             match export.and_then(|export| rtdb_telemetry::tracing::TraceExporter::open(
@@ -304,7 +305,7 @@ impl ServerDriver {
             _ => None,
         };
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
-        let (placed, placement) = match place(&mut config, disk_cache.as_ref(), &metrics) {
+        let (placed, placement) = match place(&mut config, disk_cache.as_ref(), &metrics, reports) {
             Ok(placement) => placement,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }

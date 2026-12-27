@@ -29,7 +29,7 @@ use step::{Head, Recovery, Stop};
 /// following and moved into `Writer::open` on promotion.
 pub struct Follower {
     db_log: SegmentLog,
-    catalogs: Catalogs,
+    catalogs: crate::replay::ReplayCatalogs,
     receipt_retention: Duration,
     committed: Option<Committed>,
     regressed: Option<Anomaly>,
@@ -37,7 +37,7 @@ pub struct Follower {
 
 impl Follower {
     /// Creates an empty follower positioned before the first log record.
-    pub fn new(db_log: SegmentLog, catalogs: Catalogs, receipt_retention: Duration) -> Self {
+    pub fn new(db_log: SegmentLog, catalogs: crate::replay::ReplayCatalogs, receipt_retention: Duration) -> Self {
         Self {
             db_log,
             catalogs,
@@ -51,7 +51,7 @@ impl Follower {
     pub fn from_committed(
         committed: Committed,
         db_log: SegmentLog,
-        catalogs: Catalogs,
+        catalogs: crate::replay::ReplayCatalogs,
         receipt_retention: Duration,
     ) -> Self {
         let committed = committed.with_log_shape(&db_log);
@@ -68,7 +68,7 @@ impl Follower {
     pub async fn from_cold(
         cold: &Opened<ColdRoot>,
         db_log: SegmentLog,
-        catalogs: Catalogs,
+        catalogs: crate::replay::ReplayCatalogs,
         receipt_retention: Duration,
     ) -> Result<Self> {
         let committed = Committed::from_cold(db_log.database, &catalogs, receipt_retention, cold).await?;
@@ -181,20 +181,23 @@ pub(crate) mod tests {
     }
 
 
-    pub(crate) fn test_catalogs() -> Catalogs {
+    pub(crate) fn test_catalogs() -> crate::replay::ReplayCatalogs {
         let memory = MemoryBudget::new(1 << 24);
         let store = rtdb_unit_store::memory::writer();
-        Catalogs {
-            head_extension: &rtdb_fold_persisted::BaseHead,
-            monotonic: rtdb_effects::system::monotonic(),
-            erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), Uuid::nil(), None)),
-            store,
-            cache: PageCache::new(memory.scope_with_limit(1 << 20)),
-            head_memory: Arc::clone(&memory),
-            memory,
-            fold_meta_limits: HeadLimits::default(),
-            lineage_keys: rtdb_keys::memory::lineage_keys(),
-            successors: Arc::new(NoneFollowed),
+        crate::replay::ReplayCatalogs {
+            reports: Arc::default(),
+            roots: Catalogs {
+                head_extension: &rtdb_fold_persisted::BaseHead,
+                monotonic: rtdb_effects::system::monotonic(),
+                erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(Arc::clone(&store), "test".into(), Uuid::nil(), None)),
+                store,
+                cache: PageCache::new(memory.scope_with_limit(1 << 20)),
+                head_memory: Arc::clone(&memory),
+                memory,
+                fold_meta_limits: HeadLimits::default(),
+                lineage_keys: rtdb_keys::memory::lineage_keys(),
+                successors: Arc::new(NoneFollowed),
+            },
         }
     }
 

@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
 use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{catalog::roots::Catalogs, durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
+use rtdb_fold_persisted::{durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
 use crate::recovery::walk_for_read;
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,
@@ -42,7 +42,7 @@ pub struct FamilyCapture {
     database: Uuid,
     store: Arc<UnitStore>,
     domain_objects: Arc<UnitStore>,
-    catalogs: Catalogs,
+    catalogs: rtdb_tx::replay::ReplayCatalogs,
     monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     record_keys: crate::DomainRecordKeys,
     domain: String,

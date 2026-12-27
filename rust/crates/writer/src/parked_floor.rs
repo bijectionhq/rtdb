@@ -38,6 +38,7 @@ use rtdb_value::{
 
 /// Inputs required to construct a standalone [`ParkedFloor`] reader without a writer or opener.
 pub struct ParkedFloorParts {
+    pub reports: Arc<rtdb_tx::unexplained::Reports>,
     pub domain: StorageDomain,
     pub units: UnitStore,
     pub store: Arc<UnitStore>,
@@ -64,6 +65,7 @@ pub struct ParkedFloorParts {
 /// constructible independently of [`crate::DatabaseOpener`] and the writer pipeline.
 #[derive(Clone)]
 pub struct ParkedFloor {
+    reports: Arc<rtdb_tx::unexplained::Reports>,
     domain: StorageDomain,
     units: UnitStore,
     store: Arc<UnitStore>,
@@ -94,6 +96,7 @@ impl ParkedFloor {
             store,
             keys,
             incidents,
+            reports,
             monotonic,
             wall,
             memory,
@@ -116,6 +119,7 @@ impl ParkedFloor {
             store,
             keys,
             incidents,
+            reports,
             monotonic,
             wall,
             memory,
@@ -228,17 +232,20 @@ impl ParkedFloor {
             self.masking_marks.clone(),
         ).charged_to(Arc::clone(&self.memory)));
         let lineage_keys = rtdb_keys::lineage::LineageKeys::of(&*self.lineage_secrets.of(*db_id.as_bytes())).await?;
-        let catalogs = Catalogs {
-            head_extension: self.head_codec,
-            monotonic: Arc::clone(&self.monotonic),
-            store: Arc::clone(&store),
-            cache: Arc::clone(&self.page_cache),
-            memory: Arc::clone(&self.memory),
-            head_memory: Arc::clone(&self.memory),
-            erase_reader: Arc::clone(&erasure_reader),
-            fold_meta_limits: self.fold_meta_limits,
-            lineage_keys,
-            successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),
+        let catalogs = rtdb_tx::replay::ReplayCatalogs {
+            reports: Arc::clone(&self.reports),
+            roots: Catalogs {
+                head_extension: self.head_codec,
+                monotonic: Arc::clone(&self.monotonic),
+                store: Arc::clone(&store),
+                cache: Arc::clone(&self.page_cache),
+                memory: Arc::clone(&self.memory),
+                head_memory: Arc::clone(&self.memory),
+                erase_reader: Arc::clone(&erasure_reader),
+                fold_meta_limits: self.fold_meta_limits,
+                lineage_keys,
+                successors: self.successors.followed_successors(Arc::clone(&store), confined.units().clone(), db_id),
+            },
         };
         let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
         Ok((state, buffers))

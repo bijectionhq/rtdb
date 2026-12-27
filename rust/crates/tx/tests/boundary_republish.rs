@@ -32,25 +32,28 @@ impl roots::FollowedSuccessors for NoneFollowed {
     }
 }
 
-fn test_catalogs() -> roots::Catalogs {
+fn test_catalogs() -> rtdb_tx::replay::ReplayCatalogs {
     let memory = MemoryBudget::new(1 << 24);
     let store = rtdb_unit_store::memory::writer();
-    roots::Catalogs {
-        head_extension: &BaseHead,
-        monotonic: rtdb_effects::system::monotonic(),
-        erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
-            Arc::clone(&store),
-            "test".into(),
-            Uuid::nil(),
-            None,
-        )),
-        store,
-        cache: PageCache::new(memory.scope_with_limit(1 << 20)),
-        head_memory: Arc::clone(&memory),
-        memory,
-        fold_meta_limits: HeadLimits::default(),
-        lineage_keys: rtdb_keys::memory::lineage_keys(),
-        successors: Arc::new(NoneFollowed),
+    rtdb_tx::replay::ReplayCatalogs {
+        reports: Arc::default(),
+        roots: roots::Catalogs {
+            head_extension: &BaseHead,
+            monotonic: rtdb_effects::system::monotonic(),
+            erase_reader: Arc::new(rtdb_erase_ledger::erase_ledger::ErasureReader::new(
+                Arc::clone(&store),
+                "test".into(),
+                Uuid::nil(),
+                None,
+            )),
+            store,
+            cache: PageCache::new(memory.scope_with_limit(1 << 20)),
+            head_memory: Arc::clone(&memory),
+            memory,
+            fold_meta_limits: HeadLimits::default(),
+            lineage_keys: rtdb_keys::memory::lineage_keys(),
+            successors: Arc::new(NoneFollowed),
+        },
     }
 }
 

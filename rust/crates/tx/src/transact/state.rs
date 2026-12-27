@@ -1455,6 +1455,7 @@ pub struct Applied {
 /// State folded from a single stream. A caller resolves at its fresh committed prefix.
 #[derive(Clone)]
 pub struct TransactState {
+    reports: Arc<crate::unexplained::Reports>,
     head: Held<HeadState>,
     memory: Arc<MemoryBudget>,
     /// The notice the latest erase folded here owes, which its writer writes before acknowledging.
@@ -1613,11 +1614,16 @@ impl Rows for View<'_> {
 impl TransactState {
     pub fn new(head: HeadState, memory: Arc<MemoryBudget>) -> Self {
         Self {
-            head: Held::opened(head), memory, owed: OwedErase::none(),
+            reports: Arc::default(), head: Held::opened(head), memory, owed: OwedErase::none(),
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
         }
+    }
+
+    pub(crate) fn with_reports(mut self, reports: Arc<crate::unexplained::Reports>) -> Self {
+        self.reports = reports;
+        self
     }
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
@@ -2064,7 +2070,7 @@ impl TransactState {
     /// head and returned for the writer's live index.
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let (TransactionRecord::Tx(tx), write) = super::publication::publish(record, |TransactionRecord::Tx(tx)| {
-            let checked = Checked::after(&self.head, position, tx)?;
+            let checked = Checked::after(&self.head, position, tx, &self.reports)?;
             self.install_record(checked)
         })?;
         Ok(Applied {
@@ -2088,7 +2094,7 @@ impl TransactState {
 
     fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
-        let checked = Checked::after(&self.head, position, tx)?;
+        let checked = Checked::after(&self.head, position, tx, &self.reports)?;
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
             return Err(invalid_record());
         }
@@ -2113,7 +2119,7 @@ impl TransactState {
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
             let before = state_step::group_predecessor(left.as_ref(), &self.head);
-            let checked = Checked::after(before, position, tx)?;
+            let checked = Checked::after(before, position, tx, &self.reports)?;
             left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, frame.meta)?) } else { None };
             let write = *rows.as_slice().get(at).ok_or_else(invalid_record)?;
             let write = state_step::bound_write(db_writer::tx_key(cut)? == write.tx_key(), write).ok_or_else(invalid_record)?;
@@ -2163,7 +2169,7 @@ impl TransactState {
         witness_lo: Option<Timestamp>,
     ) -> Result<()> {
         // The settings are those of the process. The reads were fetched for one record at one head and serve no other.
-        let Self { head, owed, memory: _, adapter_receipt_retention: _, legal_erasure_bound: _, index_reads: _ } = &*self;
+        let Self { head, owed, memory: _, adapter_receipt_retention: _, legal_erasure_bound: _, index_reads: _, .. } = &*self;
         let GroupChange { records, rows, meta, events, owed: notice } = group;
         let meta = match witness_lo {
             Some(lo) if meta.witnessed_lo() < Some(lo) => Arc::new(meta.witnessed(lo)),

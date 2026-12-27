@@ -329,7 +329,7 @@ impl WriterCore {
         &self, end: Option<Lsn>, previous: Option<Committed>, class: IoClass,
     ) -> std::result::Result<(Committed, Option<FreshEnd>), ReplayError> {
         let mut catalogs = self.catalogs.clone();
-        catalogs.store = Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
+        catalogs.roots.store = Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
         let retention = self.options.adapter_receipt_retention;
         match end {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, retention, end, previous).await.map(|replayed| (replayed, None)),

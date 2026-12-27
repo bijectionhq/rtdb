@@ -181,6 +181,7 @@ pub struct OpenerParts {
 /// units confined to its fork family.
 #[derive(Clone)]
 pub struct DatabaseOpener {
+    reports: Arc<rtdb_tx::unexplained::Reports>,
     interpreters: OpenerInterpreters,
     domain: StorageDomain,
     units: UnitStore,
@@ -200,6 +201,13 @@ pub struct DatabaseOpener {
 }
 
 impl DatabaseOpener {
+    pub fn reports(&self) -> &Arc<rtdb_tx::unexplained::Reports> { &self.reports }
+
+    pub fn with_reports(mut self, reports: Arc<rtdb_tx::unexplained::Reports>) -> Self {
+        self.reports = reports;
+        self
+    }
+
     pub async fn runtime(&self, stream: Arc<WriterHandle>) -> Result<crate::runtime::RuntimeBundle> {
         let base = crate::runtime::BaseCapabilities::authenticated(stream).await?;
         base.open()
@@ -216,7 +224,7 @@ impl DatabaseOpener {
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory, &settings.monotonic);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
         parent_roots.read_objects(Arc::clone(&store))?;
-        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, replication })
+        Ok(Self { reports: Arc::default(), interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, root_sizes: Arc::default(), reclaim, ports, replication })
     }
 
     /// The multi-tenant fair-share memory pool backing every database opened by this opener.
@@ -380,6 +388,7 @@ impl DatabaseOpener {
         let options = WriterOptions {
             head_extension: self.head_codec(),
             database: db_id,
+            reports: Arc::clone(&self.reports),
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
@@ -634,6 +643,7 @@ impl DatabaseOpener {
             store: Arc::clone(&self.store),
             keys: Arc::clone(&self.keys),
             incidents: Arc::clone(&self.incidents),
+            reports: Arc::clone(&self.reports),
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             memory: Arc::clone(&self.settings.memory),

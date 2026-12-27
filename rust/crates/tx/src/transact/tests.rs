@@ -3099,7 +3099,7 @@ async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_fro
     let mut attached = plain.clone();
     let [Effect::Put { cells, .. }] = attached.effects.as_mut_slice() else { panic!("one put") };
     cells.insert(rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
-    super::checked::Checked::after(seats.follower.head(), 2, &attached)?;
+    super::checked::Checked::after(seats.follower.head(), 2, &attached, &Default::default())?;
     let refused = super::checked::Appendable::after(seats.follower.head(), &attached).err().unwrap();
     assert_eq!(refused.code, rtdb_tx_contract::errors::UNRECORDABLE_DECISION);
     assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
@@ -3214,18 +3214,18 @@ async fn a_recorded_batch_that_the_judge_refuses_since_still_replays() -> Result
     let unnamed = recorded(put_tx, &writes(two_tx), two_tx.effects.clone());
 
     for tx in [put_tx, drop_tx, &unlabelled, &put_then_dropped, &unnamed] {
-        super::checked::Checked::after(seats.follower.head(), 3, tx)?;
+        super::checked::Checked::after(seats.follower.head(), 3, tx, &Default::default())?;
     }
     super::checked::Appendable::after(seats.follower.head(), put_tx)?;
     assert!(super::checked::Appendable::after(seats.follower.head(), &unnamed).is_err(), "a new record holds only what its batch names");
     let forged = recorded(put_tx, &emptied, put_tx.effects.clone());
-    assert!(super::checked::Checked::after(seats.follower.head(), 3, &forged).is_err(), "the check compares the rows with the batch");
+    assert!(super::checked::Checked::after(seats.follower.head(), 3, &forged, &Default::default()).is_err(), "the check compares the rows with the batch");
 
     assert!(!super::checked::is_early(put_tx), "a grant starts at the census moment");
     let mut early = put_tx.clone();
     early.census_moment = Timestamp(early.receipt.system_time.0 + 1);
     assert!(super::checked::is_early(&early));
-    super::checked::Checked::after(seats.follower.head(), 3, &early)?;
+    super::checked::Checked::after(seats.follower.head(), 3, &early, &Default::default())?;
 
     for (ops, mutation) in [(vec![put(b"")], 0), (vec![put(b"team"), dropped()], 1)] {
         let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &typed(3, ops), 3, None).await?

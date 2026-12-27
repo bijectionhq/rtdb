@@ -996,7 +996,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             settings.configuration, settings.allocation_limit_bytes, memory, session_state,
             effects.clone(), settings.network.clone(),
             crate::meters::process(rtdb_telemetry::metric_export::Role::Node, &settings.identity),
-            |configuration, cache, metrics| {
+            |configuration, cache, metrics, reports| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
                 let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
@@ -1029,6 +1029,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                         Arc::clone(effects.monotonic()),
                     )),
                 )?;
+                let opener = opener.with_reports(reports);
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
@@ -1679,7 +1680,7 @@ async fn stateless_analytical_node(
             settings.configuration, settings.allocation_limit_bytes, Arc::clone(&settings.memory), session_state,
             effects.clone(), settings.network.clone(),
             crate::meters::process(rtdb_telemetry::metric_export::Role::AnalyticalReader, &settings.identity),
-            |configuration, cache, metrics| {
+            |configuration, cache, metrics, reports| {
                 let own_log = &settings.own_log;
                 let DomainMedia { storage, due_keys, session_state: _ } = domain;
                 let parent_roots = root_resolver(&settings.logs)?;
@@ -1700,6 +1701,7 @@ async fn stateless_analytical_node(
                     Arc::clone(&incidents),
                     &settings.runtime,
                 )?;
+                let opener = opener.with_reports(reports);
                 let cache_bytes = opener.settings().cache_bytes;
                 let seal_history = rtdb_cell::seal_history::StoredSealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),

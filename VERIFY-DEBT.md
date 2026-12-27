@@ -907,6 +907,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Run `cargo test --locked -p rtdb-host --test config`, `cargo test --locked -p rtdb-host --test runtime`, `cargo test --locked -p rtdb-host --test spill_limit`, `cargo test --locked -p rtdb-host --test shared_memory` and `cargo test --locked -p rtdb-deploy config`.
   Reconcile the retired bounded YAML proof area and qualify node, worker and ingress fixtures with resolved secrets and rejected non-secret tags.
 
+- fix(tx): scope replay diagnostics to the database opener (unverified) — Run `cargo test --locked -p rtdb-tx unexplained`, `cargo test --locked -p rtdb-writer replay`, and `cargo test --locked -p rtdb-host --test sim_model typed_batch`. Verify independent host metrics and repeated replay in separate simulations.
+
 - refactor(runtime): inject deadline clocks and worker execution (unverified) — Run `dev/check-static.sh` and `for crate in blob cell-registers pgwire cell-membership cell-due session grpc fork-staging log read-tiers store query-operators writer auth local-log host; do cargo test --locked -p rtdb-$crate; done`. Exercise paused deadlines, offload cancellation and shutdown, and compare serial and parallel morsel order under DST.
 
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.

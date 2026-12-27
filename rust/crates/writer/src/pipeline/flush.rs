@@ -360,7 +360,7 @@ impl RootBasis {
 
 pub(super) struct Checkpoint {
     basis: RootBasis,
-    catalogs: rtdb_fold_persisted::catalog::roots::Catalogs,
+    catalogs: rtdb_tx::replay::ReplayCatalogs,
     since: Option<Arc<BoundedCatalog>>,
     database: uuid::Uuid,
     scan: ChainScan,
