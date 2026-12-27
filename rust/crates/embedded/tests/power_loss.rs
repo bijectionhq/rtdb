@@ -70,6 +70,30 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
 }
 
 #[test]
+fn the_same_handle_goes_on_after_the_disk_comes_back() {
+    for seed in 0..3 {
+        let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
+        let everyone = DecisionScope::unrestricted();
+        let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
+        assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
+        let before = database.cut().unwrap();
+
+        simulation.memory().disk().set_faults(failing());
+        let lost = request(2, vec![put(2, "b")]);
+        database.submit(&lost, PRINCIPAL, &everyone).unwrap_err();
+        // The disk is still gone, so each call tries again and fails.
+        assert!(database.submit(&lost, PRINCIPAL, &everyone).is_err(), "seed {seed}");
+        simulation.memory().disk().crash();
+        simulation.memory().disk().set_faults(SimDiskFaults::calm());
+
+        assert!(database.submit(&lost, PRINCIPAL, &everyone).unwrap().applied(), "seed {seed}");
+        assert_eq!(texts(&database), ["a", "b"], "seed {seed}");
+        assert_eq!(database.cut().unwrap().basis.version().0, before.basis.version().0 + 1, "seed {seed}");
+        assert!(database.unsettled().is_none(), "seed {seed}");
+    }
+}
+
+#[test]
 fn an_erase_that_loses_power_ends_at_the_next_opening() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));

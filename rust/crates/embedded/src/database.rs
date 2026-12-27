@@ -1,5 +1,5 @@
 //! One typed database with its log, its clock and its budget.
-use std::{fmt, io, path::Path};
+use std::{fmt, io, path::{Path, PathBuf}};
 
 use logkeeper::NodePorts;
 use logkeeper_local::InstallationId;
@@ -25,6 +25,7 @@ use rtdb_typed_memory::{
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest, scope::{DecisionScope, ScopeFilter}, timestamp::Timestamp,
 };
+use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -34,6 +35,9 @@ use crate::{
 
 mod database_w33_step;
 use database_w33_step::Opening;
+
+/// Separates the name that a key gives its database from every other hash of the key.
+const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
 
 /// What an opening does where there is no database.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,6 +70,15 @@ impl EmbeddedConfig {
             id, key: Zeroizing::new(key), installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
             effects: NodePorts::host(),
         }
+    }
+
+    /// The configuration of the one database that `key` opens. Its public identity follows from the key, so the host has
+    /// nothing else to keep. A key is never used for a second database.
+    pub fn of_key(key: [u8; 32]) -> Self {
+        let named: [u8; 32] = Sha256::new().chain_update(NAMED_BY_KEY).chain_update(key).finalize().into();
+        let mut id = [0; 16];
+        id.iter_mut().zip(named).for_each(|(to, from)| *to = from);
+        Self::new(id, key)
     }
 }
 
@@ -112,8 +125,8 @@ pub enum SubmitError {
     TooLarge,
     /// The decision log definitively refused the append.
     Refused(LogRefusal),
-    /// Nobody knows whether the decision is durable, and this handle stopped. Open the database again, and then ask with
-    /// [`EmbeddedDatabase::settle`] or submit the same request once more.
+    /// Nobody knows whether the decision is durable. The database was opened again in place to find out, and that failed too.
+    /// Submit the same request once more: each call opens it again first. [`EmbeddedDatabase::settle`] asks about the claim.
     Unknown(Box<Claim>),
     /// The database ended by declared loss. Coverage alone cannot settle this submission.
     DeclaredLoss(DeclaredLoss),
@@ -216,86 +229,179 @@ pub struct EmbeddedDatabase<M = Standalone> {
     pub(crate) owner: M,
 }
 
-/// Signed log, client and effects for an independent database.
+/// An independent database: where it is, how it opens, and the engine that runs over it.
 pub struct Standalone {
-    /// Before the client, so that the log ends first.
+    recipe: Recipe,
+    /// `None` after the last opening in place failed. The next call that may write tries again.
+    running: Option<Running>,
+}
+
+/// Before the client, so that the log ends first.
+struct Running {
     local: LocalDatabase,
     client: Client,
+}
+
+/// Everything that a second opening of the same database needs.
+struct Recipe {
+    place: Place,
+    id: [u8; 16],
+    key: Zeroizing<[u8; 32]>,
+    installation: InstallationId,
+    image_limit: usize,
     effects: NodePorts,
 }
 
+enum Place {
+    Directory(PathBuf),
+    #[cfg(feature = "sim")]
+    Simulated(crate::Simulation),
+}
+
+impl Place {
+    fn present(&self) -> io::Result<bool> {
+        match self {
+            Self::Directory(path) => site::present(path),
+            #[cfg(feature = "sim")]
+            Self::Simulated(simulation) => simulation.present(),
+        }
+    }
+
+    fn create(&self) -> io::Result<Site> {
+        match self {
+            Self::Directory(path) => site::create(path),
+            #[cfg(feature = "sim")]
+            Self::Simulated(simulation) => simulation.create(),
+        }
+    }
+
+    fn open(&self) -> io::Result<Site> {
+        match self {
+            Self::Directory(path) => site::open(path),
+            #[cfg(feature = "sim")]
+            Self::Simulated(simulation) => simulation.open(),
+        }
+    }
+}
+
+impl Recipe {
+    /// Folds the log again, which fixes the outcome of an uncertain append, and goes on with an erasure that was interrupted.
+    fn open(&self) -> io::Result<Running> {
+        let log = log::open(self.place.open()?, self.id, &self.key, self.installation.clone(), self.effects.clone())?;
+        let client = log.client().clone();
+        let local = LocalDatabase::from_log(log, self.id, *self.key, || client.stopwatch().map(|clock| clock.now()))?;
+        self.limited(local, client)
+    }
+
+    fn create(&self) -> io::Result<Running> {
+        let mut client = None;
+        let creating = Creating {
+            site: self.place.create()?, installation: self.installation.clone(), effects: self.effects.clone(), client: &mut client,
+        };
+        let local = LocalDatabase::create(creating, self.id, *self.key)?;
+        self.limited(local, client.ok_or_else(|| io::Error::other("the new log has no client"))?)
+    }
+
+    fn limited(&self, mut local: LocalDatabase, client: Client) -> io::Result<Running> {
+        local.limit_image(self.image_limit)?;
+        Ok(Running { local, client })
+    }
+}
+
+impl Standalone {
+    fn running(&self) -> io::Result<&Running> {
+        self.running.as_ref().ok_or_else(|| io::Error::other("the database could not be opened again after an uncertain write"))
+    }
+
+    /// The engine, opened again in place if an uncertain write or an interrupted checkpoint stopped it. The old one ends
+    /// first, as it holds the lock of the site. A stopped engine answers nothing, so no answer is lost with it.
+    fn resumed(&mut self) -> io::Result<&mut Running> {
+        if database_w33_step::reopens(self.running.as_ref().map(|running| running.local.stopped())) {
+            self.running = None;
+            self.running = Some(self.recipe.open()?);
+        }
+        self.running.as_mut().ok_or_else(|| io::Error::other("the database has no engine"))
+    }
+}
+
 impl EmbeddedDatabase {
-    /// Opens the database in `dir`, or creates it there. The parent has to exist.
+    /// Opens the database that `key` names in `dir`, or creates it there. The parent has to exist.
+    ///
+    /// The host has nothing to repair, now or later. An opening recovers what a crash left. A write whose outcome is uncertain
+    /// is settled by opening the log again in place, and is then answered. A checkpoint that is due runs before the next
+    /// write, or under a [`Session`](crate::Session) while nobody waits.
+    pub fn open(dir: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, OpenError> {
+        Self::open_local(dir, EmbeddedConfig::of_key(key))
+    }
+
+    /// The same for a host that names the database itself, or brings its own clocks and limits.
     pub fn open_local(dir: impl AsRef<Path>, config: EmbeddedConfig) -> Result<Self, OpenError> {
-        let dir = dir.as_ref();
-        Self::open_site(config, || site::present(dir), || site::create(dir), || site::open(dir))
+        Self::open_at(Place::Directory(dir.as_ref().to_owned()), config)
     }
 
     /// The same database over Logkeeper's simulated disk.
     #[cfg(feature = "sim")]
     pub fn open_memory(simulation: &crate::Simulation, config: EmbeddedConfig) -> Result<Self, OpenError> {
-        Self::open_site(config, || simulation.present(), || simulation.create(), || simulation.open())
+        Self::open_at(Place::Simulated(simulation.clone()), config)
     }
 
-    fn open_site(
-        config: EmbeddedConfig, present: impl FnOnce() -> io::Result<bool>, create: impl FnOnce() -> io::Result<Site>,
-        open: impl FnOnce() -> io::Result<Site>,
-    ) -> Result<Self, OpenError> {
+    fn open_at(place: Place, config: EmbeddedConfig) -> Result<Self, OpenError> {
         let EmbeddedConfig { id, key, installation, image_limit, when_absent, effects } = config;
         if !database_w33_step::image_admitted(image_limit, MAX_IMAGE_LIMIT) {
             return Err(OpenError::ImageLimit { asked: image_limit });
         }
         let installation = installation.map_or_else(|| own_installation(&id), Ok)?;
-        let (mut local, client) = match database_w33_step::opening(present()?, when_absent == WhenAbsent::Create) {
-            Opening::Open => Self::opened(open()?, id, &key, installation, effects.clone())?,
-            Opening::Create => Self::created(create()?, id, &key, installation, effects.clone())?,
+        let recipe = Recipe { place, id, key, installation, image_limit, effects };
+        let running = match database_w33_step::opening(recipe.place.present()?, when_absent == WhenAbsent::Create) {
+            Opening::Open => recipe.open()?,
+            Opening::Create => recipe.create()?,
             Opening::Absent => return Err(OpenError::Absent),
         };
-        local.limit_image(image_limit)?;
-        Ok(Self { owner: Standalone { local, client, effects } })
+        Ok(Self { owner: Standalone { recipe, running: Some(running) } })
     }
 
-    fn opened(
-        site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
-    ) -> io::Result<(LocalDatabase, Client)> {
-        let log = log::open(site, id, key, installation, effects)?;
-        let client = log.client().clone();
-        let database = LocalDatabase::from_log(log, id, *key, || client.stopwatch().map(|clock| clock.now()))?;
-        Ok((database, client))
+    /// Whether a thread of this process may do the upkeep. A simulated database does nothing that its host did not ask for.
+    pub(crate) fn keeps_itself_up(&self) -> bool {
+        match self.owner.recipe.place {
+            Place::Directory(_) => true,
+            #[cfg(feature = "sim")]
+            Place::Simulated(_) => false,
+        }
     }
 
-    fn created(
-        site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
-    ) -> io::Result<(LocalDatabase, Client)> {
-        let mut client = None;
-        let local = LocalDatabase::create(Creating { site, installation, effects, client: &mut client }, id, *key)?;
-        Ok((local, client.ok_or_else(|| io::Error::other("the new log has no client"))?))
+    /// Opens the database again in place if it stopped, and runs a checkpoint that is due.
+    pub(crate) fn keep_up(&mut self) -> io::Result<()> {
+        self.resume()?;
+        if self.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
+
+    pub(crate) fn resume(&mut self) -> io::Result<()> { self.owner.resumed().map(drop) }
 
     /// Borrow the authenticated source while the log holds the generation.
     pub fn observe_source<T>(
         &self, read: impl FnOnce(&dyn rtdb_typed_memory::durable::transitions::Source) -> T,
     ) -> io::Result<T> {
-        self.owner.local.observe_source(read)
+        self.owner.running()?.local.observe_source(read)
     }
 
     /// The newest cut. Asks the head register first whether this handle still has the log, like every other answer.
-    pub fn cut(&self) -> io::Result<TimedCut> { self.owner.local.current_cut() }
+    pub fn cut(&self) -> io::Result<TimedCut> { self.owner.running()?.local.current_cut() }
 
     /// The newest cut, for an answer that is still to be delivered. No other opening gets the database while the guard lives,
     /// and no checkpoint runs.
-    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.owner.local.guard_cut() }
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.owner.running()?.local.guard_cut() }
 
     /// A detached copy with every read of the typed engine. It shares what it can with the database.
-    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.owner.local.snapshot() }
+    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.owner.running()?.local.snapshot() }
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
         &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.read_with_options(queries, at, scope, budget, options, now, clock).await
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.read_with_options(queries, at, scope, budget, options, now, clock).await
     }
 
     /// Decides one request, and returns once the decision is durable. The same request again, also after another opening, has
@@ -308,18 +414,47 @@ impl EmbeddedDatabase {
         self.decide(request, principal, visibility)
     }
 
+    /// A request whose outcome is uncertain is asked once more after an opening in place. Its retry identity gives it the first
+    /// outcome if that was durable, and decides it now if the log excluded the append.
     pub(crate) fn decide(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope,
     ) -> Result<Decided, SubmitError> {
+        let first = match self.attempt(request, principal, visibility) {
+            Err(error @ (SubmitError::Unknown(_) | SubmitError::Storage(_))) if self.stopped() => error,
+            ended => return ended,
+        };
+        if self.resume().is_err() { return Err(first); }
+        let excluded = match &first {
+            SubmitError::Unknown(claim) => match self.settle(claim) {
+                Ok(Settled::DeclaredLoss(loss)) => return Err(SubmitError::DeclaredLoss(loss)),
+                Ok(Settled::Refused(_)) => true,
+                // An image that covers the decision took the frame of the claim. The retry identity still answers.
+                Ok(Settled::Held(_) | Settled::Unknown(_)) | Err(_) => false,
+            },
+            _ => false,
+        };
+        self.attempt(request, principal, visibility).map_err(|error| match error {
+            error @ (SubmitError::Unknown(_) | SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_)) => error,
+            // This attempt decided nothing, and says nothing about the first one.
+            error => if excluded { error } else { first },
+        })
+    }
+
+    fn stopped(&self) -> bool { self.owner.running.as_ref().is_none_or(|running| running.local.stopped()) }
+
+    fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
-        let now = self.owner.client.clock().map_err(SubmitError::Storage)?.now;
-        let WitnessedSubmission { outcome, held } = self.owner.local.submit_witnessed(request, principal, visibility, now)?;
+        let Running { local, client } = self.owner.resumed().map_err(SubmitError::Storage)?;
+        let now = client.clock().map_err(SubmitError::Storage)?.now;
+        let WitnessedSubmission { outcome, held } = local.submit_witnessed(request, principal, visibility, now)?;
         let interrupted = match &outcome {
             Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
                 if pending { self.erase_through(head.cut.through) } else { Ok(()) }
             }).err(),
             _ => None,
         };
+        // The erasure is still owed if its physical part stopped the engine, and the answer needs an engine that runs.
+        if let Err(delivery) = self.resume() { return Err(SubmitError::Withheld { held, delivery, interrupted }); }
         // Erase maintenance may have replaced the writer since submission.
         let _delivery = match self.guard_cut() {
             Ok(guard) => guard,
@@ -330,7 +465,7 @@ impl EmbeddedDatabase {
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
         for id in erasures {
-            let pending = self.owner.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
+            let pending = self.owner.running()?.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
             if database_w33_step::still_owed(pending) { return Ok(true); }
         }
         Ok(false)
@@ -338,13 +473,13 @@ impl EmbeddedDatabase {
 
     /// The history up to the erase has what it erased, so that goes first.
     fn erase_through(&mut self, erase: Version) -> io::Result<()> {
-        self.owner.local.reclaim(erase)?.map_err(io::Error::other)?;
-        if self.owner.local.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
+        self.owner.resumed()?.local.reclaim(erase)?.map_err(io::Error::other)?;
+        if self.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
-        if !self.owner.local.checkpoint_due()? { return Ok(()); }
+        if !self.owner.resumed()?.local.checkpoint_due()? { return Ok(()); }
         let done = self.checkpoint();
         let busy = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::ResourceBusy);
         if database_w33_step::stops_the_call(busy) { done } else { Ok(()) }
@@ -352,25 +487,25 @@ impl EmbeddedDatabase {
 
     /// Writes the database as one image, makes it the root of the log and erases what it covers: the keys, then the records.
     /// Returns once the keeper signed that they are gone, and dates their removal by the time that the log signs after that. A
-    /// failure stops this handle, and the next opening goes on. Only a time that nobody could read leaves the handle open, and
+    /// failure stops the engine, and the next call opens it again and goes on. Only a time that nobody could read leaves the handle open, and
     /// the erase pending until a later checkpoint dates it.
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        let client = &self.owner.client;
-        self.owner.local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
+        let Running { local, client } = self.owner.resumed()?;
+        local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
-    pub fn checkpoint_due(&self) -> io::Result<bool> { self.owner.local.checkpoint_due() }
+    pub fn checkpoint_due(&self) -> io::Result<bool> { self.owner.running()?.local.checkpoint_due() }
 
-    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.owner.local.erase_status(id) }
+    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.owner.running()?.local.erase_status(id) }
 
     /// Removes one page of rows whose time is over. Call again while the next expiry is due.
     pub fn sweep(&mut self) -> io::Result<Lifetime<Result<Swept, SweepFailure>>> {
         self.compact()?;
         let mut nonce = [0; 24];
-        self.owner.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        self.owner.recipe.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
         self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
     }
 
@@ -392,64 +527,70 @@ impl EmbeddedDatabase {
     /// Gives up the history below `floor`, as far as no pin keeps it. The caller names the version, so the clock has no say.
     pub fn raise_floor(&mut self, floor: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.compact()?;
-        self.owner.local.reclaim(floor)
+        self.owner.resumed()?.local.reclaim(floor)
     }
 
     fn at_end_of_life<T>(
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
-        let reading = self.owner.client.clock()?;
+        let Running { local, client } = self.owner.resumed()?;
+        let reading = client.clock()?;
         if !database_w33_step::ends_lives(reading.withheld.is_some()) {
-            let _delivery = self.guard_cut()?;
+            let _delivery = local.guard_cut()?;
             return Ok(Lifetime::HeldBack(reading));
         }
-        work(&mut self.owner.local, reading.now).map(Lifetime::Done)
+        work(local, reading.now).map(Lifetime::Done)
     }
 
     pub fn pin_feed(
         &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms,
     ) -> io::Result<Result<TimedCut, Anomaly>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.pin_feed(request, principal, terms, now)
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.pin_feed(request, principal, terms, now)
     }
 
     pub fn release_feed_pin(&mut self, client: u64, principal: &[u8]) -> io::Result<Result<(), Anomaly>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.release_feed_pin(client, principal, now)
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.release_feed_pin(client, principal, now)
     }
 
     pub fn enroll_cursor(
         &mut self, cursor: ChangeCursor, client: u64, principal: &[u8], account: Option<PinAccount>,
     ) -> io::Result<Result<CursorPin, Anomaly>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.enroll_cursor(cursor, client, principal, now, account)
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.enroll_cursor(cursor, client, principal, now, account)
     }
 
     pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor) -> io::Result<Result<(), Anomaly>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.advance_cursor_pin(pin, cursor, now)
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.advance_cursor_pin(pin, cursor, now)
     }
 
     pub fn release_cursor_pin(&mut self, pin: CursorPin) -> io::Result<Result<(), Anomaly>> {
-        let now = self.owner.client.clock()?.now;
-        self.owner.local.release_cursor_pin(pin, now)
+        let Running { local, client } = self.owner.resumed()?;
+        let now = client.clock()?.now;
+        local.release_cursor_pin(pin, now)
     }
 
     /// The last decision that the log holds.
-    pub fn tip(&self) -> io::Result<Tip> { self.owner.local.tip() }
+    pub fn tip(&self) -> io::Result<Tip> { self.owner.running()?.local.tip() }
 
     /// The newest signed frame that shows that a version was committed, with its place. `rtdb_history::certificate::single_log`
     /// checks it without its body.
-    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.owner.local.witness() }
+    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.owner.running()?.local.witness() }
 
-    /// The decision that stopped this handle, if nobody knows its outcome.
-    pub fn unsettled(&self) -> Option<Claim> { self.owner.local.unsettled() }
+    /// The decision that stopped the engine, if nobody knows its outcome. The next call that may write settles it.
+    pub fn unsettled(&self) -> Option<Claim> { self.owner.running.as_ref()?.local.unsettled() }
 
-    /// What became of a decision whose outcome was unknown to an earlier handle.
-    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.owner.local.settle(claim) }
+    /// What became of a decision whose outcome was unknown to an earlier opening.
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.owner.running()?.local.settle(claim) }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
-        let reading = self.owner.client.clock()?;
+        let reading = self.owner.running()?.client.clock()?;
         let _delivery = self.guard_cut()?;
         Ok(reading)
     }
@@ -458,6 +599,6 @@ impl EmbeddedDatabase {
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
     pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let _delivery = self.guard_cut()?;
-        self.owner.client.confirm_clock(about)
+        self.owner.running()?.client.confirm_clock(about)
     }
 }

@@ -21,7 +21,7 @@ use rtdb_value::{
 };
 use tokio::sync::watch;
 
-use crate::{EmbeddedDatabase, database, inline::run_inline};
+use crate::{EmbeddedDatabase, database, inline::run_inline, upkeep::Upkeep};
 use self::session_step::{Asked, Fault, PageEnd, Start};
 
 mod session_step;
@@ -30,6 +30,9 @@ mod session_step;
 ///
 /// A call works on the caller's thread, inside a runtime too, and holds the database for that long. Only [`Database::changes`]
 /// waits, and it holds nothing while it does.
+///
+/// A database in a directory also keeps itself up: a thread of the session opens it again in place after an uncertain write and
+/// runs its checkpoints while nobody waits. It ends with the last handle. A simulated database does nothing by itself.
 pub struct Session {
     shared: Arc<Shared>,
     principal: Digest,
@@ -37,17 +40,44 @@ pub struct Session {
 }
 
 struct Shared {
+    /// Before the database, so that the thread has let go of it when it closes.
+    upkeep: Option<Upkeep>,
     id: DatabaseId,
+    core: Arc<Core>,
+}
+
+/// What the upkeep shares with the sessions.
+struct Core {
     database: Mutex<EmbeddedDatabase>,
     /// Told after each turn that can have committed. A waiter looks at the database again, so the notice carries nothing.
     turned: watch::Sender<()>,
+}
+
+impl Core {
+    fn keep_up(&self) -> io::Result<()> {
+        let done = self.database.lock().keep_up();
+        // Opening it again can have shown a commit that its caller was never told of.
+        self.turned.send_replace(());
+        done
+    }
 }
 
 impl Session {
     /// `principal` and `scope` are what the host has established about the caller.
     pub fn new(database: EmbeddedDatabase, principal: Digest, scope: ScopeFilter) -> io::Result<Self> {
         let id = database.cut()?.basis.database_id();
-        let shared = Shared { id: rtdb_value::coord::DatabaseId(id), database: Mutex::new(database), turned: watch::Sender::new(()) };
+        let alone = database.keeps_itself_up();
+        let core = Arc::new(Core { database: Mutex::new(database), turned: watch::Sender::new(()) });
+        let upkeep = if alone {
+            let core = core.clone();
+            let upkeep = Upkeep::start(move || core.keep_up())?;
+            // The opening may have found a checkpoint that is due.
+            upkeep.wake();
+            Some(upkeep)
+        } else {
+            None
+        };
+        let shared = Shared { upkeep, id: DatabaseId(id), core };
         Ok(Self { shared: Arc::new(shared), principal, scope })
     }
 
@@ -58,15 +88,16 @@ impl Session {
 
     /// Runs the host's own work on the database, such as a sweep or a checkpoint, and then wakes who follows it.
     pub fn turn<T>(&self, work: impl FnOnce(&mut EmbeddedDatabase) -> T) -> T {
-        let done = work(&mut self.shared.database.lock());
-        self.shared.turned.send_replace(());
+        let done = work(&mut self.shared.core.database.lock());
+        self.shared.core.turned.send_replace(());
+        if let Some(upkeep) = &self.shared.upkeep { upkeep.wake(); }
         done
     }
 
     pub(crate) fn scope(&self) -> &ScopeFilter { &self.scope }
 
     /// Looks at the database without waking who follows it.
-    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.shared.database.lock()) }
+    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.shared.core.database.lock()) }
 
     fn decide(&self, request: &Submit) -> Result<Decision, SubmitError> {
         require_log(self.shared.id, request)?;
@@ -81,6 +112,7 @@ impl Session {
         let options = read_options(request);
         let asked = asked(request.at);
         let read = |database: &mut EmbeddedDatabase| {
+            database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
             run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
@@ -88,7 +120,7 @@ impl Session {
                 .map_err(|refusal| refusal.reason)
         };
         // Only a recorded answer is written, so no other read wakes a follower.
-        let read = if request.record { self.turn(read) } else { read(&mut self.shared.database.lock()) }?;
+        let read = if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
@@ -103,7 +135,11 @@ impl Session {
 
     /// What follows the cursor now, or `None` if nothing does.
     fn followed(&self, follow: &Follow) -> Result<Option<Feed>, Anomaly> {
-        let snapshot = self.shared.database.lock().snapshot().map_err(storage)?;
+        let snapshot = {
+            let mut database = self.shared.core.database.lock();
+            database.resume().map_err(storage)?;
+            database.snapshot().map_err(storage)?
+        };
         first_page(&snapshot, follow, &self.scope)
     }
 }
@@ -226,7 +262,7 @@ impl Database for Session {
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.answer(request) }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut turned = self.shared.turned.subscribe();
+        let mut turned = self.shared.core.turned.subscribe();
         loop {
             // Before the look, so that a turn during it is not missed.
             turned.mark_unchanged();

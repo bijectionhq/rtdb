@@ -55,6 +55,17 @@ fn follow(after: Version, limit_commits: u32) -> Follow {
 }
 
 #[test]
+fn the_last_session_gives_the_directory_back() {
+    let (parent, session) = open();
+    commit(&session, 1, vec![define(), put(1, "a")]);
+    let other = session.with_authority([5; 32], ScopeFilter::Unrestricted);
+    drop(session);
+    assert_eq!(count(&other, ReadAt::Head), 1);
+    drop(other);
+    assert!(EmbeddedDatabase::open_local(parent.path().join("db"), config()).is_ok());
+}
+
+#[test]
 fn a_session_is_shared_between_threads_as_any_database() {
     let (_parent, session) = open();
     let session: Arc<dyn Database> = Arc::new(session);

@@ -72,3 +72,9 @@ pub(super) fn stops_the_call(busy: Option<bool>) -> bool {
 pub(super) fn ends_lives(withheld: bool) -> bool {
     !withheld
 }
+
+/// Whether a call opens the database again in place first. `stopped` is `None` where the last such opening failed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stopped != Some(false)))]
+pub(super) fn reopens(stopped: Option<bool>) -> bool {
+    !matches!(stopped, Some(false))
+}

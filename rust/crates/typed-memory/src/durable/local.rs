@@ -404,6 +404,14 @@ impl LocalDatabase {
         Ok(self.log()?.tip())
     }
 
+    /// Whether an uncertain write or an interrupted checkpoint stopped this writer. It answers nothing until a new opening.
+    pub fn stopped(&self) -> bool {
+        match &self.storage {
+            Storage::Memory(_) => false,
+            Storage::Durable { journal } => journal.stopped(),
+        }
+    }
+
     /// The decision that stopped this writer, if nobody knows its outcome. Ask a new opening for it with [`Self::settle`].
     pub fn unsettled(&self) -> Option<Claim> { self.log().ok().and_then(|log| log.unsettled()).cloned() }
 

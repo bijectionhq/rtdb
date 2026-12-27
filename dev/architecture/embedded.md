@@ -50,7 +50,31 @@ The [submission result](../../rust/crates/embedded/src/database.rs) distinguishe
 A retry may have used an earlier receipt without writing anything. An absent new tip or a storage error cannot establish that the request was excluded.
 Use the original retry identity to recover a logical answer.
 
-`EmbeddedDatabase::open_local` opens a directory and `open_memory` a simulated disk, through the same code.
+`EmbeddedDatabase::open(dir, key)` is the whole opening for a host that has a directory and a key.
+The public identity of the database is a domain-separated hash of the key, so one key never serves two databases.
+`open_local` takes the identity, the limits and the clocks from the host, and `open_memory` opens a simulated disk, through the same code.
+
+### Repair in place
+
+A standalone host orchestrates no repair.
+An opening recovers what a crash left and goes on with an interrupted retirement.
+
+An uncertain append or an interrupted checkpoint stops the engine, which then answers nothing.
+The next call that takes the database exclusively drops the engine, which frees the lock of the directory, and opens the log again from the same recipe.
+`submit` does this within the call: it settles the claim and asks the same request once more, and the retry identity makes both attempts one decision.
+`Unknown` reaches the caller only if that opening or the second attempt failed too.
+Then the database has no engine, and each later call tries again.
+Declared loss is final and starts no second attempt.
+An answer that is still being delivered holds the directory, so an opening in place waits for it by failing as `AlreadyOpen`.
+Calls through a shared reference, such as `cut` and `snapshot`, never open anything.
+
+A checkpoint that is due runs before the next submission.
+Under a `Session` over a directory the [upkeep](../../rust/crates/embedded/src/upkeep.rs) runs it earlier: one thread, woken by the turns of the database, that also opens a stopped database again.
+It sleeps while nothing is owed, and tries failed work again after a pause of one second that doubles up to one minute.
+Dropping the last session waits for it.
+A simulated database has no such thread, so its host keeps the schedule.
+The linked and the registered modes keep their host's own settlement, because their projection is the host's.
+
 The database and log coordinate these parts.
 
 | Part | Job |
@@ -89,7 +113,7 @@ The selected mode is fixed at opening.
 
 | Mode | Opening | Publication and observation |
 | --- | --- | --- |
-| Standalone | `open_local` or `open_memory` | One signed decision log, guarded `observe_source` |
+| Standalone | `open`, `open_local` or `open_memory` | One signed decision log, guarded `observe_source` |
 | Registered | `open_registered` with explicit `Create`, `Open` or `Settle` | A group of decisions with opaque host metadata, guarded `observe_source` |
 | Linked | `create_linked`, `open_linked` or `open_linked_and_settle` | One registered roster, all member changes and evidence edits, guarded `observe_member` |
 

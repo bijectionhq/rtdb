@@ -1,6 +1,6 @@
 //! RTDB inside one process, over Logkeeper's local log.
 //!
-//! [`EmbeddedDatabase`] combines an opening, its writer and its clock.
+//! [`EmbeddedDatabase`] combines an opening, its writer and its clock. [`EmbeddedDatabase::open`] needs a directory and a key.
 //! [`Standalone`] uses the signed decision log. [`Registered`] binds one
 //! host projection to a group-capable writer. [`Linked`] publishes a whole
 //! family and its projection under one directory barrier. Each uses the
@@ -34,6 +34,7 @@ pub mod sim_fs;
 #[cfg(feature = "sim")]
 mod simulation;
 mod site;
+mod upkeep;
 
 use std::{io, path::{Path, PathBuf}};
 

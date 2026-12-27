@@ -18,6 +18,7 @@
     "proof::database_w33_step::still_owed": "rust/crates/embedded/src/database/database_w33_step.rs",
     "proof::database_w33_step::stops_the_call": "rust/crates/embedded/src/database/database_w33_step.rs",
     "proof::database_w33_step::ends_lives": "rust/crates/embedded/src/database/database_w33_step.rs",
+    "proof::database_w33_step::reopens": "rust/crates/embedded/src/database/database_w33_step.rs",
     "proof::log_pressure_w33_step::asked_step": "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs",
     "proof::relief_step::retry_run": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "proof::relief_step::roll_ready": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
@@ -137,6 +138,23 @@
         {
           "file": "rust/crates/embedded/src/database/database_w33_step.rs",
           "function": "ends_lives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c01_database_reopens": {
+      "defect": "Leaves a database closed for good after one opening in place failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "find": "    !matches!(stopped, Some(false))",
+          "replace": "    matches!(stopped, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w33_step.rs",
+          "function": "reopens",
           "category": "postcondition not satisfied"
         }
       ]

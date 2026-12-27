@@ -48,6 +48,21 @@ fn a_reopened_database_has_every_decision_and_its_receipts() {
 }
 
 #[test]
+fn a_key_names_its_database() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = EmbeddedDatabase::open(&path, KEY).unwrap();
+    let id = database.cut().unwrap().basis.database_id();
+    database.checkpoint().unwrap();
+    drop(database);
+
+    assert_eq!(EmbeddedDatabase::open(&path, KEY).unwrap().cut().unwrap().basis.database_id(), id);
+    assert!(matches!(EmbeddedDatabase::open(&path, [8; 32]), Err(OpenError::Storage(_))));
+    assert_ne!(EmbeddedConfig::of_key([8; 32]).id, id);
+    assert_eq!(EmbeddedConfig::of_key(KEY).id, id);
+}
+
+#[test]
 fn a_database_is_open_once_and_only_its_own_key_opens_it() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
