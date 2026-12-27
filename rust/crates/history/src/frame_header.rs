@@ -367,7 +367,7 @@ impl FrameOpening {
 }
 
 pub fn record_leaf(salt: &[u8; 32], plaintext: &[u8]) -> [u8; 32] {
-    hash(b"logkeeper/plain-record/v1\0", &[salt, plaintext])
+    hash(b"rtdb/plain-record/v1\0", &[salt, plaintext])
 }
 
 pub fn hiding_digest(salt: &[u8; 32], plaintext: &[u8]) -> [u8; 32] {

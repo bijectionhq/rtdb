@@ -126,7 +126,7 @@ impl<T: Signable> Signed<T> {
 
     /// [`Self::verify`] for a key lent for one signing context only, whose signer signs `context ‖ Sig_structure`
     /// rather than the bare Sig_structure: a Logkeeper segment writer key signing a writer-tenure statement
-    /// (`logkeeper/tenure/v1\0`). A signature over the bare Sig_structure, or under another context, does not verify.
+    /// (Logkeeper's `SignKind::Tenure`, whose context the caller passes). A signature over the bare Sig_structure, or under another context, does not verify.
     pub fn verify_in_context(&self, key: &PublicKey, context: &[u8]) -> Result<T> {
         if !sign_step::signing_context_valid(context.len()) {
             return Err(invalid());
@@ -274,13 +274,13 @@ mod tests {
 
     #[test]
     fn a_signature_in_context_verifies_only_in_that_context() {
-        const CONTEXT: &[u8] = b"logkeeper/tenure/v1\0";
+        const CONTEXT: &[u8] = b"rtdb/test-context/v1\0";
         let lent = ContextSigner(TestSigner::from_seed([7; 32]), CONTEXT);
         let value = Statement(7);
         let signed = Signed::sign(&value, &lent).unwrap();
         assert_eq!(signed.verify_in_context(lent.public_key(), CONTEXT).unwrap(), value);
         assert!(signed.verify(lent.public_key()).is_err(), "a context signature is no bare COSE signature");
-        assert!(signed.verify_in_context(lent.public_key(), b"logkeeper/batch/v3\0").is_err());
+        assert!(signed.verify_in_context(lent.public_key(), b"rtdb/other-test-context/v1\0").is_err());
         assert!(signed.verify_in_context(lent.public_key(), b"").is_err());
         assert!(signed.verify_in_context(TestSigner::from_seed([8; 32]).public_key(), CONTEXT).is_err());
 
