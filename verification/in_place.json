@@ -73056,6 +73056,7 @@
         "rtdb_pg_codec::text::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::octal_byte": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
+        "rtdb_pg_codec::text::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs",
         "rtdb_pg_codec::text::text_w46_step::json_tag_type": "rust/crates/pg-codec/src/text_w46_step.rs",
         "rtdb_pg_codec::text::text_w46_step::reader_for": "rust/crates/pg-codec/src/text_w46_step.rs"
       },
@@ -73254,6 +73255,12 @@
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
           "find": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    (from_held || from_open) && (!to_held || to_open)\n}",
           "replace": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    from_held || from_open\n}"
+        },
+        "w15_c07_text_unless_lost": {
+          "function": "rtdb_pg_codec::text::text_step::unless_lost",
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "    if lost { None } else { Some(number) }\n",
+          "replace": "    if lost { Some(number) } else { Some(number) }\n"
         },
         "w16_c08_arrow_admits_depth": {
           "function": "rtdb_pg_codec::output::arrow::arrow_step::admits_depth",
@@ -98635,6 +98642,7 @@
         "rtdb_tx::transact::state::rebind_step::same_version_guard": "rust/crates/tx/src/transact/state/rebind_step.rs",
         "rtdb_tx::transact::state::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
         "rtdb_tx::transact::state::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
+        "rtdb_tx::transact::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
@@ -98764,6 +98772,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "state_step_plain_adapter_guards_breaks_postcondition": {
+          "function": "rtdb_tx::transact::state_step::plain_adapter_guards",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops\n}",
+          "replace": "    no_staged_or_witnesses && no_turn_or_closed\n}"
+        },
         "tx_image_known": {
           "function": "rtdb_tx::transact::adapter_resolve::rows::rows_w41_step::image_known",
           "file": "rust/crates/tx/src/transact/adapter_resolve/rows/rows_w41_step.rs",
@@ -110183,6 +110197,7 @@
         "rtdb_value::error::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
+        "rtdb_value::error::code::same_detail": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
         "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
         "rtdb_value::error::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
@@ -110254,6 +110269,8 @@
         "rtdb_value::exact_sum::coefficients::one_writing": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::sign_of": "rust/crates/value/src/exact_sum/coefficients.rs",
         "rtdb_value::exact_sum::coefficients::six": "rust/crates/value/src/exact_sum/coefficients.rs",
+        "rtdb_value::exact_sum::decimal_words::divided": "rust/crates/value/src/exact_sum/decimal_words.rs",
+        "rtdb_value::exact_sum::decimal_words::scaled": "rust/crates/value/src/exact_sum/decimal_words.rs",
         "rtdb_value::exact_sum::digits::lowest": "rust/crates/value/src/exact_sum/digits.rs",
         "rtdb_value::exact_sum::digits::odd_part": "rust/crates/value/src/exact_sum/digits.rs",
         "rtdb_value::exact_sum::exact_sum_w29_step::addend_sign": "rust/crates/value/src/exact_sum/exact_sum_w29_step.rs",
@@ -112315,6 +112332,12 @@
           "find": "    requires steady(zone), placed_by(zone, OrderKey::Local(a)), placed_by(zone, OrderKey::Local(b)),",
           "replace": "    requires steady(zone), placed_by(zone, OrderKey::Local(a)),"
         },
+        "division_discards_remainder": {
+          "function": "rtdb_value::exact_sum::decimal_words::divided",
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "(out, rest)",
+          "replace": "(out, 0)"
+        },
         "equal_asks_the_places_the_other_way": {
           "function": "rtdb_value::order::node::equal",
           "file": "rust/crates/value/src/order/node.rs",
@@ -112548,6 +112571,12 @@
           "file": "rust/crates/value/src/order/zeros.rs",
           "find": "            &&& x.len() == y.len()\n",
           "replace": "            &&& x.len() <= y.len()\n"
+        },
+        "scaled_discards_high_carry": {
+          "function": "rtdb_value::exact_sum::decimal_words::scaled",
+          "file": "rust/crates/value/src/exact_sum/decimal_words.rs",
+          "find": "if carry == 0 { Some(out) } else { None }",
+          "replace": "Some(out)"
         },
         "sets_that_pair_off_are_refused": {
           "function": "rtdb_value::order::matching::paired",
@@ -112830,6 +112859,12 @@
           "file": "rust/crates/value/src/zone/offsets.rs",
           "find": "(Some(change), Some(other)) => change <= other,",
           "replace": "(Some(change), Some(other)) => change < other,"
+        },
+        "unequal_details_match": {
+          "function": "rtdb_value::error::code::same_detail",
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "(Some(a), Some(b)) => a == b,",
+          "replace": "(Some(a), Some(b)) => a != b,"
         },
         "value_entropy_message": {
           "function": "rtdb_value::errors::errors_step::entropy_message",
