@@ -702,13 +702,13 @@
         }
       ]
     },
-    "held_version_mode_treats_held_as_posting": {
-      "defect": "Held-units table is treated as PostingId instead of UnitColumns.",
+    "index_uses_unit_columns": {
+      "defect": "Unit index entries use the unit columns instead of the posting ID.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
-          "find": "if is_units_index && !is_held_units {\n        HeldVersionMode::PostingId",
-          "replace": "if is_units_index {\n        HeldVersionMode::PostingId"
+          "find": "if is_units_index {",
+          "replace": "if !is_units_index {"
         }
       ],
       "expect": [

@@ -1222,13 +1222,13 @@
         }
       ]
     },
-    "a_feed_swaps_its_pins": {
-      "defect": "The pin that a feed reads under is taken for the one that it moves.",
+    "feed_loses_limit": {
+      "defect": "A bounded feed is opened without a limit.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        pin_id: *pin_id,\n        cursor_pin_id: *cursor_pin_id,\n",
-          "replace": "        pin_id: *cursor_pin_id,\n        cursor_pin_id: *pin_id,\n"
+          "find": "Some(changes_open::Until::Through(version)) => Some(Reach::To(*version)),",
+          "replace": "Some(changes_open::Until::Through(_)) => Some(Reach::Everything),"
         }
       ],
       "expect": [
@@ -1239,13 +1239,13 @@
         }
       ]
     },
-    "a_sealed_read_swaps_epoch_and_pin": {
-      "defect": "The writer epoch of a sealed read is taken for its pin.",
+    "sealed_range_loses_limit": {
+      "defect": "A sealed range loses its last version.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        pin_id: *pin_id,\n        writer_epoch: *writer_epoch,\n",
-          "replace": "        pin_id: *writer_epoch,\n        writer_epoch: *pin_id,\n"
+          "find": "Some(sealed_range::Until::Through(version)) => Some(Reach::To(*version)),",
+          "replace": "Some(sealed_range::Until::Through(_)) => Some(Reach::Everything),"
         }
       ],
       "expect": [
@@ -2519,13 +2519,13 @@
         }
       ]
     },
-    "the_restored_database_is_the_kept_fork": {
-      "defect": "The database that was restored is read from the fork that keeps what was undone.",
+    "restore_exchanges_epochs": {
+      "defect": "The restore exchanges predecessor and successor epochs.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/restore_fields.rs",
-          "find": "    ScopeFields { database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database }",
-          "replace": "    ScopeFields { database: kept_database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database: database }"
+          "find": "ScopeFields { database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof }",
+          "replace": "ScopeFields { database, retry_digest, predecessor_epoch: successor_epoch, successor_epoch: predecessor_epoch, pool, cell, cut_time_micros, proof }"
         }
       ],
       "expect": [

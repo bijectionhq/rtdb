@@ -24,13 +24,13 @@
     "proof::laws::a_born_head_settles_its_edge": "verification/verus/bear_run/laws.rs"
   },
   "controls": {
-    "a_prepared_fork_has_no_timer": {
-      "defect": "A prepared fork opens its edge without a timer of its own, so a pool can retire over it.",
+    "the_edge_never_opens": {
+      "defect": "A birth ends before opening its edge.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
-          "find": "        Next::Ask(Act::Arm, BearRun { stage: Stage::Arming })\n",
-          "replace": "        Next::Ask(Act::Open, BearRun { stage: Stage::Opening { prepares } })\n"
+          "find": "Next::Ask(Act::Open, BearRun { stage: Stage::Opening })",
+          "replace": "Next::Done(Err(Unborn::Odd))"
         }
       ],
       "expect": [
@@ -41,13 +41,13 @@
         }
       ]
     },
-    "the_pool_is_not_asked": {
-      "defect": "A fork is prepared in a pool that drains.",
+    "the_image_is_not_written": {
+      "defect": "An open edge skips writing its image.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
-          "find": "            (Stage::Arming, Told::Armed) => Next::Ask(Act::AskPool, BearRun { stage: Stage::AskingPool }),",
-          "replace": "            (Stage::Arming, Told::Armed) => Next::Ask(Act::Open, BearRun { stage: Stage::Opening { prepares: true } }),"
+          "find": "Next::Ask(Act::Write(edge), BearRun { stage: Stage::Writing })",
+          "replace": "Next::Done(Err(Unborn::Odd))"
         }
       ],
       "expect": [
@@ -58,13 +58,13 @@
         }
       ]
     },
-    "the_parent_is_not_judged_again": {
-      "defect": "A fork goes on behind its edge over a parent that was suspended meanwhile.",
+    "the_birth_is_not_founded": {
+      "defect": "The written image is never used to found the database.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
-          "find": "                Next::Ask(Act::Judge(edge), BearRun { stage: Stage::Judging }),",
-          "replace": "                Next::Ask(Act::Record(edge), BearRun { stage: Stage::Recording }),"
+          "find": "Next::Ask(Act::Found(edge, image), BearRun { stage: Stage::Founding })",
+          "replace": "Next::Done(Err(Unborn::Odd))"
         }
       ],
       "expect": [
@@ -75,13 +75,13 @@
         }
       ]
     },
-    "the_image_comes_before_the_record": {
-      "defect": "The image is stored under an id that an import may hold.",
+    "a_refusal_leaves_the_edge_open": {
+      "defect": "A refused birth skips giving up its edge.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
-          "find": "            (Stage::Judging, Told::Admitted(edge)) => Next::Ask(Act::Record(edge), BearRun { stage: Stage::Recording }),",
-          "replace": "            (Stage::Judging, Told::Admitted(edge)) =>\n                Next::Ask(Act::Write(edge), BearRun { stage: Stage::Writing { prepares: true } }),"
+          "find": "Next::Ask(Act::GiveUp(edge), BearRun { stage: Stage::GivingUp(why) })",
+          "replace": "Next::Done(Err(Unborn::Odd))"
         }
       ],
       "expect": [

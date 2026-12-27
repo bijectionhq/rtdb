@@ -1379,41 +1379,56 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "drop_admission_bytes": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "!same_bytes(recorded, submitted)",
-        "replace": "recorded.len() != submitted.len()"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }]
+    "ignore_request_bytes": {
+      "defect": "Different submitted bytes pass as the same request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "find": "same_bytes(recorded.as_bytes(), submitted.as_bytes())",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "function": "matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "admit_missing_evidence": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "let Some(submitted) = waiter.admission else { return false; };",
-        "replace": "let Some(submitted) = waiter.admission else { return true; };"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }]
+      "defect": "A waiter without a body matches the recorded request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "find": "let Some(submitted) = (waiter.body)() else { return false; };",
+          "replace": "let Some(submitted) = (waiter.body)() else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "function": "matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "require_unstored_admission": {
-      "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "if let Some(recorded) = staged.admission {",
-        "replace": "if staged.admission.is_none() && waiter.admission.is_some() { return false; }\n    if let Some(recorded) = staged.admission {"
-      }],
-      "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "function": "matches",
-        "category": "postcondition not satisfied"
-      }]
+    "accept_missing_staged_body": {
+      "defect": "A staged request with no body matches a waiter.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "find": "let Some(recorded) = staged.body else { return false; };",
+          "replace": "let Some(recorded) = staged.body else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
+          "function": "matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "admit_missing_request": {
       "mutate": [{

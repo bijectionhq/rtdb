@@ -85,8 +85,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals",
-          "replace": "Self::Restored => false,\n            Self::HistoryWindow | Self::HistoryFloorRaised\n            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections\n            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit\n            | Self::TextSamplePublished | Self::SetGlobals"
+          "find": "Self::Restored | Self::HistoryWindow | Self::HistoryFloorRaised",
+          "replace": "Self::Restored => false,\n            Self::HistoryWindow | Self::HistoryFloorRaised"
         }
       ],
       "expect": [
@@ -165,13 +165,13 @@
         }
       ]
     },
-    "an_admission_stands_alone": {
-      "defect": "A write admission without its transaction is folded as a record of its own.",
+    "a_binding_stands_alone": {
+      "defect": "A decision binding needs no transaction.",
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::TxBatch | Self::EventAdmission | Self::DecisionBinding | Self::SetGlobals\n",
-          "replace": "Self::EventAdmission => false,\n            Self::TxBatch | Self::DecisionBinding | Self::SetGlobals\n"
+          "find": "Self::TxBatch | Self::DecisionBinding | Self::SetGlobals",
+          "replace": "Self::DecisionBinding => false,\n            Self::TxBatch | Self::SetGlobals"
         }
       ],
       "expect": [
@@ -233,13 +233,13 @@
         }
       ]
     },
-    "sectionfamily_stands_beside_payload_answers_false_for_eventadmission_decisionbinding_react": {
-      "defect": "`stands_beside_payload` answers `false` where it must answer `true` for `Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep`.",
+    "binding_cannot_accompany_payload": {
+      "defect": "A binding cannot stand beside a payload.",
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep => true,",
-          "replace": "Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep => false,"
+          "find": "Self::DecisionBinding | Self::CustodyEdep => true,",
+          "replace": "Self::DecisionBinding => false,\n            Self::CustodyEdep => true,"
         }
       ],
       "expect": [

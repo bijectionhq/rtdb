@@ -170,12 +170,12 @@
         }
       ]
     },
-    "admission_left_out": {
-      "defect": "The write admission is committed as absent.",
+    "request_key_left_out": {
+      "defect": "The decision omits the request key.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "                        to.bytes(admission);\n",
+          "find": "    to.bytes(key);\n",
           "replace": ""
         }
       ],

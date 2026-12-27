@@ -14,20 +14,20 @@
     "proof::laws::an_arm_with_the_right_tells_of_a_row": "verification/verus/arm_row_support/laws.rs"
   },
   "controls": {
-    "a_deadline_on_an_absent_row_is_free": {
-      "defect": "A caller without Read arms a deadline on a row that it does not write, and the refusal tells whether the row is there.",
+    "a_stored_row_is_free": {
+      "defect": "Reading a stored row is treated as a request-only decision.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/submit/row_support.rs",
-          "find": "            RestsOn::Stored | RestsOn::Presence { given: false } => {",
-          "replace": "            RestsOn::Presence { given: false } => {}\n            RestsOn::Stored => {"
+          "find": "                return true;",
+          "replace": "                return false;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-model/src/submit/row_support.rs",
           "function": "tells_of_rows",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     },

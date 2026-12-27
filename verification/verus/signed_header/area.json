@@ -636,13 +636,13 @@
         }
       ]
     },
-    "a_filtered_import_is_taken": {
-      "defect": "An import drops the filter of its cut without a word.",
+    "ordinary_import_is_rejected": {
+      "defect": "An ordinary import is labeled as filtered.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "point.cut.system_time.0, point.filter.is_some(),",
-          "replace": "point.cut.system_time.0, false,"
+          "find": "point.cut.system_time.0, false,",
+          "replace": "point.cut.system_time.0, true,"
         }
       ],
       "expect": [
@@ -670,12 +670,12 @@
         }
       ]
     },
-    "an_import_is_read_back_at_the_lost_database": {
-      "defect": "The origin of an import names no surviving cut.",
+    "import_loses_cut": {
+      "defect": "An imported origin loses its starting cut.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut, filter: None }),",
+          "find": "lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut }),",
           "replace": "lost: DatabaseId(lost), start: LossStart::Empty,"
         }
       ],

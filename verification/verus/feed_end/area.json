@@ -100,13 +100,13 @@
         }
       ]
     },
-    "a_change_shown_later_told_as_a_cut": {
-      "defect": "A held copy that was shown later is told as an erase.",
+    "inside_floor_is_readable": {
+      "defect": "A cursor inside the floor version misses lost history.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/changes/feed_end.rs",
-          "find": "WhyEnded::Untold { from } => FeedEnd::Reread { from: floor_after(after, inside, from) },",
-          "replace": "WhyEnded::Untold { from } => FeedEnd::Cut { head: floor_after(after, inside, from) },"
+          "find": "if after < readable || (inside && after == readable)",
+          "replace": "if after < readable"
         }
       ],
       "expect": [
@@ -156,7 +156,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/changes/feed_end.rs",
-          "find": "    !whole ==> (out matches FeedEnd::Anew { at } && at == next_after(after, inside, head)),\n    whole && why is Erased ==> (out matches FeedEnd::Cut { head: cut } && cut == next_after(after, inside, head)),\n    whole ==> (why matches WhyEnded::Untold { from } ==>\n        (out matches FeedEnd::Reread { from: again } && again == next_after(after, inside, from))),\n    whole ==> (why matches WhyEnded::Unread { readable } ==>\n        (lies_below(after, inside, readable) ==> (out matches FeedEnd::Retired { floor } && floor == readable))\n        && (!lies_below(after, inside, readable)\n            ==> (out matches FeedEnd::Reread { from } && from == next_after(after, inside, head)))),\n",
+          "find": "    !whole ==> (out matches FeedEnd::Anew { at } && at == next_after(after, inside, head)),\n    whole && why is Erased ==> (out matches FeedEnd::Cut { head: cut } && cut == next_after(after, inside, head)),\n    whole ==> (why matches WhyEnded::Unread { readable } ==>\n        (lies_below(after, inside, readable) ==> (out matches FeedEnd::Retired { floor } && floor == readable))\n        && (!lies_below(after, inside, readable)\n            ==> (out matches FeedEnd::Reread { from } && from == next_after(after, inside, head)))),\n",
           "replace": "    true,\n"
         }
       ],

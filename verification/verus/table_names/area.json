@@ -86,13 +86,13 @@
         }
       ]
     },
-    "held_is_foreign": {
-      "defect": "The engine rejects its own held table and accepts unrelated names.",
+    "bindings_are_foreign": {
+      "defect": "The binding table is classified as foreign.",
       "mutate": [
         {
           "file": "rust/crates/domain/src/typed_tables/table_names.rs",
-          "find": "name == \"held\" || name == \"unit_bindings\" || name == \"unit_lineage_attachments\" || name == \"bounds\" || name == \"bound_blocks\"",
-          "replace": "name != \"held\" || name == \"unit_bindings\" || name == \"unit_lineage_attachments\" || name == \"bounds\" || name == \"bound_blocks\""
+          "find": "name == \"unit_bindings\" || name == \"unit_lineage_attachments\"",
+          "replace": "name == \"unit_lineage_attachments\""
         }
       ],
       "expect": [

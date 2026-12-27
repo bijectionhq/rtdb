@@ -98,7 +98,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
-          "find": "(!carried.erased_series || handed_on.erased_series) && ",
+          "find": "        && (!carried.erased_series || handed_on.erased_series)\n",
           "replace": ""
         }
       ],

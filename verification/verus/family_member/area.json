@@ -484,12 +484,12 @@
       ]
     },
     "pending_seal": {
-      "defect": "A pending child can seal the parent before attachment.",
+      "defect": "An unpublished child passes the parent check.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-          "find": "else if !direct_child || !published || !whole",
-          "replace": "else if !direct_child || !whole"
+          "find": "else if !direct_child || !published",
+          "replace": "else if !direct_child"
         }
       ],
       "expect": [

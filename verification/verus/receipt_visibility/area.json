@@ -3162,11 +3162,11 @@
       ]
     },
     "split_forgets_some_answer_outcome_erasure_adapter": {
-      "defect": "`split` answers `None` in place of `Some(Answer { outcome, erasure, adapter, cancelled_deadlines })`.",
+      "defect": "A complete answer is discarded.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/answer.rs",
-          "find": "Some(Answer { outcome, erasure, adapter, cancelled_deadlines })",
+          "find": "Some(Answer { outcome, erasure, adapter })",
           "replace": "None"
         }
       ],

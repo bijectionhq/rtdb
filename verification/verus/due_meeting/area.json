@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/meet_step.rs",
-          "find": "if marks || extends || always { Meeting::Written }",
-          "replace": "if extends || always { Meeting::Written }"
+          "find": "if marks || extends { Meeting::Written }",
+          "replace": "if extends { Meeting::Written }"
         }
       ],
       "expect": [
@@ -37,8 +37,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/meet_step.rs",
-          "find": "if marks || extends || always { Meeting::Written }",
-          "replace": "if marks || always { Meeting::Written }"
+          "find": "if marks || extends { Meeting::Written }",
+          "replace": "if marks { Meeting::Written }"
         }
       ],
       "expect": [
@@ -66,13 +66,13 @@
         }
       ]
     },
-    "a_listed_write_stays": {
-      "defect": "An arm leaves the write that a clear has listed, and the clear removes what was armed again.",
+    "a_renewal_is_kept": {
+      "defect": "A renewal is treated as unchanged.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/meet_step.rs",
-          "find": "    } else if always {\n        Meeting::Written\n",
-          "replace": "    } else if always {\n        Meeting::Kept\n"
+          "find": "if renews {\n        Meeting::Renewed",
+          "replace": "if renews {\n        Meeting::Kept"
         }
       ],
       "expect": [

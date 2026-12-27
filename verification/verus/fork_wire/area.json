@@ -120,20 +120,20 @@
         }
       ]
     },
-    "forkfilteropeningrecord_encode_always_vec_new": {
-      "defect": "`encode` always ends with the answer `Vec::new()`.",
+    "catalog_loses_position": {
+      "defect": "A catalog loses its through position.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/fork_wire.rs",
-          "find": "put_bytes(&mut out, 18, self.filter);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        out",
-          "replace": "put_bytes(&mut out, 18, self.filter);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(out@ =~= self.image()); }\n        Vec::new()"
+          "find": "put_number(&mut out, 8, self.through);",
+          "replace": "put_number(&mut out, 8, 0);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/fork_wire.rs",
           "function": "encode",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -273,20 +273,20 @@
         }
       ]
     },
-    "fork_filter_opening_record_refuses_its_own_form": {
-      "defect": "`ForkFilterOpeningRecord::decode` refuses the bytes of every record.",
+    "catalog_loses_cap": {
+      "defect": "A catalog loses its cap time when decoded.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/fork_wire.rs",
-          "find": "        end(rest)?;\n        let out = Self { salt, filter };\n",
-          "replace": "        if true { return Err(FieldError::Trailing); }\n        end(rest)?;\n        let out = Self { salt, filter };\n"
+          "find": "let out = Self { through, root, cap_time };",
+          "replace": "let out = Self { through, root, cap_time: None };"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/fork_wire.rs",
           "function": "decode",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

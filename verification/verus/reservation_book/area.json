@@ -274,13 +274,13 @@
         }
       ]
     },
-    "one_turn_too_many": {
-      "defect": "A turn is granted beside as many as may stand.",
+    "an_expired_turn_is_granted": {
+      "defect": "A reservation that lapses now is granted.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/reservation/book.rs",
-          "find": "if self.entries.len() >= limits.outstanding.get() as usize {",
-          "replace": "if self.entries.len() > limits.outstanding.get() as usize {"
+          "find": "if lapse.0 <= now.0 { return Err(Refusal::Expired); }",
+          "replace": "if lapse.0 < now.0 { return Err(Refusal::Expired); }"
         }
       ],
       "expect": [

@@ -58,13 +58,13 @@
         }
       ]
     },
-    "an_owner_feed_enrolls_its_cursor": {
-      "defect": "A feed of one owner makes its cursor a pin, which nothing settles.",
+    "feed_ends_at_start": {
+      "defect": "A feed may end at its starting point.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-          "find": "    if ask.of_owner && ask.enrolls { return Some(FeedFault::OwnerEnrolls); }\n",
-          "replace": ""
+          "find": "if ask.after >= through",
+          "replace": "if ask.after > through"
         }
       ],
       "expect": [

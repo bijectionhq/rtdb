@@ -440,13 +440,13 @@
         }
       ]
     },
-    "a_kept_fork_is_told_as_no_effect": {
-      "defect": "A refused restore that bore the fork of the undone head is told to have done nothing.",
+    "a_passing_refusal_is_final": {
+      "defect": "A passing refusal is permanent.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/restore_step.rs",
-          "find": "            under_suspension && !keeps_undone\n",
-          "replace": "            under_suspension\n"
+          "find": "RestoreRefusal::Passing => false,",
+          "replace": "RestoreRefusal::Passing => true,"
         }
       ],
       "expect": [

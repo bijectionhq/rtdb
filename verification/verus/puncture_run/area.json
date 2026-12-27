@@ -153,13 +153,13 @@
         }
       ]
     },
-    "the_staged_filter_stays": {
-      "defect": "The filter outside the segment stays readable.",
+    "confirmed_absence_is_stray": {
+      "defect": "A confirmed absence is treated as a stray answer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs",
-          "find": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Ask(Ask::Filter, PunctureRun { span, stage: Stage::Filter }),",
-          "replace": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Done(Ok(())),"
+          "find": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Done(Ok(())),",
+          "replace": "(Stage::Nowhere { .. }, Told::Yes(true)) => Next::Done(Err(Refusal::Stray)),"
         }
       ],
       "expect": [

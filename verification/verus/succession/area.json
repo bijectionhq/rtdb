@@ -52,13 +52,13 @@
         }
       ]
     },
-    "a_branch_takes_the_deadlines": {
-      "defect": "A fork fires the deadlines that its living parent fires too.",
+    "expiry_is_left_with_parent": {
+      "defect": "A successor loses its row expiry timer.",
       "mutate": [
         {
           "file": "rust/crates/history/src/succession.rs",
-          "find": "            Branch => Ended(ParentPays),\n            Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Deadlines },",
-          "replace": "            Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Deadlines },"
+          "find": "TakenOver { form: Form::Anew, timer: Timer::FirstExpiry }",
+          "replace": "Ended(ParentPays)"
         }
       ],
       "expect": [
@@ -159,13 +159,13 @@
         }
       ]
     },
-    "a_deadline_arms_a_report_too": {
-      "defect": "A deadline arms a report too.",
+    "expiry_arms_report": {
+      "defect": "An expiry arms a report instead.",
       "mutate": [
         {
           "file": "rust/crates/history/src/succession.rs",
-          "find": "Timer::Deadlines => Self { deadlines: true, ..self },",
-          "replace": "Timer::Deadlines => Self { deadlines: true, report: true, ..self },"
+          "find": "Timer::FirstExpiry => Self { first_expiry: true, ..self },",
+          "replace": "Timer::FirstExpiry => Self { report: true, ..self },"
         }
       ],
       "expect": [

@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
-          "find": "            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies => true,\n            _ => false,",
-          "replace": "            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::HeldCopies => true,\n            _ => false,"
+          "find": "| Self::Maintenance | Self::IndexExpiry | Self::FinishErase => true,",
+          "replace": "| Self::Maintenance | Self::FinishErase => true,"
         }
       ],
       "expect": [
@@ -64,8 +64,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
-          "find": "            Self::Unbound | Self::Fork | Self::ForkStaging\n            | Self::ForkEdge | Self::LateBirth",
-          "replace": "            Self::ForkEdge => true,\n            Self::Unbound | Self::Fork | Self::ForkStaging\n            | Self::LateBirth"
+          "find": "Self::Unbound\n            | Self::ForkEdge | Self::LateBirth",
+          "replace": "Self::ForkEdge => true,\n            Self::Unbound | Self::LateBirth"
         }
       ],
       "expect": [
@@ -81,8 +81,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
-          "find": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,\n            Self::Awake |",
-          "replace": "            Self::ForkStaging | Self::ForkEdge | Self::RegisterDisposal => true,\n            Self::LateBirth | Self::Awake |"
+          "find": "Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,",
+          "replace": "Self::LateBirth => false,\n            Self::ForkEdge | Self::RegisterDisposal => true,"
         }
       ],
       "expect": [
@@ -149,8 +149,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/due_kind.rs",
-          "find": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,\n            Self::Awake |",
-          "replace": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth => true,\n            Self::RegisterDisposal | Self::Awake |"
+          "find": "Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,",
+          "replace": "Self::RegisterDisposal => false,\n            Self::ForkEdge | Self::LateBirth => true,"
         }
       ],
       "expect": [

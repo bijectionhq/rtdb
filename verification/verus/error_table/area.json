@@ -1139,13 +1139,13 @@
         }
       ]
     },
-    "conflict_leaf_confuses_conflictkind_conflict_conflictkind_optimisticconflict": {
-      "defect": "`conflict_leaf` answers `Some(ConflictLeaf::Writer(WriterConflict::Suspended))` where it must answer `None` for `ConflictKind::Conflict | ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure | ...`.",
+    "suspension_loses_detail": {
+      "defect": "A suspension loses its writer conflict detail.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
-          "find": "        _ => None,\n    }\n}",
-          "replace": "        _ => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),\n    }\n}"
+          "find": "fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>) -> Option<ConflictLeaf<'_>> {\n    match (kind, detail) {\n        (ConflictKind::Conflict, Some(public::SUSPENDED)) => Some(ConflictLeaf::Writer(WriterConflict::Suspended)),",
+          "replace": "fn conflict_leaf(kind: &ConflictKind, detail: Option<public::Detail>) -> Option<ConflictLeaf<'_>> {\n    match (kind, detail) {\n        (ConflictKind::Conflict, Some(public::SUSPENDED)) => None,"
         }
       ],
       "expect": [

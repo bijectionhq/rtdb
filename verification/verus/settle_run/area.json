@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "None => Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),",
-          "replace": "None => Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),"
+          "find": "Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time })",
+          "replace": "Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write })"
         }
       ],
       "expect": [
@@ -241,13 +241,13 @@
         }
       ]
     },
-    "a_short_copy_is_not_refused": {
-      "defect": "The restore goes on though the kept copy lacks a commit.",
+    "a_later_commit_is_ignored": {
+      "defect": "A later commit does not stop settlement.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "Some(through) => Next::Done(Err(Refusal::ShortCopy { through })),",
-          "replace": "Some(_) => Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),"
+          "find": "Told::Commits { covered: false, .. }, _) => Next::Done(Err(Refusal::LaterCommit)),",
+          "replace": "Told::Commits { covered: false, .. }, _) => Next::Done(Ok(())),"
         }
       ],
       "expect": [

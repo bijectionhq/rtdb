@@ -251,13 +251,13 @@
         }
       ]
     },
-    "a_retired_pool_keeps_a_birth": {
-      "defect": "A pool that retired still reserves a birth.",
+    "closed_pool_reserves_birth": {
+      "defect": "A closed pool takes a birth reservation.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
-          "find": "Act::KeepBirth => !retired,",
-          "replace": "Act::KeepBirth => true,"
+          "find": "Act::Claim | Act::ReserveBirth | Act::Replace | Act::Admit => !closed,",
+          "replace": "Act::Claim | Act::Replace | Act::Admit => !closed,"
         }
       ],
       "expect": [

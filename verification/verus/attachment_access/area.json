@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/attachment/tenant_access.rs",
-          "find": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        Self::Restricted { identities, ceilings }",
-          "replace": "    pub fn restricted(identities: TenantSelectors, ceilings: ExplicitCeilings) -> Self {\n        { let _ = (identities, ceilings); Self::Open }"
+          "find": "fn restricted(identities: DatabaseAudience, ceilings: KeyGrants) -> Self {\n        Self::Restricted { identities, ceilings }",
+          "replace": "fn restricted(identities: DatabaseAudience, ceilings: KeyGrants) -> Self {\n        Self::Open"
         }
       ],
       "expect": [

@@ -39,13 +39,13 @@
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
-    "held_copies_do_not_survive": {
-      "defect": "A restore drops the held copies.",
+    "foreign_receipts_survive": {
+      "defect": "The receipts name survives in another schema.",
       "mutate": [
         {
           "file": "rust/crates/value/src/id/table.rs",
-          "find": " || table.stores_retention_holds()\n",
-          "replace": "\n"
+          "find": "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
+          "replace": "table.table.as_str() == RECEIPTS_NAME"
         }
       ],
       "expect": [

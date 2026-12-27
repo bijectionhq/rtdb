@@ -1237,8 +1237,8 @@
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/codec_step.rs",
-          "find": "    Some(micros * 1000)\n}\n\n/// Validates",
-          "replace": "    Some(micros)\n}\n\n/// Validates"
+          "find": "fn pg_interval_micros_to_nanos(micros: i64) -> Option<i64> {\n    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros * 1000)",
+          "replace": "fn pg_interval_micros_to_nanos(micros: i64) -> Option<i64> {\n    if micros > i64::MAX / 1000 || micros < i64::MIN / 1000 {\n        return None;\n    }\n    Some(micros)"
         }
       ],
       "expect": [

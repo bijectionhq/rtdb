@@ -1,24 +1,24 @@
 // What a writer learns of a descendant before it adopts a unit from it (`rtdb_typed_model` `erase::binding`).
-use crate::{coord::Version, probe::{adopted, check_probe_batch, AdoptionBasis, AdoptionRefusal, BindingRef, DescendantBindingProbe}};
+use crate::{coord::Version, probe::{adopted, check_probe_batch, AdoptionBasis, AdoptionRefusal, BindingRef, BindingObservation}};
 use vstd::prelude::*;
 
 verus! {
 
 /// A batch that was taken holds one settled answer for each question.
-pub fn a_taken_batch_answers_every_question(asked: &[BindingRef], answers: &[DescendantBindingProbe], at: usize)
+pub fn a_taken_batch_answers_every_question(asked: &[BindingRef], answers: &[BindingObservation], at: usize)
     requires at < asked@.len(),
 {
     if check_probe_batch(asked, answers).is_ok() {
         assert(answers@.len() == asked@.len());
         assert(asked@[at as int].intent.names_unit() == asked@[at as int].intent.names_unit());
         assert(!(answers@[at as int] is Freezing));
-        assert(answers@[at as int] matches DescendantBindingProbe::Live { unit, .. } ==> unit == asked@[at as int].intent.names_unit());
+        assert(answers@[at as int] matches BindingObservation::Live { unit, .. } ==> unit == asked@[at as int].intent.names_unit());
     }
 }
 
 /// One taken batch ends the questions: no answer in it leads to asking the same descendant again, and none parks the write.
 pub fn a_descendant_is_asked_once(
-    asked: &[BindingRef], answers: &[DescendantBindingProbe], at: usize, born: bool, through: Version,
+    asked: &[BindingRef], answers: &[BindingObservation], at: usize, born: bool, through: Version,
     covers: impl Fn(&AdoptionBasis) -> bool,
 )
     requires at < asked@.len(), forall|basis: &AdoptionBasis| #[trigger] call_requires(covers, (basis,)),

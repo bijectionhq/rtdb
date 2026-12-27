@@ -78,8 +78,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/probe.rs",
-          "find": "            DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),",
-          "replace": "            DescendantBindingProbe::Freezing => {}"
+          "find": "            BindingObservation::Freezing => return Err(ProbeBatchError::Freezing),",
+          "replace": "            BindingObservation::Freezing => {}"
         }
       ],
       "expect": [
@@ -164,7 +164,7 @@
         {
           "file": "rust/crates/typed-model/src/erase/binding/probe.rs",
           "find": "Err(unread) => Err(unread),",
-          "replace": "Err(_) => Ok(DescendantBindingProbe::NotLive),"
+          "replace": "Err(_) => Ok(BindingObservation::NotLive),"
         }
       ],
       "expect": [
@@ -197,8 +197,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/probe.rs",
-          "find": "BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),",
-          "replace": "BindingState::Freezing => Ok(DescendantBindingProbe::NotLive),"
+          "find": "BindingState::Freezing => Ok(BindingObservation::Freezing),",
+          "replace": "BindingState::Freezing => Ok(BindingObservation::NotLive),"
         }
       ],
       "expect": [
@@ -265,8 +265,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/probe.rs",
-          "find": "        DescendantBindingProbe::Freezing => false,\n    }\n}",
-          "replace": "        DescendantBindingProbe::Freezing => true,\n    }\n}"
+          "find": "        BindingObservation::Freezing => false,\n    }\n}",
+          "replace": "        BindingObservation::Freezing => true,\n    }\n}"
         }
       ],
       "expect": [
@@ -292,8 +292,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/erase/binding/probe.rs",
-          "find": "            Some(DescendantBindingProbe::NotLive) => true,\n            _ => false,",
-          "replace": "            Some(DescendantBindingProbe::NotLive) => true,\n            _ => true,"
+          "find": "            Some(BindingObservation::NotLive) => true,\n            _ => false,",
+          "replace": "            Some(BindingObservation::NotLive) => true,\n            _ => true,"
         }
       ],
       "expect": [

@@ -107,13 +107,13 @@
         }
       ]
     },
-    "the_undone_state_is_not_kept": {
-      "defect": "The order asks for a fork of what it undoes, and none is made.",
+    "a_record_is_unchanged": {
+      "defect": "An admitted change is returned as unchanged.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "    if order.keeps {\n        Next::Ask(Ask::Keep,",
-          "replace": "    if order.keeps && !undoes {\n        Next::Ask(Ask::Keep,"
+          "find": "Way::Record => true,",
+          "replace": "Way::Record => false,"
         }
       ],
       "expect": [
@@ -158,13 +158,13 @@
         }
       ]
     },
-    "a_moved_head_is_unchanged": {
-      "defect": "The head moved during the fork, and the caller hears that nothing changed.",
+    "a_repeat_is_unchanged": {
+      "defect": "A repeat loses its receipt.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs",
-          "find": "(Stage::Again, Told::Same(false), _) => Next::Done(Err(Refusal::Moved)),",
-          "replace": "(Stage::Again, Told::Same(false), _) => Next::Done(Ok(Answer::Unchanged)),"
+          "find": "(Stage::Recorded, Told::Receipt(Some(receipt)), _) => Next::Done(Ok(Answer::Recorded(receipt))),",
+          "replace": "(Stage::Recorded, Told::Receipt(Some(receipt)), _) => Next::Done(Ok(Answer::Unchanged)),"
         }
       ],
       "expect": [

@@ -1647,12 +1647,12 @@
         }
       ]
     },
-    "unread_range_excused_during_a_fork": {
-      "defect": "The living relatives are judged while a fork that may join them is staged.",
+    "unread_range_ignores_accounting": {
+      "defect": "Unaccounted readers no longer keep the range.",
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/kernel_step.rs",
-          "find": "    if facts.has_fork_staging_writers {\n        return UnreadStep::Keep;\n    }\n",
+          "find": "if !facts.unread.accounted {\n        return UnreadStep::Keep;\n    }",
           "replace": ""
         }
       ],

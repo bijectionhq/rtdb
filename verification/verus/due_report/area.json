@@ -244,13 +244,13 @@
         }
       ]
     },
-    "attachment_due_at": {
-      "defect": "Immediate work is deferred to a timestamp.",
+    "erase_work_is_deferred": {
+      "defect": "Immediate erase work is deferred.",
       "mutate": [
         {
           "file": "rust/crates/history/src/attachment/due/purpose.rs",
-          "find": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,",
-          "replace": "Self::AfterErase(_) | Self::HeldCopies => Deadline::Scheduled(1),"
+          "find": "Self::AfterErase(_) | Self::FinishErase => Deadline::Immediate,",
+          "replace": "Self::AfterErase(_) | Self::FinishErase => Deadline::Scheduled(1),"
         }
       ],
       "expect": [

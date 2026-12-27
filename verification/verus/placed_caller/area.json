@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
-          "find": "        Room::Full => holds_range,",
-          "replace": "        Room::Full => true,"
+          "find": "Room::Full => false,",
+          "replace": "Room::Full => true,"
         }
       ],
       "expect": [

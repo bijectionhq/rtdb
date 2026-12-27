@@ -116,13 +116,13 @@
         }
       ]
     },
-    "hold_counted": {
-      "defect": "A counter, a bound put or a definition reaches the copies that holds keep.",
+    "untyped_bindings": {
+      "defect": "An untyped client can define a binding table.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/client_write/gate.rs",
-          "find": "        Owner::Hold => typed && match act { Act::Put | Act::Remove => true, _ => false },",
-          "replace": "        Owner::Hold => typed,"
+          "find": "Owner::Bindings => typed && match act",
+          "replace": "Owner::Bindings => !typed && match act"
         }
       ],
       "expect": [

@@ -52,30 +52,30 @@
         }
       ]
     },
-    "any_filter_opens": {
-      "defect": "The entry shows a filter that the parent did not sign.",
+    "wrong_cap_time_passes": {
+      "defect": "An unrelated cap time passes.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "find": "let same = signed.0 == shown.0;",
-          "replace": "let same = true;"
+          "find": "Some(time) => time == cap, None => false",
+          "replace": "Some(time) => time != cap, None => false"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
           "function": "check",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
-    "a_hidden_filter_passes": {
-      "defect": "The parent signed a filter, and the entry does not show it.",
+    "local_origin_is_imported": {
+      "defect": "A local origin is rejected as imported.",
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/fork_genesis.rs",
-          "find": "            _ => false,",
-          "replace": "            _ => true,"
+          "find": "if origin.imported_root().is_some()",
+          "replace": "if origin.imported_root().is_none()"
         }
       ],
       "expect": [

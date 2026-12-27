@@ -95,8 +95,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
-          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced |",
-          "replace": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired | Self::DeletePlaced => false,\n            Self::Put | Self::Delete |"
+          "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
+          "replace": "| Self::CountGroup | Self::FoldExpired | Self::DeletePlaced => false,\n            Self::Put | Self::Delete | Self::CensusIndex"
         }
       ],
       "expect": [
@@ -112,8 +112,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
-          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put |",
-          "replace": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired | Self::Put => false,\n            "
+          "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
+          "replace": "| Self::CountGroup | Self::FoldExpired | Self::Put => false,\n            Self::Delete | Self::DeletePlaced | Self::CensusIndex"
         }
       ],
       "expect": [
@@ -129,8 +129,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",
-          "find": "            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,\n            Self::Put |",
-          "replace": "            | Self::HeldCopies | Self::FoldExpired => false,\n            Self::CountGroup | Self::Put |"
+          "find": "| Self::CountGroup | Self::FoldExpired => false,\n            Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex",
+          "replace": "| Self::FoldExpired => false,\n            Self::CountGroup | Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex"
         }
       ],
       "expect": [
