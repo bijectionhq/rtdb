@@ -940,7 +940,7 @@
     },
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs::bounded": {
       "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/fold-persisted/src/durable_roots/fetch.rs::a_birth_root_opens_a_database_and_confirms_no_checkpoint_of_it"
+      "test": "rust/crates/fold-persisted/src/durable_roots/fetch.rs::the_supplied_clock_bounds_a_stalled_fetch_and_does_not_delay_a_ready_one"
     },
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs::read": {
       "model": "StorageAndEffectsConcurrency",
