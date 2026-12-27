@@ -91879,6 +91879,7 @@
         "rtdb_reclaim_ledger::collection::send_drop_run::admission": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::send_drop_run::keep_genesis": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+        "rtdb_reclaim_ledger::collection::send_drop_run::settlement_step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
         "rtdb_reclaim_ledger::collection::staged_payload::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
         "rtdb_reclaim_ledger::collection::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
         "rtdb_reclaim_ledger::collection::validation::words": "rust/crates/reclaim-ledger/src/collection/validation.rs",
@@ -92308,6 +92309,20 @@
           "find": "Err(error) if open => RootOutcome::Uncertain(error),",
           "replace": "Err(error) if open => RootOutcome::Failed(error),",
           "defect": "Reports a definite failure while an earlier create can still land."
+        },
+        "segment_drop_missing_is_settled": {
+          "function": "rtdb_reclaim_ledger::collection::send_drop_run::settlement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "None => Ok(Told::Reconciled { settled: false }),",
+          "replace": "None => Ok(Told::Reconciled { settled: true }),",
+          "defect": "Claims settlement without a regional acknowledgement."
+        },
+        "segment_drop_failed_is_missing": {
+          "function": "rtdb_reclaim_ledger::collection::send_drop_run::settlement_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(Told::Reconciled { settled: false }),",
+          "defect": "Allows withdrawal after a failed settlement."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

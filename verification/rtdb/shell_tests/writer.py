@@ -2753,7 +2753,7 @@ class WriterShellTests(ShellCase):
             shell, "the journal admits and prepares fresh live drops before recording the sender (SHARD-v2 R1)",
             "prepare().await.map_err(DropCoveredError::Evidence)?;", ("", "let _ = prepare().await;"))
         self.check_rejected_replacements(
-            shell, journal, "                    self.require_keeper_journal(kept).await\n", ("",))
+            shell, journal, "            self.require_keeper_journal(kept).await\n", ("",))
         self.check_rejected_replacements(
             shell, "only a stored row takes over a recorded segment",
             "            self.require_keeper_journal(kept).await?;", ("let _ = self.require_keeper_journal(kept).await;",))
@@ -2761,11 +2761,11 @@ class WriterShellTests(ShellCase):
             shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
             ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
         self.check_rejected_replacements(
-            shell, journal, "let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))",
+            shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))",
             ("",))
         self.check_rejected_replacements(
-            shell, journal, "if let Some(acknowledgement) = followed {\n                    self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",
-            ("if let Some(acknowledgement) = followed {\n                    ", "if let Some(acknowledgement) = followed {\n                    self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
+            shell, journal, "Some(acknowledgement) => Some(self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)),",
+            ("Some(_) => None,", "Some(acknowledgement) => Some(self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)),"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
             "ledger.drop_journalled_segment(log, &segment, end, basis, unheld, || async {",

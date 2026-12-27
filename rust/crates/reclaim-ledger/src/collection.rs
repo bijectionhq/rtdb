@@ -1797,11 +1797,21 @@ impl<'a> CollectionRecords<'a> {
         let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
         let oldest = predecessor_drop_admitted(&retirements, segment, &log.db, extent);
         match drop_gate::gate(prepared, basis.covers(&rtdb_log::log_address::log_ref(&log.db), end), oldest) {
-            Gate::StillNeeded => return Ok(DropDisposition::StillNeeded),
-            Gate::Follow => return self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence),
-            Gate::Retry => return self.send_segment_drop(log, segment, extent, basis, unheld, LiveDrop::Retry).await,
-            Gate::Admit => {}
+            Gate::StillNeeded => Ok(DropDisposition::StillNeeded),
+            Gate::Follow => self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence),
+            Gate::Retry => self.send_segment_drop(log, segment, extent, basis, unheld, LiveDrop::Retry).await,
+            Gate::Admit => self.admit_segment_drop(log, segment, extent, basis, unheld, prepare).await,
         }
+    }
+
+    async fn admit_segment_drop<Prepare>(
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis,
+        unheld: &dyn logkeeper_contract::UnheldSource, prepare: impl FnOnce() -> Prepare + Send,
+    ) -> std::result::Result<DropDisposition, DropCoveredError>
+    where
+        Prepare: std::future::Future<Output = Result<KeptRecords>> + Send,
+    {
+        let end = Lsn(extent.end);
         let admission = logkeeper_contract::admit_drop(
             log.head_reads().as_ref(), log.segments().as_ref(), segment, basis.named(), unheld, log.verifier.as_ref(),
         ).await;
@@ -1859,55 +1869,63 @@ impl<'a> CollectionRecords<'a> {
         unheld: &dyn logkeeper_contract::UnheldSource, request: LiveDrop,
         act: send_drop_run::Act<RegionalSegmentDrop, KeeperReceipt>,
     ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError, KeeperReceipt>, DropCoveredError> {
-        use send_drop_run::{Act, Refused, Told};
+        use send_drop_run::{Act, Told};
         let id = Uuid::from_u128(segment.id.0);
-        Ok(match act {
+        match act {
             Act::Admit => {
                 let row = self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
                     .await.map_err(DropCoveredError::Evidence)?;
-                send_drop_run::admission(row.map(|row| row.state))
+                Ok(send_drop_run::admission(row.map(|row| row.state)))
             }
-            Act::Open => Told::Open(self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?),
-            // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
-            // belongs to another pool, still stores the bytes.
-            Act::Owe => {
-                let kept = SegmentKeepers::of(segment)
-                    .map_err(|refusal| DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))?;
-                let receipt = if send_drop_run::keep_genesis(extent) {
-                    self.require_keeper_journal(kept).await
-                } else {
-                    self.take_over_segment(log, kept).await
-                }.map_err(DropCoveredError::Evidence)?;
-                Told::Owed(receipt)
-            }
-            Act::Drop(receipt) => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld, &receipt).await {
-                Ok(acknowledgement) => Told::Gone(acknowledgement),
-                Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
-                Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
-                Err(WriteError::Definite(refusal)) =>
-                    Told::Refused(Refused::Other(DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))),
-                Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
-            },
-            Act::Settle(acknowledgement) => {
-                self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
-                Told::Reconciled { settled: true }
-            }
+            Act::Open => Ok(Told::Open(self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?)),
+            Act::Owe => self.owe_segment_drop(log, segment, extent).await.map(Told::Owed),
+            Act::Drop(receipt) => Self::issue_segment_drop(log, segment, extent, basis, unheld, receipt).await,
+            Act::Settle(acknowledgement) => self.settle_sent_drop(log, extent, Some(acknowledgement)).await,
             Act::Reconcile => {
-                // Only an absent regional acknowledgement can permit withdrawal after Needed.
                 let followed = recover_key_step(log, log.reconcile_segment_drop(segment.id)).await.map_err(DropCoveredError::Evidence)?;
-                if let Some(acknowledgement) = followed {
-                    self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
-                    Told::Reconciled { settled: true }
-                } else {
-                    Told::Reconciled { settled: false }
-                }
+                self.settle_sent_drop(log, extent, followed).await
             }
-            Act::Withdraw(generation) => {
-                let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
-                    .await.map_err(DropCoveredError::Evidence)?;
-                Told::Withdrawn
-            }
+            Act::Withdraw(generation) => self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
+                .await.map(|_| Told::Withdrawn).map_err(DropCoveredError::Evidence),
+        }
+    }
+
+    /// The absence of a key says nothing about bytes still held by a keeper.
+    async fn owe_segment_drop(
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent,
+    ) -> std::result::Result<KeeperReceipt, DropCoveredError> {
+        let kept = SegmentKeepers::of(segment)
+            .map_err(|refusal| DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))?;
+        if send_drop_run::keep_genesis(extent) {
+            self.require_keeper_journal(kept).await
+        } else {
+            self.take_over_segment(log, kept).await
+        }.map_err(DropCoveredError::Evidence)
+    }
+
+    async fn issue_segment_drop(
+        log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis,
+        unheld: &dyn logkeeper_contract::UnheldSource, receipt: KeeperReceipt,
+    ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError, KeeperReceipt>, DropCoveredError> {
+        use send_drop_run::{Refused, Told};
+        Ok(match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld, &receipt).await {
+            Ok(acknowledgement) => Told::Gone(acknowledgement),
+            Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
+            Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
+            Err(WriteError::Definite(refusal)) =>
+                Told::Refused(Refused::Other(DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))),
+            Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
         })
+    }
+
+    async fn settle_sent_drop(
+        &self, log: &DatabaseLog, extent: SegmentExtent, followed: Option<RegionalSegmentDrop>,
+    ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError, KeeperReceipt>, DropCoveredError> {
+        let settlement = match followed {
+            Some(acknowledgement) => Some(self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)),
+            None => None,
+        };
+        send_drop_run::settlement_step(settlement)
     }
 
     /// Reconcile one journal page. An unfinished traversal contributes at least one pending

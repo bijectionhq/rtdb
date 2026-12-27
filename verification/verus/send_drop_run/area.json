@@ -12,6 +12,7 @@
   ],
   "required_functions": {
     "proof::send_drop_run::admission": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::send_drop_run::settlement_step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
     "proof::send_drop_run::keep_genesis": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
     "proof::laws::journal_authority_controls_the_opening": "verification/verus/send_drop_run/laws.rs",
     "proof::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",

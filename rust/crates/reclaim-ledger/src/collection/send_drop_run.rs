@@ -95,6 +95,21 @@ pub struct SendDropRun<F> {
 pub type End<F> = Result<Sent, Unfinished<F>>;
 pub type Turn<G, F, R> = Next<Act<G, R>, SendDropRun<F>, End<F>>;
 
+/// Only an absent regional acknowledgement permits withdrawal after Needed.
+/// A failed settlement leaves the drop in doubt and must surface its error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match settlement {
+    None => out == Ok(Told::<G, F, R>::Reconciled { settled: false }),
+    Some(Ok(())) => out == Ok(Told::<G, F, R>::Reconciled { settled: true }),
+    Some(Err(error)) => out == Err(error),
+}))]
+pub fn settlement_step<G, F, R>(settlement: Option<Result<(), F>>) -> Result<Told<G, F, R>, F> {
+    match settlement {
+        None => Ok(Told::Reconciled { settled: false }),
+        Some(Ok(())) => Ok(Told::Reconciled { settled: true }),
+        Some(Err(error)) => Err(error),
+    }
+}
+
 /// Only a first sender can withdraw, and only its own generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match state {
@@ -296,5 +311,18 @@ impl<F> SendDropRun<F> {
 impl<G, F, R> Plan<Act<G, R>, Told<G, F, R>, End<F>> for SendDropRun<F> {
     fn step(self, answer: Told<G, F, R>) -> Turn<G, F, R> {
         self.on(answer)
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::{Told, settlement_step};
+
+    #[test]
+    fn failed_settlement_is_neither_a_missing_acknowledgement_nor_a_completed_drop() {
+        let step = settlement_step::<(), u8, ()>;
+        assert!(matches!(step(None), Ok(Told::Reconciled { settled: false })));
+        assert!(matches!(step(Some(Ok(()))), Ok(Told::Reconciled { settled: true })));
+        assert!(matches!(step(Some(Err(7))), Err(7)));
     }
 }
