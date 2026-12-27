@@ -29737,6 +29737,7 @@ rust/crates/reclaim/src/cold_erasure.rs	reach_with_cold	shell	asks reach over th
 rust/crates/reclaim/src/cold_erasure.rs	register_birth_manifest	shell	adds a manifest to the set of its birth
 rust/crates/reclaim/src/cold_erasure.rs	register_objects	shell	applies union_plan to the registered and incoming object sets
 rust/crates/reclaim/src/cold_erasure.rs	register_root_manifest	shell	adds a manifest to the set of its root
+rust/crates/reclaim/src/condemned.rs	space	shell	passes the database bound by CondemnedSeries::decide unchanged to SpaceId::catalog
 rust/crates/reclaim/src/disposal.rs	disposal_verdict	shell	projects the fresh evidence and passes it through the condemned series and unread admission authorities
 rust/crates/reclaim/src/disposal.rs	ending_step	shell	maps each checked or recorded ending to that of the verified kernel_step; the reclaim-kernel-step shell law fixes its text
 rust/crates/reclaim/src/disposal.rs	facts	shell	projects the evidence of an unread range for unread_step of the verified kernel_step; the disposal-tombstone shell law fixes its text
