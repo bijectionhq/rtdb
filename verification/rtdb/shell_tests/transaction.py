@@ -3640,7 +3640,7 @@ class TransactionShellTests(ShellCase):
         gate = "if !admitted { continue; }"
         for law, original, mutants in (
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             gate, ("", "examined += 1;\n                " + gate, "if false && !admitted { continue; }")),
+             gate, ("", "found.examined += 1;\n            " + gate, "if false && !admitted { continue; }")),
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
              "FiredBody::Unread(_) => admits.admits_database(entry.db).await?,", ("FiredBody::Unread(_) => true,",)),
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",

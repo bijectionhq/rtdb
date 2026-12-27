@@ -12290,6 +12290,7 @@
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::cursor_root": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::cursor_stands": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::deadline_head": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+        "rtdb_cell::head_access::row_deadlines::row_deadlines_step::fired_want": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::gave_no_answer": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::goes_on": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
         "rtdb_cell::head_access::row_deadlines::row_deadlines_step::judged_at": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
@@ -12390,6 +12391,8 @@
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::preserve_error": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::records_custody": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::refusal_recorded": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+        "rtdb_cell::lifecycle::acts::restoration::restoration_step::reread_frontier": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+        "rtdb_cell::lifecycle::acts::restoration::restoration_step::restore_abandoned": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::restoration::restoration_step::settle_hidden": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
         "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::on": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
         "rtdb_cell::lifecycle::acts::resume_run::ResumeRun::step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs",
@@ -13787,6 +13790,12 @@
           "find": "if examined < limit { None } else { Some(timer) }",
           "replace": "if examined <= limit { None } else { Some(timer) }"
         },
+        "cell_fired_want": {
+          "function": "rtdb_cell::head_access::row_deadlines::row_deadlines_step::fired_want",
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "    if left < page { left } else { page }",
+          "replace": "    if left < page { page } else { left }"
+        },
         "cell_fork_answer": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::fork_answer",
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
@@ -14014,6 +14023,18 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh && !moving\n}",
           "replace": "pub(super) fn remove_unfinished(fresh: bool, moving: bool) -> bool {\n    fresh\n}"
+        },
+        "cell_reread_frontier": {
+          "function": "rtdb_cell::lifecycle::acts::restoration::restoration_step::reread_frontier",
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    same_standing && version == judged_version && position == judged_position",
+          "replace": "    same_standing && version == judged_version"
+        },
+        "cell_restore_abandoned": {
+          "function": "rtdb_cell::lifecycle::acts::restoration::restoration_step::restore_abandoned",
+          "file": "rust/crates/cell/src/lifecycle/acts/restoration_step.rs",
+          "find": "    released && !keeps_copy",
+          "replace": "    released"
         },
         "cell_restore_collection": {
           "function": "rtdb_cell::node_dues::node_dues_step::restore_collection",

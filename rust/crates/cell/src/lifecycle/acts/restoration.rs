@@ -56,35 +56,49 @@ impl OrderPort<'_> {
             }
             Ask::Recorded | Ask::Reread => Told::Receipt(acts.restored_by(db, retry_digest, self.marker).await?),
             Ask::Judge => self.judge().await?,
-            Ask::Keep => {
-                let Judged { recorded: RestoreFrontier { version: frontier, .. }, admitted, .. } = *self.judged()?;
-                let (name, kept) = self.order.keep_as.as_ref().ok_or_else(astray)?;
-                acts.fork_kept_by(db, *kept, name, frontier.0, None, self.order.window, None, Some(admitted)).await
-                    .map_err(|error| other_copy(db, *kept, frontier, error))?;
-                Told::Done
-            }
-            Ask::Again => {
-                let judged = self.judged()?;
-                let (now_version, now_lsn, now_standing) = acts.heads.read_standing(db).await?;
-                Told::Same(now_version == judged.version && now_lsn == judged.position.0 && now_standing == judged.standing
-                    && acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? == judged.recorded)
-            }
+            Ask::Keep => self.keep_copy().await?,
+            Ask::Again => Told::Same(self.same_frontier().await?),
             Ask::Seal => self.seal().await?,
-            Ask::Weigh(reason) => {
-                let refusal = match reason {
-                    Reason::OtherDatabase => RestoreRefusal::OtherDatabase,
-                    Reason::PastHead => RestoreRefusal::PastHead,
-                    Reason::AtHead => RestoreRefusal::AtHead,
-                    Reason::NoCut => RestoreRefusal::NoCut,
-                };
-                Told::Final(self.order.statement.refused_for_good(self.order.keep_as.is_some(), refusal))
-            }
-            Ask::GiveUp => {
-                // The fork that keeps the state before the restore can be born already.
-                if acts.give_up_refused(db, retry_digest).await && self.order.keep_as.is_none() { crate::lifecycle::nothing_stands(); }
-                Told::Done
-            }
+            Ask::Weigh(reason) => self.weigh(reason),
+            Ask::GiveUp => self.give_up().await,
         })
+    }
+
+    async fn keep_copy(&self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
+        let Self { acts, db, .. } = *self;
+        let Judged { recorded: RestoreFrontier { version: frontier, .. }, admitted, .. } = *self.judged()?;
+        let (name, kept) = self.order.keep_as.as_ref().ok_or_else(astray)?;
+        acts.fork_kept_by(db, *kept, name, frontier.0, None, self.order.window, None, Some(admitted)).await
+            .map_err(|error| other_copy(db, *kept, frontier, error))?;
+        Ok(Told::Done)
+    }
+
+    async fn same_frontier(&self) -> Result<bool> {
+        let Self { acts, db, .. } = *self;
+        let judged = self.judged()?;
+        let (now_version, now_lsn, now_standing) = acts.heads.read_standing(db).await?;
+        if !step::reread_frontier(now_version, judged.version, now_lsn, judged.position.0, now_standing == judged.standing) {
+            return Ok(false);
+        }
+        Ok(acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(now_version)).await? == judged.recorded)
+    }
+
+    fn weigh(&self, reason: Reason) -> Told<LifecycleOutcome, Restored, Anomaly> {
+        let refusal = match reason {
+            Reason::OtherDatabase => RestoreRefusal::OtherDatabase,
+            Reason::PastHead => RestoreRefusal::PastHead,
+            Reason::AtHead => RestoreRefusal::AtHead,
+            Reason::NoCut => RestoreRefusal::NoCut,
+        };
+        Told::Final(self.order.statement.refused_for_good(self.order.keep_as.is_some(), refusal))
+    }
+
+    async fn give_up(&self) -> Told<LifecycleOutcome, Restored, Anomaly> {
+        let released = self.acts.give_up_refused(self.db, self.order.retry_digest).await;
+        if step::restore_abandoned(released, self.order.keep_as.is_some()) {
+            crate::lifecycle::nothing_stands();
+        }
+        Told::Done
     }
 
     async fn judge(&mut self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {

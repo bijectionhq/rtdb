@@ -75,3 +75,19 @@ pub(crate) fn settle_hidden(busy: Option<bool>) -> bool {
 pub(crate) fn refusal_recorded(written: Option<bool>) -> bool {
     match written { Some(done) => done, None => false }
 }
+
+/// The recorded frontier may be reused only at the same head, position and standing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (version == judged_version && position == judged_position && same_standing),
+))]
+pub(crate) fn reread_frontier(version: u64, judged_version: u64, position: u64, judged_position: u64, same_standing: bool) -> bool {
+    same_standing && version == judged_version && position == judged_position
+}
+
+/// Giving up the order cannot undo a fork that may already have been born.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (!released || keeps_copy),
+))]
+pub(crate) fn restore_abandoned(released: bool, keeps_copy: bool) -> bool {
+    released && !keeps_copy
+}

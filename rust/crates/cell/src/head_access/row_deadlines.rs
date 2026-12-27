@@ -10,7 +10,7 @@ use {
     rtdb_log::{deadline::{RowDeadlineHead}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
-use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, SILENT_DATABASES, entry_left, page_ends}};
+use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredEntry, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, SILENT_DATABASES, entry_left, page_ends}};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_adapter_feeds::read_tokens::ReadTokens;
@@ -210,6 +210,13 @@ pub struct FiredDuePage {
     pub resume: Option<FiredDuePosition>,
 }
 
+/// The caller-visible page and the two budgets consumed by its admitted entries.
+struct FiredScan {
+    page: FiredDuePage,
+    examined: usize,
+    silent: usize,
+}
+
 /// What a database's head says of one entry of the pool's fired index.
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
@@ -266,48 +273,61 @@ impl HeadAccess {
     ) -> Result<FiredDuePage> {
         let pool = Pool::new(pool);
         let fired = self.registers.fired_dues();
-        let mut dues = Vec::new();
-        let mut unjudged = BTreeSet::new();
-        let mut unnamed = 0;
-        let mut examined = 0;
-        let mut silent = SILENT_DATABASES;
-        // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
+        let mut found = FiredScan {
+            page: FiredDuePage { dues: Vec::new(), unjudged: BTreeSet::new(), unnamed: 0, resume: None },
+            examined: 0,
+            silent: SILENT_DATABASES,
+        };
+        // Only the private scan follows the index past entries the caller may not see.
         let mut scan = resume.map(|resume| resume.name().to_owned());
-        let mut after = resume.cloned();
         loop {
-            let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);
+            let want = row_deadlines_step::fired_want(found.examined, FIRED_DEADLINE_SCAN, rtdb_cell_due::fired_dues::LIST_PAGE);
             let page = fired.row_page(&pool, selection, scan.as_deref(), want).await?;
-            for entry in page.names {
-                let Some(entry) = entry else {
-                    unnamed += 1;
-                    continue;
-                };
-                let admitted = match &entry.body {
-                    FiredBody::Gone => continue,
-                    FiredBody::Read(due) => admits.admits(due).await?,
-                    FiredBody::Unread(_) => admits.admits_database(entry.db).await?,
-                };
-                if !admitted { continue; }
-                examined += 1;
-                after = Some(entry.at);
-                let judged = match entry.body {
-                    FiredBody::Gone => JudgedFired::Nothing,
-                    FiredBody::Read(due) if !selection.admits(&due) => JudgedFired::Nothing,
-                    FiredBody::Read(due) => self.judged_fired(&pool, due, &mut silent).await?,
-                    FiredBody::Unread(error) => unread_fired(entry.db, &error),
-                };
-                match judged {
-                    JudgedFired::Listed(due) if selection.admits_row(&due.row.row) => dues.push(due),
-                    JudgedFired::Listed(_) | JudgedFired::Nothing => {}
-                    JudgedFired::Unjudged => { unjudged.insert(entry.db); }
-                }
-                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN, silent) {
-                    return Ok(FiredDuePage { dues, unjudged, unnamed, resume: after });
-                }
-            }
+            found.page.resume = self.scan_fired(&pool, selection, limit, &mut admits, &mut found, page.names).await?;
             scan = page.through;
-            if scan.is_none() { return Ok(FiredDuePage { dues, unjudged, unnamed, resume: None }); }
+            if found.page.resume.is_some() || scan.is_none() { return Ok(found.page); }
         }
+    }
+
+    async fn scan_fired(
+        &self, pool: &Pool, selection: &FiredSelection<'_>, limit: usize, admits: &mut impl FiredDueGate,
+        found: &mut FiredScan, names: Vec<Option<FiredEntry>>,
+    ) -> Result<Option<FiredDuePosition>> {
+        for entry in names {
+            let Some(entry) = entry else {
+                found.page.unnamed += 1;
+                continue;
+            };
+            let admitted = match &entry.body {
+                FiredBody::Gone => continue,
+                FiredBody::Read(due) => admits.admits(due).await?,
+                FiredBody::Unread(_) => admits.admits_database(entry.db).await?,
+            };
+            if !admitted { continue; }
+            found.examined += 1;
+            let after = Some(entry.at);
+            if self.include_fired(pool, selection, limit, found, entry.db, entry.body).await? {
+                return Ok(after);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn include_fired(
+        &self, pool: &Pool, selection: &FiredSelection<'_>, limit: usize, found: &mut FiredScan, db: Db, body: FiredBody,
+    ) -> Result<bool> {
+        let judged = match body {
+            FiredBody::Gone => JudgedFired::Nothing,
+            FiredBody::Read(due) if !selection.admits(&due) => JudgedFired::Nothing,
+            FiredBody::Read(due) => self.judged_fired(pool, due, &mut found.silent).await?,
+            FiredBody::Unread(error) => unread_fired(db, &error),
+        };
+        match judged {
+            JudgedFired::Listed(due) if selection.admits_row(&due.row.row) => found.page.dues.push(due),
+            JudgedFired::Listed(_) | JudgedFired::Nothing => {}
+            JudgedFired::Unjudged => { found.page.unjudged.insert(db); }
+        }
+        Ok(page_ends(found.page.dues.len(), limit, found.examined, FIRED_DEADLINE_SCAN, found.silent))
     }
 
     /// `db`'s fired, unclaimed row deadlines in `pool`, at most `limit`, read from the pool's fired index by database and

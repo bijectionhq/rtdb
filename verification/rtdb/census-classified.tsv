@@ -6501,12 +6501,14 @@ rust/crates/cell/src/head_access/row_deadlines.rs	due_coordinate	shell	gathers t
 rust/crates/cell/src/head_access/row_deadlines.rs	due_lineage	shell	reads the lineage of the database and gives back its bytes
 rust/crates/cell/src/head_access/row_deadlines.rs	due_stands	shell	asks for the visible row and then whether its deadline ended
 rust/crates/cell/src/head_access/row_deadlines.rs	fired_dues	shell	reads batches of the fired index; row_deadlines_w34_step::scans_on and takes_more decide how far
+rust/crates/cell/src/head_access/row_deadlines.rs	fired_row_deadlines	shell	Reads bounded fired_want pages, keeping the private listing cursor separate from the admitted resume position.
 rust/crates/cell/src/head_access/row_deadlines.rs	fired_row_deadlines_of	shell	reads the index and judges what it lists; after_error decides what a refusal leaves
 rust/crates/cell/src/head_access/row_deadlines.rs	fired_standing	shell	reads the head and the route in order; entry_left decides what each says
 rust/crates/cell/src/head_access/row_deadlines.rs	folded_entries	shell	reads the ranges of a folded row and decodes each entry
 rust/crates/cell/src/head_access/row_deadlines.rs	folded_entry	shell	decodes the visible put of one folded entry
 rust/crates/cell/src/head_access/row_deadlines.rs	home_cursor_root	shell	gathers the inputs and acts on the result; row_deadlines_step::cursor_root decides
 rust/crates/cell/src/head_access/row_deadlines.rs	home_dues	shell	opens the index of the home owner and joins its fired and armed dues; row_deadlines_w34_step::with_next bounds them
+rust/crates/cell/src/head_access/row_deadlines.rs	include_fired	shell	Collects admitted rows and unjudged databases through the selection, judged_fired and unread_fired before checking page_ends.
 rust/crates/cell/src/head_access/row_deadlines.rs	into_after	shell	projects the last due of a resume
 rust/crates/cell/src/head_access/row_deadlines.rs	judge_listed	shell	gathers the inputs and acts on the result; row_deadlines_step::gave_no_answer decides
 rust/crates/cell/src/head_access/row_deadlines.rs	judged_fired	shell	reads one entry; after_error decides what a refusal leaves
@@ -6524,6 +6526,7 @@ rust/crates/cell/src/head_access/row_deadlines.rs	row_deadline_read	shell	opens 
 rust/crates/cell/src/head_access/row_deadlines.rs	row_event_stands	shell	reads the visible event of one key and hands it to the caller's test
 rust/crates/cell/src/head_access/row_deadlines.rs	row_is_visible	shell	asks row_event_stands for the typed row under the requested scope
 rust/crates/cell/src/head_access/row_deadlines.rs	row_visible	shell	passes the scope of the reader on to row_is_visible
+rust/crates/cell/src/head_access/row_deadlines.rs	scan_fired	shell	Applies FiredDueGate before counting or naming each entry and returns the admitted position where page_ends stops the scan.
 rust/crates/cell/src/head_access/row_deadlines.rs	slot_standing	shell	reads the named slot and maps its state; entry_left decides what an absent one says
 rust/crates/cell/src/head_access/row_deadlines.rs	suspended_root	shell	hashes the two roots with a tag each
 rust/crates/cell/src/head_access/row_deadlines.rs	told	shell	builds the page; row_deadlines_step and row_deadlines_w34_step decide what the reader is told
@@ -6728,18 +6731,23 @@ rust/crates/cell/src/lifecycle/acts/reads.rs	replay_terminal	shell	maps the stan
 rust/crates/cell/src/lifecycle/acts/reads.rs	replay_unheard	shell	maps the two failures of a replay to their anomalies
 rust/crates/cell/src/lifecycle/acts/reads.rs	restore_time	shell	resolves a restore time under the turn and refuses an ended database
 rust/crates/cell/src/lifecycle/acts/reads.rs	sealed_view	shell	reads the head and then the kept seal that its standing names
+rust/crates/cell/src/lifecycle/acts/restoration.rs	answer	shell	Runs each restore_run request against the order and passes back its receipt, head observation or seal result.
 rust/crates/cell/src/lifecycle/acts/restoration.rs	astray	shell	constructs RESTORE_SCOPE with the retry wording
+rust/crates/cell/src/lifecycle/acts/restoration.rs	give_up	shell	Releases the refused order and marks no effect only when restore_abandoned permits it.
 rust/crates/cell/src/lifecycle/acts/restoration.rs	give_up_refused	shell	Logs a failed refusal write and reports whether the order is closed
 rust/crates/cell/src/lifecycle/acts/restoration.rs	judge	shell	reads the head, the custody and the frontier under the turn and leaves the admission to RestoreStatement::admit
 rust/crates/cell/src/lifecycle/acts/restoration.rs	judged	shell	Returns the admitted order or the typed stray-order anomaly
+rust/crates/cell/src/lifecycle/acts/restoration.rs	keep_copy	shell	Forks the optional copy at the recorded frontier under the judged admission.
 rust/crates/cell/src/lifecycle/acts/restoration.rs	other_copy	shell	Adds the earlier-copy remedy only for a claimed id
 rust/crates/cell/src/lifecycle/acts/restoration.rs	replay_restore	shell	takes the turn of the database, settles the standing restore and reads its record; open callees: tenancy (cell/src/residency.rs), settle_standing_restore (cell/src/lifecycle/seats/restore.rs), restored_by (this file)
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore	shell	Checks the order flags and drives restore_run under the database turn
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_answer	shell	Projects the plan answer and fills only a missing kept copy
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_error	shell	Maps each plan refusal to its typed lifecycle anomaly
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restored_by	shell	reads the receipt under the key and takes its marker position in the order that restore-receipt-coordinates checks
+rust/crates/cell/src/lifecycle/acts/restoration.rs	same_frontier	shell	Checks reread_frontier before fetching and comparing the recorded frontier at that version.
 rust/crates/cell/src/lifecycle/acts/restoration.rs	seal	shell	builds the restore seal of the judged head and maps its outcome to the answer that restore_run reads
 rust/crates/cell/src/lifecycle/acts/restoration.rs	settle_hidden_restore	shell	Acquires the turn for a busy standing read and delegates settlement
+rust/crates/cell/src/lifecycle/acts/restoration.rs	weigh	shell	Translates each refusal for the restore statement to judge with refused_for_good.
 rust/crates/cell/src/lifecycle/acts/suspension.rs	complete_act	shell	one seal of the completed standing
 rust/crates/cell/src/lifecycle/acts/suspension.rs	completed_order	shell	reads the completed Resume of an order from the head
 rust/crates/cell/src/lifecycle/acts/suspension.rs	conclude_resume	shell	reports, and releases the writer whose report failed

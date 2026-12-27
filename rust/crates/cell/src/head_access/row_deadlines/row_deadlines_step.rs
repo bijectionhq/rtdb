@@ -169,3 +169,16 @@ pub(super) fn gave_no_answer(left: usize, most: usize) -> bool {
 pub(super) fn judged_at(seen: i64, head: i64) -> i64 {
     if seen >= head { seen } else { head }
 }
+
+/// The listing may neither pass the scan budget nor ask for more than one provider page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        examined >= budget ==> out == 0,
+        examined < budget ==> out as int == if budget - examined < page { budget - examined } else { page as int },
+        out <= page,
+))]
+pub(super) fn fired_want(examined: usize, budget: usize, page: usize) -> usize {
+    if examined >= budget { return 0; }
+    let left = budget - examined;
+    if left < page { left } else { page }
+}
