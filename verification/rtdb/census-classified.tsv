@@ -29,9 +29,7 @@ rust/crates/adapter-api/src/client.rs	transact	shell	Wraps the batch in Transact
 rust/crates/adapter-api/src/client.rs	watch_session	shell	one call of the method after ready
 rust/crates/adapter-api/src/data_rules.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/adapter-api/src/data_rules.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
-rust/crates/adapter-api/src/data_rules.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
 rust/crates/adapter-api/src/data_rules.rs	primary_footprint	shell	Projects the wire answer’s own footprint, including the left side of a join and the rows of a section.
-rust/crates/adapter-api/src/data_rules.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
 rust/crates/adapter-api/src/data_rules.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/adapter-api/src/data_rules.rs	told	shell	passes the three protobuf fields to told::cut::said
 rust/crates/adapter-api/src/disposal.rs	on_wire	shell	projects the three identities of a statement and its coverage into the corresponding oneof
@@ -40,24 +38,14 @@ rust/crates/adapter-api/src/evidence/answer.rs	decode_cbor	shell	reads the items
 rust/crates/adapter-api/src/evidence/answer.rs	digest	shell	hashes each part behind its length; answer_step::part_word gives the word
 rust/crates/adapter-api/src/evidence/answer.rs	encode_cbor	shell	writes the four items of a claim; answer_step::claim_items counts them
 rust/crates/adapter-api/src/evidence/answer.rs	erasure	shell	Hashes the database and issuer and encodes the certificate with its proof cleared for the signed claim.
-rust/crates/adapter-api/src/evidence/answer.rs	pending	shell	gathers what the statement over a pending erase binds
 rust/crates/adapter-api/src/evidence/answer.rs	pool_watch	shell	gathers what the statement over a page binds
-rust/crates/adapter-api/src/evidence/answer.rs	register	shell	gathers what the statement over a register binds
 rust/crates/adapter-api/src/evidence/answer.rs	seal_erasure	shell	Stores the pool signature over the erasure statement in the certificate proof.
-rust/crates/adapter-api/src/evidence/answer.rs	seal_pending	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	seal_pool_page	shell	signs the statement over the page and keeps its seal; open callees: pool_watch (this file)
-rust/crates/adapter-api/src/evidence/answer.rs	seal_register	shell	signs the statement over the register and keeps its seal
-rust/crates/adapter-api/src/evidence/answer.rs	seal_unproven	shell	signs the statement over the answer and keeps its seal
 rust/crates/adapter-api/src/evidence/answer.rs	selection	shell	hashes the encoded intervals in their order
 rust/crates/adapter-api/src/evidence/answer.rs	sign	shell	signs the claim of a statement
-rust/crates/adapter-api/src/evidence/answer.rs	unproven	shell	gathers what the statement over an unproven erase binds
-rust/crates/adapter-api/src/evidence/answer.rs	unsealed	shell	copies the evidence without its seal
 rust/crates/adapter-api/src/evidence/answer.rs	verify	shell	opens the signed claim; judge::answers decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_erasure	shell	Passes the certificate proof and reconstructed erasure statement to Stated::verify.
-rust/crates/adapter-api/src/evidence/answer.rs	verify_pending	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/answer.rs	verify_pool_page	shell	the statement's verify decides
-rust/crates/adapter-api/src/evidence/answer.rs	verify_register	shell	the statement's verify decides; open callees: verify (this file)
-rust/crates/adapter-api/src/evidence/answer.rs	verify_unproven	shell	the statement's verify decides
 rust/crates/adapter-api/src/evidence/audit.rs	answer_rows	shell	picks the row stream by the kind of answer, and refuses a kind without one
 rust/crates/adapter-api/src/evidence/audit.rs	canonical_arrow_row_bytes	shell	writes the header and the columns of a row; audit_step::begins_at and stated_time give its times
 rust/crates/adapter-api/src/evidence/audit.rs	canonical_row_bytes	shell	writes the columns that named_field retains for the row and its actual null markers
@@ -281,15 +269,12 @@ rust/crates/adapter-api/src/evidence/reply.rs	erased_late	shell	unwraps the Appl
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
-rust/crates/adapter-api/src/evidence/reply.rs	lineage_policy	shell	unwraps the scope and stated policy with lineage_policy_of, opens the birth and translates is_in_scope and policy_matches refusals
-rust/crates/adapter-api/src/evidence/reply.rs	lineage_policy_of	shell	maps the two named wire policies to their domain variants and the unspecified tag to absence
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
 rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	requires registry_comparison_frame and admit_writer before a signed origin can replace the cursor
 rust/crates/adapter-api/src/evidence/reply.rs	terminal_version	shell	compares both names with same_database, takes the arm of terminal_form, opens a signed frame under admit_writer and asks opens_named for its version
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded_detail	shell	Lowers the wire refusal through unrecorded_refusal and writer_effect before rendering the admitted answer.
 rust/crates/adapter-api/src/evidence/request.rs	detached	shell	Stores its arguments with the requirement that CommitRequirement::for_reply gives.
-rust/crates/adapter-api/src/evidence/request.rs	of	shell	Hashes the encoded request under the label that domain gives its kind.
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
 rust/crates/adapter-api/src/evidence/request.rs	submit	shell	Takes key, digest and requirement out of one Submit request.
 rust/crates/adapter-api/src/evidence/request.rs	submit_digest	shell	Names every field of the request, the attempt fields blank, and hashes the literal.
@@ -357,7 +342,6 @@ rust/crates/adapter-api/src/rpc.rs	interest	shell	Wraps the command as an intere
 rust/crates/adapter-api/src/rpc.rs	new	shell	Delegates to within with no additional affordability restriction.
 rust/crates/adapter-api/src/rpc.rs	rows	shell	Projects only the rows variant of a query frame.
 rust/crates/adapter-api/src/rpc.rs	within	shell	Pairs the checked reply codec with the projection supplied by the caller.
-rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
 rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
 rust/crates/adapter-api/src/status.rs	extension_refusal	shell	Encodes the unsupported feature selected by evidence_feature or an invalid request and retains open effect and original gRPC metadata.
 rust/crates/adapter-api/src/status.rs	field_refused	shell	forwards the field diagnostic to invalid_request_status
@@ -456,8 +440,6 @@ rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Names the thre
 rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exchange-specific reason and wire fields through step::project.
 rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Names the fork observations in the refusal body.
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	bound_group	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	bound_group_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	change_projection	shell	builds the projection that typed_step::change_projection_kind names
 rust/crates/adapter-api/src/typed.rs	change_selection	shell	bounds each selected key and routes a place set to its index
 rust/crates/adapter-api/src/typed.rs	check_cursor_cut_selector	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -508,8 +490,6 @@ rust/crates/adapter-api/src/typed.rs	describe_to_wire	shell	thin wire-codec wrap
 rust/crates/adapter-api/src/typed.rs	described	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	described_stage_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	described_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	domain_decl	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	domain_decl_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	encode_index_def	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	encode_index_kind	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	encode_total_index_kind	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -517,7 +497,6 @@ rust/crates/adapter-api/src/typed.rs	exact	shell	thin wire-codec wrapper delegat
 rust/crates/adapter-api/src/typed.rs	filter	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	finish_decoded_query	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	footprint_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	fork_inheritance_to_wire	shell	Encodes the admitted filter with ForkScopeFilter::encode_entries or the explicit whole-database choice.
 rust/crates/adapter-api/src/typed.rs	from_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	group_to_wire	shell	writes both lists of a group
 rust/crates/adapter-api/src/typed.rs	guard	shell	reads each kind of guard; typed_step::guard_recipe_consistent judges its recipe
@@ -543,8 +522,6 @@ rust/crates/adapter-api/src/typed.rs	of_component	shell	thin wire-codec wrapper 
 rust/crates/adapter-api/src/typed.rs	order	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	place_selector	shell	Projects an admitted family or list of places into the selector oneof.
 rust/crates/adapter-api/src/typed.rs	predicate	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	prepare_index	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	prepare_index_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	projection	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	queries	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	query	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -586,7 +563,6 @@ rust/crates/adapter-api/src/typed/analytical.rs	exact_read	shell	takes the basis
 rust/crates/adapter-api/src/typed/analytical.rs	framed	shell	writes the reply around one answer; analytical_step::cut_time gives its time
 rust/crates/adapter-api/src/typed/analytical.rs	not_a_page	shell	names the one refusal of a request
 rust/crates/adapter-api/src/typed/analytical.rs	not_witnessed	shell	names the one refusal of an answer
-rust/crates/adapter-api/src/typed/analytical.rs	observation	shell	maps each analytical_step::Seen to the wire variant of the same name
 rust/crates/adapter-api/src/typed/analytical.rs	reply	shell	encodes one answer after analytical_step::is_of_page admits it, and marks every footprint with the same evidence
 rust/crates/adapter-api/src/typed/answer.rs	aggregate_groups	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/answer.rs	answer	shell	Dispatches the protobuf oneof after witness admission. answer_step checks exclusive evidence and selects section footprints before contributor validation.
@@ -637,16 +613,10 @@ rust/crates/adapter-api/src/typed/append.rs	admitted_bytes	shell	erases_fit and 
 rust/crates/adapter-api/src/typed/append.rs	admitted_records	shell	names the charge of each kind of choice; record_counts adds up and SubmitRecords::within decides
 rust/crates/adapter-api/src/typed/append.rs	answer_recipe_bytes	shell	copies the fields of one form to the other
 rust/crates/adapter-api/src/typed/append.rs	arm_erases	shell	selects the erases of both arms
-rust/crates/adapter-api/src/typed/append.rs	assertions	shell	append_w41_step::states_any decides; charges each guard
-rust/crates/adapter-api/src/typed/append.rs	binding_ref_from_wire	shell	copies the fields of one form to the other
-rust/crates/adapter-api/src/typed/append.rs	binding_ref_to_wire	shell	copies the fields of one form to the other
-rust/crates/adapter-api/src/typed/append.rs	binding_refs	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	change_shape	shell	exhaustive table of the edits of what a row holds; each check refuses by name
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	projects both arms and looks up each put's row for charge_row, leaving missing references to transaction lowering
-rust/crates/adapter-api/src/typed/append.rs	choice	shell	exhaustive table of the conditions; passes each group to its own check
-rust/crates/adapter-api/src/typed/append.rs	counters	shell	append_w41_step::states_any and append_step::condition_counter decide; refuses a cell named twice
 rust/crates/adapter-api/src/typed/append.rs	decode_rows	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	decode_rows_columnar	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	erases_fit	shell	with_erase adds up and piece_fits decides; reads the encoded length of each erase
@@ -659,7 +629,6 @@ rust/crates/adapter-api/src/typed/append.rs	mutations	shell	charges each mutatio
 rust/crates/adapter-api/src/typed/append.rs	named_rows	shell	refuses a table named twice
 rust/crates/adapter-api/src/typed/append.rs	operation	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	operation_bytes	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	ordered_bindings	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	permit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	require	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	row_shape	shell	exhaustive table of the writes of whole rows; each check refuses by name
@@ -668,10 +637,7 @@ rust/crates/adapter-api/src/typed/append.rs	submission	shell	forwards the encode
 rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answer recipe lengths across the guard group and both arms for operation_fits and submission_bytes
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	unique_tuple	shell	charges one uniqueness condition under the append budget
-rust/crates/adapter-api/src/typed/append.rs	unique_tuples	shell	append_w41_step::states_any decides; charges each tuple
 rust/crates/adapter-api/src/typed/append.rs	upkeep_shape	shell	exhaustive table of what ends rows or waits for them; each check refuses by name
-rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	refuses a mutation without an operation and runs the four tables of shapes
 rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Projects the row action and wire claims for admit_delivery and changes_step::event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_invalidation	shell	Requires the registered witness, explicit row obligation and decoded cut before passing told_through coverage to notice_admitted.
@@ -792,13 +758,8 @@ rust/crates/adapter-api/src/typed/join.rs	output_to_wire	shell	puts the shown co
 rust/crates/adapter-api/src/typed/join.rs	place	shell	refuses a place that the wire leaves out; place_of decides
 rust/crates/adapter-api/src/typed/join.rs	step	shell	takes one relation with its mode and keys from the wire
 rust/crates/adapter-api/src/typed/join.rs	step_to_wire	shell	puts one relation with its mode and keys on the wire
-rust/crates/adapter-api/src/typed/outcome.rs	address	shell	maps the address of a deadline; a missing row or table is refused
 rust/crates/adapter-api/src/typed/outcome.rs	applied	shell	maps each field of an applied reply and passes on the refusal of its parts
-rust/crates/adapter-api/src/typed/outcome.rs	armed	shell	read_event checks the repeated event before conversion to a UUID and maps generation, width and nil errors to tonic
-rust/crates/adapter-api/src/typed/outcome.rs	cancelled	shell	maps the fields of a cancelled deadline; a missing one is refused
-rust/crates/adapter-api/src/typed/outcome.rs	edited	shell	maps the fields of a deadline edit; a missing outcome is refused
 rust/crates/adapter-api/src/typed/outcome.rs	fixed	shell	converts bytes into an array of the width that the caller asks for
-rust/crates/adapter-api/src/typed/outcome.rs	minimum	shell	maps the wire arm of a deadline minimum; an unspecified or unknown one is refused
 rust/crates/adapter-api/src/typed/place_reader.rs	column_stays	shell	Projects wire columns to place_operand and passes named fields to field_stays.
 rust/crates/adapter-api/src/typed/place_reader.rs	field_stays	shell	Projects the first byte of a spatial or scalar field name to place_operand.
 rust/crates/adapter-api/src/typed/place_reader.rs	filter_stays	shell	Forwards each present filter to term_stays and leaves absent terms to the decoder.
@@ -866,10 +827,7 @@ rust/crates/adapter-api/src/typed/reply_bytes.rs	make_room	shell	acquires and tr
 rust/crates/adapter-api/src/typed/reply_bytes.rs	new	shell	obtains the initial empty reservation from the optional memory budget
 rust/crates/adapter-api/src/typed/reply_bytes.rs	refused	shell	takes the saved anomaly
 rust/crates/adapter-api/src/typed/reply_bytes.rs	write	shell	copies the bytes after make_room or saves the budget refusal for the caller
-rust/crates/adapter-api/src/typed/retention.rs	feed_pin_account	shell	pin_step::named checks the holder and present requires the quota
-rust/crates/adapter-api/src/typed/retention.rs	feed_pin_terms	shell	transposes optional retry key and account decoders around pin_step::settlement and maps its receipt and fence refusals
 rust/crates/adapter-api/src/typed/retention.rs	from	shell	packs holding and register fields from pin_step::write_holding, count and write_class
-rust/crates/adapter-api/src/typed/retention.rs	pin_register_accounts	shell	maps feed_pin_account over the accounts in request order
 rust/crates/adapter-api/src/typed/retention.rs	try_from	shell	uses DatabaseId::from_slice, PinClass::from_number and present on carried::pin for feed identifiers, read_holding for holding fields and class_rows with read_classes for register width, order and counts
 rust/crates/adapter-api/src/typed/rows.rs	binary	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	build	shell	converts typed cells and Arrow arrays under the wire schema
@@ -917,17 +875,11 @@ rust/crates/adapter-api/src/typed/series.rs	reading	shell	names each method for 
 rust/crates/adapter-api/src/typed/series.rs	source	shell	names each input for series_step
 rust/crates/adapter-api/src/typed/series.rs	summed	shell	names the wire form of each sum
 rust/crates/adapter-api/src/typed/series.rs	summed_from	shell	names the measure of each wire form of a sum
-rust/crates/adapter-api/src/typed/submit.rs	add_to_wire	shell	copies a bounded add to the wire
-rust/crates/adapter-api/src/typed/submit.rs	adds_to_wire	shell	refuses a procedure; copies the adds of a group to the wire
 rust/crates/adapter-api/src/typed/submit.rs	byte_type	shell	maps each byte, text or shape value to its column type
 rust/crates/adapter-api/src/typed/submit.rs	checked_op	shell	maps each operation to its wire kind; the encoder of its parts decides
 rust/crates/adapter-api/src/typed/submit.rs	column_type_of	shell	certified: vector_dims decides the width; maps the first value to its type
 rust/crates/adapter-api/src/typed/submit.rs	commit_term	shell	builds one commit term
-rust/crates/adapter-api/src/typed/submit.rs	condition_to_wire	shell	maps each kind of condition to its wire kind
-rust/crates/adapter-api/src/typed/submit.rs	deadline_to_wire	shell	maps each deadline edit to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	erase_to_wire	shell	certified: reach decides whether a hold spares rows; copies the erasure to the wire
-rust/crates/adapter-api/src/typed/submit.rs	generation_unit_to_wire	shell	certified: unit_form gives the form; copies it to the wire
-rust/crates/adapter-api/src/typed/submit.rs	hold_to_wire	shell	certified: placed decides the place; copies the hold to the wire
 rust/crates/adapter-api/src/typed/submit.rs	incarnation	shell	reads an incarnation of its exact length; words the refusal
 rust/crates/adapter-api/src/typed/submit.rs	list_type_of	shell	asks column_type_of about the items of all lists
 rust/crates/adapter-api/src/typed/submit.rs	literal	shell	maps a literal time to its value and a commit time to a term

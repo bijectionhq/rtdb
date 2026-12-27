@@ -90,21 +90,17 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("queries-filter", law, original, (mutant,))
 
-    def test_submit_refusal_binding_and_gap(self):
-        pair = "Every ordered binding refusal reports both coordinates and what stands at the place"
-        gap = "An unresolved binding reports the checked gap and forwards the original refusal"
-        self.check_rejected_replacements(
-            "binding-cross-owner", pair, "binding_coordinates(mutation, reference)",
-            ("binding_coordinates(reference, mutation)",))
-        self.check_rejected_replacements(
-            "binding-cross-owner", pair, "binding_conflict(mutation, binding_ref_index, Standing::Unit(current.bytes().into()))",
-            ("binding_conflict(mutation, binding_ref_index, Standing::Nothing(Empty {}))",))
-        for original, mutant in (
-            ("unresolved(Gap::UnreadDescendant)", "unresolved(Gap::Binding)"),
-            ("unresolved(Gap::RetiredProbe)", "unresolved(Gap::ParkedBinding)"),
-            ("submit_refusal(database, refusal)", "submit_refusal(database, &tx::Refusal::BindingParked)"),
+    def test_submit_refusal_unit_and_gap(self):
+        pair = "An erased mutation reports its own ordinal and the erased unit"
+        gap = "Each resolution gap uses the checked report and forwards the original refusal"
+        for law, original, mutant in (
+            (pair, "mutation_index: index(*mutation), unit: Bytes::copy_from_slice(unit)", "mutation_index: None, unit: Bytes::copy_from_slice(unit)"),
+            (pair, "unit: Bytes::copy_from_slice(unit)", "unit: Bytes::new()"),
+            (gap, "unresolved(Gap::DeferredReservation)", "unresolved(Gap::MissingEvidence)"),
+            (gap, "UniqueUnread => Unique", "UniqueUnread => DeferredReservation"),
+            (gap, "submit_refusal(database, refusal)", "submit_refusal(database, &tx::Refusal::InvalidKey)"),
         ):
-            self.check_rejected_replacements("binding-cross-owner", gap, original, (mutant,))
+            self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
 
     def test_typed_answer_evidence_and_time_columns(self):
         evidence = "Typed answers check their local evidence before interpreting a description, section or ranked page"
