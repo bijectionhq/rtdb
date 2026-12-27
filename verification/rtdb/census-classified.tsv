@@ -10617,17 +10617,20 @@ rust/crates/embedded/src/log.rs	connect	shell	derives the key of the log and ope
 rust/crates/embedded/src/log.rs	create	shell	writes the first image, bears the log with the digest of its root in the annex, and compares the tip that the opening finds
 rust/crates/embedded/src/log.rs	db_ref	shell	names the database by the number that its identity spells
 rust/crates/embedded/src/log.rs	deliver	shell	reads the pages of a segment; log_w33_step::delivery decides for each record
+rust/crates/embedded/src/log.rs	finish	shell	activates a replayed log and resumes pending retirement under its guard
 rust/crates/embedded/src/log.rs	drop	shell	lets the writer go before it closes the client
 rust/crates/embedded/src/log.rs	failed	shell	maps log_w33_step::failure to the outcome of an append
 rust/crates/embedded/src/log.rs	gap	shell	words the refusal of a log with a hole
 rust/crates/embedded/src/log.rs	goes_on	shell	compares the tip that an opening names with the one of the replay
 rust/crates/embedded/src/log.rs	hand_on	shell	Frame::follows judges the decision; this hands it on
+rust/crates/embedded/src/log.rs	new	shell	authenticates the image and retains its lock and sampled head
 rust/crates/embedded/src/log.rs	newest_segment	shell	maps the kind of the head to the segment it names, to none, or to a refusal
 rust/crates/embedded/src/log.rs	offer	shell	offers the records again while log_w33_step::unsent says to wait
-rust/crates/embedded/src/log.rs	open	shell	connects a client and starts the log over the image roots of the site
+rust/crates/embedded/src/log.rs	open	shell	connects the client and prepares the exclusive image view
 rust/crates/embedded/src/log.rs	read_one	shell	reads one record and compares its position
 rust/crates/embedded/src/log.rs	refusal	shell	takes the refusal out of a write, and calls one with an unknown outcome unreachable
-rust/crates/embedded/src/log.rs	replay	shell	delivers each segment in order and compares the last tip
+rust/crates/embedded/src/log.rs	replay	shell	fences the previous writer and streams the fixed suffix under its exclusive guard
+rust/crates/embedded/src/log.rs	replay_spans	shell	passes each contiguous segment to deliver and carries the checked decision tip
 rust/crates/embedded/src/log.rs	require_current	shell	compares the segment of the head with the one of the writer
 rust/crates/embedded/src/log.rs	resume_retirement	shell	finishes a retirement that has files left
 rust/crates/embedded/src/log.rs	retire	shell	has the keeper confirm a checkpoint and erase what it covers
@@ -10638,11 +10641,9 @@ rust/crates/embedded/src/log.rs	send	shell	awaits the reply through bijection_ef
 rust/crates/embedded/src/log.rs	settle	shell	maps the settlement of the log; Claim::admitted_tip judges the batch
 rust/crates/embedded/src/log.rs	settle_append	shell	maps the outcome of one send; log_w33_step::grown counts the bytes
 rust/crates/embedded/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins
-rust/crates/embedded/src/log.rs	start	shell	orders the steps of an opening; spans_below judges the segments
 rust/crates/embedded/src/log.rs	stopped	shell	words the refusal of a log that stopped
 rust/crates/embedded/src/log.rs	survey	shell	reads the digest of the birth root from the annex and walks from the head to the segment that rests on a root
 rust/crates/embedded/src/log.rs	take_over	shell	Logkeeper supplies the fence delay and log_w33_step::another_seal bounds the retries
-rust/crates/embedded/src/log.rs	tip_of	shell	reads both ends of a segment; log_w33_step::tail_sequence counts between them
 rust/crates/embedded/src/log.rs	witness	shell	reads the batch of the shown frame and joins its parts
 rust/crates/embedded/src/log.rs	write	shell	rolls a segment that the log asks to end, and binds the waiting decisions to one claim
 rust/crates/embedded/src/record.rs	compose	shell	Draws a salt and encodes the header; record_step::record_bytes lays the record out and frame_fits judges its length.
@@ -19765,7 +19766,7 @@ rust/crates/host/src/logkeeper_logs/ended_nodes.rs	named	shell	names a log of th
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	pass	shell	lists the nodes with logs, forgets those that are gone and visits each other one
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	passes	shell	sleeps between two passes and logs a pass that failed
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	release	shell	reads the ended log, hands it to the ledger and answers by ended_nodes_step::answer
-rust/crates/host/src/logkeeper_logs/ended_nodes.rs	settled	shell	reads the end of the proved plan and notes since when it gets nowhere
+rust/crates/host/src/logkeeper_logs/ended_nodes.rs	settled	shell	retains a permanent refusal for this assignment and reports it immediately
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	stays	shell	ended_nodes_step::tells_operator decides; logs why the row stays
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	visit	shell	only a lease that was read as ended counts, then ended_nodes_step::has_lasted decides; keeps what is known of the node
 rust/crates/host/src/logkeeper_logs/ended_nodes.rs	works_on	shell	ended_nodes_step::turn_of and ended_nodes_step::is_named decide; asks the membership for the first node
@@ -23099,7 +23100,6 @@ rust/crates/log/src/held_votes.rs	kept_votes	shell	Reads the optional scoped reg
 rust/crates/log/src/held_votes.rs	ledger_key	shell	Forwards the database and fixed ledger name to the Logkeeper annex locator.
 rust/crates/log/src/held_votes.rs	of	shell	Pairs the end of the verified append with HeldVotes::of from the same append.
 rust/crates/log/src/held_votes.rs	store_votes	shell	Serializes a vote set for the storable size check and passes accepted sets to the configured scoped register.
-rust/crates/log/src/keeper/directory.rs	new	shell	builds the directory over its sorted zones; directory_step refuses one without a zone
 rust/crates/log/src/keeper/read_only.rs	call	shell	sends only a read to the inner port and refuses the rest; certificate-role holds this text
 rust/crates/log/src/keeper/read_only.rs	call_member	shell	sends only a read to the member and refuses the rest; certificate-role holds this text
 rust/crates/log/src/keeper/read_only.rs	get	shell	passes the call to the inner port
@@ -34245,8 +34245,8 @@ rust/crates/typed-memory/src/durable/local.rs	enroll_cursor	shell	forwards curso
 rust/crates/typed-memory/src/durable/local.rs	erase_status	shell	Checks ready and dispatches to the journal for a durable handle or to the database for memory alone.
 rust/crates/typed-memory/src/durable/local.rs	fire_due_deadlines	shell	folds the witness and fires through the journal, or on the database in memory
 rust/crates/typed-memory/src/durable/local.rs	memory	shell	constructs a MemoryDatabase without a directory writer
-rust/crates/typed-memory/src/durable/local.rs	open	shell	Acquires the existing lock and passes the independently restored checkpoint and measured file to SingleWriter::recover.
-rust/crates/typed-memory/src/durable/local.rs	open	shell	restores the checkpoint and lets SingleWriter::recover replay the journal under the directory lock
+rust/crates/typed-memory/src/durable/local.rs	open	shell	Acquires the existing lock and passes the independently restored checkpoint and measured file to DurableSession::recover_with.
+rust/crates/typed-memory/src/durable/local.rs	open	shell	restores the checkpoint and lets DurableSession::recover_with replay the journal under the directory lock
 rust/crates/typed-memory/src/durable/local.rs	order	shell	hands the prepared request to the journal or to the database in memory, and tells the answer by its own slots
 rust/crates/typed-memory/src/durable/local.rs	pin_feed	shell	forwards feed identity, terms and time through register
 rust/crates/typed-memory/src/durable/local.rs	position	shell	seeks to the requested file offset and discards the returned position
@@ -34438,7 +34438,7 @@ rust/crates/typed-memory/src/durable/writer.rs	receipt_cut	shell	Projects the lo
 rust/crates/typed-memory/src/durable/writer.rs	record_barrier	shell	is_outside_barrier decides; publishes the captured positions and forgets them behind the entry.
 rust/crates/typed-memory/src/durable/writer.rs	record_erases	shell	Notes the first erase of an applied submission under the position that it took.
 rust/crates/typed-memory/src/durable/writer.rs	recorded_cut	shell	Asks receipt_cut for the supplied head under the current database cut.
-rust/crates/typed-memory/src/durable/writer.rs	recover	shell	Replays each entry through the same decoder as a live turn, checks the coverage of the log and repairs the captured barrier.
+rust/crates/typed-memory/src/durable/writer.rs	recover_with	shell	Replays each entry through the same decoder as a live turn, checks the coverage of the log and repairs the captured barrier.
 rust/crates/typed-memory/src/durable/writer.rs	register	shell	Applies the callback to a detached candidate, and publishes the change if the engine finds one.
 rust/crates/typed-memory/src/durable/writer.rs	release	shell	Projects group allocation identity and all three sequence bounds into group_covers before moving out the reply.
 rust/crates/typed-memory/src/durable/writer.rs	replayed	shell	A recovery that checks nothing more accepts the end of the replay.

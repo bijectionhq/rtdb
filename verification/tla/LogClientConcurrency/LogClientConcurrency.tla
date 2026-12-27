@@ -4,7 +4,7 @@
 \* coordination for rust/crates/log:
 \* seat.rs, segment_log.rs, segment_log/scan.rs, scoped_head.rs,
 \* scoped_head/annex_records.rs, scoped_head/replaced.rs, held_votes.rs,
-\* database_scope/keeper_release.rs, served.rs, keeper/directory.rs,
+\* database_scope/keeper_release.rs, served.rs, keeper/tier.rs,
 \* probe.rs, and time.rs.
 EXTENDS Naturals, FiniteSets
 
@@ -18,7 +18,7 @@ VARIABLES
   committedLsn,  \* Highest contiguous quorum-committed position.
   fencedEnd,     \* Fenced ceiling of the current segment.
   headTenure,    \* Highest tenure published to the scoped head register.
-  dirRefreshing, \* Whether the keeper directory refresh mutex is held.
+  dirRefreshing, \* Whether a placement refresh is in flight.
   probeActive,   \* Whether a keeper probe or time collection round is active.
   fencePending   \* Whether a fence/rollover has been requested.
 

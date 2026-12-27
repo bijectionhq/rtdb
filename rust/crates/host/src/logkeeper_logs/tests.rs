@@ -31,7 +31,7 @@ pub(super) const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1
 #[tokio::test]
 async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
-    use logkeeper_proto::{Condition, Objects as _};
+    use logkeeper_proto::Condition;
     use logkeeper_contract::{DbId, DbRef, HeadVersion, SegmentId, SegmentKeyError};
 
     let primary = Arc::new(MemoryKeyBucket::new("primary"));
@@ -63,7 +63,15 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     let mut legacy = stored.payload().to_vec();
     assert_eq!(legacy[0], 5);
     legacy[0] = 4;
-    home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await.unwrap();
+    assert!(matches!(home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await,
+        Err(keyhome::Error::Invalid(_))));
+    // Only the test's backing bucket can install the malformed envelope.
+    home.commit("fixture", keyhome::Change::Create(&legacy)).await.unwrap();
+    let prefix = logkeeper_proto::key_home_prefix(home.domain());
+    let body = primary.get(&format!("{prefix}fixture")).await.unwrap().unwrap().0;
+    let object = logkeeper_proto::segment_key_object(&source.pool.domain, source.db, first);
+    let tag = primary.get(&object).await.unwrap().unwrap().1;
+    primary.put_if(&object, body, Condition::Matches(tag)).await.unwrap();
     let reopened = keyhome::SegmentKeys::new(home, kms);
     assert!(matches!(reopened.segment_key(source.pool.name.as_str(), source.db, first).await,
         Err(keyhome::Error::Unsupported(_))));
@@ -89,7 +97,9 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let live = recovery.get(&stored).await.unwrap().unwrap().0;
 
     recovery.faults.lock().insert(stored.clone(), Default::default());
-    assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
+    assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Invalid(_))));
+    assert!(matches!(keys.delete(&logkeeper_testkit::dead_key(&db, segment)).await,
+        Err(logkeeper_contract::SegmentKeyError::Unavailable(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
     let inventory = keys.retirement_inventory(&db.pool.domain).unwrap().unwrap();
     let error = keys.follow_retirement(&db.pool.domain, db.db, segment).await.unwrap_err();
@@ -128,13 +138,19 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
 
     let serving = Arc::new(MemoryKeyBucket::new("serving"));
     let recovery = Arc::new(MemoryKeyBucket::new("recovery"));
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery, keyhome::KeyRuntime::host()).await.unwrap());
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving.clone(), recovery, keyhome::KeyRuntime::host()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
     let segment = SegmentId(2);
     keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
-    home.commit("kek/old", Change::Retire).await.unwrap();
+    // Inject physical loss of the pool key. Ordinary callers cannot retire a KEK.
+    home.commit("fixture", Change::Retire).await.unwrap();
+    let prefix = logkeeper_proto::key_home_prefix(home.domain());
+    let marker = serving.get(&format!("{prefix}fixture")).await.unwrap().unwrap().0;
+    let object = format!("{prefix}kek/old");
+    let tag = serving.get(&object).await.unwrap().unwrap().1;
+    serving.put_if(&object, marker, logkeeper_proto::Condition::Matches(tag)).await.unwrap();
     let reopened = keyhome::SegmentKeys::new(home.clone(), kms);
     assert!(matches!(reopened.get(&db, segment).await,
         Err(SegmentKeyError::Corrupt(message)) if message.contains("missing pool KEK")));
@@ -163,11 +179,11 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: 
 }
 
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
-fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<Item = String>) -> Arc<rtdb_log::keeper::KeeperDirectory> {
+fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<Item = String>) -> Arc<logkeeper::KeeperDirectory> {
     let zones = rtdb_log::keeper::Zones::new(names).unwrap();
-    Arc::new(rtdb_log::keeper::KeeperDirectory::new(
-        hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
-        rtdb_log::keeper::Scale::default().node_buckets, rtdb_effects::system::wall(), [],
+    Arc::new(logkeeper::KeeperDirectory::new(
+        rtdb_effects::system::wall(), hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
+        rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap())
 }
 

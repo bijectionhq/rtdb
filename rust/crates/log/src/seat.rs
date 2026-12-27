@@ -2540,6 +2540,16 @@ mod tests {
             logkeeper::HeadRegister::get(self.judge.as_ref(), key)
         }
 
+        fn get_public<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::get_public(self.judge.as_ref(), key)
+        }
+
+        fn withdraw_genesis<'a>(
+            &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, envelope: &'a logkeeper_contract::SealEnvelope,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<(), logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::withdraw_genesis(self.judge.as_ref(), genesis, envelope)
+        }
+
         fn put_if<'a>(
             &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
         ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
@@ -4243,7 +4253,7 @@ mod tests {
         let (world, handle, capability) = hot_writer().await;
         let log = database_log(&world, handle, capability.segment().db());
         let mut opening = log.clone();
-        opening.verifier = Arc::new(logkeeper_testkit::TestIdentities::new());
+        opening.set_fixture_verifier(Arc::new(logkeeper_testkit::TestIdentities::new()));
         let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
         writer.bind_origin(&opening, 1).unwrap();
         let seat = crate::segment_log::SeatedLog {

@@ -7,7 +7,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use logkeeper::{Objects, LogConfig, MemoryRegisters, NODE_BUCKETS};
+use logkeeper::{KeeperDirectory, LogConfig, MemoryRegisters, NODE_BUCKETS, Objects};
 use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, EvidenceVerifier as _, FetchedRoot, HeadVersion, Heads, KeeperId, Next, NoRoots, NodeId, PoolId, Refusal,
     RootFetch, Scope, Sealed, WriteError,
@@ -20,11 +20,11 @@ use logkeeper_testkit::{
 };
 
 use crate::memory::CutBeforeWrite;
-use super::{KeeperDirectory, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
+use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
-        hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, rtdb_effects::system::wall(), [],
+        rtdb_effects::system::wall(), hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, [],
     ).unwrap())
 }
 
@@ -197,18 +197,13 @@ async fn node_logs_keep_the_bound_register_and_refuse_an_unprovisioned_directory
     assert!(own.node_log_databases().is_some());
     assert!(routed.node_log_databases().is_none());
     let peer = routed.scope.pool.clone();
-    let mut changed_pool = own.clone();
-    changed_pool.scope.pool = peer.clone();
+    assert!(open(Scope { cell: CellId::new("other").unwrap(), pool: pool.clone() }).is_err());
+    let changed_pool = own.clone().routed_to(peer.clone()).unwrap();
     assert!(changed_pool.node_log_databases().is_none());
-    let mut changed_db = local.clone();
-    changed_db.db.pool = peer.clone();
-    let mut changed_cell = local.clone();
-    changed_cell.db.cell = CellId::new("other").unwrap();
-    let rebound = local.clone().routed_to(peer.clone()).unwrap();
+    let rebound = local.clone().routed_to(peer).unwrap();
     for db in [
-        routed.database(id), own.clone().routed_to(peer).unwrap().database(id),
-        rebound.clone(), rebound.routed_to(pool.clone()).unwrap(), changed_pool.database(id),
-        changed_db.clone(), changed_db.pool().database(id), changed_cell,
+        routed.database(id), changed_pool.database(id),
+        rebound.clone(), rebound.pool().database(id), rebound.routed_to(pool.clone()).unwrap(),
     ] {
         let kept = duty(&db);
         assert!(!db.owns_keepers_of(&kept));
@@ -670,6 +665,9 @@ async fn recovery_fences_a_delayed_create_and_send_even_if_the_key_never_arrived
     let (page, _) = log.departure_page(None, 1).await.unwrap();
     assert!(page[0].local_candidate(u64::MAX));
     let receipt = rtdb_log_release::keeper_journaled(page[0].roster().clone());
+    registers.withdraw_genesis(&genesis, &wake).await.unwrap();
+    assert!(registers.abandoned_genesis(db, genesis.id(), cold.version).await.unwrap());
+    registers.withdraw_genesis(&genesis, &wake).await.unwrap();
     assert_eq!(registers.withdraw_preparation(receipt.roster()).await.unwrap(), Some(cold.version));
     assert!(log.hand_over_installed(std::slice::from_ref(&receipt)).await.is_err());
     assert!(registers.abandoned_genesis(db, genesis.id(), cold.version).await.unwrap());
@@ -1404,7 +1402,7 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     assert_eq!(RowDeadlineHead::from_head(&log.head().await.unwrap()), Ok(RowDeadlineHead::Open(roots)));
 
     let split = Next::End(Ending::Split {
-        successors: vec![(child.db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
+        successors: vec![(child.db.clone(), [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db.clone(), [5; 32])],
         expected_end: Lsn(0),
     });
     assert!(matches!(log.seal(before_split.version, split.clone()).await, Err(WriteError::Unknown(_))));
@@ -1597,7 +1595,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
 
     let open = log.head().await.unwrap();
     log.seal_terminal_at(open.version, Next::End(Ending::Split {
-        successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db, [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db, [5; 32])],
+        successors: vec![(logs.database(uuid::Uuid::from_u128(8)).db.clone(), [4; 32]), (logs.database(uuid::Uuid::from_u128(9)).db.clone(), [5; 32])],
         expected_end: Lsn(0),
     }), Bytes::from(serde_json::json!({"predecessor": open.version.0}).to_string())).await.unwrap();
     let ended = log.head().await.unwrap();
@@ -1766,13 +1764,6 @@ async fn advertise(store: &dyn Objects, cell: &str, hint: &KeeperHint) {
     index_hint(store, cell, hint, now_ms(), &mut NamedBuckets::default()).await.unwrap();
 }
 
-/// Provisions every zone's root as its keepers do before their first walk.
-async fn provision(store: &dyn Objects, cell: &str, names: &[&str]) {
-    for name in names {
-        provision_zone(store, cell, &logkeeper_contract::Zone::new(*name).unwrap()).await.unwrap();
-    }
-}
-
 fn zones(names: &[&str]) -> Zones {
     Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap()
 }
@@ -1834,7 +1825,7 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
     let outside = outside.expect("a zone of 200 keepers splits into leaves of at most 64");
     assert_eq!(discovery.locate(KeeperId(outside)).await.unwrap(), addresses(outside));
     assert!(counted.counts.take().is_empty(), "a resolved keeper is not read again while its hint lives");
-    assert!(discovery.locate(unindexed).await.is_err(), "a keeper no leaf names is not located from its presence");
+    assert_eq!(discovery.addresses(unindexed).await.unwrap(), None, "a keeper no leaf names is not located from its presence");
     let cost = counted.counts.take();
     assert_eq!(cost.keys().copied().collect::<Vec<_>>(), vec!["get"], "{cost:?}");
     assert!(cost["get"] <= names.len() * MAX_BUCKET_READS as usize, "only the walk to its leaf in each zone: {cost:?}");
@@ -1842,40 +1833,40 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
 }
 
 #[tokio::test]
-async fn both_learned_addresses_expire_with_their_hint() {
-    let store = Arc::new(MemoryRegisters::new());
-    provision(store.as_ref(), "cell", &["euw1-az1", "euw1-az2", "euw1-az3"]).await;
-    advertise(store.as_ref(), "cell", &hint(1, "euw1-az1", now_ms() + 200)).await;
-    let hints = Arc::clone(&store) as Arc<dyn Objects>;
-    let directory = directory(hints, &zones(&["euw1-az1", "euw1-az2", "euw1-az3"]));
-    let discovery = directory.discovery().clone();
-    let keepers = MemoryKeepers::new(3, 3, 1000);
-    let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
-    tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers().await.unwrap();
-    assert_eq!(discovery.locate(KeeperId(1)).await.unwrap(), addresses(1));
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(discovery.locate(KeeperId(1)).await.is_err(), "nothing resolves a keeper whose only hint has expired");
-}
-
-#[tokio::test]
-async fn placement_expires_at_the_injected_wall_reading() {
+async fn placement_and_both_transport_addresses_expire_at_the_injected_wall_reading() {
     use std::sync::atomic::{AtomicI64, Ordering};
     let now = Arc::new(AtomicI64::new(999_000));
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
     let store = Arc::new(MemoryRegisters::new());
+    Admission::provision(store.as_ref(), cell.as_str()).await.unwrap();
     for member in keepers.members() {
-        advertise(store.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), 1000)).await;
+        let hint = hint(member.keeper.0, member.zone.as_str(), 1000);
+        provision_zone(store.as_ref(), cell.as_str(), &member.zone).await.unwrap();
+        index_hint(store.as_ref(), cell.as_str(), &hint, 999, &mut NamedBuckets::default()).await.unwrap();
     }
     let directory = KeeperDirectory::new(
-        store, cell.clone(), fixture_zones(&keepers).names().to_vec(), Scale::default().node_buckets,
-        rtdb_effects::manual::SharedWall::over(now.clone()), [],
+        rtdb_effects::manual::SharedWall::over(now.clone()), store, cell.clone(),
+        fixture_zones(&keepers).names().to_vec(), Scale::default().node_buckets, [],
     ).unwrap();
+    let discovery = directory.discovery().clone();
     let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(Arc::new(directory)));
     assert_eq!(tier.refresh_keepers().await.unwrap(), 3);
+    for member in keepers.members() {
+        assert_eq!(discovery.locate(member.keeper).await.unwrap(), addresses(member.keeper.0));
+    }
     now.store(1_000_000, Ordering::Relaxed);
+    for member in keepers.members() {
+        assert_eq!(discovery.addresses(member.keeper).await.unwrap(), None);
+        assert_eq!(discovery.locate(member.keeper).await.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
     assert_eq!(tier.refresh_keepers().await.unwrap(), 0);
+    now.store(-1_000, Ordering::Relaxed);
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 0, "a pre-epoch clock cannot revive an expired hint");
+    for member in keepers.members() {
+        assert_eq!(discovery.addresses(member.keeper).await.unwrap(), None);
+    }
 }
 
 #[tokio::test]

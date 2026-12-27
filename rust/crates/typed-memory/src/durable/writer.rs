@@ -508,17 +508,18 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// Host projections can observe but never replace the installed root.
     pub fn database(&self) -> &MemoryDatabase { &self.database }
 
-    pub(super) fn recover_with<T: Recovery>(
+    pub(super) fn recover_with<T: Recovery, M>(
         checkpoint: u64, mut database: MemoryDatabase, destination: D, target: &mut T,
         repair: impl FnOnce(&mut Self, Vec<Version>) -> Result<Option<(Transition, Installed)>, T::Error>,
-        replay: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<Stamp, T::Error>) -> Result<Log<F>, T::Error>,
+        replay: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<Stamp, T::Error>) -> Result<(u64, M), T::Error>,
+        activate: impl FnOnce(M) -> Result<F, T::Error>,
     ) -> Result<Self, T::Error> {
         // Only erases already clean in the checkpoint can be discharged by
         // recovery's barrier. A later WAL collection still needs a checkpoint.
         let replaced = database.cut().basis.version();
         let captured = database.ready_for_publication();
         let mut sequence = checkpoint;
-        let log = replay(&mut |entry| {
+        let (end, replayed) = replay(&mut |entry| {
             sequence = writer_step::following(sequence).ok_or_else(|| invalid("WAL sequence exhausted"))?;
             let db = &mut database;
             let before = db.cut();
@@ -531,13 +532,17 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             target.project(db, transition, installed, host)?;
             Ok(observed)
         })?;
-        require!(log.sequence() == sequence && !log.stopped(), "recovered WAL coverage mismatch");
+        require!(end == sequence, "recovered WAL coverage mismatch");
         target.replayed(sequence)?;
+        let checkpoint_host_bytes = target.checkpoint_host_bytes()?;
         let outstanding = database.checkpoint_erases();
         let retired = captured.into_iter().filter(|at| outstanding.contains_key(at)).collect();
+        // The entire projection must be admissible before a new opening
+        // can certify this tip or retire the checkpoint's predecessors.
+        let log = Log::opened(activate(replayed)?, end);
         let mut writer = Self {
             database, destination, rotation: None, turn: None, log, group: None,
-            image_size: Default::default(), checkpoint_host_bytes: target.checkpoint_host_bytes()?,
+            image_size: Default::default(), checkpoint_host_bytes,
             pending: None, checkpoint, replaced, outstanding,
         };
         // A recovery repair is itself a committed decision. A host that
@@ -552,14 +557,14 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// sealed stationary record must be synced before any receipt can leave.
     /// A torn record leaves the checkpoint eligible for a new recovery stamp.
     pub(super) fn record_barrier(
-        &mut self, retired: Vec<Version>, now: impl FnOnce() -> Timestamp,
+        &mut self, retired: Vec<Version>, now: impl FnOnce() -> io::Result<Timestamp>,
     ) -> io::Result<Option<(Transition, Installed)>> {
         if retired.is_empty() { return Ok(None); }
         if writer_w29_step::is_outside_barrier(self.idle(), retired.iter().any(|at| !self.outstanding.contains_key(at))) {
             self.stop();
             return Err(invalid("publication outside the captured erase ledger"));
         }
-        let bytes = bincode::serialize(&(&retired, now())).map_err(io::Error::other)?;
+        let bytes = bincode::serialize(&(&retired, now()?)).map_err(io::Error::other)?;
         let installed = self.publish(Decision::Publication(&bytes), &[], Root::Keeps)?;
         for at in retired { self.outstanding.remove(&at); }
         Ok(Some(installed))

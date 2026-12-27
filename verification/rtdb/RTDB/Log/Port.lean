@@ -94,6 +94,24 @@ theorem start_read (page : Page first) (nonempty : page.after < page.through) (p
 def observedHead (previous : Option Nat) (head : Nat) : Nat :=
   max (previous.getD 0) head
 
+/-- The scan carries one actual observation. In particular its evidence
+need never be assembled from replies to different polls. -/
+theorem observed_witness (heads : List Nat) (prior : Option Nat) (evidence : Nat → Prop)
+    (initial : evidence (prior.getD 0)) (each : ∀ h ∈ heads, evidence h) :
+    evidence ((heads.foldl (fun saved h => some (observedHead saved h)) prior).getD 0) := by
+  induction heads generalizing prior with
+  | nil => exact initial
+  | cons h heads ih =>
+    rw [List.foldl_cons]
+    apply ih
+    · change evidence (max (prior.getD 0) h)
+      rcases Nat.le_total (prior.getD 0) h with le | le
+      · rw [Nat.max_eq_right le]
+        exact each h List.mem_cons_self
+      · rw [Nat.max_eq_left le]
+        exact initial
+    · exact fun k member => each k (List.mem_cons_of_mem _ member)
+
 /-- The last quorum may report a lower committed head. The carried promise
 is the least bound of all pages that supplied a record in this scan. -/
 theorem observed_bound (heads : List Nat) (prior : Option Nat) (bound : Nat) :

@@ -1080,14 +1080,12 @@ impl SegmentLog {
             (Err(Refusal::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
             (Err(error), _) => return Err(log_error(error)),
         };
-        // The page proves its rows, not that they are the ones asked for.
-        if page.segment != segment.id || page.from != from { return Err(SegmentLogError::Corrupted); }
         let mut tail = match stood {
             Some(stood) if stand.continues_across_empty(stood, &page) => page.opening(),
             Some(stood) => stood,
             None => page.opening(),
         };
-        tail.advance(&page).map_err(log_error)?;
+        tail.advance(segment.id, from, &page).map_err(log_error)?;
         let mut records = Vec::with_capacity(page.records.len());
         let mut ends = Vec::with_capacity(page.records.len());
         // The first position after the rows at the start of the page whose keys are gone.

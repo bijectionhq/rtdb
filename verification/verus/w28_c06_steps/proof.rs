@@ -19,8 +19,6 @@ mod receipt_place;
 mod contract_step;
 #[path = "../../../rust/crates/eval/src/run/column/calls_step.rs"]
 mod calls_step;
-#[path = "../../../rust/crates/log/src/keeper/directory_step.rs"]
-mod directory_step;
 #[path = "../../../rust/crates/value/src/end_order_step.rs"]
 mod end_order_step;
 

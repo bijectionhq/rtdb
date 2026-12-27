@@ -4,12 +4,12 @@
 use std::io;
 use std::sync::Arc;
 
-use logkeeper::{Objects, KeeperPort, TransportPort};
+use logkeeper::{KeeperDirectory, KeeperPort, Objects, TransportPort};
 use bijection_effects::WallClock;
 use logkeeper_contract::{CellId, EvidenceVerifier, Replication};
 use logkeeper_net::Transport;
 use rtdb_identity::{NodeIdentity, Trust};
-use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
+use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
@@ -55,6 +55,7 @@ impl KeeperTransport {
 /// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones, replication: Replication,
+    wall: Arc<dyn WallClock>,
 ) -> Result<(KeeperBoundary, Option<KeeperTransport>)> {
     let certified = identity.certified();
     let cert = certified.domain().map(|name| name.as_str().as_bytes());
@@ -63,9 +64,10 @@ pub(super) fn open(
     }
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
     let cell = step::required(CellId::new(identity.scope().cell), step::Missing::Cell).map_err(missing)?;
+    // Construction checks zone configuration. Hint reads happen on refresh.
     let directory = Arc::new(KeeperDirectory::new(
-        hints, cell, zones.names().to_vec(), scale.node_buckets, rtdb_effects::system::wall(), [],
-    ).map_err(tier_error)?);
+        wall, hints, cell, zones.names().to_vec(), scale.node_buckets, [],
+    ).map_err(|_| missing(step::Missing::Zones))?);
     let standard = match replication {
         Replication::Standard => true,
         Replication::LocalSingleKeeper => false,
@@ -133,18 +135,21 @@ mod tests {
         let hints: Arc<dyn Objects> = Arc::new(logkeeper::MemoryRegisters::new());
         let zones = keeper_zones(["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned)).unwrap();
         let wrong_domain = StorageDomain::new("other").unwrap();
-        let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard).err().unwrap();
+        let wall = rtdb_effects::system::wall();
+        let refusal = open(
+            &identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard, wall.clone(),
+        ).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
         let (local, local_transport) = open(
             &identity, &domain, Arc::clone(&hints), Scale::default(), keeper_zones(["euw1-az1".to_owned()]).unwrap(),
-            Replication::LocalSingleKeeper,
+            Replication::LocalSingleKeeper, wall.clone(),
         ).unwrap();
         assert!(local_transport.is_none());
         let evidence = || ca_verifier(identity.trust(), &[], rtdb_effects::system::wall().as_ref()).unwrap();
         let local_verifier = local.verifier(evidence());
         assert_eq!(local_verifier.now().replication(), Replication::LocalSingleKeeper);
-        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard).unwrap();
+        let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard, wall).unwrap();
         assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
         let transport = transport.unwrap();
         transport.renew(&identity).unwrap();

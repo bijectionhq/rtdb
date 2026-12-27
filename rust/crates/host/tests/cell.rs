@@ -2361,7 +2361,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
         assert!(matches!(head, Head::Cold(..)), "{db} is parked");
         before.push((head, version));
     }
-    let keys = cell.segment_keys().unwrap();
+    let keys = cell.segment_keys().await.unwrap();
 
     // T, in keeper-witnessed time: a minute past what the keepers witness now. The node's clock is far below it, so
     // only witnessed time can expire the pins.
@@ -2386,7 +2386,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
     for (db, before) in family.iter().zip(before) {
         assert_eq!(node.head_version(*db).await.unwrap(), before, "the timer neither woke nor wrote {db}");
     }
-    assert_eq!(cell.segment_keys().unwrap(), keys, "no segment and no K_S was created");
+    assert_eq!(cell.segment_keys().await.unwrap(), keys, "no segment and no K_S was created");
     assert!(node.agent().residency().held_databases().is_empty(), "no writer opened");
     node.kill().await;
 }
@@ -2412,7 +2412,7 @@ async fn the_writer_rolls_onto_fresh_keys_and_retires_each_rolled_segment_below_
     assert_eq!(installed(&cases)[0], s1);
     let s2 = installed(&cases)[1];
     assert_hot_after_install(&cases, s1);
-    assert!(cell.segment_keys().unwrap().contains(&(db, s2)), "S2 has its K_S");
+    assert!(cell.segment_keys().await.unwrap().contains(&(db, s2)), "S2 has its K_S");
     assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
     assert!(retired(&cell, db, s1).await, "S1 retires below the roll's boundary root");
@@ -2422,7 +2422,7 @@ async fn the_writer_rolls_onto_fresh_keys_and_retires_each_rolled_segment_below_
     let cases = head_cases(&cell, &node, db).await;
     let s3 = installed(&cases)[2];
     assert_hot_after_install(&cases, s1);
-    assert!(cell.segment_keys().unwrap().contains(&(db, s3)), "S3 has its K_S");
+    assert!(cell.segment_keys().await.unwrap().contains(&(db, s3)), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert_ne!(created_key(&cell, s2), created_key(&cell, s3), "the second roll also takes a fresh K_S");
     assert!(retired(&cell, db, s2).await, "S2 retires below the second roll's boundary root");
@@ -2793,7 +2793,7 @@ async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
                     Register::End { .. } => panic!("no scenario here ends {db:?}"),
                 }
             }
-            key_files_are_created_segments(cell, &installed, &cases.lost);
+            key_files_are_created_segments(cell, &installed, &cases.lost).await;
             return cases.applied;
         }
         seen = Some((version, cases));
@@ -2804,7 +2804,7 @@ async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
 
 /// Asserts that every key file of the cell holds a `K_S` some node created, and sorts each into the installed
 /// segments' and the orphans', the orphans into those a lost CAS named and those no CAS named.
-fn key_files_are_created_segments(
+async fn key_files_are_created_segments(
     cell: &Cell, installed: &std::collections::BTreeSet<SegmentId>, lost: &[HeadRecord],
 ) -> (Vec<SegmentId>, Vec<SegmentId>, Vec<SegmentId>) {
     let created: std::collections::BTreeSet<SegmentId> = cell.created_keys().into_iter().map(|(segment, _)| segment).collect();
@@ -2813,7 +2813,7 @@ fn key_files_are_created_segments(
         _ => None,
     }).collect();
     let (mut ours, mut named_lost, mut unnamed) = (Vec::new(), Vec::new(), Vec::new());
-    for (_, file) in cell.segment_keys().unwrap() {
+    for (_, file) in cell.segment_keys().await.unwrap() {
         assert!(created.contains(&file), "{file:?}'s key file holds a K_S a node created");
         if installed.contains(&file) {
             ours.push(file);
@@ -4110,11 +4110,11 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
     let orphan = attempt.get().expect("the first successor genesis was attempted");
     let cases = head_cases(&cell, &node, db).await;
     let installed = installed(&cases).into_iter().collect();
-    let (_, _, unnamed) = key_files_are_created_segments(&cell, &installed, &cell.head_cases(db).lost);
+    let (_, _, unnamed) = key_files_are_created_segments(&cell, &installed, &cell.head_cases(db).lost).await;
     assert!(unnamed.contains(orphan), "the exact attempt short of quorum left an uninstalled key file");
 
     let created = cell.created_keys();
-    for (owner, file) in cell.segment_keys().unwrap() {
+    for (owner, file) in cell.segment_keys().await.unwrap() {
         if let SegmentKey::Present(key) = cell.segment_key(POOL, owner, file).await.unwrap() {
             assert!(created.contains(&(file, *key.as_bytes())), "{file:?}'s key file unwraps to the data key it was created with");
         }

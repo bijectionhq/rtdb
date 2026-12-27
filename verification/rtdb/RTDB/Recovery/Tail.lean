@@ -789,6 +789,19 @@ theorem readPass_cons {capacity target prior : Nat} {initial : Option Nat}
     · rintro ⟨same, fits, _⟩
       omega
 
+/-- Only heads from delivered replies enter the fold, in read order. -/
+theorem readPass_observed {limit bound prior last : Nat} {initial seen : Option Nat}
+    {pages : List (Reply log)} (read : readPass limit bound prior initial pages = some (last, seen)) :
+    seen = (pages.map (fun p => p.view.head)).foldl
+      (fun saved h => some (Log.Page.observedHead saved h)) initial := by
+  induction pages generalizing prior initial with
+  | nil =>
+    simp only [readPass, Option.some.injEq, Prod.mk.injEq] at read
+    exact read.2.symm
+  | cons p rest ih =>
+    rw [List.map_cons, List.foldl_cons]
+    exact ih (readPass_cons.mp read).2.2
+
 /-- The retained reader consumes a finite sequence of passes. On a
 trim it restarts from the new floor with an empty vector and the
 obligation computed from the partially consumed pass. -/

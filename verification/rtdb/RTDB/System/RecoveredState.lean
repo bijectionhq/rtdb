@@ -1,4 +1,5 @@
 import Logkeeper.ReadCalls
+import RTDB.Recovery.Tail
 import RTDB.System.CommitStep
 import RTDB.System.Compose.CrashRecovery
 import RTDB.System.PresentedImage
@@ -70,8 +71,8 @@ open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.NativeRun (Built Ledger)
 open _root_.Logkeeper.NativeMoves (Backed Performs runCalls verified_later)
 open _root_.Logkeeper.ReadCalls (Cipher Signs page_read plainOf)
-open _root_.Logkeeper.ReplacedWriter (Authentic CallsAt ImageFolds PageRead PageTaken inRun)
-open RTDB.Log.Logkeeper (journalCovered)
+open _root_.Logkeeper.ReplacedWriter (Authentic Bounded CallsAt ImageFolds PageRead PageTaken inRun)
+open RTDB.Log.Logkeeper (journalCovered journal journal_committed journal_head_iff)
 open Compose.CrashRecovery (Image Disk Base Reach reach_inv crash_anywhere)
 open Compose.ImageChain (chain Consumed)
 open CommitStep (Durable)
@@ -367,6 +368,77 @@ theorem Stored.reach (hash : ChainInjective H) {s : Sys Nat W R X} {origin : Nat
       exact covered
 
 /-! ## The recovery -/
+
+/-- Evidence carried into a scan or supplied by one page, including a
+head-only answer. Position zero is the default when no head is saved. -/
+def Observed (policy : _root_.Logkeeper.QuorumMeet.Policy) (t : Execution W R X)
+    (G : Nat → Ledger Nat R X) (m : Nat) (c : CallsAt Nat Nat W R D X) (head : Nat) : Prop :=
+  head = 0 ∨ ∃ i S, i ≤ m ∧ (runCalls t G m c).chained (inRun t G i) S ∧
+    Bounded policy (runCalls t G m c) (inRun t G i) S head
+
+theorem observed_page {t : Execution W R X} {c : CallsAt Nat Nat W R D X}
+    {policy : _root_.Logkeeper.QuorumMeet.Policy} {G : Nat → Ledger Nat R X}
+    {P E : Type} {opens : Nat → Nat → R → P → Prop} {i m : Nat}
+    (order : i ≤ m) {p : PageRead D R P}
+    (taken : PageTaken E policy H d0 (runCalls t G m c) opens (inRun t G i) p) :
+    Observed policy t G m c p.cut.1 :=
+  .inr ⟨i, p.S, order, taken.chained, taken.bound⟩
+
+/-- A later, lower quorum answer cannot invalidate the promised head.
+Transport the winning poll or recorded end to the end of this run. The
+only exception to journal coverage is a declared loss below that head. -/
+theorem observed_journal {t : Execution W R X} {c : CallsAt Nat Nat W R D X}
+    {policy : _root_.Logkeeper.QuorumMeet.Policy} {G : Nat → Ledger Nat R X} {m : Nat}
+    (performs : Performs policy H d0 t c) (back : Backed H d0 t c)
+    (b : Built H d0 t m G) (inside : m ≤ t.length) (prior : Option Nat) (heads : List Nat)
+    (initial : Observed policy t G m c (prior.getD 0))
+    (each : ∀ h ∈ heads, Observed policy t G m c h) :
+    let head := (heads.foldl (fun saved h => some (Log.Page.observedHead saved h)) prior).getD 0
+    head ≤ (journal (inRun t G m)).head ∨
+      ∃ S loss, (inRun t G m).lost S = some loss ∧
+        (journal (inRun t G m)).head = loss.through ∧ loss.through < head := by
+  intro head
+  have winner : Observed policy t G m c head :=
+    Log.Page.observed_witness heads prior _ initial each
+  by_cases zero : head = 0
+  · exact .inl (Nat.le_trans (Nat.le_of_eq zero) (Nat.zero_le _))
+  obtain ⟨i, S, order, chained, bound⟩ := Or.resolve_left winner zero
+  have ground := back.grounds (performs.native back) b inside
+  have reach : Reachable H d0 (inRun t G m) := b.reachable (Nat.le_refl m)
+  obtain ⟨⟨time, installed⟩, evidence⟩ := bound.retained ground (b.reachable order)
+    (b.between order (Nat.le_refl m)) chained (Nat.pos_of_ne_zero zero)
+  rcases evidence with committed | ⟨sr, sealedAt, low⟩
+  · rcases journal_committed back.hash reach installed committed with covered | loss
+    · exact .inl covered
+    · exact .inr ⟨S, loss⟩
+  · have inv := reachable_inv back.hash reach
+    exact .inl ((journal_head_iff inv head).mpr (.inl
+      (Nat.le_trans low (inv.history_agree sealedAt).2)))
+
+/-- Instantiate the maximum law at a successful retained read. Each
+nonempty reply names its own accepted page, possibly at a different
+instant or in a different segment. An empty pass saves no promise. -/
+theorem readPass_journal {t : Execution W R X} {c : CallsAt Nat Nat W R D X}
+    {policy : _root_.Logkeeper.QuorumMeet.Policy} {G : Nat → Ledger Nat R X} {m : Nat}
+    (performs : Performs policy H d0 t c) (back : Backed H d0 t c)
+    (b : Built H d0 t m G) (inside : m ≤ t.length)
+    {P E : Type} {opens : Nat → Nat → R → P → Prop}
+    {log : List R} {pages : List (Recovery.Tail.Reply log)}
+    {limit bound prior last : Nat} {seen : Option Nat}
+    (read : Recovery.Tail.readPass limit bound prior none pages = some (last, seen))
+    (source : ∀ reply ∈ pages, ∃ i (p : PageRead D R P), i ≤ m ∧
+      PageTaken E policy H d0 (runCalls t G m c) opens (inRun t G i) p ∧ reply.view.head = p.cut.1) :
+    seen.getD 0 ≤ (journal (inRun t G m)).head ∨
+      ∃ S loss, (inRun t G m).lost S = some loss ∧
+        (journal (inRun t G m)).head = loss.through ∧ loss.through < seen.getD 0 := by
+  rw [Recovery.Tail.readPass_observed read]
+  refine observed_journal performs back b inside none (pages.map (fun p => p.view.head))
+    (.inl rfl) ?_
+  intro h member
+  obtain ⟨reply, delivered, rfl⟩ := List.mem_map.mp member
+  obtain ⟨i, p, order, taken, same⟩ := source reply delivered
+  rw [same]
+  exact observed_page order taken
 
 /-- How the recovering writer got the record `r` at position `at_`: from a verified page. `m` is an instant at or
 after the read. The page type names the digests `D` and the opened records `P`. -/

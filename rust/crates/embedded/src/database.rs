@@ -5,7 +5,7 @@ use logkeeper::NodePorts;
 use logkeeper_local::InstallationId;
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip},
     history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -28,7 +28,7 @@ use rtdb_value::{
 use zeroize::Zeroizing;
 
 use crate::{
-    client::{Client, ClockReading}, log::{self, EmbeddedLog, Opened}, own_installation, replica,
+    client::{Client, ClockReading}, log::{self, Opened}, own_installation, replica,
     site::{self, AlreadyOpen, Site},
 };
 
@@ -206,12 +206,6 @@ impl CreateLog for Creating<'_> {
     }
 }
 
-struct Ready(EmbeddedLog);
-
-impl OpenLog for Ready {
-    fn open(self, _: [u8; 16], _: [u8; 32]) -> io::Result<Box<dyn DecisionLog>> { Ok(Box::new(self.0)) }
-}
-
 /// One database that this process owns. Every call ends on the caller's thread, also inside a runtime.
 ///
 /// A database goes by the time that its log signs. That time never goes back. If the host's clock jumps by more than 24
@@ -259,9 +253,10 @@ impl EmbeddedDatabase {
     fn opened(
         site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
     ) -> io::Result<(LocalDatabase, Client)> {
-        let Opened { log, client } = log::open(site, id, key, installation, effects)?;
-        let clock = client.stopwatch()?;
-        Ok((LocalDatabase::open(Ready(log), id, *key, || clock.now())?, client))
+        let log = log::open(site, id, key, installation, effects)?;
+        let client = log.client().clone();
+        let database = LocalDatabase::from_log(log, id, *key, || client.stopwatch().map(|clock| clock.now()))?;
+        Ok((database, client))
     }
 
     fn created(

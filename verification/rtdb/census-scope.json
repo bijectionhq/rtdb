@@ -1356,10 +1356,6 @@
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/held_votes.rs::the_latest_acknowledged_end_is_the_one_kept"
     },
-    "rust/crates/log/src/keeper/directory.rs::refresh": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/keeper/tier/tests.rs::one_directory_refreshes_the_nodes_client_over_one_discovery"
-    },
     "rust/crates/log/src/probe.rs::ask": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/probe.rs::a_node_has_two_logs_and_another_node_has_two_others"

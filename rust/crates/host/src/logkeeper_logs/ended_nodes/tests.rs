@@ -94,8 +94,8 @@ async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
     // The entire first raw page is already retired. The live key beyond
     // it must still be found, then a second traversal must finish cleanly.
     for id in 0..rtdb_log::MAX_KEY_DISCOVERY_PAGE {
-        let path = keyhome::seg_path(databases[0], logkeeper_contract::SegmentId(id as u128));
-        home.commit(&path, keyhome::Change::Retire).await.unwrap();
+        let dead = logkeeper_testkit::dead_key(logs.database(NodeLog::Served), logkeeper_contract::SegmentId(id as u128));
+        home.retire_segment(&dead).await.unwrap();
     }
 
     let mut seen = BTreeMap::new();
@@ -203,4 +203,39 @@ async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_
     let logs = stays.ended_node_logs(&node).unwrap();
     assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Ended);
     assert_eq!(logs.standing(NodeLog::Probe).await.unwrap(), Standing::Spent, "the probe log was never born");
+}
+
+#[test]
+fn a_permanent_refusal_stops_even_a_given_up_plan() {
+    use rtdb_effects::plan::Next;
+    let Next::Ask(_, look) = begin(true) else { panic!("no initial lookup") };
+    let Next::Ask(Act::Settle, settle) = look.on(Told::Open) else { panic!("no settlement") };
+    assert!(matches!(settle.on(Told::Blocked), Next::Done(Err(Stays::Blocked))));
+}
+
+#[tokio::test]
+async fn a_refused_node_retains_its_row_and_waits_for_a_new_decision_or_turn() {
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (home, records) = (key_home(&keepers).await, ControlRecords::on(RegisterStore::in_memory()));
+    let [_other, stays] = two_nodes(&keepers, &home, &records).await;
+    let (cell, pool, node) = (Cell::new("cell"), Pool::new("pool"), NodeId::new("invalid"));
+    records.record_served_log(&pool, &node).await.unwrap();
+    let wall = rtdb_effects::system::wall();
+    let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+    let clock = Arc::new(Moved::new());
+    let job = EndedNodes {
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        membership: pool_of(&node_of(&stays), &pool, now), cell: cell.clone(), pool: pool.clone(), node: node_of(&stays),
+        wall, clock: clock.clone(),
+    };
+    let mut ended = Ended { since: HeldSince::now(clock.as_ref()), logs: None, stuck: None, told: false, blocked: None };
+    assert!(!job.settled(&node, &mut ended, 1).await);
+    assert!(matches!(ended.blocked, Some(Assignment { turn: 1, given_up: Some(false) })));
+    assert!(ended.stuck.is_none());
+    records.give_up_node_logs(&cell, &pool, &node, "unknown node", now).await.unwrap();
+    assert!(!job.settled(&node, &mut ended, 1).await);
+    assert!(matches!(ended.blocked, Some(Assignment { turn: 1, given_up: Some(true) })));
+    assert!(!job.settled(&node, &mut ended, 2).await);
+    assert!(matches!(ended.blocked, Some(Assignment { turn: 2, given_up: Some(true) })));
+    assert!(records.served_log_nodes(&pool).await.unwrap().contains(&node));
 }

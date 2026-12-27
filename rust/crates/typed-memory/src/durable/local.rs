@@ -7,7 +7,7 @@ use std::fs;
 use rtdb_effects::journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, Settled, Tip},
+    decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip},
     frame_header::DecisionKind, history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor},
 };
 use rtdb_typed::{
@@ -245,7 +245,7 @@ where T::Error: From<super::RotationError> {
     require!(at == sequence, "checkpoint ordinal mismatch");
     DurableSession::<KeeperMedium, D>::recover_with(at, database, destination, target, |writer, retired| {
         before_repair(writer.log.file.0.as_ref())?;
-        writer.record_barrier(retired, now).map_err(|error| {
+        writer.record_barrier(retired, || Ok(now())).map_err(|error| {
             super::RotationError::Repair { through: at, error: error.into() }.into()
         })
     }, |apply| {
@@ -267,15 +267,14 @@ where T::Error: From<super::RotationError> {
         result?;
         let end = keeper.end();
         require!(last == end, "incomplete keeper suffix");
-        Ok(super::wal::Log::opened(KeeperMedium(keeper), end))
-    })
+        Ok((end, KeeperMedium(keeper)))
+    }, Ok)
 }
 
 fn recover(
-    dir: impl OpenLog, id: [u8; 16], key: [u8; 32], target: &mut impl Recovery<Error = io::Error>,
-    now: impl FnOnce() -> Timestamp,
+    log: impl ReplayLog, id: [u8; 16], key: [u8; 32], target: &mut impl Recovery<Error = io::Error>,
+    now: impl FnOnce() -> io::Result<Timestamp>,
 ) -> io::Result<DurableSession<LogMedium>> {
-    let log = dir.open(id, key)?;
     let (root, bytes) = log.root();
     let restored = Restored::read(FORMAT, bytes, Opening::Independent { id, key })?;
     require!(
@@ -286,7 +285,7 @@ fn recover(
         writer.record_barrier(retired, now)
     }, |apply| {
         let mut tip = root;
-        log.replay(&mut |decision| {
+        let replayed = log.replay(&mut |decision| {
             let raw = decision.body();
             let (stamp, entry) = super::stamped(raw)?;
             // The signed header of a frame and its sealed body say the same, and each decision follows the last one.
@@ -301,9 +300,9 @@ fn recover(
             tip = decision.next();
             Ok(())
         })?;
-        require!(tip == log.tip(), "incomplete keeper suffix");
-        Ok(super::wal::Log::opened(LogMedium::new(log), tip.sequence))
-    })
+        require!(tip == replayed.tip(), "incomplete keeper suffix");
+        Ok((tip.sequence, replayed))
+    }, |replayed| Ok(LogMedium::new(replayed.activate()?)))
 }
 
 enum Storage {
@@ -359,7 +358,15 @@ impl LocalDatabase {
 
     /// Read the caller's Store clock only if recovery must date prefix retirement.
     pub fn open(dir: impl OpenLog, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> Timestamp) -> io::Result<Self> {
-        let journal = recover(dir, id, key, &mut (), now)?;
+        Self::from_log(dir.open(id, key)?, id, key, || Ok(now()))
+    }
+
+    /// Recover from an exclusive log with its own fallible retirement clock.
+    /// The caller need not sample that clock before replay or before retirement.
+    pub fn from_log(
+        log: impl ReplayLog, id: [u8; 16], key: [u8; 32], now: impl FnOnce() -> io::Result<Timestamp>,
+    ) -> io::Result<Self> {
+        let journal = recover(log, id, key, &mut (), now)?;
         Self::durable(journal)
     }
 
@@ -1433,7 +1440,8 @@ mod tests {
         drop(local);
 
         let mut seen = Seen { steps: Vec::new() };
-        let reopened = recover(rtdb_embedded::Directory::new(&path), ID, KEY, &mut seen, || Timestamp(100))?;
+        let log = OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY)?;
+        let reopened = recover(log, ID, KEY, &mut seen, || Ok(Timestamp(100)))?;
         assert_eq!(reopened.sequence(), 2);
         assert_eq!(seen.steps, vec![(applied.transition, Some(kind)), (retry.transition, None)]);
         drop(reopened);
@@ -1850,7 +1858,7 @@ mod tests {
         let mut db = LocalDatabase::create(rtdb_embedded::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
         drop(db);
-        let reopen = || OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY);
+        let reopen = || OpenLog::open(rtdb_embedded::Directory::new(&path), ID, KEY)?.replay(&mut |_| Ok(()))?.activate();
         let mut log = reopen()?;
         let tip = log.tip();
         log.append(Decision::new(tip, DecisionKind::Submit, Version(tip.version.0 + 1), b"invalid typed frame").unwrap()).unwrap();

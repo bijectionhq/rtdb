@@ -18,11 +18,10 @@ use std::{
 };
 
 use logkeeper::{
-    KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
+    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
 use logkeeper_contract::{CellId, EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, Replication, RootFetch, Scope, SegmentKeys, Zone};
 
-use super::KeeperDirectory;
 use crate::scoped_head::{RootTime, ScopedHeadRegisters, read_error};
 
 /// How much of the cell's keeper hints a node reads and how many appends its writers keep in flight. A

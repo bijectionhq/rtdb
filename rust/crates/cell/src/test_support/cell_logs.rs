@@ -184,7 +184,7 @@ impl CellLogs {
             }
         }
         let mut log = self.observer(db_id);
-        log.clock = Arc::new(UnreachableClock);
+        log.set_fixture_clock(Arc::new(UnreachableClock));
         rtdb_log::KeeperTime::new(&log)
     }
 

@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand and keeper directories, and the shipped search for a receipt.",
+  "summary": "Pure decisions for the digest of a drop order, the answers to an abort, columnar calls with a NULL operand, and the shipped search for a receipt.",
   "caller_sources": [
     "rust/crates/blob/src/contract.rs",
     "rust/crates/eval/src/run/column/calls.rs",
     "rust/crates/fold-persisted/src/sections/addresses.rs",
-    "rust/crates/log/src/keeper/directory.rs",
     "rust/crates/value/src/end_order.rs"
   ],
   "flags": [
@@ -23,8 +22,6 @@
     "proof::calls_step::ordering_at": "rust/crates/eval/src/run/column/calls_step.rs",
     "proof::calls_step::evaluated_for_null": "rust/crates/eval/src/run/column/calls_step.rs",
     "proof::calls_step::evaluation_order": "rust/crates/eval/src/run/column/calls_step.rs",
-    "proof::directory_step::can_discover": "rust/crates/log/src/keeper/directory_step.rs",
-    "proof::directory_step::wall_millis": "rust/crates/log/src/keeper/directory_step.rs",
     "proof::receipt_place::place_of": "rust/crates/fold-persisted/src/sections/addresses/receipt_place.rs",
     "proof::laws::a_stated_value_is_read_back": "verification/verus/w28_c06_steps/laws.rs",
     "proof::laws::an_order_names_its_restore_and_its_quarantine": "verification/verus/w28_c06_steps/laws.rs",
@@ -166,40 +163,6 @@
         {
           "file": "rust/crates/eval/src/run/column/calls_step.rs",
           "function": "evaluation_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c06_log_directory_can_discover": {
-      "defect": "Takes a directory without a zone.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "find": "    zones != 0\n",
-          "replace": "    zones == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "function": "can_discover",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c06_log_directory_wall_millis": {
-      "defect": "Reads a time past the width of a hint as the last one.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "find": "{ millis as u64 } else { 0 }",
-          "replace": "{ millis as u64 } else { u64::MAX }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "function": "wall_millis",
           "category": "postcondition not satisfied"
         }
       ]

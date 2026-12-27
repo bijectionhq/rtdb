@@ -205,7 +205,7 @@ fn a_cold_timer_owner_reads_the_fired_index_and_split_retires_the_remaining_arme
     assert_eq!(log.head().await.unwrap(), head);
 
     log.seal_terminal_at(head.version, Next::End(Ending::Split {
-        successors: vec![(logs.database(Uuid::from_u128(10)).db, [4; 32]), (logs.database(Uuid::from_u128(11)).db, [5; 32])],
+        successors: vec![(logs.database(Uuid::from_u128(10)).db.clone(), [4; 32]), (logs.database(Uuid::from_u128(11)).db.clone(), [5; 32])],
         expected_end: Lsn(0),
     }), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap();
     let sealed = log.head().await.unwrap();

@@ -74911,8 +74911,6 @@
         "rtdb_log::held_votes::quorum_step::next_set": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::held_votes::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::held_votes::quorum_step::storable": "rust/crates/log/src/held_votes/quorum_step.rs",
-        "rtdb_log::keeper::directory::directory_step::can_discover": "rust/crates/log/src/keeper/directory_step.rs",
-        "rtdb_log::keeper::directory::directory_step::wall_millis": "rust/crates/log/src/keeper/directory_step.rs",
         "rtdb_log::keeper::read_only::read_only_step::changed_read": "rust/crates/log/src/keeper/read_only_step.rs",
         "rtdb_log::keeper::read_only::read_only_step::head_key": "rust/crates/log/src/keeper/read_only_step.rs",
         "rtdb_log::keeper::read_only::read_only_step::head_read": "rust/crates/log/src/keeper/read_only_step.rs",
@@ -77797,18 +77795,6 @@
           "find": "if is_shorter(other, one) { other } else { one }",
           "replace": "if is_shorter(one, other) { other } else { one }",
           "defect": "Takes the longer span."
-        },
-        "w28_c06_log_directory_can_discover": {
-          "function": "rtdb_log::keeper::directory::directory_step::can_discover",
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "find": "    zones != 0\n",
-          "replace": "    zones == 0\n"
-        },
-        "w28_c06_log_directory_wall_millis": {
-          "function": "rtdb_log::keeper::directory::directory_step::wall_millis",
-          "file": "rust/crates/log/src/keeper/directory_step.rs",
-          "find": "{ millis as u64 } else { 0 }",
-          "replace": "{ millis as u64 } else { u64::MAX }"
         },
         "w28_c08_dead_key_head_is_public": {
           "function": "rtdb_log::database_scope::dead_keys::dead_key_step::head_is_public",

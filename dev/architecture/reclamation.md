@@ -763,7 +763,15 @@ Probe the bounded row concurrently on the caller's task, with one operation per 
 Dispatch follows from the contiguous scanned prefix in row order.
 On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix after subtracting names already published by this pass.
 If the first follow hangs, a restart after that write can reach name 17 while a restart before it can repeat the same prefix.
-A stuck probe, exhausted I/O capacity or an unavailable row store can still prevent the write.
+The ledger gives each observation, follow with readback and residual keeper handover its own 30-second wait on the log's monotonic clock.
+The same budget applies to a journal follow or direct tombstone confirmation.
+A failed residual pass still gives the journal its independent reconciliation window, preserving the first permanent error across both passes.
+At equality a ready reply wins.
+Expiry reports `Unreachable` and retains the hold, since a copy or handover may already have landed.
+A timed-out probe completes its slot in the prefix and spends no follow capacity.
+A timed-out follow already spent its slot, so a full window can rotate past it.
+This bounds waits for cooperative futures when the clock and caller advance.
+Exhausted I/O capacity, an unavailable row store or cancellation before rotation can still prevent the write.
 Each confirmed name proceeds independently through keeper handover, including names beyond a stalled probe.
 Drain ready answers in batches until all names finish or the caller cancels.
 The row decoder rejects duplicates and oversize inputs, and a probe contributes either its own tombstone or a follow result, never both.

@@ -19,7 +19,7 @@ use logkeeper_contract::{
 use logkeeper_local::{InstallationId, LocalLog};
 use rtdb_history::{
     certificate::SealedFrame,
-    decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, Settled, Tip},
+    decision_log::{Claim, Decision, DecisionLog, Refusal, Replay, ReplayLog, ReplayedLog, Settled, Tip},
     frame_header::{DecisionKind, FrameOpening, LocalPlace},
 };
 use zeroize::Zeroizing;
@@ -119,6 +119,23 @@ pub(crate) struct Opened {
     pub(crate) client: Client,
 }
 
+/// The selected root and the head that selected it. Keep the exclusive
+/// image turn through replay, publication and any interrupted retirement.
+pub(crate) struct Prepared {
+    log: EmbeddedLog,
+    found: Found,
+    site: Site,
+}
+
+/// The successor is still empty. Drop its writer before closing the client
+/// if the database rejects the recovered projection.
+pub(crate) struct Replayed {
+    writer: Box<dyn Writer>,
+    log: EmbeddedLog,
+    basis: Basis,
+    site: Site,
+}
+
 /// Creates the log over `image` at `tip`.
 pub(crate) fn create(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts, tip: Tip, image: &[u8],
@@ -135,21 +152,22 @@ pub(crate) fn create(
         log.birth(&db, Birth { annex, ..Birth::empty(db.db, bytes) }).await
     })?.map_err(io::Error::other)?;
     let found = Found { version: born.version, segments: Vec::new(), root: Basis::Birth(digest) };
-    let opened = EmbeddedLog::start(client, images, roots, id, effects.entropy, &site, found)?;
-    if opened.log.tip != tip { return Err(invalid("the new log is not empty")); }
+    let prepared = Prepared::new(client.clone(), images, roots, id, effects.entropy, site, found)?;
+    if prepared.log.root_tip != tip { return Err(invalid("the new log is not empty")); }
+    let (log, site) = prepared.replay(&mut |_| Err(invalid("the new log is not empty")))?.finish()?;
     site.created()?;
-    Ok(opened)
+    Ok(Opened { log, client })
 }
 
 pub(crate) fn open(
     site: Site, id: [u8; 16], key: &[u8; 32], installation: InstallationId, effects: NodePorts,
-) -> io::Result<Opened> {
+) -> io::Result<Prepared> {
     let roots = Arc::new(Roots::default());
     let client = connect(&site, id, key, installation, effects.clone(), roots.clone(), Opening::Existing)?;
     let images = Images::new(site.files.clone(), key, id, client.log.incarnation(), effects.entropy.clone());
     let db = db_ref(&client.log, id);
     let found = client.run(move |log| async move { survey(&log, &db).await })??;
-    EmbeddedLog::start(client, images, roots, id, effects.entropy, &site, found)
+    Prepared::new(client, images, roots, id, effects.entropy, site, found)
 }
 
 fn connect(
@@ -273,6 +291,7 @@ async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation,
 fn read_one(client: &Client, segment: &SegmentRef, at: Lsn) -> io::Result<Frame> {
     let wanted = segment.clone();
     let page = client.run(move |log| async move { log.read(&wanted, at, 1).await })?.map_err(io::Error::other)?;
+    page.opening().advance(segment.id, at, &page).map_err(io::Error::other)?;
     match page.records.first() {
         Some((found, record)) if *found == at => Frame::read(segment.id, at, record),
         _ => Err(invalid("the log does not hold a committed record")),
@@ -297,17 +316,6 @@ fn spans_below(base: Lsn, segments: Vec<SegmentRef>, root: Option<&Checkpoint>) 
     Ok(spans)
 }
 
-/// The tip behind the last record of `span`.
-fn tip_of(client: &Client, span: &Span) -> io::Result<Tip> {
-    let base = span.segment.genesis.base;
-    let last = before(span.next)?;
-    let opens = read_one(client, &span.segment, base)?.opens()?;
-    if last == base { return Ok(opens); }
-    let frame = read_one(client, &span.segment, last)?;
-    let sequence = step::tail_sequence(opens.sequence, base.0, last.0).ok_or_else(|| invalid("the log is full"))?;
-    Ok(Tip { sequence, version: frame.version, ordinal: frame.ordinal })
-}
-
 /// The opening of a segment has to name the tip that the replay came to.
 fn goes_on(opening: &Frame, tip: Tip) -> io::Result<()> {
     if opening.opens()? == tip { Ok(()) } else { Err(invalid("the segment goes on from another tip")) }
@@ -319,28 +327,63 @@ fn hand_on(frame: &Frame, tip: &mut Tip, each: &mut Replay<'_>) -> io::Result<()
     each(decision)
 }
 
-impl EmbeddedLog {
-    fn start(
-        client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, site: &Site,
+impl Prepared {
+    fn new(
+        client: Client, images: Images, roots: Arc<Roots>, id: [u8; 16], entropy: Arc<dyn Entropy>, site: Site,
         found: Found,
-    ) -> io::Result<Opened> {
+    ) -> io::Result<Self> {
         let db = db_ref(&client.log, id);
         let (root, root_tip, image) = images.read(&found.root)?;
-        let (wanted, monotonic, version) = (db.clone(), client.monotonic(), found.version);
-        let writer = client.run(move |log| async move {
+        let log = EmbeddedLog {
+            tenure: None, unsettled: None, client, db, entropy, images, roots, root, root_tip, image,
+            spans: Vec::new(), tip: root_tip, waiting: Vec::new(), waiting_bytes: 0, appended: 0, session: site.session.clone(),
+        };
+        Ok(Self { log, found, site })
+    }
+
+    pub(crate) fn client(&self) -> &Client { &self.log.client }
+}
+
+impl ReplayLog for Prepared {
+    type Replayed = Replayed;
+
+    fn root(&self) -> (Tip, &[u8]) { self.log.root() }
+
+    fn replay(self, each: &mut Replay<'_>) -> io::Result<Replayed> {
+        let Self { mut log, found, site } = self;
+        let (wanted, monotonic, version) = (log.db.clone(), log.client.monotonic(), found.version);
+        let writer = log.client.run(move |log| async move {
             take_over(&log, &wanted, version, monotonic.as_ref()).await
         })??;
         let base = writer.segment().genesis.base;
-        let spans = spans_below(base, found.segments, found.root.checkpoint())?;
-        if let Some(checkpoint) = found.root.checkpoint() { roots.hold(&root, checkpoint); }
-        let tip = spans.last().map_or(Ok(root_tip), |span| tip_of(&client, span))?;
-        let mut log = Self {
-            tenure: None, unsettled: None, client: client.clone(), db, entropy, images, roots, root, root_tip, image, spans, tip,
-            waiting: Vec::new(), waiting_bytes: 0, appended: 0, session: site.session.clone(),
-        };
+        log.spans = spans_below(base, found.segments, found.root.checkpoint())?;
+        log.tip = log.replay_spans(each)?;
+        Ok(Replayed { writer, log, basis: found.root, site })
+    }
+}
+
+impl Replayed {
+    fn finish(self) -> io::Result<(EmbeddedLog, Site)> {
+        let Self { writer, mut log, basis, site } = self;
+        if let Some(checkpoint) = basis.checkpoint() { log.roots.hold(&log.root, checkpoint); }
+        let base = writer.segment().genesis.base;
         log.tenure = Some(log.begin(writer, base)?);
-        log.resume_retirement(found.root, site)?;
-        Ok(Opened { log, client })
+        log.resume_retirement(basis, &site)?;
+        Ok((log, site))
+    }
+}
+
+impl ReplayedLog for Replayed {
+    fn tip(&self) -> Tip { self.log.tip }
+
+    fn activate(self) -> io::Result<Box<dyn DecisionLog>> { Ok(Box::new(self.finish()?.0)) }
+}
+
+impl EmbeddedLog {
+    fn replay_spans(&self, each: &mut Replay<'_>) -> io::Result<Tip> {
+        let mut tip = self.root_tip;
+        for span in &self.spans { self.deliver(&span.segment, span.next, &mut tip, each)?; }
+        Ok(tip)
     }
 
     /// Ends an erasure, or a checkpoint that never became the root, that was interrupted.
@@ -454,9 +497,13 @@ impl EmbeddedLog {
 
     fn deliver(&self, segment: &SegmentRef, next: Lsn, tip: &mut Tip, each: &mut Replay<'_>) -> io::Result<()> {
         let mut at = segment.genesis.base;
+        let expected = step::tail_sequence(tip.sequence, at.0, before(next)?.0).ok_or_else(|| invalid("invalid segment extent"))?;
+        let mut tail = None;
         while at < next {
             let (wanted, from) = (segment.clone(), at);
             let page = self.client.run(move |log| async move { log.read(&wanted, from, PAGE).await })?.map_err(io::Error::other)?;
+            let stood = tail.get_or_insert_with(|| page.opening());
+            stood.advance(segment.id, from, &page).map_err(io::Error::other)?;
             for (found, record) in &page.records {
                 match step::delivery(at.0, next.0, found.0, segment.genesis.base.0) {
                     Delivery::Behind => break,
@@ -468,6 +515,7 @@ impl EmbeddedLog {
             }
             if at == from { return Err(invalid("the log does not hold a committed record")); }
         }
+        if tip.sequence != expected { return Err(invalid("incomplete segment replay")); }
         Ok(())
     }
 
@@ -550,8 +598,7 @@ impl DecisionLog for EmbeddedLog {
 
     fn replay(&self, each: &mut Replay<'_>) -> io::Result<()> {
         let tenure = self.tenure.as_ref().ok_or_else(Self::stopped)?;
-        let mut tip = self.root_tip;
-        for span in &self.spans { self.deliver(&span.segment, span.next, &mut tip, each)?; }
+        let mut tip = self.replay_spans(each)?;
         self.deliver(tenure.writer.segment(), tenure.next, &mut tip, each)?;
         if tip == self.tip { Ok(()) } else { Err(invalid("the log ends at another tip")) }
     }
@@ -629,7 +676,52 @@ mod tests {
     }
 
     fn reopen(path: &std::path::Path) -> io::Result<EmbeddedLog> {
-        Ok(open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log)
+        let prepared = open(site::open(path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        Ok(prepared.replay(&mut |_| Ok(()))?.finish()?.0)
+    }
+
+    #[test]
+    fn a_rejected_typed_image_does_not_fence_the_head() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let log = new_log(&path)?;
+        let segment = log.tenure.as_ref().unwrap().writer.segment().id;
+        drop(log);
+        assert!(crate::EmbeddedDatabase::open_local(&path, crate::EmbeddedConfig::new(ID, KEY)).is_err());
+        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        assert_eq!(prepared.found.segments.first().unwrap().id, segment);
+        Ok(())
+    }
+
+    #[test]
+    fn a_rejected_typed_decision_leaves_an_empty_successor_and_all_images() -> io::Result<()> {
+        let parent = tempfile::tempdir()?;
+        let path = parent.path().join("db");
+        let config = crate::EmbeddedConfig::new(ID, KEY);
+        drop(crate::EmbeddedDatabase::open_local(&path, config.clone()).unwrap());
+        let mut log = reopen(&path)?;
+        let decision = Decision::new(log.tip(), DecisionKind::Submit, Version(1), b"invalid typed frame").unwrap();
+        log.append(decision).unwrap();
+        assert!(matches!(log.barrier(), Settled::Held(_)));
+        let prior = log.tenure.as_ref().unwrap();
+        let (segment, next) = (prior.writer.segment().id, prior.next);
+        log.images.write(&log.root, log.tip(), b"abandoned")?;
+        drop(log);
+        assert!(crate::EmbeddedDatabase::open_local(&path, config).is_err());
+        let prepared = open(site::open(&path)?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        assert_eq!(prepared.site.files.names()?.len(), 4);
+        let successor = prepared.found.segments.first().unwrap();
+        assert_ne!(successor.id, segment);
+        assert_eq!(successor.genesis.base, next);
+        let mut delivered = 0;
+        let replayed = prepared.replay(&mut |_| { delivered += 1; Ok(()) })?;
+        assert_eq!(delivered, 1);
+        assert_eq!(replayed.writer.segment().genesis.base, next);
+        assert_eq!(replayed.site.files.names()?.len(), 4);
+        let (log, site) = replayed.finish()?;
+        assert_eq!(site.files.names()?.len(), 2);
+        assert_eq!(log.tenure.as_ref().unwrap().next, after(next, 1)?);
+        Ok(())
     }
 
     #[test]
@@ -696,7 +788,8 @@ mod tests {
         drop(second);
         log.checkpoint(b"held")?;
         drop(log);
-        let log = open(simulation.open()?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?.log;
+        let prepared = open(simulation.open()?, ID, &KEY, own_installation(&ID)?, NodePorts::host())?;
+        let log = prepared.replay(&mut |_| Ok(()))?.finish()?.0;
         assert_eq!(log.root().1, b"held");
         Ok(())
     }

@@ -226,8 +226,25 @@ pub trait CreateLog {
 
 /// Where a host keeps a log.
 pub trait OpenLog {
-    /// Takes the log over from its last opening, and never creates one.
-    fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn DecisionLog>>;
+    /// Selects the existing image under exclusive ownership. No takeover yet.
+    fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<impl ReplayLog>;
+}
+
+/// The database checks this image before asking the log to fence the old writer.
+pub trait ReplayLog {
+    type Replayed: ReplayedLog;
+
+    fn root(&self) -> (Tip, &[u8]);
+    /// Fix the old end and deliver its suffix once. A failed replay can leave
+    /// an empty successor but cannot publish an opening or retire any history.
+    fn replay(self, each: &mut Replay<'_>) -> io::Result<Self::Replayed>;
+}
+
+/// No append authority until the caller accepts its projection at this tip.
+pub trait ReplayedLog {
+    fn tip(&self) -> Tip;
+    /// Publish the opening and finish pending retirement under the same exclusion.
+    fn activate(self) -> io::Result<Box<dyn DecisionLog>>;
 }
 
 #[cfg(test)]

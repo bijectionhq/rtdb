@@ -432,13 +432,14 @@ mod tests {
         );
         let rows = vec![(Lsn(1), held)];
         let run = SealedRun::check(&segment, base, &rows, vec![seal], &[]).unwrap();
-        let mut round = StateRound::ask(&segment, Replication::Standard, &mut (), |_, _, _| {}).unwrap();
-        for slot in 0..segment.members().len() {
+        let mut requests = Vec::new();
+        let mut round = StateRound::ask(&segment, Replication::Standard, &mut requests, |q, request| q.push(request)).unwrap();
+        for request in requests {
             let state = SegState {
                 fencing: PositionState::Open, accepted: Lsn(1), commit: Lsn(1), last_masking: Lsn(0), base: Lsn(1),
                 tip: None, signed: None, stamp: None,
             };
-            round.take(slot, Ok(state), || true);
+            round.take(request.send(|_, _| Ok(state)), |_, _| true, || true).unwrap();
         }
         let cut = round.finish().unwrap();
         let page = AcceptedPage::open(&key, &run, None, rows, CommitBound::Quorum(&cut)).unwrap();

@@ -174,9 +174,6 @@ pub enum SegmentKey {
     Retired,
 }
 
-/// The suffix `keyhome::FileKeyBucket` gives every object file (`keyhome::files::LEAF_SUFFIX`, not exported).
-const LEAF_SUFFIX: &str = ".obj";
-
 /// The keepers' writer silence `q`.
 pub const Q: Duration = Duration::from_millis(1000);
 
@@ -864,20 +861,22 @@ impl Cell {
     }
 
     /// Every database and segment with an object under `keys/e2e/db/<db>/seg/` in the key home's primary bucket,
-    /// tombstones included. This walks the bucket's directory rather than listing through the key home, which leaves
-    /// tombstones out.
-    pub fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
-        let hex = |name: &str| u128::from_str_radix(name, 16).ok();
-        let databases = self.key_files.0.join("primary").join("keys").join(DOMAIN).join("db");
+    /// tombstones included. The raw home listing includes every key object.
+    pub async fn segment_keys(&self) -> Result<Vec<(Db, SegmentId)>> {
+        use logkeeper_proto::Bucket as _;
+        let primary = keyhome::FileKeyBucket::new("primary", self.key_files.0.join("primary"));
+        let home = logkeeper_proto::key_home_prefix(DOMAIN);
+        let names = primary.list(&format!("{home}db/")).await
+            .map_err(|error| Anomaly::from_code(KEY_HOME, format!("{error:?}")))?;
         let mut keys = Vec::new();
-        for database in read_directory(&databases)? {
-            let Some(db) = database.file_name().to_str().and_then(hex) else { continue };
-            for file in read_directory(&database.path().join("seg"))? {
-                let name = file.file_name();
-                if let Some(segment) = name.to_str().and_then(|name| name.strip_suffix(LEAF_SUFFIX)).and_then(hex) {
-                    keys.push((Db(uuid::Uuid::from_u128(db)), SegmentId(segment)));
-                }
-            }
+        for name in names {
+            let invalid = || Anomaly::from_code(KEY_HOME, format!("invalid segment name {name:?}"));
+            let path = name.strip_prefix(&home).ok_or_else(invalid)?;
+            let id = path.strip_prefix("db/").and_then(|name| name.split_once('/'))
+                .and_then(|(id, _)| u128::from_str_radix(id, 16).ok()).ok_or_else(invalid)?;
+            let prefix = keyhome::seg_prefix(logkeeper_contract::DbId(id));
+            let segment = keyhome::parse_canonical_segment_name(&prefix, path).ok_or_else(invalid)?;
+            keys.push((Db(uuid::Uuid::from_u128(id)), segment));
         }
         keys.sort();
         Ok(keys)
@@ -1174,15 +1173,6 @@ impl SegmentKeys for CreatedKeys {
 
     fn list<'a>(&'a self, db: logkeeper_contract::DbId) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
         self.home.list(db)
-    }
-}
-
-/// The entries of `directory`, none if it does not exist.
-fn read_directory(directory: &std::path::Path) -> Result<Vec<std::fs::DirEntry>> {
-    match std::fs::read_dir(directory) {
-        Ok(entries) => entries.collect::<std::io::Result<Vec<_>>>().map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(Anomaly::from_code(KEY_HOME, error.to_string())),
     }
 }
 

@@ -323,9 +323,7 @@ impl DurableSession<local::LogMedium> {
         }
         self.replaced = self.database.cut().basis.version();
         self.checkpoint = sequence;
-        if settled.is_empty() { return Ok(()); }
-        let removed = now()?;
-        self.record_barrier(settled, || removed).map(drop)
+        self.record_barrier(settled, now).map(drop)
     }
 }
 
@@ -414,7 +412,7 @@ impl DurableSession<KeeperMedium, Destination> {
             self.destination.answers = Arc::new(());
         }
         // Decisions accepted during encoding remain in the keeper suffix.
-        self.record_barrier(rotation.eligible, now).map_err(|error| {
+        self.record_barrier(rotation.eligible, || Ok(now())).map_err(|error| {
             self.stop();
             RotationError::Receipt { checkpoint, error: error.into() }
         })?;

@@ -138,7 +138,9 @@ async fn node_providers(
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
+    let (log, transport) = keepers::open(
+        &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
+    )?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
@@ -201,7 +203,9 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
     let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
-    let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
+    let (log, transport) = keepers::open(
+        &identity, key_home.domain(), hints, scale, zones, replication, Arc::clone(effects.wall()),
+    )?;
     if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }

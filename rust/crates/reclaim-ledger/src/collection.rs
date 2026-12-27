@@ -1128,6 +1128,15 @@ pub enum LostLog {
 /// the returned `pending` count so `DuePurpose::Collect` stays armed under backlog.
 pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
 
+/// Scheduling budget for one regional probe, follow with readback, or keeper handover.
+/// Expiry abandons the reply. A landed mutation remains discoverable under the same durable hold.
+const KEY_RECOVERY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+async fn recover_key_step<T>(log: &DatabaseLog, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    bijection_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, work).await
+        .unwrap_or_else(|| Err(rtdb_log::log_error(Refusal::Unreachable)))
+}
+
 /// Page size used by `finish_segment_drops` when streaming `collection/segment-drops/<db>` without
 /// loading or sorting the full journal in memory.
 const SEGMENT_JOURNAL_LIST_PAGE: usize = 256;
@@ -1772,8 +1781,13 @@ impl<'a> CollectionRecords<'a> {
 
     /// Follows existing tombstones and counts rows whose key retirement is still unproven.
     pub async fn reconcile_segment_drops(&self, log: &DatabaseLog) -> Result<usize> {
-        self.recover_segment_leases(log).await?;
-        self.finish_segment_drops(log, |_| {}).await
+        // Both passes can only follow existing decisions. A persistent outage
+        // on a residual name must not starve the independent journal window.
+        let residual = self.recover_segment_leases(log).await;
+        match self.finish_segment_drops(log, |_| {}).await {
+            Ok(pending) => residual.map(|()| pending),
+            Err(error) => Err(recovery_error(residual.err(), error)),
+        }
     }
 
     /// Settles journalled drops whose keys are already gone and reports them to the seat. It deletes nothing, so it needs
@@ -1876,7 +1890,7 @@ impl<'a> CollectionRecords<'a> {
     pub async fn settle_observed_tombstone(
         &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent,
     ) -> Result<DropDisposition> {
-        let Some(acknowledgement) = log.confirm_tombstoned_segment_drop(segment).await? else {
+        let Some(acknowledgement) = recover_key_step(log, log.confirm_tombstoned_segment_drop(segment)).await? else {
             return Ok(DropDisposition::Pending);
         };
         let id = Uuid::from_u128(segment.0);
@@ -1902,7 +1916,9 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn reconcile_segment_drop(&self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent) -> Result<DropDisposition> {
-        let Some(acknowledgement) = log.reconcile_segment_drop(segment).await? else { return Ok(DropDisposition::Pending) };
+        let Some(acknowledgement) = recover_key_step(log, log.reconcile_segment_drop(segment)).await? else {
+            return Ok(DropDisposition::Pending);
+        };
         self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         Ok(DropDisposition::Dropped)
     }
@@ -2333,7 +2349,12 @@ impl<'a> CollectionRecords<'a> {
         let mut work: FuturesUnordered<BoxFuture<'_, Event>> = FuturesUnordered::new();
         for (index, &id) in pending.iter().enumerate() {
             work.push(Box::pin(async move {
-                Event::Probed(index, log.segment_key_state(&log.db, SegmentId(id.as_u128())).await)
+                // A timed-out probe fills its slot without authorizing a follow.
+                // Its identity stays pending and later slots can now dispatch.
+                let probe = log.segment_key_state(&log.db, SegmentId(id.as_u128()));
+                let state = bijection_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
+                    .unwrap_or(SegmentKeyState::Inaccessible(Refusal::Unreachable));
+                Event::Probed(index, state)
             }));
         }
         let mut scanned = BTreeMap::new();
@@ -2351,7 +2372,8 @@ impl<'a> CollectionRecords<'a> {
                         scanned.insert(index, matches!(state, SegmentKeyState::Unsettled));
                         match state {
                             SegmentKeyState::Tombstoned => work.push(Box::pin(async move {
-                                Event::HandedOver(self.take_over_listed(log, SegmentId(id.as_u128())).await.map(|()| Some(id)))
+                                let handover = self.take_over_listed(log, SegmentId(id.as_u128()));
+                                Event::HandedOver(recover_key_step(log, handover).await.map(|()| Some(id)))
                             })),
                             SegmentKeyState::Inaccessible(refusal) => {
                                 record_recovery_error(&mut failure, rtdb_log::log_error(refusal));
@@ -2373,8 +2395,8 @@ impl<'a> CollectionRecords<'a> {
                 if !unsettled || follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS { continue; }
                 let mut follow = Box::pin(async move {
                     let segment = SegmentId(id.as_u128());
-                    if log.reconcile_segment_drop(segment).await?.is_none() { return Ok(None); }
-                    self.take_over_listed(log, segment).await?;
+                    if recover_key_step(log, log.reconcile_segment_drop(segment)).await?.is_none() { return Ok(None); }
+                    recover_key_step(log, self.take_over_listed(log, segment)).await?;
                     Ok(Some(id))
                 });
                 match futures::poll!(&mut follow) {
@@ -3348,6 +3370,59 @@ mod tests {
         for i in MAX_SEGMENT_DROP_RETRIES_PER_PASS + 1..=total {
             assert!(seen.contains(&SegmentId(i as u128)));
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_first_probe_and_full_window_of_stalled_follows_cannot_starve_recovery() {
+        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
+        use tokio::time::{Instant, timeout};
+
+        let db = Uuid::from_u128(907);
+        let mut clock = AuthenticTestClock::new(ClockBounds::DEFAULT);
+        clock.stall_recovery = true;
+        clock.set_target_lower(100);
+        let clock = Arc::new(clock);
+        let reopen = || rtdb_log::PoolLog::over(
+            Arc::new(bijection_effects::Host::new()), clock.clone(), clock.clone(),
+            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
+            rtdb_log::CellLimits::TEST_DEFAULT,
+            Scope {
+                cell: CellId::new("test").unwrap(),
+                pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
+            },
+        ).database(db);
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        for id in 1..=20 {
+            records.register_segment_lease(db, SegmentId(id), Lsn(3), Lsn(5)).await.unwrap();
+        }
+
+        records.record_outstanding_segment_drop(
+            db, Uuid::from_u128(21), SegmentExtent { base: 1, end: 2, begins_log: true, predecessor: None },
+        ).await.unwrap();
+
+        let started = Instant::now();
+        let first = timeout(KEY_RECOVERY_WAIT * 3, records.reconcile_segment_drops(&reopen())).await.unwrap();
+        assert_eq!(first, Err(rtdb_log::log_error(Refusal::StorageDenied {
+            operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
+        })));
+        assert!(started.elapsed() >= KEY_RECOVERY_WAIT * 2);
+        assert_eq!(*clock.followed.lock().unwrap(), (2..=17).chain([21]).map(SegmentId).collect::<Vec<_>>());
+        let after = records.retired_key_leases(db).await.unwrap();
+        assert_eq!(after.pending_segments, [18, 20].into_iter().chain(1..=17).map(Uuid::from_u128).collect::<Vec<_>>());
+        assert_eq!(after.entries.len(), 1);
+        assert_eq!(after.entries[0].scope, LeaseScope::Unbounded);
+
+        let restarted = CollectionRecords::new(&store);
+        let second = timeout(KEY_RECOVERY_WAIT * 3, restarted.recover_segment_leases(&reopen())).await.unwrap();
+        assert_eq!(second, Err(rtdb_log::log_error(Refusal::Unreachable)));
+        let after = restarted.retired_key_leases(db).await.unwrap();
+        assert_eq!(after.pending_segments.len(), 18);
+        assert!(after.pending_segments.contains(&Uuid::from_u128(1)));
+        assert!(after.pending_segments.contains(&Uuid::from_u128(20)));
+        assert!(!after.pending_segments.contains(&Uuid::from_u128(18)));
+        assert!(!after.pending_segments.contains(&Uuid::from_u128(19)));
+        assert_eq!(&clock.followed.lock().unwrap()[17..19], &[SegmentId(18), SegmentId(20)]);
     }
 
     #[test]
@@ -4780,6 +4855,7 @@ mod tests {
     /// so tests exercise the real production verification pipeline with zero legacy
     /// `Witnessed` constructors or visibility overrides (F14-07).
     struct AuthenticTestClock {
+        stall_recovery: bool,
         followed: std::sync::Mutex<Vec<logkeeper_contract::SegmentId>>,
         keepers: [(logkeeper_contract::KeeperId, logkeeper_contract::Zone, logkeeper_contract::Signer); 3],
         clock_bounds: logkeeper_contract::ClockBounds,
@@ -4824,6 +4900,7 @@ mod tests {
                 raw_at_us: std::sync::atomic::AtomicI64::new(0),
                 next_nonce: std::sync::atomic::AtomicU64::new(1),
                 refuse_round: None,
+                stall_recovery: false,
                 followed: Default::default(),
             }
         }
@@ -5070,13 +5147,32 @@ mod tests {
         }
         fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, id: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
-            self.followed.lock().unwrap().push(id);
-            Box::pin(async { Ok(false) })
+            Box::pin(async move {
+                self.followed.lock().unwrap().push(id);
+                if !self.stall_recovery { return Ok(false); }
+                match id.0 {
+                    2..=17 => std::future::pending().await,
+                    18 | 20 => Ok(true),
+                    21 => Err(logkeeper_contract::SegmentKeyObservationError::Denied {
+                        operation: logkeeper_contract::ObjectOperation::Get, object: "secondary".into(),
+                    }),
+                    _ => panic!("followed an unconfirmed or fully retired key"),
+                }
+            })
         }
 
-        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
+        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, id: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
-            unimplemented!("clock-only witness test harness")
+            use logkeeper_contract::SegmentKeyRetirement::{Retired, Unsettled};
+            assert!(self.stall_recovery);
+            Box::pin(async move {
+                let followed = self.followed.lock().unwrap().contains(&id);
+                match (id.0, followed) {
+                    (1, _) | (20, true) => std::future::pending().await,
+                    (18, true) | (19, _) => Ok(Retired),
+                    _ => Ok(Unsettled),
+                }
+            })
         }
         fn list<'a>(&'a self, _: logkeeper_contract::DbId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {

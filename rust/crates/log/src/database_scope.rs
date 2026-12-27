@@ -629,6 +629,24 @@ struct LogView {
     restore: Option<RestoreTurn>,
 }
 
+/// Immutable view of the authority and address bound by [`PoolLog`].
+/// Only the log owns the binding. Field reads borrow it through shared dereference.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct PoolLogBinding {
+    pub clock: Arc<dyn Clock>,
+    pub verifier: Arc<dyn EvidenceVerifier>,
+    /// The cell's limits written under.
+    pub limits: CellLimits,
+    /// Routing address. Use [`PoolLog::routed_to`] to change pools. Keeper authority is bound independently.
+    pub scope: Scope,
+}
+
+impl std::ops::Deref for PoolLog {
+    type Target = PoolLogBinding;
+    fn deref(&self) -> &Self::Target { &self.binding }
+}
+
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 ///
@@ -649,17 +667,36 @@ struct LogView {
 ///     log.view.heads = other.view.heads.clone();
 /// }
 /// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_limits(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.limits = other.limits.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_clock(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.clock = other.clock.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_verifier(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.verifier = other.verifier.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_scope(log: &mut rtdb_log::PoolLog, other: &rtdb_log::PoolLog) {
+///     log.scope = other.scope.clone();
+/// }
+/// ```
 #[derive(Clone)]
 pub struct PoolLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
-    pub clock: Arc<dyn Clock>,
-    pub verifier: Arc<dyn EvidenceVerifier>,
-    /// The cell's limits written under.
-    pub limits: CellLimits,
-    /// Routing address. Use [`Self::routed_to`] to change pools. Keeper authority is bound independently.
-    pub scope: Scope,
+    binding: PoolLogBinding,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Bound to the node's original cell and pool. Rechecked against the current address.
@@ -683,6 +720,12 @@ enum LossRead {
 }
 
 impl PoolLog {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_limits(&mut self, limits: CellLimits) {
+        self.binding.limits = limits;
+        self.clock_envelope = Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds)));
+    }
+
     /// Head writes always use the client bound to this installation register.
     pub fn heads(&self) -> &HeadActs { &self.view.heads }
 
@@ -788,10 +831,12 @@ impl PoolLog {
             },
             segment_keys,
             monotonic,
-            clock: log as Arc<dyn Clock>,
-            verifier,
-            limits,
-            scope,
+            binding: PoolLogBinding {
+                clock: log as Arc<dyn Clock>,
+                verifier,
+                limits,
+                scope,
+            },
             append_capacity: None,
             recovery: None,
             own_keepers: None,
@@ -925,7 +970,7 @@ impl PoolLog {
             Reroute::Moved => {
                 self.own_keepers = None;
                 self.append_capacity = None;
-                self.scope.pool = pool;
+                self.binding.scope.pool = pool;
             }
         }
         Ok(self)
@@ -946,10 +991,12 @@ impl PoolLog {
             view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
             monotonic: Arc::clone(&self.monotonic),
-            clock: Arc::clone(&self.clock),
-            verifier: Arc::clone(&self.verifier),
-            limits: self.limits,
-            db: log_address::db_ref(&self.scope, db),
+            binding: DatabaseLogBinding {
+                clock: Arc::clone(&self.clock),
+                verifier: Arc::clone(&self.verifier),
+                limits: self.limits,
+                db: log_address::db_ref(&self.scope, db),
+            },
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.own_keepers.as_ref().filter(|owner| owner.serves(&self.scope.cell, &self.scope.pool)).cloned(),
@@ -959,6 +1006,24 @@ impl PoolLog {
             claims: self.claims.clone(),
         }
     }
+}
+
+/// Immutable view of the authority and address bound by [`DatabaseLog`].
+/// Only the log owns the binding. Field reads borrow it through shared dereference.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct DatabaseLogBinding {
+    pub clock: Arc<dyn Clock>,
+    pub verifier: Arc<dyn EvidenceVerifier>,
+    /// The cell's limits written under.
+    pub limits: CellLimits,
+    /// Routing address. Use [`DatabaseLog::routed_to`] to change pools. Keeper authority is bound independently.
+    pub db: DbRef,
+}
+
+impl std::ops::Deref for DatabaseLog {
+    type Target = DatabaseLogBinding;
+    fn deref(&self) -> &Self::Target { &self.binding }
 }
 
 /// One database's log: the roles of the pool's log handle, the verifier every head read through it is checked
@@ -981,17 +1046,36 @@ impl PoolLog {
 ///     log.view.heads = other.view.heads.clone();
 /// }
 /// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_limits(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.limits = other.limits.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_clock(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.clock = other.clock.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_verifier(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.verifier = other.verifier.clone();
+/// }
+/// ```
+///
+/// ```compile_fail,E0594
+/// fn replace_db(log: &mut rtdb_log::DatabaseLog, other: &rtdb_log::DatabaseLog) {
+///     log.db = other.db.clone();
+/// }
+/// ```
 #[derive(Clone)]
 pub struct DatabaseLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
-    pub clock: Arc<dyn Clock>,
-    pub verifier: Arc<dyn EvidenceVerifier>,
-    /// The cell's limits written under.
-    pub limits: CellLimits,
-    /// Routing address. Use [`Self::routed_to`] to change pools. Keeper authority is bound independently.
-    pub db: DbRef,
+    binding: DatabaseLogBinding,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     /// Bound to the node's original cell and pool. Rechecked against the current address.
@@ -1136,6 +1220,22 @@ fn restore_fence_refused(error: WriteError) -> Anomaly {
 }
 
 impl DatabaseLog {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_limits(&mut self, limits: CellLimits) {
+        self.binding.limits = limits;
+        self.clock_envelope = Arc::new(std::sync::Mutex::new(ClockEnvelope::new(limits.clock_bounds)));
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_clock(&mut self, clock: Arc<dyn Clock>) {
+        self.binding.clock = clock;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fixture_verifier(&mut self, verifier: Arc<dyn EvidenceVerifier>) {
+        self.binding.verifier = verifier;
+    }
+
     /// Head writes always use the client bound to this installation register.
     pub fn heads(&self) -> &HeadActs { &self.view.heads }
 
@@ -1279,10 +1379,12 @@ impl DatabaseLog {
             view: self.view.clone(),
             segment_keys: Arc::clone(&self.segment_keys),
             monotonic: Arc::clone(&self.monotonic),
-            clock: Arc::clone(&self.clock),
-            verifier: Arc::clone(&self.verifier),
-            limits: self.limits,
-            scope: self.scope(),
+            binding: PoolLogBinding {
+                clock: Arc::clone(&self.clock),
+                verifier: Arc::clone(&self.verifier),
+                limits: self.limits,
+                scope: self.scope(),
+            },
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             own_keepers: self.local_keepers().cloned(),

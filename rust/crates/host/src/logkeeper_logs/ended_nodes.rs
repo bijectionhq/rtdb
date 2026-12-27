@@ -16,14 +16,14 @@ use bijection_effects::WallClock;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::HeldSince;
-use rtdb_effects::plan::drive;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_log::PoolLog;
 use rtdb_log::ended_node::{Claims, EndedNodeLogs, NodeLog, Standing};
 use rtdb_log::served::Revocations;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -49,6 +49,14 @@ struct Ended {
     logs: Option<(EndedNodeLogs, Revocations)>,
     stuck: Option<HeldSince>,
     told: bool,
+    /// Reconsider a permanent refusal only under a new assignment or operator decision.
+    blocked: Option<Assignment>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Assignment {
+    turn: i64,
+    given_up: Option<bool>,
 }
 
 /// Active Object: this node's part in settling the logs of ended ones.
@@ -104,7 +112,7 @@ impl EndedNodes {
             return;
         }
         let ended = seen.entry(node.as_str().to_owned()).or_insert_with(|| Ended {
-            since: HeldSince::now(self.clock.as_ref()), logs: None, stuck: None, told: false,
+            since: HeldSince::now(self.clock.as_ref()), logs: None, stuck: None, told: false, blocked: None,
         });
         if !ended_nodes_step::has_lasted(ended.since.elapsed(self.clock.as_ref()).as_nanos(), GONE_AFTER.as_nanos()) {
             return;
@@ -114,7 +122,7 @@ impl EndedNodes {
             ended.stuck = None;
             return;
         }
-        if self.settled(node, ended).await {
+        if self.settled(node, ended, ended_nodes_step::turn_of(now)).await {
             seen.remove(node.as_str());
         }
     }
@@ -126,8 +134,23 @@ impl EndedNodes {
     }
 
     /// Whether the logs of `node` are settled and gone. If not, it notes since when the work gets nowhere.
-    async fn settled(&self, node: &NodeId, ended: &mut Ended) -> bool {
-        match self.settle(node, ended).await {
+    async fn settled(&self, node: &NodeId, ended: &mut Ended, turn: i64) -> bool {
+        let decision = self.records.node_logs_given_up(&self.cell, &self.pool, node).await;
+        let assignment = Assignment { turn, given_up: decision.as_ref().ok().copied() };
+        if let Some(blocked) = ended.blocked {
+            // An unread decision is no permission to retry a refused act.
+            if blocked.turn == turn && (assignment.given_up.is_none() || blocked == assignment) {
+                return false;
+            }
+            ended.blocked = None;
+            ended.stuck = None;
+            ended.told = false;
+        }
+        let result = match decision {
+            Ok(given_up) => self.settle(node, ended, given_up).await,
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(Ok(())) => {
                 tracing::info!(pool = %self.pool, node = %node.as_str(), "The own logs of an ended node are settled and gone");
                 return true;
@@ -135,31 +158,51 @@ impl EndedNodes {
             // Its database still writes the segment. That ends by itself.
             Ok(Err(Stays::Waiting)) => ended.stuck = None,
             Ok(Err(why)) => self.stays(node, ended, &format!("{why:?}")),
+            Err(error) if error.retry() == Retry::Never => {
+                ended.blocked = Some(assignment);
+                ended.logs = None;
+                tracing::error!(
+                    target: "rtdb::incident", cell = %self.cell, pool = %self.pool, node = %node.as_str(),
+                    code = error.code.name, turn, given_up = ?assignment.given_up,
+                    "Permanent refusal settling ended node logs. Inspect the retained row before reassignment"
+                );
+            }
             Err(error) => self.stays(node, ended, error.code.name),
         }
         false
     }
 
     /// One way through the plan for `node`, which has ended.
-    async fn settle(&self, node: &NodeId, ended: &mut Ended) -> Result<std::result::Result<(), Stays>> {
-        let given_up = self.records.node_logs_given_up(&self.cell, &self.pool, node).await?;
+    async fn settle(&self, node: &NodeId, ended: &mut Ended, given_up: bool) -> Result<std::result::Result<(), Stays>> {
         if ended.logs.is_none() {
             let logs = self.logs.ended_node_logs(node)?;
             let claims = logs.claims();
             ended.logs = Some((logs, claims));
         }
         let Some((logs, claims)) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
-        let Ok(end) = drive(begin(given_up), |act| async move {
+        let plan = lent(begin(given_up), None::<Anomaly>);
+        let Ok((end, failure)) = drive(plan, |(act, mut failure)| async move {
             let done = bijection_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
-            let code = match done {
-                Some(Ok(told)) => return Ok::<_, Infallible>(told),
-                Some(Err(error)) => error.code.name,
-                None => "no answer",
+            let told = match done {
+                Some(Ok(told)) => told,
+                Some(Err(error)) => {
+                    tracing::warn!(node = %node.as_str(), ?act, code = error.code.name, "Ended node log step refused");
+                    let blocked = error.retry() == Retry::Never;
+                    if blocked || failure.is_none() { failure = Some(error); }
+                    if blocked { Told::Blocked } else { Told::Not }
+                }
+                None => {
+                    tracing::warn!(node = %node.as_str(), ?act, "No answer to ended node log step");
+                    Told::Not
+                }
             };
-            tracing::warn!(node = %node.as_str(), ?act, code, "A step for the own logs of an ended node was not done, or nobody knows");
-            Ok(Told::Not)
+            Ok::<_, Infallible>((told, failure))
         }).await;
-        Ok(end)
+        // A permitted give-up can pass a transient miss and still finish the plan.
+        match (end, failure) {
+            (Err(_), Some(error)) => Err(error),
+            (end, _) => Ok(end),
+        }
     }
 
     async fn carry_out(&self, node: &NodeId, logs: &EndedNodeLogs, claims: &Revocations, act: Act) -> Result<Told> {

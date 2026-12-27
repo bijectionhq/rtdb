@@ -108,7 +108,10 @@ struct FileCopy(PathBuf);
 
 impl KeyCopy for FileCopy {
     fn note<'a>(&'a self, object: &'a str) -> BoxFuture<'a, std::result::Result<KeyNote, Unread>> {
-        let held = fs::read(self.0.join(format!("{object}{}", logkeeper_proto::LOCAL_KEY_SUFFIX)));
+        let Some(file) = logkeeper_proto::local_segment_file(object) else {
+            return Box::pin(std::future::ready(Err(Unread::Denied)));
+        };
+        let held = fs::read(self.0.join(file));
         Box::pin(async move { held.map(|body| KeyNote::of_body(object.as_bytes(), &body)).map_err(|_| Unread::Denied) })
     }
 }

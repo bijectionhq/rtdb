@@ -51,6 +51,8 @@ pub enum Told {
     Undecided,
     Released,
     Forgotten,
+    /// A permanent refusal needs intervention, even if an operator gave up the claims.
+    Blocked,
     /// It was not done, or nobody knows.
     Not,
 }
@@ -60,6 +62,7 @@ pub enum Told {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stays {
+    Blocked,
     Waiting,
     Undecided,
     /// A request was not done, or nobody knows.
@@ -108,7 +111,7 @@ pub open spec fn finished(log: Which) -> bool { (over(log) && let_go(log)) || st
 
 pub open spec fn answered(act: Act, told: Told) -> bool {
     match (act, told) {
-        (_, Told::Not) => true,
+        (_, Told::Not | Told::Blocked) => true,
         (Act::Look { .. }, Told::Unborn | Told::Open) => true,
         (Act::Look { log }, Told::Ended) => over(log),
         // A log without a birth has no segment.
@@ -277,6 +280,7 @@ impl SettleNode {
                 (Stage::Ending { log }, Told::Not) => passed_over(log, self.given_up, Stays::NotDone),
                 (Stage::Releasing { log }, Told::Released) => onward(log, self.given_up),
                 (Stage::Forgetting, Told::Forgotten) => Next::Done(Ok(())),
+                (_, Told::Blocked) => stays(Stays::Blocked),
                 (_, Told::Not) => stays(Stays::NotDone),
                 _ => stays(Stays::Unsettled),
             },
@@ -298,6 +302,7 @@ impl SettleNode {
             (Stage::Ending { log }, Told::Not) => pass_over(log, given_up, Stays::NotDone),
             (Stage::Releasing { log }, Told::Released) => go_on(log, given_up),
             (Stage::Forgetting, Told::Forgotten) => Next::Done(Ok(())),
+            (_, Told::Blocked) => Next::Done(Err(Stays::Blocked)),
             (_, Told::Not) => Next::Done(Err(Stays::NotDone)),
             _ => Next::Done(Err(Stays::Unsettled)),
         }

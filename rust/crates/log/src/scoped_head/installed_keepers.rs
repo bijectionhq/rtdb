@@ -370,6 +370,28 @@ impl ScopedHeadRegisters {
         }).await
     }
 
+    /// The client abandoned this exact attempt. A later phase requires the
+    /// usual proof of exclusion, even when the caller saw its own write lose.
+    pub(super) async fn withdraw_installation(
+        &self, genesis: &SegmentGenesis, envelope: &SealEnvelope,
+    ) -> Result<(), RegisterError> {
+        if envelope.db() != &genesis.db { return Err(malformed()); }
+        let id = Uuid::from_u128(genesis.id().0);
+        let expected = envelope.expected().0;
+        self.update_installed_keepers(&genesis.db, id, |page| {
+            let Some(entry) = page.segments.get_mut(&id) else { return Ok(false) };
+            match &entry.origin {
+                Origin::Withdrawn { expected: held } if *held == expected => return Ok(false),
+                Origin::Preparing { expected: held, .. } if *held == expected => {}
+                Origin::Closed => return Ok(false),
+                _ => return Err(RegisterError::Busy),
+            }
+            if entry.segment != InstalledSegment::Roster(InstalledRoster::of(genesis)) { return Err(malformed()); }
+            entry.origin = Origin::Withdrawn { expected };
+            Ok(true)
+        }).await
+    }
+
     /// Admission and withdrawal compete for the same Preparing row. Only admission
     /// permits a swap. Neither a withdrawn nor an absent row can be admitted.
     pub(super) async fn record_installed_keepers(

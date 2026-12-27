@@ -258,7 +258,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<S
         assert!(HeadCensus::new(media.clone()).keys().await.unwrap().is_empty());
         media.put_if(hint, Bytes::from_static(b"hint"), Condition::Absent).await.unwrap();
         let verifier = logkeeper_contract::NoneRetired::new(Arc::new(
-            logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store()),
+            logkeeper_net::CaIdentityVerifier::new(logkeeper_net::TrustAnchors::from(&authority.trust().root_store())),
         ));
         ViewFollower::provision(media.as_ref(), &scope).await.unwrap();
         let mut directory = ViewFollower::new(scope);

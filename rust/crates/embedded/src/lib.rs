@@ -36,7 +36,7 @@ pub use logkeeper::NodePorts;
 pub use logkeeper_local::LocalMemory;
 pub use logkeeper_local::InstallationId;
 pub use rtdb_effects::journal::JournalDirectory;
-use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, Tip};
+use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
 pub use simulation::Simulation;
 pub use site::AlreadyOpen;
@@ -69,8 +69,8 @@ impl CreateLog for Directory {
 }
 
 impl OpenLog for Directory {
-    fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn DecisionLog>> {
+    fn open(self, id: [u8; 16], key: [u8; 32]) -> io::Result<impl ReplayLog> {
         let site = site::open(self.path())?;
-        Ok(Box::new(log::open(site, id, &key, own_installation(&id)?, NodePorts::host())?.log))
+        log::open(site, id, &key, own_installation(&id)?, NodePorts::host())
     }
 }

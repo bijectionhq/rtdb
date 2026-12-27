@@ -169,7 +169,7 @@ impl KeeperWrites {
 /// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
-/// [`rtdb_log::keeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
+/// [`logkeeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
     writes: KeeperWrites,

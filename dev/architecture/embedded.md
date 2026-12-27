@@ -114,6 +114,11 @@ Settlement on another store fails before consulting the receipt window, even if 
 Simulated installations have a separate namespace and keep the case's initial incarnation draw through recovery.
 Each segment has a genesis with a fresh writer, selected predecessor and retained checkpoint reference.
 The first frame of a segment is its opening, which names the tip that the segment goes on from.
+On reopen the typed engine validates the selected image and its tip before asking Logkeeper to fence the previous writer.
+That fence fixes the end and can leave an empty successor if recovery fails.
+RTDB skips empty segments, checks each opening against the replayed tip and applies every decision once while holding the exclusive image turn.
+Only after the typed engine accepts the full suffix and its projection does it activate the writer, publish the new opening and resume interrupted retirement.
+If replay fails, the next attempt checks the same suffix and still has the predecessor images.
 One native decision occupies one frame.
 A grouped barrier covers several complete frames.
 A reply for any one of them requires the entire claimed batch to be held.

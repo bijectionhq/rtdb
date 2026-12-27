@@ -61,7 +61,7 @@ impl TrustedCas {
         let now_ms = now.duration_since(UNIX_EPOCH).ok().and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
             .ok_or_else(|| invalid("The clock of this process is outside the range of a retirement"))?;
         let cas = retired.iter().map(|(former, retired_at)| retired_ca(former, *retired_at)).collect::<Result<Vec<_>>>()?;
-        let verifier = CaEvidenceVerifier::new(CaIdentityVerifier::new(trust.root_store()), cas, now_ms)
+        let verifier = CaEvidenceVerifier::new(CaIdentityVerifier::new(logkeeper_net::TrustAnchors::from(&trust.root_store())), cas, now_ms)
             .map_err(|refusal| invalid(format!("retiredTrust: {refusal}")))?;
         let former = retired.into_iter()
             .map(|(trust, retired_at)| Former { trust, through_ms: retired_at.epoch_ms() })

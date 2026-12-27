@@ -10724,3 +10724,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Source review only. Exercise an interrupted birth under a reader without write rights, a Move over a Hot head, and a write whose reply is cached.
   Raw pool keys of earlier builds do not open: reset the due-signing and session-state keys of a deployment.
   Open: `retiredTrust` must still be empty, so no process reaches the retired side of the verifier. `rtdb_log::refusal::unverified` still advises to return a former CA to the trust bundle.
+- **fix(storage): seal log bindings and separate replay from activation (unverified)**
+  Source review only. Owes the log, deploy, host, adapter, cell, typed-memory, embedded, writer and reclaim-ledger builds, regression tests and compile-fail examples.
+  Exercise foreign rounds and page coordinates, public reads under scoped evidence, abandoned preparation, clock expiry, permanent settlement failures, failed image and decision replay, stalled recovery probes and interrupted cleanup.
+  Revisit the W23, W28 and W33 controls, replay and reclamation shells and the Logkeeper and RTDB proof composition.
+  The generated census still needs regeneration for the removed directory owner. No power-loss qualification was run.

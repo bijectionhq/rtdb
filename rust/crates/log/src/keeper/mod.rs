@@ -4,12 +4,10 @@
 //! Every log type is Logkeeper's own, named at its crate root (`logkeeper_contract`, `logkeeper`, `logkeeper_proto`,
 //! `logkeeper_net`); RTDB's database addressing, limits and refusal mapping are `rtdb_log`'s.
 
-pub use directory::KeeperDirectory;
 pub use read_only::read_only;
 pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones, node_ports};
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod faulty;
-mod directory;
 mod read_only;
 mod tier;

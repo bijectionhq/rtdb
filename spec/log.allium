@@ -254,6 +254,9 @@
 -- Keeper advertisements use Logkeeper keeper-hint/v11 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
 -- Each zone's hint trie uses Logkeeper hint-bucket/v2: a split names the children its keepers created, and a walk descends only into named children.
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
+-- Logkeeper owns the directory shared by placement and address discovery.
+-- Both use the deployment clock to expire hints, including addresses learned on a previous refresh.
+-- A clock reading before the epoch leaves no live hint.
 -- A node's keeper refresh fails when any configured zone's named bucket is missing, denied or undecodable, and keeps the last placement it read.
 -- No hint read is ever an empty zone.
 -- Every genesis placed from hints names the generation of the cell's keeper build admission, read from hint/<cell>/_admission for that seal.
@@ -1195,8 +1198,14 @@ rule DeclaredLossRestsOnItsCertificate {
     -- Only empty birth and Hot continuation are admitted there while the node runs, without private Restore, Park or imported cuts.
     -- The same holds for the node's probe log (log/src/probe.rs ProbeLog), whose id has another hash domain; each of its segments also has base 1 and last_allowed 0 (scoped_head/own_log.rs admits), so its keepers refuse every record.
     -- Both logs are born and rolled through log/src/node_heads.rs NodeHeads, which reaches no other database: the register row served-log/<node> is written before the first birth, and a birth without it is refused with nothing sent.
+    -- Hosted clock, verifier, limits and route are a read-only binding. Changing pools sheds append capacity and local keeper authority.
+    -- Public evidence reads ignore a borrowed seal observation. Only a matching Preparing roster can become Withdrawn through the client callback.
+    -- Both readers advance a page only for the requested segment and starting position.
     -- Once the node has ended, another node of its pool ends both logs through the same handle (log/src/ended_node.rs EndedNodeLogs). Only then does the register take their plain Terminal End, and it takes no birth of them any more. A log that was never born has its head key retired instead.
     -- The End names the last position that this process replayed after its own seal, and is sent only when that replay shows no open claim or an operator gave the claims up.
+    -- A permanent refusal blocks the plan, even under give-up, and reports an incident immediately.
+    -- The assigned worker retains the row and only reconsiders that refusal on a changed operator decision or a new turn while tracking this absence.
+    -- A timeout still says nothing about the effect, and a waiting writer delays cleanup without raising an incident.
     -- For each ended node log, RTDB waits for key retirement and the owning pool's releases, seals registration and sweeps the keeper journal before forgetting the node.
     -- Reopening it fences the predecessor and replays ServedRecord entries without deriving an RTDB frame digest or time.
     -- Every other database on the same frame-aware client requires checked frame openings when deriving its fenced cut.

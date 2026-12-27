@@ -662,7 +662,10 @@ rule EraseFrameDestruction {
     -- Each positive observation has an independent keeper handover, including those beyond a waiting probe.
     -- Publish each nonempty batch with its own subsequent witnessed deadline before waiting for another result.
     -- Only a fresh two-region confirmation can enter a batch, including a reread after a successful follow.
-    -- A stalled sibling can prevent the final return without withholding this batch.
+    -- Allow 30 seconds on the injected log clock for each probe, each follow including its readback, and each residual keeper handover.
+    -- Poll the reply first at equality and treat expiry as Unreachable, retaining the durable identity even if a copy landed.
+    -- An expired probe completes its slot in the scanned prefix without spending follow capacity.
+    -- A follow spends its slot at first poll even if it later expires.
     -- A stalled row write, unavailable clock or interrupted publication can still prevent a deadline.
     -- Prefer a permanent refusal to a transient sibling error, and retain every unconfirmed registration.
     -- At most 64 distinct batches and one rotation cost at most 520 tagged comparison attempts.
@@ -676,7 +679,7 @@ rule EraseFrameDestruction {
     -- The scan must reach that budget with an installed port for selection to yield a poll.
     -- Record the actual polled calls independently of provider outcomes.
     -- Each skipped predecessor in the current probe prefix refunds one slot in that inequality.
-    -- Repeated loss before rotation or a stuck probe can consume every turn even when fresh capacity keeps returning.
+    -- Repeated interruption before rotation or an unpolled timer can consume every turn even when fresh capacity keeps returning.
     -- A new tenure inherits committed row order but must reconstruct an interrupted arm from the registered row and obtain a fresh ready rank.
     -- Passing one new permanent stall requires both local standby room and a process standby reservation.
     -- A slot release alone cannot certify an offer, a claim, a current read or a provider acknowledgement.
@@ -748,6 +751,9 @@ rule EraseFrameDestruction {
     -- `finish_segment_drops` streams `collection/segment-drops/<db>` in bounded pages, selects at most 16 pending rows cyclically after the stored (base, end, segment) while tracking the earliest omitted position and withdrawn span, and preserves the exact total pending count so collection dues remain armed under backlog.
     -- Each window runs oldest first, withholding live retry authority behind any omitted predecessor or unreadable row.
     -- Only reconciliation of an existing decision can cross a blocked predecessor.
+    -- The same 30-second budget applies to a journal follow with readback or a direct tombstone confirmation.
+    -- An expired follow leaves the row pending and subsequent rows get their turn.
+    -- A failed residual recovery still permits the independent journal reconciliation window and both passes participate in error selection.
     -- Across row reads, later list failures, drop refusals, failed follows and cursor saves, return the first permanent refusal, otherwise the first failure.
     -- The writer still processes fresh authority and fencing when a resumed journal has failed.
     -- After attempting the window, conditionally record its last cyclic position at collection/segment-drop-cursor/<db> against the discovery tag, including when a selected row refused.

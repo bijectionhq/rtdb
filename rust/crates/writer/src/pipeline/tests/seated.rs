@@ -1933,7 +1933,7 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
     let cell = Cell::with_limits(rtdb_catalog::Limits { unpublished_bytes: 256 << 10, l0_files_per_table: 64 });
     let world = Mem::new();
     let (mut handle, cold) = born(&cell, &world).await;
-    handle.limits = rtdb_log::CellLimits::from_quiet_ms(100, 1 << 20, 1 << 20);
+    handle.set_fixture_limits(rtdb_log::CellLimits::from_quiet_ms(100, 1 << 20, 1 << 20));
     let hold = Arc::new(Held { maintenance: Arc::new(world.handle(&cell, KEY)), held: true.into() });
     handle.set_fixture_maintenance(hold.clone());
     let writer = wake(&cell, &handle, cold).await;

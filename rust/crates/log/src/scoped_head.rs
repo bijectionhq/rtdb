@@ -2020,6 +2020,17 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         Box::pin(self.reserve_installation(genesis, tag, envelope))
     }
 
+    fn withdraw_genesis<'a>(
+        &'a self, genesis: &'a logkeeper_contract::SegmentGenesis, envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<(), RegisterError>> {
+        Box::pin(self.withdraw_installation(genesis, envelope))
+    }
+
+    fn get_public<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        // A task-local seal observation never answers a retirement check.
+        Box::pin(self.read_head_slot(key, None, None))
+    }
+
     fn excluded_genesis<'a>(
         &'a self, db: &'a DbRef, segment: SegmentId, expected: HeadVersion,
     ) -> BoxFuture<'a, Result<bool, RegisterError>> {

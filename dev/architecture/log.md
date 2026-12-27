@@ -105,6 +105,16 @@ The `logkeeper-contract` entry in [Cargo.lock](../../Cargo.lock) selects the rel
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.
+Pool and database handles expose their address, verifier, clock and limits through a shared read-only binding.
+Moving pools consumes a handle through `routed_to` and removes local keeper and append authority.
+Public head observations bypass the task's private seal observation.
+An explicit withdrawal can cancel only the matching preparation before admission.
+After admission, the normal exclusion proof still governs reclamation.
+
+An ended-node settlement retains the original refusal through the plan.
+A permanent refusal stops even a give-up plan and reports an incident immediately.
+The worker keeps the row and waits for a new assignment turn or a changed operator decision before trying that node again.
+A timeout or retryable failure leaves cleanup pending, and a live writer can finish without raising an incident.
 The ordinary branch of `start_node` calls `LogkeeperLogs::start_retirements` on the cached tier client at every startup.
 Followers and stateless analytical readers share construction without starting this service.
 The worker reconstructs database identities from bounded primary key names, including when a provisioned cursor is unreadable.
@@ -129,11 +139,13 @@ Logkeeper supports a direct Hot move, but RTDB admits only a Cold move.
 For a Hot source, the [leaving seat](../../rust/crates/cell/src/lifecycle/seats/leave_run.rs) first parks and fences the writer at the source.
 The [scoped register](../../rust/crates/log/src/scoped_head.rs) requires the same Cold image, annex and feed identity at adoption.
 This keeps every direct segment predecessor in the same pool. A chain can cross a pool boundary through a checkpoint.
-Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
+RTDB supplies the configured zones, bucket count, hint store and clock to `logkeeper::KeeperDirectory`.
+Placement and mTLS discovery share the directory’s expiry clock and learned addresses.
+A refresh preserves the register’s typed failure until RTDB maps it to a log refusal.
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v11` and resolves a keeper by its identity.
 A segment placed on hinted keepers names the build admission generation read from `hint/<cell>/_admission` when it is created.
 Keepers provision that record at their first start, and placement by hints fails while it is missing.
-The directory walks each configured zone's `logkeeper/hint-bucket/v2` trie only through children a parent names, and caches those splits in a `TrieCache`.
+The directory walks each configured zone's `logkeeper/hint-bucket/v2` trie only through children a parent names, and caches those splits per node.
 A missing, denied or undecodable named bucket fails the whole refresh; the node keeps the placement it last read.
 Member lookup reads only the walk to the keeper's leaf, never its presence object.
 The directory also holds the cell's one `AdmissionReader` over `hint/<cell>/_admission`, the record of the keeper builds that may commit.
