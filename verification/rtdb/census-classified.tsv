@@ -38979,7 +38979,6 @@ rust/crates/typed-model/src/planning.rs	may_reject	shell	thin planning shell del
 rust/crates/typed-model/src/planning.rs	push_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/planning.rs	with_rejected	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed-model/src/purge.rs	attests_destruction	shell	Projects distributed custody and the validated report variant into purge_step::attests_destruction.
-rust/crates/typed-model/src/purge.rs	attests_destruction	shell	checks the report only under distributed custody and passes its durability to purge_w46_step::attests
 rust/crates/typed-model/src/purge.rs	counted	shell	reads the state of a line for purge_w31_step::counted_time
 rust/crates/typed-model/src/purge.rs	decode_kept_totals	shell	decodes ordered identities and forwards to kept_totals
 rust/crates/typed-model/src/purge.rs	decode_shredded_positions	shell	decodes ordered positions and forwards to shredded_positions
