@@ -2435,8 +2435,8 @@ class HistoryShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             shell, "scoped SQL changes classify an image at the batch version",
-            "event_visible(head, &write.table, batch.cut.basis, event, &self.labels)",
-            ("event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)",),
+            "event_visible(head, &write.table, batch.cut.basis, event, labels)",
+            ("event_visible(head, &write.table, head.cut().basis, event, labels)",),
         )
         law = "a feed window over a version that records its position is a window over positions"
         window = "rtdb_typed_model::changes::within(position, after, through, request.after_event.is_some());"

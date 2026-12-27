@@ -333,7 +333,9 @@ class ReadShellTests(ShellCase):
             (select, "tighter_limit(self.cap, statement_cap)", "tighter_limit(None, statement_cap)"),
             (captured, "restored_token_rejected(restored.is_some(), token_matches)", "restored_token_rejected(false, token_matches)"),
             (captured, "system_reader.is_some(), unrestricted, true, true", "system_reader.is_some(), true, true, true"),
-            (restore, "authenticated_snapshot(token, held.database_id(), principal_binding, keyring)", "authenticated_snapshot(token, [0; 16], principal_binding, keyring)"),
+            (restore, "rtdb_trust::principal::require_unrestricted_read(authority.reader_scope())?;", ""),
+            (restore, "authenticated_snapshot(token, held.database_id(), principal_binding, self.session_keyring())",
+             "authenticated_snapshot(token, [0; 16], principal_binding, self.session_keyring())"),
             (restore, "token.to_selector(basis.await_floor, basis.snapshot_time)", "token.to_selector(None, basis.snapshot_time)"),
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
@@ -357,6 +359,8 @@ class ReadShellTests(ShellCase):
             (erase, "ScopedErase::Stop(raw) => Some(raw)", "ScopedErase::Stop(raw) => Some(upper)"),
             (erase, "ScopedErase::Expired => return Err(cursor_expired())", "ScopedErase::Expired => None"),
             (window, "source.floor, projected.position(), after, upper", "after, batch.cut.basis.position(), after, upper"),
+            (window, "scoped_batch_rows(&self.labels, source, request, batch)",
+             "scoped_batch_rows(&self.labels, source, request, &applied[0])"),
             (cursor, "groups.last().filter(|_| more)", "groups.first().filter(|_| more)"),
             (cursor, "page_step::resume_at(last, descending)", "last"),
         ):

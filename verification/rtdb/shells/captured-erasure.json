@@ -294,7 +294,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/visibility.rs"
+        "rust/crates/adapter-feeds/src/scope_filter.rs"
       ],
       "require": {
         "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*if visible\\(event\\) \\{\\s*has_readable_predecessor = true;\\s*\\} else \\{\\s*event\\.operation = StoredOperation::DELETE;\\s*event\\.admission = None;\\s*\\}\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
