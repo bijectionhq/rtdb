@@ -422,6 +422,21 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shared-reach", law, original, (mutant,))
 
+    def test_unit_publication_cannot_resend_under_one_permit(self):
+        self.check_rejected_replacements(
+            "shared-reach", "one unit permit authorizes exactly one content send",
+            "&self.qualify(key)?, bytes, digest, 1).await",
+            ("&self.qualify(key)?, bytes, digest, 2).await", "key, bytes, digest, 1).await"),
+        )
+        law = "content creation charges the first send and stops on exhausted attempts"
+        self.check_rejected_replacements(
+            "shared-reach", law, "let mut attempts = 1;", ("let mut attempts = 0;",),
+        )
+        self.check_rejected_replacements(
+            "shared-reach", law, "step::next_send(attempts, sends_limit)",
+            ("step::next_send(attempts, PUBLISH_SENDS)",),
+        )
+
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         record = "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;"
         mark = "records.write_tombstone(plan.database, parent, log_end).await?;"

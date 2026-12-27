@@ -96,7 +96,15 @@
         "rust/crates/blob/src/spaces.rs"
       ],
       "require": {
-        "one unit permit covers one physical create for both bytes and files": "(?s)impl UnitSpace \\{.*?crate::publish::create_content\\(self\\.0\\.store\\.as_ref\\(\\), &self\\.qualify\\(key\\)\\?, bytes, digest, 1\\)\\.await.*?crate::publish::publish_file_with_limit\\(self\\.0\\.store\\.as_ref\\(\\), &self\\.qualify\\(key\\)\\?, source, 1\\)\\.await"
+        "one unit permit authorizes exactly one content send": "(?s)impl UnitSpace \\{(?:(?!\\n\\}).)*?pub async fn publish\\(&self, key: &ObjectKey, bytes: Bytes\\) -> Result<Published> \\{\\s*(?://[^\\n]*\\n\\s*)*let digest = crate::object::sha256\\(&bytes\\);\\s*crate::publish::create_content\\(self\\.0\\.clock\\.as_ref\\(\\), self\\.0\\.store\\.as_ref\\(\\), &self\\.qualify\\(key\\)\\?, bytes, digest, 1\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/blob/src/publish.rs"
+      ],
+      "require": {
+        "content creation charges the first send and stops on exhausted attempts": "async fn create_content\\([^{]*sends_limit: u32\\) -> Result<Published> \\{\\s*let mut pause = FIRST_RESEND_PAUSE;\\s*let mut attempts = 1;\\s*let mut sends = MutationSends::default\\(\\);\\s*let mut prior = None;\\s*loop \\{\\s*let error = match send_content\\(store, key, bytes\\.clone\\(\\), digest, &mut sends, prior\\)\\.await \\{\\s*CreateSend::Done\\(result\\) => return result,\\s*CreateSend::Unknown\\(error\\) => error,\\s*\\};\\s*let Some\\(next\\) = step::next_send\\(attempts, sends_limit\\) else \\{ return Err\\(error\\); \\};"
       }
     },
     {
