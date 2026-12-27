@@ -750,6 +750,7 @@ pub(crate) fn unslice_run_array(arr: ArrayData) -> Result<ArrayData, ArrowError>
 
 // Returns a `RunArray` with zero offset and length matching the last value
 // in run_ends array.
+#[allow(unsafe_code)]
 fn into_zero_offset_run_array<R: RunEndIndexType>(
     run_array: RunArray<R>,
 ) -> Result<RunArray<R>, ArrowError> {
@@ -774,8 +775,7 @@ fn into_zero_offset_run_array<R: RunEndIndexType>(
     }
     builder.append(R::Native::from_usize(run_array.len()).unwrap());
     let new_run_ends = unsafe {
-        // Safety:
-        // The function builds a valid run_ends array and hence need not be validated.
+        // SAFETY: the typed builder wrote exactly physical_length non-null indices.
         ArrayDataBuilder::new(R::DATA_TYPE)
             .len(physical_length)
             .add_buffer(builder.finish())
@@ -793,8 +793,8 @@ fn into_zero_offset_run_array<R: RunEndIndexType>(
         .add_child_data(new_run_ends)
         .add_child_data(new_values);
     let array_data = unsafe {
-        // Safety:
-        //  This function builds a valid run array and hence can skip validation.
+        // SAFETY: rebasing preserves increasing run ends and the last end equals the slice length.
+        // The values slice covers exactly the same physical runs.
         builder.build_unchecked()
     };
     Ok(array_data.into())

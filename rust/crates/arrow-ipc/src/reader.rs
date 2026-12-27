@@ -110,6 +110,7 @@ impl RecordBatchDecoder<'_> {
     ///     - check if the bit width of non-64-bit numbers is 64, and
     ///     - read the buffer as 64-bit (signed integer or float), and
     ///     - cast the 64-bit array to the appropriate data type
+    #[allow(unsafe_code)]
     fn create_array(
         &mut self,
         field: &Field,
@@ -275,7 +276,7 @@ impl RecordBatchDecoder<'_> {
                 }
 
                 let array = if self.skip_validation.get() {
-                    // safety: flag can only be set via unsafe code
+                    // SAFETY: the trusted batch supplies valid child IDs and dense offsets for these fields.
                     unsafe {
                         UnionArray::new_unchecked(fields.clone(), type_ids, value_offsets, children)
                     }
@@ -382,11 +383,12 @@ impl RecordBatchDecoder<'_> {
     }
 
     /// Update the ArrayDataBuilder based on settings in this decoder
+    #[allow(unsafe_code)]
     fn create_array_from_builder(&self, builder: ArrayDataBuilder) -> Result<ArrayRef, ArrowError> {
         let align_in_builder = !self.require_alignment && self.buffer_allocator.is_none();
         let mut builder = builder.align_buffers(align_in_builder);
         if self.skip_validation.get() {
-            // SAFETY: flag can only be set via unsafe code
+            // SAFETY: the caller opting out guarantees valid values and offsets for this field.
             unsafe { builder = builder.skip_validation(true) }
             let data = builder.build()?;
             // RTDB: buffer sizes and null counts, checked before `make_array` asserts on the former or a slice
@@ -457,6 +459,7 @@ impl RecordBatchDecoder<'_> {
         )
     }
 
+    #[allow(unsafe_code)]
     fn create_struct_array(
         &self,
         struct_node: &FieldNode,
@@ -471,7 +474,7 @@ impl RecordBatchDecoder<'_> {
         let nulls = if null_count > 0 {
             let validity_buffer = BooleanBuffer::new(sized_buffer(null_buffer, len.div_ceil(8), "struct validity")?, 0, len);
             let null_buffer = if skip_validation {
-                // safety: flag can only be set via unsafe code
+                // SAFETY: the trusted batch guarantees the stated null count matches the sized bitmap.
                 unsafe { NullBuffer::new_unchecked(validity_buffer, null_count) }
             } else {
                 let null_buffer = NullBuffer::new(validity_buffer);
@@ -500,7 +503,7 @@ impl RecordBatchDecoder<'_> {
         exact_child_lengths(&struct_arrays, len, "struct")?;
 
         let struct_array = if skip_validation {
-            // safety: flag can only be set via unsafe code
+            // SAFETY: children match the fields in order and length, and the trusted batch satisfies field nullability.
             unsafe { StructArray::new_unchecked(struct_fields.clone(), struct_arrays, nulls) }
         } else {
             StructArray::try_new(struct_fields.clone(), struct_arrays, nulls)?
@@ -919,6 +922,7 @@ pub fn read_record_batch(
 /// # Safety
 /// The batch, body and dictionaries must encode valid Arrow arrays for `schema`,
 /// including all offsets, type IDs, null counts and value representations.
+#[allow(unsafe_code)]
 pub unsafe fn read_record_batch_unchecked(
     buf: &Buffer,
     batch: crate::RecordBatch,
@@ -1357,7 +1361,9 @@ impl FileDecoder {
     ///
     /// For example, some programs may wish to trust reading IPC files written
     /// by the same process that created the files.
+    #[allow(unsafe_code)]
     pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
+        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
         unsafe { self.skip_validation.set(skip_validation) };
         self
     }
@@ -1733,7 +1739,9 @@ impl<R: Read + Seek> FileReader<R> {
     /// # Safety
     ///
     /// See [`FileDecoder::with_skip_validation`]
+    #[allow(unsafe_code)]
     pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
+        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
         self.decoder = unsafe { self.decoder.with_skip_validation(skip_validation) };
         self
     }
@@ -2082,7 +2090,9 @@ impl<R: Read> StreamReader<R> {
     /// # Safety
     ///
     /// See [`FileDecoder::with_skip_validation`]
+    #[allow(unsafe_code)]
     pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
+        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
         unsafe { self.skip_validation.set(skip_validation) };
         self
     }
@@ -2224,6 +2234,7 @@ impl<R: Read> MessageReader<R> {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use std::io::Cursor;
 

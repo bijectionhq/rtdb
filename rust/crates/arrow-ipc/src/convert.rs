@@ -1102,8 +1102,9 @@ impl MessageBuffer {
 
     /// Return the [`Message`]
     #[inline]
+    #[allow(unsafe_code)]
     pub fn as_ref(&self) -> Message<'_> {
-        // SAFETY: Run verifier on construction
+        // SAFETY: try_new verified this Message root and the private buffer is immutable.
         unsafe { crate::root_as_message_unchecked(&self.0) }
     }
 }

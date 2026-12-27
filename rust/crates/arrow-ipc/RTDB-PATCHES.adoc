@@ -29,3 +29,4 @@ Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.
 The reader checks column counts, types and row counts against the projected schema even when the caller skips value validation.
+The crate denies unsafe code outside the registered FlatBuffers modules and explicitly marked IPC routines and reader tests.

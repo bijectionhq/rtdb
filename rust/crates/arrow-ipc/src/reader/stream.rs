@@ -124,7 +124,9 @@ impl StreamDecoder {
     /// undefined behavior may result.
     ///
     /// For example, DataFusion uses this when reading spill files it wrote itself.
+    #[allow(unsafe_code)]
     pub unsafe fn with_skip_validation(mut self, skip_validation: bool) -> Self {
+        // SAFETY: enabling this flag requires the same valid input guarantee from our caller.
         unsafe { self.skip_validation.set(skip_validation) };
         self
     }
@@ -306,6 +308,7 @@ impl StreamDecoder {
 }
 
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use super::*;
     use crate::writer::{IpcWriteOptions, StreamWriter};
