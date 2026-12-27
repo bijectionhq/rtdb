@@ -28,7 +28,7 @@ use rtdb_dr_recovery::family_head::{
 };
 use rtdb_recovery_proof::Window;
 use rtdb_outbound::AwsScope;
-use rtdb_s3::witness_registers::DynamoWitnessRegisters;
+use rtdb_aws_dr::witness_registers::DynamoWitnessRegisters;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result};
 
 use super::Bound;

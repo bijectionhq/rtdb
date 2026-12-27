@@ -2024,7 +2024,7 @@ fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
 mod minio_contract;
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     struct ForkTestCredentials;
@@ -2052,38 +2052,6 @@ pub(crate) mod tests {
         )),
     ];
 
-    /// An in-memory HTTPS origin for `https://s3.example`, and a client granted only that origin.
-    pub(crate) async fn fixture_origin() -> (Box<dyn rtdb_net::BoundListener>, rtdb_net::Acceptance, AwsHttpClient, String) {
-        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
-        use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
-        use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
-        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-
-        let host = "s3.example";
-        let mut ca_params = CertificateParams::default();
-        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let ca_key = KeyPair::generate().unwrap();
-        let ca = ca_params.self_signed(&ca_key).unwrap();
-        let issuer = Issuer::new(ca_params, ca_key);
-        let key = KeyPair::generate().unwrap();
-        let leaf = CertificateParams::new(vec![host.into()]).unwrap().signed_by(&key, &issuer).unwrap();
-        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-            .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
-            .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
-        let acceptance = Acceptance::Tls(Arc::new(tls));
-        let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
-        let listener = network.bind(NetAddress::memory("s3.example:443")).await.unwrap();
-        let origin = format!("https://{host}");
-        let anchors = TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap();
-        let endpoint = InfrastructureEndpoint::new(&origin, Some(anchors)).unwrap();
-        let grant = Infrastructure::new(network, vec![endpoint], None).unwrap();
-        let http = AwsHttpClient::new(
-            HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20)),
-            NonZeroTimeout::from_secs(5).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
-        );
-        (listener, acceptance, http, origin)
-    }
-
     #[derive(Clone, Copy, Debug)]
     enum Conditional { Create, Replace, Delete }
 
@@ -2109,7 +2077,7 @@ pub(crate) mod tests {
             Conditional::Create => "\r\nif-none-match: *\r\n",
             Conditional::Replace | Conditional::Delete => "\r\nif-match: \"held\"\r\n",
         };
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -2163,7 +2131,7 @@ pub(crate) mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let part_sha256 = "Om6weQ85rIfJTzhWst0sXREOaBFgImGpqSPTuyOtyLc=";
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let parts = AtomicUsize::new(0);
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
@@ -2751,7 +2719,7 @@ pub(crate) mod tests {
             ("412 Precondition Failed", error("PreconditionFailed"), true, false),
             ("429 Too Many Requests", error("TooManyRequests"), false, true),
         ] {
-            let (mut listener, acceptance, http, origin) = fixture_origin().await;
+            let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
             let serve = async {
                 let mut connection = listener.accept().await.unwrap()
                     .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -2818,7 +2786,7 @@ pub(crate) mod tests {
         let op = UploadOperationId::mint();
         let other_op = UploadOperationId::mint();
         let checksum = sha256_b64(b"data");
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -2898,7 +2866,7 @@ pub(crate) mod tests {
     async fn a_head_without_an_object_asks_for_the_bucket() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -2939,7 +2907,7 @@ pub(crate) mod tests {
         let error = |code: &str| format!("<Error><Code>{code}</Code><Message>{code}</Message></Error>");
         let op = UploadOperationId::mint();
         let checksum = sha256_b64(b"data");
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
@@ -3030,7 +2998,7 @@ pub(crate) mod tests {
         let other_op = UploadOperationId::mint();
         let forged_header = sha256_b64(b"data");
         let composite_like = sha256_b64(b"composite-digest-not-full-body");
-        let (mut listener, acceptance, http, origin) = fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("s3.example").await;
         let serve = async {
             let mut connection = listener.accept().await.unwrap()
                 .secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();

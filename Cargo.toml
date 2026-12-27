@@ -9,6 +9,7 @@ default-members = [
     "rust/crates/arrow-ipc",
     "rust/crates/attachment",
     "rust/crates/auth",
+    "rust/crates/aws-dr",
     "rust/crates/azure",
     "rust/crates/blob",
     "rust/crates/blob-http",
@@ -216,6 +217,7 @@ rtdb-local-log = { path = "rust/crates/local-log" }
 rtdb-log = { path = "rust/crates/log" }
 rtdb-log-release = { path = "rust/crates/log-release" }
 rtdb-session = { path = "rust/crates/session" }
+rtdb-aws-dr = { path = "rust/crates/aws-dr" }
 rtdb-s3 = { path = "rust/crates/s3" }
 rtdb-gcs = { path = "rust/crates/gcs" }
 rtdb-azure = { path = "rust/crates/azure" }

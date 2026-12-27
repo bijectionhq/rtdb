@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compares what the code can send to storage, keys and the witness with what the Terraform text grants.
 
-- The acts are in `rust/crates/s3/src/acts.rs`, the table in `rust/crates/iam/src/storage_rights.rs`.
+- The acts are in `rust/crates/iam/src/acts.rs`, the table beside them in `storage_rights.rs`. `rtdb-s3` and `rtdb-aws-dr` each send
+  theirs from one file, `acts.rs`.
 - An act without a grant is an error: the call is refused for ever. A grant without an act is an error: it is more right than
   the process needs. `KNOWN` holds the differences that stay, each with its reason. A known difference that is gone is an error.
 - The Terraform text is read by `terraform_text.py` for one cell, its partner cell and one member account. Terraform does not run.
@@ -24,7 +25,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from terraform_text import Module, Unknown  # noqa: E402
 
-ACTS = "rust/crates/s3/src/acts.rs"
+ACTS = "rust/crates/iam/src/acts.rs"
+SENDERS = ("rust/crates/s3/src/acts.rs", "rust/crates/aws-dr/src/acts.rs")
 TABLE = "rust/crates/iam/src/storage_rights.rs"
 UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
 HOME, PARTNER, MEMBER = "111111111111", "222222222222", "333333333333"
@@ -32,12 +34,12 @@ SERVING, RECOVERY = "eu-west-1", "eu-central-1"
 ORGANIZATION = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
 DUE_SIGNING = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100"
 
-# An SDK call outside `acts.rs`, with its reason.
+# An SDK call outside `SENDERS`, with its reason.
 OUTSIDE = {
     ("rust/crates/identity-aws/src/registers.rs", "get_object"): "the issuer reads the registers bucket, whose table is iam.rs",
 }
 
-# Logkeeper's client sends its own requests, so `acts.rs` does not see them. Each place that makes such a client or asks a bucket's
+# Logkeeper's client sends its own requests, so `SENDERS` do not see them. Each place that makes such a client or asks a bucket's
 # versioning through one is here, with the rows of the table that hold what it sends. A new one is an error until it is here.
 WRAPPED = {
     ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (2, "History and the buckets of both key homes"),
@@ -73,12 +75,17 @@ KNOWN = {
 }
 
 
+def senders(root):
+    """The text of the files that send the acts."""
+    return "\n".join((root / name).read_text() for name in SENDERS)
+
+
 def rust_sets(root):
     """The acts with their rights, and the rows of the table."""
     text = (root / ACTS).read_text()
     rights = dict(re.findall(r'Self::(\w+) => "([^"]+)"', text))
     variants = re.findall(r"^    (\w+),$", text[text.index("pub enum Act {"):text.index("impl Act")], re.M)
-    functions = re.findall(r"^pub fn (\w+)\(", text, re.M)
+    functions = re.findall(r"^pub fn (\w+)\(", senders(root), re.M)
     table = (root / TABLE).read_text()
     sets = {name: re.findall(r"Act::(\w+)", acts) for name, acts in re.findall(r"^const (\w+): &\[Act\] = &\[([^\]]*)\];$", table, re.M)}
     body = table[table.index("pub const TABLE"):]
@@ -93,13 +100,13 @@ def code_faults(root, rights, variants, functions, rows):
     snake = {act: re.sub(r"(?<!^)(?=[A-Z])", "_", act).lower() for act in variants}
     faults = [f"{ACTS}: {act} has no right" for act in variants if act not in rights]
     faults += [f"{ACTS}: {act} has no function {name}" for act, name in snake.items() if name not in functions]
-    faults += [f"{ACTS}: the function {name} has no act" for name in functions if name not in snake.values()]
-    calls = {name for name in re.findall(r"client\.(\w+)\(\)", (root / ACTS).read_text())}
+    faults += [f"{ACTS}: the function {name} of {' or '.join(SENDERS)} has no act" for name in functions if name not in snake.values()]
+    calls = {name for name in re.findall(r"client\.(\w+)\(\)", senders(root))}
     pattern = re.compile(rf"\.\s*({'|'.join(sorted(calls))})\(\)")
     used, outside, wrapped = set(), set(), Counter()
     for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
         name = str(path.relative_to(root))
-        if name == ACTS or "/tests" in name or "contract" in path.name:
+        if name in SENDERS or "/tests" in name or "contract" in path.name:
             continue
         text = re.split(r"^\s*#\[cfg\(test\)\]\s*\n\s*(?:pub(?:\([^)]*\))? )?mod ", path.read_text(), maxsplit=1, flags=re.M)[0]
         if name not in SIMULATED:
@@ -110,7 +117,7 @@ def code_faults(root, rights, variants, functions, rows):
         for call in pattern.findall(text):
             outside.add((name, call))
             if (name, call) not in OUTSIDE:
-                faults.append(f"{name}: `{call}` is sent outside {ACTS}")
+                faults.append(f"{name}: `{call}` is sent outside {' and '.join(SENDERS)}")
     faults += [f"{name}: `{call}` is listed in OUTSIDE and is gone" for name, call in OUTSIDE if (name, call) not in outside]
     for name, call in sorted(set(wrapped) | set(WRAPPED)):
         expected = WRAPPED.get((name, call), (0, ""))[0]

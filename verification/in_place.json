@@ -8955,6 +8955,110 @@
         }
       }
     },
+    "rust/crates/aws-dr": {
+      "required": {
+        "rtdb_aws_dr::key_bucket::key_bucket_step::is_symmetric": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::key_bucket::key_bucket_step::part_end": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::key_bucket::key_bucket_step::part_start": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::key_bucket::key_bucket_step::region_span": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::key_bucket::key_bucket_step::serves": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::key_bucket::key_bucket_step::spans_regions": "rust/crates/aws-dr/src/key_bucket_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::binary": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::digit": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::increment": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::initial": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::leading": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::next": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::shape": "rust/crates/aws-dr/src/witness_registers_step.rs",
+        "rtdb_aws_dr::witness_registers::witness_registers_step::version_syntax": "rust/crates/aws-dr/src/witness_registers_step.rs"
+      },
+      "controls": {
+        "w25_c07_key_bucket_is_symmetric": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::is_symmetric",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "    encrypts && default_spec\n",
+          "replace": "    encrypts || default_spec\n"
+        },
+        "w25_c07_key_bucket_part_end": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::part_end",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "return at;",
+          "replace": "return start;"
+        },
+        "w25_c07_key_bucket_part_start": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::part_start",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "    Some(at)\n",
+          "replace": "    Some(0)\n"
+        },
+        "w25_c07_key_bucket_region_span": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::region_span",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "Some((start, part_end(arn, start)))",
+          "replace": "Some((start, arn.len()))"
+        },
+        "w25_c07_key_bucket_serves": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::serves",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "    switched_on && state_enabled\n",
+          "replace": "    switched_on || state_enabled\n"
+        },
+        "w25_c07_key_bucket_spans_regions": {
+          "function": "rtdb_aws_dr::key_bucket::key_bucket_step::spans_regions",
+          "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        },
+        "w27_c14_witness_registers_binary": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::binary",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
+          "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
+        },
+        "w27_c14_witness_registers_digit": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::digit",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    byte >= 48 && byte <= 57\n}\n",
+          "replace": "    byte >= 48 && byte < 57\n}\n"
+        },
+        "w27_c14_witness_registers_increment": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::increment",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    version + 1\n}\n",
+          "replace": "    version\n}\n"
+        },
+        "w27_c14_witness_registers_initial": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::initial",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    Some(1)\n}\n",
+          "replace": "    Some(2)\n}\n"
+        },
+        "w27_c14_witness_registers_leading": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::leading",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
+          "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
+        },
+        "w27_c14_witness_registers_next": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::next",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
+          "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
+        },
+        "w27_c14_witness_registers_shape": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::shape",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    attributes == 3 && same_key\n}\n",
+          "replace": "    attributes == 3 || same_key\n}\n"
+        },
+        "w27_c14_witness_registers_version_syntax": {
+          "function": "rtdb_aws_dr::witness_registers::witness_registers_step::version_syntax",
+          "file": "rust/crates/aws-dr/src/witness_registers_step.rs",
+          "find": "    leading(first) && digits\n}\n",
+          "replace": "    leading(first) || digits\n}\n"
+        }
+      }
+    },
     "rust/crates/blob": {
       "required": {
         "rtdb_blob::contract::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
@@ -96248,12 +96352,6 @@
         "rtdb_s3::blob_store_step::version_page_bound_valid": "rust/crates/s3/src/blob_store_step.rs",
         "rtdb_s3::blob_store_step::version_page_continuation_action": "rust/crates/s3/src/blob_store_step.rs",
         "rtdb_s3::blob_store_step::version_request_scope_matches": "rust/crates/s3/src/blob_store_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::is_symmetric": "rust/crates/s3/src/key_bucket_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::part_end": "rust/crates/s3/src/key_bucket_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::part_start": "rust/crates/s3/src/key_bucket_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::region_span": "rust/crates/s3/src/key_bucket_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::serves": "rust/crates/s3/src/key_bucket_step.rs",
-        "rtdb_s3::key_bucket::key_bucket_step::spans_regions": "rust/crates/s3/src/key_bucket_step.rs",
         "rtdb_s3::prefix_step::configured": "rust/crates/s3/src/prefix_step.rs",
         "rtdb_s3::prefix_step::default_path_style": "rust/crates/s3/src/prefix_step.rs",
         "rtdb_s3::prefix_step::has_text": "rust/crates/s3/src/prefix_step.rs",
@@ -96262,15 +96360,7 @@
         "rtdb_s3::prefix_step::present": "rust/crates/s3/src/prefix_step.rs",
         "rtdb_s3::prefix_step::with_base": "rust/crates/s3/src/prefix_step.rs",
         "rtdb_s3::prefix_step::without_base": "rust/crates/s3/src/prefix_step.rs",
-        "rtdb_s3::version_step::valid_object_version": "rust/crates/s3/src/version_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::binary": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::digit": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::increment": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::initial": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::leading": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::next": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::shape": "rust/crates/s3/src/witness_registers_step.rs",
-        "rtdb_s3::witness_registers::witness_registers_step::version_syntax": "rust/crates/s3/src/witness_registers_step.rs"
+        "rtdb_s3::version_step::valid_object_version": "rust/crates/s3/src/version_step.rs"
       },
       "controls": {
         "a_credential_is_used_up_to_its_end": {
@@ -96327,42 +96417,6 @@
           "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
           "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
         },
-        "w25_c07_key_bucket_is_symmetric": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::is_symmetric",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "    encrypts && default_spec\n",
-          "replace": "    encrypts || default_spec\n"
-        },
-        "w25_c07_key_bucket_part_end": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::part_end",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "return at;",
-          "replace": "return start;"
-        },
-        "w25_c07_key_bucket_part_start": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::part_start",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "    Some(at)\n",
-          "replace": "    Some(0)\n"
-        },
-        "w25_c07_key_bucket_region_span": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::region_span",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "Some((start, part_end(arn, start)))",
-          "replace": "Some((start, arn.len()))"
-        },
-        "w25_c07_key_bucket_serves": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::serves",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "    switched_on && state_enabled\n",
-          "replace": "    switched_on || state_enabled\n"
-        },
-        "w25_c07_key_bucket_spans_regions": {
-          "function": "rtdb_s3::key_bucket::key_bucket_step::spans_regions",
-          "file": "rust/crates/s3/src/key_bucket_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
-        },
         "w26_c15_credential_exact_micros": {
           "function": "rtdb_s3::aws_credentials::credential_step::exact_micros",
           "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
@@ -96410,54 +96464,6 @@
           "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    nonempty(id) && nonempty(secret)\n",
           "replace": "    nonempty(id)\n"
-        },
-        "w27_c14_witness_registers_binary": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::binary",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    match field {\n        Some(value) => Ok(value),\n        None => Err(()),\n    }\n}\n",
-          "replace": "    match field {\n        Some(value) => Err(()),\n        None => Err(()),\n    }\n}\n"
-        },
-        "w27_c14_witness_registers_digit": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::digit",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    byte >= 48 && byte <= 57\n}\n",
-          "replace": "    byte >= 48 && byte < 57\n}\n"
-        },
-        "w27_c14_witness_registers_increment": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::increment",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    version + 1\n}\n",
-          "replace": "    version\n}\n"
-        },
-        "w27_c14_witness_registers_initial": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::initial",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    Some(1)\n}\n",
-          "replace": "    Some(2)\n}\n"
-        },
-        "w27_c14_witness_registers_leading": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::leading",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    match first {\n        Some(byte) => digit(byte) && byte != 48,\n        None => false,\n    }\n}\n",
-          "replace": "    match first {\n        Some(byte) => digit(byte) && byte >= 48,\n        None => false,\n    }\n}\n"
-        },
-        "w27_c14_witness_registers_next": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::next",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { None } else { Some(increment(version)) }\n        }\n    }\n}\n",
-          "replace": "    match expected {\n        None => initial(),\n        Some(version) => {\n            if version == u64::MAX { Some(version) } else { Some(increment(version)) }\n        }\n    }\n}\n"
-        },
-        "w27_c14_witness_registers_shape": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::shape",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    attributes == 3 && same_key\n}\n",
-          "replace": "    attributes == 3 || same_key\n}\n"
-        },
-        "w27_c14_witness_registers_version_syntax": {
-          "function": "rtdb_s3::witness_registers::witness_registers_step::version_syntax",
-          "file": "rust/crates/s3/src/witness_registers_step.rs",
-          "find": "    leading(first) && digits\n}\n",
-          "replace": "    leading(first) || digits\n}\n"
         },
         "w27_c15_prefix_configured": {
           "function": "rtdb_s3::prefix_step::configured",

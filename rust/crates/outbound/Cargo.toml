@@ -12,6 +12,8 @@ verify = true
 [features]
 # The channels of gRPC over the network port.
 grpc = ["dep:tonic", "dep:tower"]
+# An HTTPS origin in memory, for the tests of the crates that call a service.
+test-support = ["dep:rcgen", "dep:rtdb-effects"]
 verus = [
     "logkeeper-effects/verus",
     "rtdb-budget/verus",
@@ -27,6 +29,8 @@ aws-smithy-runtime-api = { version = "1", features = ["client", "http-1x"] }
 aws-smithy-types = { version = "1", features = ["http-body-1-x"] }
 rtdb-budget.workspace = true
 rtdb-net.workspace = true
+rtdb-effects = { workspace = true, optional = true }
+rcgen = { version = "=0.14.10", optional = true }
 base64.workspace = true
 bytes.workspace = true
 futures.workspace = true

@@ -1,15 +1,10 @@
-//! Every act that this product sends to S3, KMS and DynamoDB for its storage, its keys and its recovery witness.
+//! Every request that this product sends to S3 for its storage.
 //!
 //! - An SDK call is written here and nowhere else. A caller names the act and adds what the request says.
 //! - An act carries its own condition, so a caller cannot send a create, a replacement or a tagged delete without it.
-//! - Each function has the act of the same name, and [`Act::right`] is the AWS right it needs.
-//! - Which process sends which act on which path is the table in `rtdb-iam` (`storage_rights.rs`).
-//!   `verification/storage_rights.py` compares that table with the Terraform grants, in both directions.
+//! - Each function is the act of the same name in `rtdb_iam::acts::Act`, which has the AWS right it needs.
+//!   `verification/storage_rights.py` compares the two.
 
-use aws_sdk_dynamodb::operation::{get_item::builders::GetItemFluentBuilder, put_item::builders::PutItemFluentBuilder};
-use aws_sdk_kms::operation::{
-    decrypt::builders::DecryptFluentBuilder, describe_key::builders::DescribeKeyFluentBuilder, encrypt::builders::EncryptFluentBuilder,
-};
 use aws_sdk_s3::operation::{
     abort_multipart_upload::builders::AbortMultipartUploadFluentBuilder,
     complete_multipart_upload::builders::CompleteMultipartUploadFluentBuilder,
@@ -24,69 +19,6 @@ use aws_sdk_s3::operation::{
     put_object::builders::PutObjectFluentBuilder, put_object_retention::builders::PutObjectRetentionFluentBuilder,
     upload_part::builders::UploadPartFluentBuilder,
 };
-
-/// One act. The checker reads this list, so keep one variant on a line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Act {
-    GetObject,
-    HeadObject,
-    ListObjects,
-    ListObjectVersions,
-    CreateObject,
-    ReplaceObject,
-    DeleteObjectTagged,
-    DeleteObjectVersion,
-    CreateMultipartUpload,
-    UploadPart,
-    CompleteMultipartUpload,
-    AbortMultipartUpload,
-    ListParts,
-    GetObjectRetention,
-    PutObjectRetention,
-    HeadBucket,
-    GetBucketVersioning,
-    GetObjectLockConfiguration,
-    GetBucketLifecycleConfiguration,
-    GetBucketReplication,
-    DescribeKey,
-    Encrypt,
-    Decrypt,
-    GetItem,
-    PutItem,
-}
-
-impl Act {
-    /// The AWS right that the act needs. S3 names some rights differently from its requests.
-    pub const fn right(self) -> &'static str {
-        match self {
-            Self::GetObject => "s3:GetObject",
-            Self::HeadObject => "s3:GetObject",
-            Self::ListObjects => "s3:ListBucket",
-            Self::ListObjectVersions => "s3:ListBucketVersions",
-            Self::CreateObject => "s3:PutObject",
-            Self::ReplaceObject => "s3:PutObject",
-            Self::DeleteObjectTagged => "s3:DeleteObject",
-            Self::DeleteObjectVersion => "s3:DeleteObjectVersion",
-            Self::CreateMultipartUpload => "s3:PutObject",
-            Self::UploadPart => "s3:PutObject",
-            Self::CompleteMultipartUpload => "s3:PutObject",
-            Self::AbortMultipartUpload => "s3:AbortMultipartUpload",
-            Self::ListParts => "s3:ListMultipartUploadParts",
-            Self::GetObjectRetention => "s3:GetObjectRetention",
-            Self::PutObjectRetention => "s3:PutObjectRetention",
-            Self::HeadBucket => "s3:ListBucket",
-            Self::GetBucketVersioning => "s3:GetBucketVersioning",
-            Self::GetObjectLockConfiguration => "s3:GetBucketObjectLockConfiguration",
-            Self::GetBucketLifecycleConfiguration => "s3:GetLifecycleConfiguration",
-            Self::GetBucketReplication => "s3:GetReplicationConfiguration",
-            Self::DescribeKey => "kms:DescribeKey",
-            Self::Encrypt => "kms:Encrypt",
-            Self::Decrypt => "kms:Decrypt",
-            Self::GetItem => "dynamodb:GetItem",
-            Self::PutItem => "dynamodb:PutItem",
-        }
-    }
-}
 
 pub fn get_object(client: &aws_sdk_s3::Client) -> GetObjectFluentBuilder { client.get_object() }
 
@@ -133,13 +65,3 @@ pub fn get_object_lock_configuration(client: &aws_sdk_s3::Client) -> GetObjectLo
 pub fn get_bucket_lifecycle_configuration(client: &aws_sdk_s3::Client) -> GetBucketLifecycleConfigurationFluentBuilder { client.get_bucket_lifecycle_configuration() }
 
 pub fn get_bucket_replication(client: &aws_sdk_s3::Client) -> GetBucketReplicationFluentBuilder { client.get_bucket_replication() }
-
-pub fn describe_key(client: &aws_sdk_kms::Client) -> DescribeKeyFluentBuilder { client.describe_key() }
-
-pub fn encrypt(client: &aws_sdk_kms::Client) -> EncryptFluentBuilder { client.encrypt() }
-
-pub fn decrypt(client: &aws_sdk_kms::Client) -> DecryptFluentBuilder { client.decrypt() }
-
-pub fn get_item(client: &aws_sdk_dynamodb::Client) -> GetItemFluentBuilder { client.get_item() }
-
-pub fn put_item(client: &aws_sdk_dynamodb::Client) -> PutItemFluentBuilder { client.put_item() }

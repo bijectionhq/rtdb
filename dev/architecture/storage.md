@@ -2,7 +2,7 @@
 
 [Embedded composition](embedded.md) specifies the target contract for typed decisions over one local keeper.
 
-Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`.
+Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`.
 
 ## Installed host attachments
 
@@ -167,7 +167,7 @@ The wrapping key never enters RTDB, and the port has no call that creates, rotat
 
 | Implementation | Where its key is | Who opens it |
 |---|---|---|
-| `rtdb_s3::key_bucket::KmsKeystore` | A multi-Region KMS key | A cloud deployment |
+| `rtdb_aws_dr::key_bucket::KmsKeystore` | A multi-Region KMS key | A cloud deployment |
 | `rtdb_keys::bucket::FileKeystore` | A local key file | A local deployment |
 | `rtdb_keys::bucket::MemoryKeystore` | Memory | Tests and memory media |
 
@@ -735,7 +735,7 @@ A regional replacement inherits the source lineage, so `RecoveryKeys::source_lin
 
 Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_dr_recovery::family_head::recovery::witness::RecoveryWitness`.
 It implements the family witness, the Cell writer journal, the coverage journal, the Cell coverage and recovery reads, the certificate publication journal and the exposure registrations over one narrow port, `WitnessRegisters`: a strongly consistent single-item get and a version-conditioned single-item put.
-Production backs that port with an Amazon DynamoDB global table in multi-Region strong consistency (MRSC), `rtdb_s3::witness_registers::DynamoWitnessRegisters`, provisioned by `aws/terraform/rtdb-cell/witness.tf`.
+Production backs that port with an Amazon DynamoDB global table in multi-Region strong consistency (MRSC), `rtdb_aws_dr::witness_registers::DynamoWitnessRegisters`, provisioned by `aws/terraform/rtdb-cell/witness.tf`.
 The table has a replica in the serving region, a replica in the recovery region and an AWS-managed MRSC witness in a third region, the cell module's `witness_region`; MRSC requires exactly three regions.
 RTDB runs no consensus of its own and no Raft: replica membership, log replication and the catch-up of a returning region belong to DynamoDB.
 

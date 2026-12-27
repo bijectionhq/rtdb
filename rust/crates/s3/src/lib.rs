@@ -1,5 +1,4 @@
-//! Amazon S3 byte provider leaf, KMS/S3 key-bucket adapters (Pass L §3.1, §3.5) and the DynamoDB recovery
-//! witness registers.
+//! Amazon S3 byte provider leaf (Pass L §3.1, §3.5). `rtdb-aws-dr` holds the KMS keystore and the recovery witness.
 //!
 //! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`], which [`aws_credentials`] implements
 //! over the provider that the process bound.
@@ -18,8 +17,6 @@ pub mod aws_credentials;
 pub mod blob_store;
 pub mod credential_port;
 pub mod errors;
-pub mod key_bucket;
-pub mod witness_registers;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod blob_store_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

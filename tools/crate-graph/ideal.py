@@ -30,7 +30,7 @@ BANDS = {
     'Control plane': 'cell-records cell-bridge cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
-    'Provider leaves': 'azure gcs s3 store-fs',
+    'Provider leaves': 'aws-dr azure gcs s3 store-fs',
     'Assembly': 'deploy engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
@@ -112,7 +112,8 @@ USES = {
     'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
     'azure': 'blob blob-http outbound',
     'gcs': 'blob blob-http outbound',
-    's3': 'blob dr-recovery keys outbound',
+    's3': 'blob outbound',
+    'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'store-fs': 'blob',
     'maintenance': 'tx',  # It derives the sections of the typed tables with the derivation of the write path.
     'writer': 'maintenance recovery-proof tx',

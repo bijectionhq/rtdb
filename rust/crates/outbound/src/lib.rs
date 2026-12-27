@@ -25,6 +25,8 @@ pub mod infrastructure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod outbound_step;
 pub mod security;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 pub mod timeout;
 pub mod errors;
 

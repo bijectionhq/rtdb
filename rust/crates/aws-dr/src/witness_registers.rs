@@ -187,7 +187,7 @@ mod tests {
         use rtdb_dr_recovery::family_head::recovery::witness::{RecoveryWitness, WitnessTime};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let (mut listener, acceptance, http, origin) = crate::blob_store::tests::fixture_origin().await;
+        let (mut listener, acceptance, http, origin) = rtdb_outbound::test_support::memory_origin("dynamodb.example").await;
         let table = Arc::new(Mutex::new(Table::default()));
         let serve = async {
             let acceptance = Arc::new(acceptance);

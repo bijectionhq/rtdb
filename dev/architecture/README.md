@@ -23,7 +23,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-bridge`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-head-look`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log`, `rtdb-log-release` |
-| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-azure`, `rtdb-gcs` |
+| `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-dr-recovery`, `rtdb-recovery-proof`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-token-issuer`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs` |
 | `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-lang`, `rtdb-sql-indexes` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-sql-indexes` |
@@ -293,7 +293,7 @@ It also owns sealed log wire records and verifies their evidence, using the fram
 What makes one is a free function, and `rtdb-log` re-exports the types alone, so only a crate with an edge to `rtdb-log-release` can make one.
 `rtdb-log`'s `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
-`rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-s3` implements it over KMS.
+`rtdb-keys` declares the injected `Keystore` port, which wraps and unwraps one 32-byte key under a key of the host, and `rtdb-aws-dr` implements it over KMS.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `KeyRetirement`, the test-support fault decorator `FaultyKeyService` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, the lineage key of each fork family with every use of it (`KeyHomeLineageSecrets`), the key generations that a pool signs dues and seals session state under, and protected-read token key custody.
 `rtdb-dr-recovery` owns what a Cell does about the loss of its region: the witnessed head of each fork family, the shipping of certified images to the partner region, the settlement of their keys and the succession of the lost writer.
 `KeyRetirement::destroy_recovery_generation` is the one destruction that `rtdb-keys` lets it order, and it names a recovery generation alone.
@@ -579,16 +579,18 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 13. Provider leaves
 
-**Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-store-fs`.
+**Crates.** `rtdb-aws-dr`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-store-fs`.
 
-**Owns.** One storage provider each: the adapter from the port of `rtdb-blob` to its service, and nothing that decides.
+**Owns.** One provider each: the adapter from the port of `rtdb-blob` to its service, and nothing that decides.
+`rtdb-aws-dr` holds what outlives the loss of a cell on AWS: the keystore of `rtdb-keys` over KMS and the witness registers of `rtdb-dr-recovery` over DynamoDB.
 
 **Forbidden knowledge.** No provider names another, and no crate below Assembly names one, including in tests.
 
 **Allowed dependencies.** Foundation plus these named edges.
 
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `rtdb-blob-http` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
-- `rtdb-s3` uses `rtdb-blob`, `rtdb-dr-recovery`, `rtdb-outbound` and `rtdb-keys`.
+- `rtdb-s3` uses `rtdb-blob` and `rtdb-outbound`.
+- `rtdb-aws-dr` uses `rtdb-dr-recovery` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
 
 ## 14. Assembly
@@ -603,7 +605,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
   The host assembles memory media, and a node presents its own identity on client listeners.
 - `rtdb-iam` renders the IAM statements of the registers buckets from the register-family grant classes, and those of the key homes from the key directories and the pool keys of `rtdb-keys`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
-  It also has the table of who sends which act to storage, `storage_rights`. It opens no provider and knows no process.
+  It also has the list of the acts that this product sends to storage, keys and witness with the AWS right of each, `acts`, and the table of who sends which, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
 - `rtdb-engine-memory` opens one database over that node, in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.

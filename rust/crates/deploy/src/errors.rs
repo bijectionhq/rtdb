@@ -1,6 +1,6 @@
 //! The error codes `rtdb-deploy` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{Code, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const CELL: Code = Code::new("rtdb.deploy/cell", Kind::Incorrect(IncorrectKind::Invalid));
 /// A document that does not decode, or whose sections do not fit its deployment.
@@ -27,3 +27,7 @@ pub const LOG_TIER_INVALID: Code = Code::new("rtdb.deploy/log-tier", Kind::Incor
 /// The keepers' log tier could not be reached or opened.
 pub const LOG_TIER: Code = Code::new("rtdb.deploy/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NO_KEEPER_ZONES: Code = Code::new("rtdb.deploy/no-keeper-zones", Kind::Incorrect(IncorrectKind::Invalid));
+/// A key bucket's S3 call failed.
+pub const KEY_BUCKET: Code = Code::new("rtdb.crypt/key-bucket", Kind::Unavailable(UnavailableKind::Unavailable));
+/// S3 answered a key bucket call without the field the call requires.
+pub const KEY_BUCKET_ANSWER: Code = Code::new("rtdb.s3/key-bucket-answer", Kind::Fault(FaultKind::Internal));

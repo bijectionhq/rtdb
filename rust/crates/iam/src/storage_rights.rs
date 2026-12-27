@@ -1,6 +1,6 @@
 //! Who sends which act to the storage, the keys and the recovery witness of a cell: one table, by role and by path.
 //!
-//! - It names what the code can send, not what it should be allowed. The acts are those of `rtdb_s3::acts`, and those that
+//! - It names what the code can send, not what it should be allowed. The acts are those of [`crate::acts`], and those that
 //!   Logkeeper's `S3Objects`, `KeyHome` and `AwsKms` send for this product.
 //! - It includes what a process asks when it opens a bucket. A right that only a start needs is the easiest to forget.
 //! - `verification/storage_rights.py` reads this file and the Terraform text. An act without a grant is an error, because it
@@ -16,7 +16,7 @@
 //!
 //! The script reads the text, so keep one row on one line.
 
-use rtdb_s3::acts::Act;
+use crate::acts::Act;
 
 /// Whose credentials send the act.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

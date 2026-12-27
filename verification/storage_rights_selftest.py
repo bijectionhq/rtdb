@@ -47,7 +47,7 @@ PLANTED = [
     (f"{POOL}/{KEYS}", SESSION + "session-state", SESSION + "sessions", "Node GetObject SessionStateKeys"),
     (storage_rights.TABLE, "    (Role::Node, Place::Data, ERASE_STORE),\n", "", "Node s3:DeleteObjectVersion DisposalAndDestroy"),
     (storage_rights.TABLE, "Place::DueSigningKeys, CREATE),", "Place::DueSigningKeys, REPLACE),", "Control ReplaceObject DueSigningKeys"),
-    (storage_rights.ACTS, "pub fn list_parts(", "pub fn list_all_parts(", "ListParts has no function"),
+    (storage_rights.SENDERS[0], "pub fn list_parts(", "pub fn list_all_parts(", "ListParts has no function"),
     (STORE, "acts::list_parts(", "list_parts(", "nothing sends ListParts"),
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
     ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
@@ -62,7 +62,7 @@ PLANTED = [
 
 
 def copy(target):
-    paths = [ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
+    paths = [ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name in storage_rights.SENDERS), *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
     for directory in (CELL, POOL, f"{CELL}/keeper-fleet"):
         paths += [path for path in (ROOT / directory).iterdir() if path.is_file()]
     paths += [path for path in (ROOT / "rust/crates").glob("*/src/**/*.rs") if "acts::" in path.read_text()]

@@ -19,7 +19,6 @@ verus = [
     "rtdb-identity/verus",
     "rtdb-keys/verus",
     "rtdb-log/verus",
-    "rtdb-s3/verus",
     "rtdb-store/verus",
     "rtdb-value/verus",
 ]
@@ -33,7 +32,6 @@ rtdb-domain.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
-rtdb-s3.workspace = true
 rtdb-store.workspace = true
 rtdb-value.workspace = true
 serde_json.workspace = true

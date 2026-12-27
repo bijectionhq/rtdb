@@ -3,7 +3,7 @@
 `rtdb-s3` implements the blob, version inventory, retention, and retirement ports over the AWS SDK.
 The process supplies a credential port, an explicit AWS region, and an outbound client bound to the granted origins.
 Open checks the bucket's region, versioning, Object Lock, and multipart-abort lifecycle configuration.
-The key-bucket adapter supplies Logkeeper's S3 and KMS clients over the same outbound transport.
+`rtdb-aws-dr` holds the KMS keystore and the recovery witness of the same deployment.
 
 The adapter uses native ETags for conditional object operations and native version IDs for inventory and retention.
 It stages bounded multipart chunks and completes them with a create-only precondition.

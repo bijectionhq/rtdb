@@ -3718,6 +3718,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-aws-dr"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-credential-types",
+ "aws-sdk-dynamodb",
+ "aws-sdk-kms",
+ "rtdb-dr-recovery",
+ "rtdb-effects",
+ "rtdb-keys",
+ "rtdb-outbound",
+ "rtdb-value",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-azure"
 version = "0.1.0"
 dependencies = [
@@ -4330,6 +4348,7 @@ dependencies = [
  "logkeeper-proto",
  "rtdb-adapter-server",
  "rtdb-auth",
+ "rtdb-aws-dr",
  "rtdb-azure",
  "rtdb-blob",
  "rtdb-budget",
@@ -5139,7 +5158,6 @@ dependencies = [
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-s3",
  "rtdb-store",
  "rtdb-value",
  "serde_json",
@@ -5567,6 +5585,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rcgen",
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-net",
@@ -5994,25 +6013,19 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-credential-types",
- "aws-sdk-dynamodb",
- "aws-sdk-kms",
  "aws-sdk-s3",
  "base64 0.22.1",
  "bijection-effects",
  "bytes",
  "logkeeper-net",
  "logkeeper-proto",
- "rcgen",
  "rtdb-blob",
  "rtdb-budget",
- "rtdb-dr-recovery",
  "rtdb-effects",
- "rtdb-keys",
  "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
  "rtdb-value",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6020,7 +6033,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "uuid",
  "zeroize",
 ]
 

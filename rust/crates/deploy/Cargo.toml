@@ -33,9 +33,11 @@ verus = [
     "rtdb-telemetry/verus",
     "rtdb-trust/verus",
     "rtdb-value/verus",
+    "rtdb-aws-dr/verus",
 ]
 
 [dependencies]
+rtdb-aws-dr.workspace = true
 rtdb-telemetry.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true

@@ -70,7 +70,7 @@ fn names_missing<E: ProvideErrorMetadata>(error: &SdkError<E>, code: &str) -> bo
 }
 
 fn posture_error(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_s3::errors::KEY_BUCKET, error.to_string())
+    Anomaly::from_code(crate::errors::KEY_BUCKET, error.to_string())
 }
 
 fn object_error(error: RegisterError) -> Anomaly {
@@ -106,7 +106,7 @@ impl KeyBucket for CompanionBucket {
             .map(str::to_owned)
             .ok_or_else(|| {
                 Anomaly::from_code(
-                    rtdb_s3::errors::KEY_BUCKET_ANSWER,
+                    crate::errors::KEY_BUCKET_ANSWER,
                     "S3 HeadBucket returned no bucket region header",
                 )
             })?;
@@ -177,6 +177,6 @@ mod tests {
             assert_eq!(bucket.setting_error(&error).retry(), rtdb_value::error::Retry::Never, "{status} {code}");
         }
         assert!(names_missing(&failed(404, MISSING), MISSING));
-        assert_eq!(bucket.setting_error(&failed(503, "SlowDown")).code, rtdb_s3::errors::KEY_BUCKET);
+        assert_eq!(bucket.setting_error(&failed(503, "SlowDown")).code, crate::errors::KEY_BUCKET);
     }
 }

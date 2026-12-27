@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/format/src/log_record/scope_step.rs"]
 mod scope_step;
-#[path = "../../../rust/crates/s3/src/key_bucket_step.rs"]
+#[path = "../../../rust/crates/aws-dr/src/key_bucket_step.rs"]
 mod key_bucket_step;
 #[path = "../../../rust/crates/typed/src/total_basis_step.rs"]
 mod total_basis_step;
