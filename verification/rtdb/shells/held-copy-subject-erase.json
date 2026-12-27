@@ -139,13 +139,21 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/held_copies.rs"
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "forbid": {
+        "history reopens the retired copy preparation ledger": "\\bmod\\s+held_copies\\s*[;{]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "a fork takes the original span at its own cut and installs the returned end": "let \\(state, ended\\) = fork_span\\(preparation\\.first, preparation\\.state, preparation\\.ended, cut\\.0\\)\\?;\\s*Some\\(\\(preparation\\.first, HeldPreparation \\{ state, ended, \\.\\.\\*preparation \\}\\)\\)",
-        "each snapshot span advances from the last accepted end": "let mut through = Some\\(0\\);\\s*for entry in entries \\{[^;]*copies_span\\(&entry\\);[\\s\\S]*?if !stored_span\\(through, first, state, ended\\) \\{\\s*return Err\\(malformed\\(\\)\\);\\s*\\}\\s*through = ended;",
-        "the first closing position after the feed cut is reported": "self\\.final_after\\(since\\)\\.filter_map\\(\\|preparation\\| preparation\\.ended\\)\\.map\\(Version\\)\\.min\\(\\)",
-        "the copies hidden at a cut are those of the erases that closed after it": "pub\\(crate\\)\\s*fn\\s*held_copies_hidden_at\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\[u8;\\s*32\\]>\\s*\\+\\s*'_\\s*\\{\\s*self\\.final_after\\(cut\\)\\.map\\(\\|preparation\\|\\s*preparation\\.unit\\)\\s*\\}\\s*fn\\s*final_after\\(\\&self,\\s*cut:\\s*Version\\)\\s*\\->\\s*impl\\s*Iterator<Item\\s*=\\s*\\&HeldPreparation>\\s*\\{\\s*self\\.index\\.erasure\\.held_copies\\.0\\.values\\(\\)\\s*\\.filter\\(move\\s*\\|preparation\\|\\s*final_later\\(preparation\\.state,\\s*preparation\\.first,\\s*preparation\\.ended,\\s*cut\\.0\\)\\)\\s*\\}"
+        "only a new issuer prefix records the receiving version": "for \\&\\(issuer, through\\) in erases \\{\\s*if erasure_step::extends_prefix\\(self\\.applied_erase_mask\\(issuer\\), through\\) \\{\\s*self\\.applied_lineage_erases\\.insert\\(\\(issuer, through\\), at\\);\\s*\\}\\s*\\}\\s*\\}",
+        "the history floor retains the baseline of each issuer": "let mut issuers = std::collections::BTreeMap::<\\[u8; 16\\], Vec<_>>::new\\(\\);\\s*for \\(key, at\\) in \\&self\\.applied_lineage_erases \\{ issuers\\.entry\\(key\\.0\\)\\.or_default\\(\\)\\.push\\(\\(\\*key, \\*at\\)\\); \\}\\s*for prefixes in issuers\\.values\\(\\) \\{\\s*for \\(key, _\\) in prefixes\\.iter\\(\\)\\.take\\(cut::superseded\\(prefixes, \\|\\(_, at\\)\\| \\*at < floor\\)\\) \\{\\s*self\\.applied_lineage_erases\\.remove\\(key\\);\\s*\\}\\s*\\}\\s*\\}",
+        "an older reader sees the reflections strictly above its cut": "self\\.applied_lineage_erases\\.values\\(\\)\\.any\\(\\|at\\| erasure_step::reflected_after\\(at\\.0, position\\)\\)",
+        "the erase horizon includes the reflected prefix and undo evidence": "let reflected = self\\.last_reflection_of\\(issuer, through\\)\\.map\\(\\|at\\| at\\.0\\);\\s*open::last_erase\\(own, head, ancestor, through, reflected, undone\\)\\.map\\(Version\\)"
       }
     },
     {
@@ -153,7 +161,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a head at an older cut hides the copies of the erases that closed after it": "let\\s*mut\\s*hidden\\s*=\\s*self\\.meta\\.held_copies_hidden_at\\(cut\\)\\.filter\\(\\|unit\\|\\s*!erased\\.closes_in_memory\\(unit\\)\\)\\.peekable\\(\\);\\s*if\\s*hidden\\.peek\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s*std::borrow::Cow::Borrowed\\(self\\);\\s*\\}\\s*let\\s*mut\\s*masks\\s*=\\s*\\(\\*\\*erased\\)\\.clone\\(\\);\\s*masks\\.close_units\\(hidden,\\s*rtdb_value::timestamp::Timestamp::MAX\\);"
+        "whole reads install the complete lineage masks and retain the rows that paid for them": "let \\(masks, left\\) = self\\.snapshot\\(\\)\\.whole_masks\\(Some\\(tables\\), memory\\)\\.await\\?;\\s*if left\\.is_none\\(\\) \\{ return Ok\\(\\(std::borrow::Cow::Borrowed\\(self\\), None\\)\\); \\}\\s*Ok\\(\\(std::borrow::Cow::Owned\\(self\\.with_lineage_erasures\\(masks\\)\\), left\\)\\)\\s*\\}"
       }
     },
     {
@@ -161,7 +169,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "an admitted cut keeps the head as a read there sees it": "let\\s*masked\\s*=\\s*match\\s*head\\.read_at\\(cut\\.basis\\.version\\(\\)\\)\\s*\\{\\s*std::borrow::Cow::Owned\\(masked\\)\\s*=>\\s*Some\\(masked\\),\\s*std::borrow::Cow::Borrowed\\(_\\)\\s*=>\\s*None,\\s*\\};\\s*let\\s*head\\s*=\\s*masked\\.unwrap_or\\(head\\);\\s*Ok\\(Self\\s*\\{\\s*head,"
+        "an admitted cut keeps its captured head after floor and undo checks": "pub fn from_head\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) \\-> Result<Self> \\{\\s*check_read_floor\\(\\&head, cut\\)\\?;\\s*if cut\\.basis != head\\.cut\\(\\)\\.basis \\{\\s*head\\.meta\\.check_not_undone\\(cut\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*Self::new\\(head, cut, cap\\)\\s*\\}\\s*fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) \\-> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(\\&head, head\\.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*Ok\\(Self \\{ head, selected: cut\\.basis, basis, cap \\}\\)\\s*\\}"
       }
     },
     {
@@ -169,7 +177,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "every read of a log's rows is made over the head at its cut": "fn\\s*read_prefix\\(root:\\s*\\&HeadState,\\s*suffix:\\s*Option<Suffix<'_>>,\\s*cut:\\s*ReadCut\\)\\s*\\->\\s*Result<Read>\\s*\\{\\s*let\\s*shown\\s*=\\s*root\\.read_at\\(cut\\.basis\\.version\\(\\)\\);\\s*let\\s*root:\\s*\\&HeadState\\s*=\\s*\\&shown;"
+        "a read at any cut carries the erasures of its captured snapshot": "fn read_prefix\\(root: \\&HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut\\) \\-> Result<Read> \\{\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\(root\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);(?:(?!without_masks|with_lineage_erasures)[\\s\\S])*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)[\\s\\S]*?fn erase_masks\\(\\&self\\) \\-> Arc<LineageErasures> \\{ Arc::clone\\(self\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\) \\}"
       }
     },
     {

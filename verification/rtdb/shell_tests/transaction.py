@@ -4371,23 +4371,31 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
 
+    def test_persisted_reads_keep_their_lineage_masks_at_older_cuts(self):
+        self.check_forbidden_replacements(
+            "held-copy-subject-erase", "history reopens the retired copy preparation ledger",
+            "mod erasure;", ("mod erasure;\nmod held_copies;",),
+        )
+        for law, original, mutants in (
+            ("only a new issuer prefix records the receiving version",
+             "erasure_step::extends_prefix(self.applied_erase_mask(issuer), through)", ("true",)),
+            ("the history floor retains the baseline of each issuer",
+             "cut::superseded(prefixes, |(_, at)| *at < floor)", ("prefixes.len()",)),
+            ("an older reader sees the reflections strictly above its cut",
+             "erasure_step::reflected_after(at.0, position)", ("false",)),
+            ("the erase horizon includes the reflected prefix and undo evidence",
+             "through, reflected, undone", ("through, None, undone",)),
+            ("whole reads install the complete lineage masks and retain the rows that paid for them",
+             "self.with_lineage_erasures(masks)), left", ("self.without_masks()), left",)),
+            ("an admitted cut keeps its captured head after floor and undo checks",
+             "Ok(Self { head, selected: cut.basis, basis, cap })", ("Ok(Self { head: head.without_masks(), selected: cut.basis, basis, cap })",)),
+            ("a read at any cut carries the erasures of its captured snapshot",
+             "Arc::clone(self.snapshot().lineage_erasures())", ("Arc::default()",)),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, mutants)
+
     def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
         for law, original, mutants in (
-            ("a fork takes the original span at its own cut and installs the returned end",
-             "fork_span(preparation.first, preparation.state, preparation.ended, cut.0)?",
-             ("fork_span(preparation.first, preparation.state, preparation.ended, u64::MAX)?",)),
-            ("each snapshot span advances from the last accepted end",
-             "through = ended;", ("through = Some(first);", "through = Some(0);")),
-            ("the first closing position after the feed cut is reported",
-             ".map(Version).min()", (".map(Version).max()",)),
-            ("the copies hidden at a cut are those of the erases that closed after it",
-             "final_later(preparation.state, preparation.first, preparation.ended, cut.0)", ("false", "preparation.ended.is_some()",)),
-            ("a head at an older cut hides the copies of the erases that closed after it",
-             "        masks.close_units(hidden, rtdb_value::timestamp::Timestamp::MAX);\n", ("",)),
-            ("an admitted cut keeps the head as a read there sees it",
-             "        let head = masked.unwrap_or(head);\n", ("",)),
-            ("every read of a log's rows is made over the head at its cut",
-             "    let shown = root.read_at(cut.basis.version());\n    let root: &HeadState = &shown;\n", ("",)),
             ("an analytical reader keeps the head as a read at its cut sees it",
              "        let head = head.read_at(cut).head.into_owned();\n", ("",)),
             ("only the head of a read at one cut hides later copies, and one function makes it",
