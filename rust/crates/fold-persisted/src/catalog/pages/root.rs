@@ -824,15 +824,26 @@ impl BoundedCatalog {
     /// the charge then stays as it was, and the database serves on beyond it.
     pub fn follow_memory(&self) -> bool { self.store.memory.as_ref().is_none_or(|memory| memory.hold(self.root.held_bytes())) }
 
+    /// An installed image being rewritten can name stored pages newer than the
+    /// chosen base. Only those pages and imports need bytes for this delta.
+    pub(in crate::catalog) async fn prepare_series_delta(&mut self, since: &BoundedCatalog) -> Result<()> {
+        self.root.series = self.root.series.prepared(|page| self.fresh_page(since, page)).await?;
+        Ok(())
+    }
+
+    fn fresh_page(&self, since: &BoundedCatalog, page: &PageRef) -> bool {
+        crate::catalog::readback::fresh(
+            page.name.seq, page.name.space == ObjectSpace::from(self.root.database_id), since.root.next_page, self.root.next_page,
+        )
+    }
+
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
     pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
         self.require_delta(since, through)?;
-        let fresh = |page: &PageRef| crate::catalog::readback::fresh(
-            page.name.seq, page.name.space == ObjectSpace::from(self.root.database_id), since.root.next_page, self.root.next_page,
-        );
+        let fresh = |page: &PageRef| self.fresh_page(since, page);
         let mut pages = Vec::new();
         self.tables.write_pages(&since.tables, &fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);

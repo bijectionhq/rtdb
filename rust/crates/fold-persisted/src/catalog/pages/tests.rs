@@ -264,7 +264,8 @@ async fn put_unit(store: &Arc<UnitStore>, key: &ObjectKey, bytes: Bytes) -> rtdb
 }
 
 async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<UnitStore>) -> ObjectRef {
-    let catalog = &catalog.with_sealed_sketches(store.as_ref()).await.unwrap();
+    let mut catalog = catalog.with_sealed_sketches(store.as_ref()).await.unwrap();
+    catalog.prepare_series_delta(since).await.unwrap();
     let delta = catalog.write_delta(since, Lsn(catalog.at().0)).unwrap();
     for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
     assert_eq!(delta.top, catalog.top_digest(Lsn(catalog.at().0)).unwrap());
@@ -570,6 +571,9 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     assert_eq!(pages.len(), 3);
     for page in &pages { assert!(edges[&delta.root().unwrap().name].contains(&page.edge())); }
     let root = written(&image, &empty, &store).await;
+    let mut rewritten = installed(root, &store).await;
+    rewritten.prepare_series_delta(&empty).await?;
+    assert_eq!(rewritten.write_delta(&empty, Lsn(1))?.objects()?, delta.objects()?);
     let loaded = installed(root, &store).await.head_image_with(&crate::BaseHead, &inventory)?.unwrap();
     let mut feed = loaded.instant_series().events[&Version(1)][0].1.clone();
     let Op::Put(row) = &mut feed.op else { panic!() };

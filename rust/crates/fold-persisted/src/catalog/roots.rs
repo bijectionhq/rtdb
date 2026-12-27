@@ -632,7 +632,8 @@ fn is_spent_name(refusal: &Anomaly) -> bool {
 async fn write_candidate(
     catalog: &BoundedCatalog, since: &BoundedCatalog, through: Lsn, store: &UnitStore, published: Option<rtdb_value::hash::Digest>,
 ) -> Result<Option<(ObjectRef, BoundedCatalog)>> {
-    let sealed = catalog.with_sealed_sketches(store).await?;
+    let mut sealed = catalog.with_sealed_sketches(store).await?;
+    sealed.prepare_series_delta(since).await?;
     let delta = sealed.write_delta(since, through)?;
     let root = delta.root().ok_or_else(rootless)?;
     let writing = roots_step::writing(published.map(|published| published == root.digest));

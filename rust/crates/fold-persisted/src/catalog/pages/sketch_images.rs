@@ -335,9 +335,7 @@ impl BoundedCatalog {
     /// A table whose sketches this replica cannot read refuses `rtdb.catalog/sketch-unreadable`: a writer drops those
     /// sketches before it cuts a root.
     pub async fn with_sealed_sketches(&self, store: &UnitStore) -> Result<Self> {
-        let mut next = Self { sketches: self.sketches.sealed(store).await?, ..self.clone() };
-        next.root.series = self.root.series.prepared().await?;
-        Ok(next)
+        Ok(Self { sketches: self.sketches.sealed(store).await?, ..self.clone() })
     }
 
     /// Prepare a private candidate from a single authenticated top. Never take a

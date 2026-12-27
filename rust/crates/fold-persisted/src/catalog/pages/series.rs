@@ -130,10 +130,10 @@ impl SeriesPages {
         Ok(Self { entries: Arc::new(next), store: self.store.clone() })
     }
 
-    pub(super) async fn prepared(&self) -> Result<Self> {
+    pub(super) async fn prepared(&self, fresh: impl Fn(&PageRef) -> bool) -> Result<Self> {
         let mut next = self.clone();
         for (id, segment) in self.entries.iter() {
-            if matches!(segment.source, Source::Import(_)) {
+            if !matches!(segment.source, Source::Prepared(_)) && segment.pages.iter().any(&fresh) {
                 let bytes = self.load(*id, segment.length).await?;
                 Arc::make_mut(&mut next.entries).insert(*id, Segment { source: Source::Prepared(bytes), ..segment.clone() });
             }

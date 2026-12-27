@@ -1163,6 +1163,7 @@ invariant ReadVerifiesDigestAndKey {
 -- Keep labels, erasure membership, deadlines, acceptance time, signed starts and retraction masks in the visibility index.
 -- Every value extent is a direct authenticated child of the root and contains at most 256 KiB.
 -- Installing a root and replaying evidence require no sample value reads.
+-- Rewriting an installed root against an older base resolves precisely the value pages in the publication interval.
 -- Delivery checks page digests, the exact length and the complete value commitment.
 -- A later root omits a value once neither a retained edit nor a retained slot names it.
 -- Recovery refuses an unregistered series, inconsistent inline descriptor or a replacement whose predecessor is still live at its creation cut.
