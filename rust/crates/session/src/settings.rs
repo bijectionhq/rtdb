@@ -115,6 +115,14 @@ impl SessionSettings {
     pub fn statement_timeout(&self) -> Option<Duration> { self.statement_timeout }
     pub fn clock(&self) -> SessionClock { self.clock }
     pub fn application_name(&self) -> Option<&str> { self.application_name.as_deref() }
+    pub(crate) fn traffic_lane(&self) -> Result<rtdb_budget::traffic_lane::TrafficLane> {
+        use rtdb_budget::traffic_lane::TrafficLane;
+        match self.user_guc(rtdb_domain::traffic_lane::SETTING) {
+            None => Ok(TrafficLane::Interactive),
+            Some(raw) => TrafficLane::parse(raw).ok_or_else(|| Anomaly::from_code(INVALID_SETTING, "Invalid traffic lane")),
+        }
+    }
+
     pub fn user_guc(&self, name: &str) -> Option<&str> { self.user_gucs.get(name).map(String::as_str) }
     pub fn user_gucs(&self) -> impl Iterator<Item = (&str, &str)> + Clone {
         self.user_gucs.iter().map(|(name, value)| (name.as_str(), value.as_str()))
@@ -411,6 +419,17 @@ mod tests {
     use rtdb_value::instant_text::Instant;
 
     use super::*;
+
+    #[test]
+    fn traffic_lane_is_checked_when_set_and_reset() {
+        use rtdb_budget::traffic_lane::TrafficLane;
+        use rtdb_domain::traffic_lane::SETTING;
+        let base = initial();
+        let bulk = base.clone().set(SETTING, Some("BULK"), &base).unwrap();
+        assert_eq!(bulk.traffic_lane().unwrap(), TrafficLane::Bulk);
+        assert!(base.clone().set(SETTING, Some("bad"), &base).is_err());
+        assert_eq!(bulk.set(SETTING, None, &base).unwrap().traffic_lane().unwrap(), TrafficLane::Interactive);
+    }
 
     fn initial() -> SessionSettings {
         SessionSettings::new("app", "UTC", Some(Duration::from_secs(30))).unwrap()

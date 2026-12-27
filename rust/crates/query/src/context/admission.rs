@@ -180,6 +180,11 @@ impl QueryAdmission {
         Ok(self)
     }
 
+    pub fn with_traffic_lane(mut self, lane: rtdb_budget::traffic_lane::TrafficLane) -> Self {
+        self.settings.traffic_lane = lane;
+        self
+    }
+
     pub fn with_scan_iid_range(mut self, range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<Self> {
         check_iid_range(range)?;
         self.settings.scan_iid_range = range;

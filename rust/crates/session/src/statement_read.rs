@@ -138,6 +138,11 @@ impl StatementAdmission {
         Ok(self)
     }
 
+    pub fn with_traffic_lane(mut self, lane: rtdb_budget::traffic_lane::TrafficLane) -> Self {
+        self.read = self.read.with_traffic_lane(lane);
+        self
+    }
+
     pub fn with_scan_iid_range(mut self, range: Option<crate::IidRange>) -> Result<Self> {
         self.read = self.read.with_scan_iid_range(range.map(|r| (r.start, r.end)))?;
         Ok(self)

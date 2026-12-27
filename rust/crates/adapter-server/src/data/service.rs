@@ -455,19 +455,7 @@ pub(super) struct RequestControls {
 }
 
 fn parse_traffic_lane(metadata: &MetadataMap) -> Result<TrafficLane, Status> {
-    let mut values = metadata.get_all(TRAFFIC_LANE_HEADER).iter();
-    let first = values.next();
-    let lane = first.and_then(|value| value.to_str().ok()).and_then(TrafficLane::parse);
-    let told = match (first.is_some(), values.next().is_some()) {
-        (false, _) => call_step::Values::None,
-        (true, false) => call_step::Values::One,
-        (true, true) => call_step::Values::More,
-    };
-    match (call_step::lane_named(told, lane.is_some()), lane) {
-        (call_step::LaneNamed::Interactive, _) => Ok(TrafficLane::Interactive),
-        (call_step::LaneNamed::Named, Some(lane)) => Ok(lane),
-        _ => Err(invalid_request_status("traffic lane metadata must name one known lane")),
-    }
+    rtdb_grpc::traffic_lane::parse(metadata).map_err(|why| invalid_request_status(why))
 }
 
 fn remaining_deadline(monotonic: &dyn Monotonic, deadline: Option<Tick>, effect: RefusalEffect) -> Result<Option<Duration>, Status> {

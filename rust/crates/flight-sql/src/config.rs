@@ -20,7 +20,8 @@ pub const READ_FILTER_HEADER: &str = "x-rtdb-read-filter";
 
 /// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
 /// names the database, a capability chain, the pool, the database whose pool the ingress finds, or the way of the answer.
-const KNOWN_HEADERS: [&str; 11] = [
+const KNOWN_HEADERS: [&str; 12] = [
+    rtdb_domain::traffic_lane::HEADER,
     FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER, READ_FILTER_HEADER,
     "x-rtdb-database", rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::DELEGATION_HEADER,
     rtdb_wire::grpc::pool::POOL_TARGET_HEADER, rtdb_wire::grpc::pool::DATABASE_TARGET_HEADER,
@@ -263,4 +264,13 @@ mod tests {
             ],
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn background_is_a_known_flight_header() {
+    let mut headers = tonic::metadata::MetadataMap::new();
+    headers.insert(rtdb_domain::traffic_lane::HEADER, "background".parse().unwrap());
+    refuse_unknown_headers(&headers).unwrap();
+    assert_eq!(rtdb_grpc::traffic_lane::parse(&headers), Ok(rtdb_budget::traffic_lane::TrafficLane::Background));
 }

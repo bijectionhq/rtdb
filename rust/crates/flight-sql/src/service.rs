@@ -118,6 +118,7 @@ pub(crate) struct Call {
     pub minted: bool,
     pub database: String,
     pub cancellation: CancellationToken,
+    pub lane: rtdb_budget::traffic_lane::TrafficLane,
     /// The request's W3C `traceparent`, passed explicitly to the statements the call runs.
     pub trace_parent: Option<rtdb_observe::SpanContext>,
     admission: Arc<Admission>,
@@ -340,6 +341,7 @@ impl Service {
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
         crate::config::refuse_unknown_headers(request.metadata()).map_err(status)?;
+        let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(Status::invalid_argument)?;
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
         if transport.is_some_and(|transport| transport.relayed) {
@@ -504,7 +506,7 @@ impl Service {
         let trace_parent = request.metadata().get("traceparent")
             .and_then(|value| value.to_str().ok()).and_then(rtdb_observe::parse_traceparent);
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
-            trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
+            lane, trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
             egress,
             routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
         };

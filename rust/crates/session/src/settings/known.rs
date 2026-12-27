@@ -141,6 +141,8 @@ fn output_format(value: &str) -> std::result::Result<(), &'static str> {
 fn set_apart(name: &str, value: &str) -> Option<std::result::Result<(), &'static str>> {
     match name {
         "transaction_read_only" => Some(Err("SET TRANSACTION READ ONLY, or default_transaction_read_only for each new transaction, sets it")),
+        rtdb_domain::traffic_lane::SETTING => Some(rtdb_budget::traffic_lane::TrafficLane::parse(value)
+            .map(|_| ()).ok_or("expected interactive, bulk or background")),
         "seed" => Some(Err("the random functions take no seed")),
         "fallback_output_format" => Some(output_format(value)),
         name if FACTS.contains(&name) => Some(Err("the server alone tells it")),

@@ -86,10 +86,10 @@ pub(crate) fn nothing_starts_at_the_deadline(cancelled: bool) {
 }
 
 /// A lane that nobody knows never runs as an interactive call.
-pub(crate) fn no_unknown_lane_is_interactive(values: Values)
+pub(crate) fn no_unknown_lane_is_interactive(values: crate::traffic_lane_step::Values)
     requires !(values is None),
 {
-    let out = crate::call_step::lane_named(values, false);
+    let out = crate::traffic_lane_step::lane_named(values, false);
     assert(out is Refused);
 }
 

@@ -406,6 +406,7 @@ impl NativeService {
             &call.cancellation,
         )
         .await?;
+        let context = context.with_traffic_lane(call.lane);
         let parameters = request
             .params_ipc
             .map(|bytes| decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory()))
@@ -532,6 +533,7 @@ impl NativeService {
             erasure,
             sent: continued_rows(continuation.as_ref()),
         };
+        let context = context.with_traffic_lane(call.lane);
         let parameters = request
             .params_ipc
             .map(|bytes| decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory()))

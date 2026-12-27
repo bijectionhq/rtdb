@@ -77,6 +77,7 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 /// One admitted `rtdb.v1` call: its caller, the database its request names, and the memory, cancellation and answer
 /// egress it runs under.
 pub struct NativeCall {
+    pub(crate) lane: rtdb_budget::traffic_lane::TrafficLane,
     pub caller: Arc<Caller<Principal>>,
     pub database: String,
     pub cancellation: CancellationToken,
@@ -89,7 +90,7 @@ pub struct NativeCall {
 
 impl NativeCall {
     /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
-    fn new(admitted: admission::Admitted, egress: Arc<StreamEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
+    fn new(lane: rtdb_budget::traffic_lane::TrafficLane, admitted: admission::Admitted, egress: Arc<StreamEgress>, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
         if database.is_empty() {
             return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
@@ -104,6 +105,7 @@ impl NativeCall {
             mac: None,
         });
         Ok(Self {
+            lane,
             caller,
             database,
             cancellation: admitted.cancellation().clone(),
@@ -381,7 +383,8 @@ impl NativeService {
     fn call<T>(&self, request: &Request<T>, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
         let admitted = admission::Admitted::of(request)?;
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        NativeCall::new(admitted, egress, database, request_bytes, self.node())
+        let lane = rtdb_grpc::traffic_lane::parse(request.metadata()).map_err(|why| status::incorrect(why))?;
+        NativeCall::new(lane, admitted, egress, database, request_bytes, self.node())
     }
 
     async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {

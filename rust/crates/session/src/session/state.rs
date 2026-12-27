@@ -422,7 +422,8 @@ impl SessionState {
     ) -> Result<QueryAdmission> {
         let database = database.unwrap_or_else(|| self.database());
         let admission = self.service.query_admission_at_cut(database, basis, selector, self.application_name(), cancellation).await;
-        self.told_undone_floor(admission)
+        let read = self.told_undone_floor(admission)?;
+        Ok(read.with_traffic_lane(self.settings().traffic_lane()?))
     }
     /// Lets go of the session's floor in its database once `read` was refused because a restore undid it. The client is told
     /// of the restore once, and its next read sees the restored history.

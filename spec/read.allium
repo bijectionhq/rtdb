@@ -3111,6 +3111,10 @@ entity ReadWithVersions {
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.
 -- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit `ScopeFilter` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
 -- Uniform 128-bit `IidRange` partitioning divides `[Iid::MIN, Iid::MAX]` into N exact disjoint contiguous slices whose union equals the full keyspace, pushes `iid_range` into `PartitionRead::confined` (intersected with any shard share) for row-independent stored base-table scans to prune disjoint files and pages at scan time, and falls back to deterministic batch slicing for non-base plans with zero duplication or loss.
+-- Adapter, native gRPC and Flight SQL reads accept one x-rtdb-traffic-lane header per call.
+-- A pgwire session sets rtdb.traffic_lane through its session settings.
+-- Interactive is the default when absent.
+-- Bulk and background scans spend their lane quotas, and an unknown or repeated header is refused.
 -- An optional statement default valid-time instant (`default_valid_time`, supplied by Flight SQL `x-rtdb-valid-at`) or mutually exclusive half-open valid-time range (`default_valid_time_range`, supplied by Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`) pins `TemporalFilter::Default` scans without overriding explicit `FOR VALID_TIME` clauses or the query's `CURRENT_TIMESTAMP` clock.
 -- Optional request-scoped read-filter narrowing (`x-rtdb-read-filter`) intersects fail-closed with the caller's admitted `ScopeFilter` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
 

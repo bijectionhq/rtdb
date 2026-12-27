@@ -358,6 +358,7 @@ impl Service {
                 cancellation,
             )
             .await?
+            .with_traffic_lane(call.lane)
             .under_trace_parent(call.trace_parent);
         Ok((admission, opened))
     }
@@ -873,6 +874,7 @@ impl Service {
             .with_search_path(&query.search_path)
             .with_default_valid_time(query.valid_at)?
             .with_narrowed_reader_scope(query.read_filter.as_ref())?
+            .with_traffic_lane(call.lane)
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
@@ -897,6 +899,7 @@ impl Service {
             .with_default_valid_time(run.basis.valid_at)?
             .with_default_valid_time_range(run.basis.valid_range)?
             .with_narrowed_reader_scope(run.basis.read_filter.as_ref())?
+            .with_traffic_lane(call.lane)
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
@@ -929,6 +932,7 @@ impl Service {
             .with_default_valid_time(run.basis.valid_at)?
             .with_default_valid_time_range(run.basis.valid_range)?
             .with_narrowed_reader_scope(run.basis.read_filter.as_ref())?
+            .with_traffic_lane(call.lane)
             .under_trace_parent(call.trace_parent);
         let plans = native.shared_plans().cloned();
         drop(native);
