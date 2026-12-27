@@ -19956,7 +19956,7 @@ rust/crates/grpc/src/admission.rs	full	shell	encodes the concurrent-call limit a
 rust/crates/grpc/src/admission.rs	header_space	shell	folds header_bytes over the headers
 rust/crates/grpc/src/admission.rs	identified	shell	takes and drops the pending permit and memory reservation under their shared lock
 rust/crates/grpc/src/admission.rs	initial_place	shell	binds seat and watch_refused to the listener memory scopes, semaphore and capacity check
-rust/crates/grpc/src/admission.rs	log_in	shell	runs the login that the presented chain or credentials name
+rust/crates/grpc/src/admission.rs	log_in	shell	dispatches to bearer admission over secret transport, certificate admission or configured login
 rust/crates/grpc/src/admission.rs	memory_refused	shell	names the refusal of the watch scope where is_watch says so
 rust/crates/grpc/src/admission.rs	nameless	shell	tries the public semaphore and reports its connection overload
 rust/crates/grpc/src/admission.rs	nameless_place	shell	takes a place of the public calls where is_stranger says so
@@ -19987,19 +19987,16 @@ rust/crates/grpc/src/egress.rs	drop_unread	shell	waits between release_unread at
 rust/crates/grpc/src/egress.rs	held	shell	locks the answer, and hands a poisoned one to without_body
 rust/crates/grpc/src/egress.rs	is_end_stream	shell	reads the end of the held body and leaves the answer to ends_in_order
 rust/crates/grpc/src/egress.rs	lapse	shell	drops the body and tells the client the error
-rust/crates/grpc/src/egress.rs	release_unread	shell	tries the answer lock, passes idle time to unread, consults the gate only on CheckEgress and drops the taken body outside the lock
+rust/crates/grpc/src/egress.rs	release_unread	shell	tries the answer lock, passes idle time to unread and drops the released body outside the lock
 rust/crates/grpc/src/egress.rs	size_hint	shell	passes the call to the held body
 rust/crates/grpc/src/egress.rs	without_body	shell	drops the body behind a poisoned lock
-rust/crates/grpc/src/login.rs	admit_chain	shell	checks the connection key and passes the listener outcome and proof to chain admission
 rust/crates/grpc/src/login.rs	auth_error	shell	maps anomaly categories to gRPC status without disclosing faults
-rust/crates/grpc/src/login.rs	basic_login	shell	calls the selected method or returns the chain exception decided by unmatched_basic
+rust/crates/grpc/src/login.rs	basic_login	shell	invokes the selected trust or password method and renders the refusals for incompatible or missing methods
 rust/crates/grpc/src/login.rs	bearer	shell	borrows the bearer token if present
-rust/crates/grpc/src/login.rs	capability_chain	shell	reads the optional chain and reports the chain_fits byte limit
 rust/crates/grpc/src/login.rs	configured	shell	passes the listener outcome to configured admission
 rust/crates/grpc/src/login.rs	decode_pair	shell	decodes base64 and UTF-8, splits once and checks has_identity before wrapping the secrets
 rust/crates/grpc/src/login.rs	from_header	shell	trims the wire fields and decodes the pair or bearer selected by login_step
-rust/crates/grpc/src/login.rs	new	shell	allocates the login semaphore and per-source shares
-rust/crates/grpc/src/login.rs	outcome	shell	routes the credential to listener authentication after the chain_only check
+rust/crates/grpc/src/login.rs	outcome	shell	dispatches to listener trust, basic_login or client credentials and refuses unknown bearer sessions
 rust/crates/grpc/src/login.rs	parse	shell	validates header text and delegates scheme selection to from_header
 rust/crates/grpc/src/login.rs	raw	shell	borrows the original header of either verifiable credential
 rust/crates/grpc/src/login.rs	rejected_login	shell	encodes the rejected grant detail and attaches it to the refusal
@@ -20017,22 +20014,21 @@ rust/crates/grpc/src/request_body.rs	arrived	shell	charges the frame and applies
 rust/crates/grpc/src/request_body.rs	charge	shell	swaps the held reservation under the decoder lock
 rust/crates/grpc/src/request_body.rs	decoding	shell	shares the memory scopes with a fresh decode charge
 rust/crates/grpc/src/request_body.rs	hold	shell	settles or replaces the charge for the request_body_step size class
-rust/crates/grpc/src/request_body.rs	is_end_stream	shell	passes the call to the inner body; open callees: is_end_stream (grpc/src/egress.rs)
+rust/crates/grpc/src/request_body.rs	is_end_stream	shell	forwards the end-of-stream query to the inner body
 rust/crates/grpc/src/request_body.rs	meter	shell	wraps the incoming HTTP body with its framing and charge state
 rust/crates/grpc/src/request_body.rs	new	shell	builds a decoder for admitted request memory
 rust/crates/grpc/src/request_body.rs	of_size	shell	selects the budget for the request_body_step size class
 rust/crates/grpc/src/request_body.rs	release	shell	drops the held decode reservation under the lock
-rust/crates/grpc/src/request_body.rs	size_hint	shell	passes the call to the inner body; open callees: size_hint (grpc/src/egress.rs)
+rust/crates/grpc/src/request_body.rs	size_hint	shell	forwards the size hint of the inner body
 rust/crates/grpc/src/router.rs	admit	shell	ingress_only_path, take_routed_client and authorized_pool_feature decide; then the refusal or dispatch
 rust/crates/grpc/src/router.rs	call	shell	merges the connection extensions; RelayedCall::takes decides on a relayed session; then admit
-rust/crates/grpc/src/router.rs	dispatch	shell	router_step::service_end finds the service name; then its service under a fresh egress, or the typed refusal
+rust/crates/grpc/src/router.rs	dispatch	shell	looks up the service at router_step::service_end and wraps its response in watch_response or returns the missing-service refusal
 rust/crates/grpc/src/router.rs	flight_answer	shell	router_step::statement_limit and deadline::of_request give the end; then the call within it
 rust/crates/grpc/src/router.rs	flight_method	shell	router_step::method_start, router_step::position and router_step::method_at read the method
 rust/crates/grpc/src/router.rs	flight_write	shell	router_step::may_write decides
 rust/crates/grpc/src/router.rs	insert	shell	refuses a second service of one name when the listener is assembled
 rust/crates/grpc/src/router.rs	register_admitted	shell	boxes the service under the name that it states
 rust/crates/grpc/src/router.rs	register_flight	shell	boxes flight_answer over the service and what it was given
-rust/crates/grpc/src/router.rs	require_egress	shell	looks up the egress of the call, or names one typed refusal
 rust/crates/grpc/src/server.rs	accept_cell_ingress	shell	attaches the ingress pool before dispatch
 rust/crates/grpc/src/server.rs	accept_pool_relay	shell	attaches the one-call relay opening and forwards the stream
 rust/crates/grpc/src/server.rs	channel	shell	constructs the connection queue with the selected capacity
@@ -20040,10 +20036,10 @@ rust/crates/grpc/src/server.rs	check	shell	polls the end of the connection once;
 rust/crates/grpc/src/server.rs	listen	shell	dispatches accepted connections with valid proofs
 rust/crates/grpc/src/server.rs	network	shell	wraps a transport error in the network anomaly
 rust/crates/grpc/src/server.rs	new	shell	constructs the relay opening or paired handle and driver
-rust/crates/grpc/src/server.rs	poll_flush	shell	flushes the stream after check, which tells whether the connection ended; open callees: check (this file)
-rust/crates/grpc/src/server.rs	poll_shutdown	shell	shuts the stream down after check, which tells whether the connection ended; open callees: check (this file)
-rust/crates/grpc/src/server.rs	poll_write	shell	writes to the stream after check, which tells whether the connection ended; open callees: check (this file)
-rust/crates/grpc/src/server.rs	run	shell	passes the router to the incoming connections; open callees: serve (this file)
+rust/crates/grpc/src/server.rs	poll_flush	shell	checks connection cancellation before forwarding poll_flush to the stream
+rust/crates/grpc/src/server.rs	poll_shutdown	shell	checks connection cancellation before forwarding poll_shutdown to the stream
+rust/crates/grpc/src/server.rs	poll_write	shell	checks connection cancellation before forwarding poll_write to the stream
+rust/crates/grpc/src/server.rs	run	shell	passes the assembled router to the incoming connection driver
 rust/crates/grpc/src/server.rs	serve	shell	enqueues connection I/O or drives the assembled router with shutdown
 rust/crates/grpc/src/server.rs	serve_connection	shell	wraps a direct client proof in a request origin
 rust/crates/grpc/src/server.rs	serve_with_extensions	shell	records listener authentication and forwards to ingress
