@@ -800,6 +800,8 @@ entity TypedRead {
     -- An integer sum past Int64 answers null, as a sum without an input does; a minimum over the same column tells them apart.
     -- A bounded merger admits the union of group keys across pages, including a null key once.
     -- A page exceeding that bound leaves all earlier accumulators intact.
+    -- A maintained view is an index of its table: a sum is a total grouped by the scope, and a set of distinct values and a top k are ordered indexes led by the scope.
+    -- A view is read only where the definition at the cut declares exactly its index, and is refused elsewhere, so its cost never depends on the rows that it does not return.
     -- CompleteGroups requires an admitted ordered plan for a committed selection and folds every covered prefix before returning its one value witness.
     -- LiveMin seeks the next column of an admitted ordered prefix and ignores null values.
     -- Each prefix contributes its lowest admitted non-null value and the occurrences tied at that value.

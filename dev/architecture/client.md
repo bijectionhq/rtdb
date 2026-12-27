@@ -18,6 +18,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `settle` | Finds out what became of a request whose answer was lost, and closes its key if nothing did. |
 | `read` | Answers every ask at one cut: the head, an exact version, or a version and whatever is newer. |
 | `query_join` | Joins two to eight tables at one cut inside the database, and answers with rows or with groups. |
+| `read_view` | What a maintained sum, set of distinct values or top k holds for one scope at one cut. |
 | `changes` | Waits for a commit after the cursor, and returns the first page that follows it, in whole commits. |
 | `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
@@ -26,7 +27,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `apply_schema` | Takes every table of a schema to its definition, builds the indexes that this needs, and returns once all of them stand. |
 | `schema_status` | How far each table of a schema is. It changes nothing. |
 
-`settle`, `retire_scope` and the schema calls are written once, over the other calls, so they cannot differ between the two.
+`settle`, `retire_scope`, `read_view` and the schema calls are written once, over the other calls, so they cannot differ between the two.
 
 ### Applying a schema
 
@@ -101,6 +102,23 @@ Each page runs the join again, so a caller that wants all of a large join asks f
 Every table but the base is read whole and held while the join runs. What a join holds is at most 64 MiB, and one that needs more is refused for good, as a request over a memory limit.
 Put the largest table first, and give each other table a filter. A join uses no index of a step's column and takes no condition that compares two tables beside its keys.
 A page of a join carries no observation, so no submission can be guarded by it, and it has no form for a speculative read.
+
+### Maintained views
+
+A `ViewDef` names a view of one table, the columns whose values tell its scopes apart, and what it keeps for each scope.
+`TableSchema::with_views` declares it as an index of the table, and `apply_schema` builds it. `read_view` reads one scope of it.
+
+| View | Kept by | A read costs | It holds |
+| --- | --- | --- | --- |
+| `Sum` | `IndexKind::Total` | one group | The number of the rows and the sum of each column, without the rows that have expired at the cut. |
+| `Distinct` | `IndexKind::Ordered` over the scope and the columns | one step for each different value, and not for each row | Each value and the number of its rows. |
+| `TopK` | `IndexKind::Ordered` over the scope and the order | the rows that it returns | The first rows, whole. |
+
+The database derives an index in the commit that changes the rows. A view is therefore as durable as its rows, and it stands at every cut at which they can be read, also after a restart.
+`Distinct` and `TopK` hold an expired row until a sweep removes it.
+A top k goes by all its columns in one direction, and then by the id in the same direction. It keeps no fewer rows than the table has, so the same index serves another k.
+A sum is of `Int64` or decimal columns, in units of the last digit that the column keeps. A top k that takes more than one page is finished at the cut of the first.
+A table that does not keep the view is refused, and is never read row by row instead. A view has no filter of its own and joins nothing.
 
 ### What a handle of evidence says
 

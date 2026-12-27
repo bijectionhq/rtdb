@@ -1207,6 +1207,11 @@ While nodes of both releases run, a node of the earlier one can promise the time
 On the wire it is `ReadRequest.join`, answered in `ReadPage.join`, under the capability `typed.join`.
 The database holds every table but the first while it joins, within 64 MiB, and refuses a join that needs more.
 
+=== A table can keep a sum, its distinct values or its top k for each scope
+
+`TableSchema::with_views` declares a `ViewDef` as an index of its table, and `Database::read_view` reads one scope of it, in a hosted and in an embedded database.
+The wire and the stored formats do not change.
+
 === A read can say that it presents no witness
 
 `ReadRequest.unwitnessed` is new, under the capability `typed.unwitnessed-read`.

@@ -1,19 +1,20 @@
 //! The embedded database behind the interface that a hosted one has.
 use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
-use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState};
+use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest};
 use rtdb_embedded::{EmbeddedDatabase, Session};
 use rtdb_history::history_pin::PinClass;
 use rtdb_typed::{
     changes::ChangeAction,
     filter::{Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
-    model::{IndexDef, IndexKind, Value},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
     query::{
         Answer, Projection, Query, Shape, equijoin::Mode, join_chain::TupleColumn,
         join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
     },
-    submit::{EraseUnits, Mutation, Refusal},
+    submit::{EraseUnits, Mutation, Refusal, Term},
+    view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
 use rtdb_value::{coord::{DatabaseId, Version}, epochs::{EpochExpectation, EpochMismatch}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, timestamp::Timestamp};
 
@@ -136,6 +137,56 @@ fn a_read_that_expects_epochs_observes_them_or_learns_which_moved() {
         assert_eq!(wait(session.read(&expecting(at, observed.catalog))).unwrap().epochs.as_ref(), Some(&observed));
     }
     assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().epochs, None);
+}
+
+#[test]
+fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
+    let view = |name: &str, scope: &[&str], kind| ViewDef { name: name.into(), scope: scope.iter().map(|&column| column.into()).collect(), kind };
+    let views = [
+        view("count_of_text", &["text"], ViewKind::Sum { columns: vec!["size".into()] }),
+        view("texts", &[], ViewKind::Distinct { columns: vec!["text".into()] }),
+        view("largest_of_text", &["text"], ViewKind::TopK { order: vec!["size".into()], descending: true, limit: 2 }),
+    ];
+    let Mutation::Define(mut def) = define() else { panic!("a definition") };
+    def.columns.push(ColumnDef { name: "size".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+    let schema = Schema::new(vec![TableSchema { def, visibility: None }.with_views(&views).unwrap()]).unwrap();
+    let sized = |id, text, size| {
+        let mut row = row(id, text);
+        row.columns.insert("size".into(), Term::Value(Value::Int64(size)));
+        Mutation::Put { table: table(), row }
+    };
+    let text = |text: &str| Value::Utf8(text.into());
+    let held = |session: &Session, at, view: &ViewDef, scope: Vec<Value>| {
+        let selected = notes(at).asks.remove(0).query.predicate;
+        let request = ViewRequest { at, view: view.clone(), selected, scope, expect_epochs: None, verify: false };
+        wait(session.read_view(&request)).unwrap().content
+    };
+    let sum = |rows, sum| ViewContent::Sums { rows, sums: vec![sum] };
+    let texts = |told: &[(&str, u64)]| {
+        ViewContent::Distinct(told.iter().map(|&(told, rows)| DistinctValue { values: vec![text(told)], rows }).collect())
+    };
+    let largest = |content| {
+        let ViewContent::Top(rows) = content else { panic!("a top") };
+        rows.into_iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>()
+    };
+
+    let (parent, session) = open();
+    assert!(wait(session.apply_schema(&schema)).unwrap().stands());
+    let before = commit(&session, 1, vec![sized(1, "a", 5), sized(2, "a", 7), sized(3, "a", 6), sized(4, "b", 9)]);
+    commit(&session, 2, vec![sized(2, "b", 1), sized(4, "c", 9)]);
+    drop(session);
+    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
+    let session = Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+
+    for (at, a, b, distinct, first) in [
+        (ReadAt::Exact(before), sum(3, 18), sum(1, 9), texts(&[("a", 3), ("b", 1)]), vec![2, 3]),
+        (ReadAt::Head, sum(2, 11), sum(1, 1), texts(&[("a", 2), ("b", 1), ("c", 1)]), vec![3, 1]),
+    ] {
+        assert_eq!(held(&session, at, &views[0], vec![text("a")]), a);
+        assert_eq!(held(&session, at, &views[0], vec![text("b")]), b);
+        assert_eq!(held(&session, at, &views[1], vec![]), distinct);
+        assert_eq!(largest(held(&session, at, &views[2], vec![text("a")])), first);
+    }
 }
 
 fn pairs(at: ReadAt) -> JoinRequest {

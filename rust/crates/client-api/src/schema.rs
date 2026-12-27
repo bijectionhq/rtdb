@@ -13,6 +13,7 @@ use rtdb_typed::{
     query::Answer,
     read::{Described, DescribedStage, Read, StageFailure},
     submit::{Mutation, Refusal, Submit},
+    view::ViewDef,
 };
 use rtdb_value::{
     coord::LogId,
@@ -41,6 +42,20 @@ pub struct TableSchema {
     pub def: TableDef,
     /// The column that labels each row for the scope of its readers. `None` leaves the one that the table has.
     pub visibility: Option<ScopeTagColumn>,
+}
+
+impl TableSchema {
+    /// The table that also keeps `views`. Each takes the name of an index, and a name that is taken is refused.
+    pub fn with_views(mut self, views: &[ViewDef]) -> Result<Self, Anomaly> {
+        for view in views {
+            view.check()?;
+            if self.def.index(&view.name).is_some() {
+                return Err(crate::invalid(&format!("Table {} has two indexes {}", self.def.table, view.name)));
+            }
+            self.def.indexes.push(view.index());
+        }
+        Ok(self)
+    }
 }
 
 /// The tables that an application wants. It says nothing of any other table, and drops none.

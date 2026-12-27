@@ -896,6 +896,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- feat(typed,client-api): a table keeps sums, distinct values and top k for each scope (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked -p rtdb-typed view::`, `cargo test --locked -p rtdb-client-api view::` and `cargo test --locked -p rtdb-embedded --test session`.
+  Not shown by a passing test: a view of a hosted database, and that a reader with labels gets a top k from the index and not from a scan.
+
 - feat(typed,client): one read joins several tables at one cut (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read the new messages.
   Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-database`, `rtdb-client-api`, `rtdb-client`, `rtdb-embedded`, `rtdb-sim` and `rtdb-conformance`; the new tests are in `query::join_read`, `typed::join`, `protocol::decode::data`, `answers` and `embedded/tests/session.rs`.
   Owes `cargo test --locked -p rtdb-conformance --features adapter --test adapter` against a deployed cell, whose `HostedCase::Join` is the only test of the hosted path from the wire to the tables.

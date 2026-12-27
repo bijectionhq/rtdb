@@ -16,6 +16,7 @@ mod feed;
 mod interests;
 mod read;
 pub mod schema;
+mod view;
 
 use async_trait::async_trait;
 use rtdb_typed::submit::{EraseUnits, Mutation, Refusal, Submit};
@@ -32,6 +33,7 @@ pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest};
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
+pub use view::{ViewPage, ViewRequest};
 /// The strength of a [`CommitReceipt`].
 pub use rtdb_history::writer_evidence::CommitEvidence;
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
@@ -67,6 +69,10 @@ pub trait Database: Send + Sync {
     /// The answer is whole up to its limit, or the call fails: a join that needs more than its share of memory is refused, and
     /// no part of it passes for the whole. `JoinAnswer::more` tells that rows follow. Nothing of the answer can be guarded.
     async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly>;
+
+    /// What a maintained view holds for one scope at one cut. The table keeps the view if its schema declares it: see
+    /// [`TableSchema::with_views`]. A table that does not keep it is refused, and never read row by row instead.
+    async fn read_view(&self, request: &ViewRequest) -> Result<ViewPage, Anomaly> { view::read(self, request).await }
 
     /// Waits until the database commits something after the cursor, and returns the first page that follows it. The page holds
     /// whole commits and can hold none, where nothing up to its end is selected. The caller goes on from the end of the page.

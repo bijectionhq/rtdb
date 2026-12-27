@@ -72,6 +72,7 @@ pub mod workspace;
 pub mod purge;
 pub mod changes;
 pub mod count_contributors;
+pub mod view;
 
 /// Stack-buffered `std::io::Write` adapter over `sha2::Sha256` so bincode can stream
 /// directly into a digest in one serialization pass without heap allocation.

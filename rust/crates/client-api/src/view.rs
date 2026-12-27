@@ -1,0 +1,102 @@
+//! A maintained view of one scope, read over [`Database::read`], so that every database answers it alike.
+use rtdb_typed::{
+    filter::Predicate,
+    model::Value,
+    query::{Answer, Query, Shape},
+    read::AdapterRow,
+    view::{ViewContent, ViewDef, ViewKind},
+};
+use rtdb_value::{
+    coord::TimedCut,
+    epochs::{EpochExpectation, ObservedEpochs},
+    error::{Anomaly, FaultKind, Kind},
+    timestamp::Timestamp,
+};
+
+use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, invalid};
+
+/// One scope of one view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewRequest {
+    pub at: ReadAt,
+    pub view: ViewDef,
+    /// The table, the places and the valid time. Its filter stays empty.
+    pub selected: Predicate,
+    /// A value for each column of the view's scope, in their order.
+    pub scope: Vec<Value>,
+    /// As [`ReadRequest::expect_epochs`].
+    pub expect_epochs: Option<EpochExpectation>,
+    /// As [`ReadRequest::verify`].
+    pub verify: bool,
+}
+
+impl ViewRequest {
+    fn asking(&self, at: ReadAt, ask: Ask) -> ReadRequest {
+        ReadRequest { at, asks: vec![ask], expect_epochs: self.expect_epochs.clone(), verify: self.verify, ..Default::default() }
+    }
+}
+
+type Told = Answer<AdapterRow, Continuation, ()>;
+
+/// What a view holds at a cut. Its other fields are those of a [`crate::ReadPage`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewPage {
+    pub cut: TimedCut,
+    pub order_time: Option<Timestamp>,
+    pub epochs: Option<ObservedEpochs>,
+    pub verified: Option<VerifiedCut>,
+    pub content: ViewContent<AdapterRow>,
+}
+
+/// [`Database::read_view`], over the reads of `database`.
+pub(crate) async fn read(database: &(impl Database + ?Sized), request: &ViewRequest) -> Result<ViewPage, Anomaly> {
+    let view = &request.view;
+    let query = view.query(request.selected.clone(), &request.scope)?;
+    let mut page = database.read(&request.asking(request.at, query.clone().into())).await?;
+    let Answered { def, answer, .. } = page.answers.pop().ok_or_else(broken)?;
+    // The rows alone would answer as well, and take a scan of the whole scope for it.
+    if !view.is_kept_by(&def) {
+        return Err(invalid(&format!("Table {} does not keep the view {}", def.table, view.name)));
+    }
+    let answer = match view.kind {
+        ViewKind::TopK { limit, .. } => top(database, request, ReadAt::Exact(page.cut.basis.version()), query, limit as usize, answer).await?,
+        ViewKind::Sum { .. } | ViewKind::Distinct { .. } => answer,
+    };
+    let content = view.content(answer).ok_or_else(broken)?;
+    Ok(ViewPage { cut: page.cut, order_time: page.order_time, epochs: page.epochs, verified: page.verified, content })
+}
+
+/// Goes on at the cut of the first page, because a page can end at its work or its bytes before it has every row.
+async fn top(
+    database: &(impl Database + ?Sized), request: &ViewRequest, at: ReadAt, mut query: Query, limit: usize, mut answer: Told,
+) -> Result<Told, Anomaly> {
+    let mut best = Vec::new();
+    loop {
+        let after = match answer {
+            Answer::Rows { rows, resume } => {
+                best.extend(rows);
+                let Some(resume) = resume else { break };
+                let Shape::Rows { after, .. } = &mut query.shape else { return Err(broken()) };
+                *after = Some(resume);
+                None
+            }
+            Answer::SectionRows { rows, resume } => {
+                best.extend(rows);
+                Some(resume)
+            }
+            _ => return Err(broken()),
+        };
+        if best.len() >= limit { break; }
+        let mut page = database.read(&request.asking(at, Ask { query: query.clone(), after })).await?;
+        answer = page.answers.pop().ok_or_else(broken)?.answer;
+    }
+    best.truncate(limit);
+    Ok(Answer::Rows { rows: best, resume: None })
+}
+
+fn broken() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "The database answered a view with something else")
+}
+
+#[cfg(test)]
+mod tests;
