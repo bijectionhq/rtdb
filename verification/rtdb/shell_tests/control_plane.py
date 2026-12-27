@@ -3382,12 +3382,12 @@ class ControlPlaneShellTests(ShellCase):
             "&self.obligation == expected", ("self.obligation.upload == expected.upload",),
         )
         self.check_rejected_replacements(
-            shell, "retirement keeps upload tags while fork staging is unresolved",
-            "if self.fork_uploads_in_flight(db).await? {", ("if false {",),
+            shell, "retirement waits for the lost cut before reading retirement records",
+            "if self.awaits_lost_cut(db).await? {", ("if false {",),
         )
         self.check_rejected_replacements(
-            shell, "history collection waits for the same unresolved fork staging",
-            "|| self.fork_uploads_in_flight(db).await?", ("",),
+            shell, "history collection waits for pending retirements and a fork edge to clear",
+            "can_review_history(retirements_pending, meta.fork_edge().is_some())", ("can_review_history(retirements_pending, false)",),
         )
         self.check_rejected_replacements(
             shell, "fork birth output and its genesis tag use the same staged attempt",

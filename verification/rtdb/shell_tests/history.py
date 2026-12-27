@@ -750,11 +750,11 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
         for law, original, mutant in (
-            ("no erase settles the frames of a fork whose staged selection still opens",
-             "if through.is_ok() && let Some(held) = self.selection_held(log.database(), head).await? {",
-             "if through.is_err() && let Some(held) = self.selection_held(log.database(), head).await? {"),
-            ("a selection that a first writer still needs holds the erase, and any other is destroyed",
-             "return Ok(Some(FramesHeld::Unpublished));", "return Ok(None);"),
+            ("an unbounded member key lease blocks frame settlement",
+             ".retired_key_leases(log.database()).await?.holds_unbounded(now)",
+             ".retired_key_leases(issuer).await?.holds_unbounded(now)"),
+            ("frame retirement requires a covered bound and its destruction evidence",
+             "bound(self.bounding_root(member, erase).await?, closed, covered)", "bound(None, closed, covered)"),
             ("the head of the retirement journal only moves up, and every erase up to it is retired",
              "    if !head_step::advances(observed.as_ref().map(|(head, _)| head.retirement), record) { return Err(invalid()); }\n", ""),
             ("the head of the retirement journal only moves up, and every erase up to it is retired",
@@ -768,11 +768,12 @@ class HistoryShellTests(ShellCase):
             ("the historical basis is checked against the entire retired prefix",
              "if head_step::reached(frontier(store, domain, issuer).await?, basis)",
              "if at(store, domain, issuer, basis).await?.is_some()"),
-            ("a selection that a first writer still needs holds the erase, and any other is destroyed",
-             "        selection.destroy().await?;\n", ""),
-            ("a fork that never woke is woken for the selection it still keeps",
-             "            && selection.opens().await?\n        {\n            return Ok(true);",
-             "            && selection.opens().await?\n        {\n            return Ok(false);"),
+            ("frame retirement requires a covered bound and its destruction evidence",
+             "frames_destroyed(through, now, row)", "frames_destroyed(0, now, row)"),
+            ("a fork without a publication relies on its birth root for writer review",
+             ".or_else(|| cut.live.last().copied())", ""),
+            ("retirement rechecks family membership and the survival of the closed units",
+             "erase_retirement_w50_step::check_unit_survival(closed.is_ok(), retiring.is_some())", "false"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
 
@@ -3618,18 +3619,18 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
-    def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
+    def test_disposal_checks_the_verdict_and_owner_references_before_deletion(self):
         finish = "self.delete_root_register_with_leases(db_id).await?;"
-        law = "fork staging writers precede any disposal pass deletion"
+        law = "the disposal verdict precedes any disposal pass deletion"
         remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() })),"
         self.check_rejected_replacements(
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
         for shell in ("staging-disposal", "custody-destroy"):
             self.check_rejected_replacements(
-                shell, "the shared collection gate checks the exact child's staging custody",
-                "self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await",
-                ("Ok(false)",),
+                shell, "disposal refuses outstanding owner references before removing the root register",
+                "refuse_owner_references(store, db_id).await?;\n        self.delete_root_register_with_leases(db_id).await?;",
+                ("self.delete_root_register_with_leases(db_id).await?;",),
             )
 
     def test_only_the_family_root_destroys_the_family_key(self):

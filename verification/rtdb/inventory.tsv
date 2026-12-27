@@ -13608,7 +13608,7 @@ verification/rtdb/shells/control-writer.json	-	shell	keep	r-shard-xact	Control a
 verification/rtdb/shells/copy-opening.json	-	shell	keep	r-w4-query	COPY admits memory and checks the footer before reading frames [rtdb-format]	design	active
 verification/rtdb/shells/cross-fold.json	-	shell	keep	r-shard-xact	outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds [rtdb-tx]	design	active
 verification/rtdb/shells/cursor-hold.json	-	shell	keep	r-shard-xact	a cursor hold only moves up (SHARD-v2 R62) [rtdb-writer, rtdb-history]	design	active
-verification/rtdb/shells/custody-destroy.json	-	shell	keep	r-w2-fold	fork staging writers precede any disposal pass deletion [rtdb-fold-persisted, rtdb-erasure, rtdb-writer]	design	active
+verification/rtdb/shells/custody-destroy.json	-	shell	keep	r-w2-fold	the disposal verdict precedes any disposal pass deletion [rtdb-fold-persisted, rtdb-erasure, rtdb-writer]	design	active
 verification/rtdb/shells/cut-certificate.json	-	shell	keep	r-shard-xact	a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5) [rtdb-adapter-services, rtdb-database, rtdb-fold-persisted, rtdb-history]	design	active
 verification/rtdb/shells/cut-coordinate-ports.json	-	shell	keep	r-w1-log-link	fork birth evidence authenticates a logical version [rtdb-log, rtdb-tx, rtdb-writer, rtdb-cell]	design	active
 verification/rtdb/shells/cut-verifier.json	-	shell	keep	r-w11-adapter	single-log evidence is home's frame at v and never PLACED (CR5) [rtdb-adapter-services, rtdb-adapter-api, rtdb-typed-memory, rtdb-history, RTDB protobuf, rtdb-writer, rtdb-typed-engine, rtdb-typed-model, rtdb-host]	design	active
