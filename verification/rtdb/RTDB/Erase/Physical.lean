@@ -1,6 +1,6 @@
 import RTDB.Erase.Ledger
 import RTDB.Erase.Receipts
-import RTDB.Repr.Summary
+import RTDB.Erase.SummaryScope
 
 namespace RTDB.Erase.Physical
 

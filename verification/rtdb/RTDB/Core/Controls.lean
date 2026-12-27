@@ -133,8 +133,9 @@ theorem inventory_is_not_an_arbitrary_interval :
 
 theorem scaled_overflow_precedes_a_representable_sum :
     Resolve.bindDelta 4611686018427387904 2 = none ∧
-    Resolve.fitsInt64 (-9223372036854775808 + 4611686018427387904 * 2) := by
-  exact ⟨rfl, by unfold Resolve.fitsInt64; decide⟩
+    (let sum := Int64.minValue.toInt + 4611686018427387904 * 2
+     Int64.minValue.toInt ≤ sum ∧ sum ≤ Int64.maxValue.toInt) := by
+  exact ⟨rfl, by decide⟩
 
 theorem inventory_reserve_at_the_ordered_predecessor :
     let sell : Resolve.ProposedOp Int64 := .inventory counterCell [false, false, true] 2
