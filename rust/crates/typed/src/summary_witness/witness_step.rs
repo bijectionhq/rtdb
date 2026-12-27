@@ -116,3 +116,14 @@ pub(super) fn count_stands(net: i128, counted: bool) -> bool {
 pub(super) fn moves(net: i128) -> bool {
     net != 0
 }
+
+/// A replacement can preserve cardinality while changing who contributed to the answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (delta == Some(0i128) && same_contributors),
+))]
+pub(super) fn count_moved(delta: Option<i128>, same_contributors: bool) -> bool {
+    match delta {
+        Some(net) => moves(net) || !same_contributors,
+        None => true,
+    }
+}

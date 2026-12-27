@@ -120,6 +120,36 @@ pub(super) fn next_offset(at: usize) -> usize {
     if at < usize::MAX { at + 1 } else { at }
 }
 
+/// The union contains this slice exactly when some probe through this start still covers it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 == if through < end { end } else { through },
+        out.1 <==> (index < through || index < end),
+))]
+pub(super) fn probe_frontier(index: usize, through: usize, end: usize) -> (usize, bool) {
+    let next = if end > through { end } else { through };
+    (next, index < next)
+}
+
+/// Contiguous probes keep their width in the compact output. Empty probes name no slice.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if width == 0 {
+        Some((0usize, 0usize))
+    } else {
+        match first {
+            Some(rank) if rank + width <= usize::MAX => Some((rank, (rank + width) as usize)),
+            _ => None,
+        }
+    },
+))]
+pub(super) fn compact_probe(first: Option<usize>, width: usize) -> Option<(usize, usize)> {
+    if width == 0 { return Some((0, 0)); }
+    match first {
+        Some(rank) if rank <= usize::MAX - width => Some((rank, rank + width)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

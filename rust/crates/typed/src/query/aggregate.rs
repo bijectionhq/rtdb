@@ -101,6 +101,16 @@ impl<'a> AggregateMerger<'a> {
 
 type Groups = BTreeMap<GroupKey, Vec<MeasureFragment>>;
 
+fn check_fragment(keys: usize, width: usize, measures: &[Measure], terms: &[MeasureFragment]) -> Result<()> {
+    if !group_limits::matches_width(keys, terms.len(), (width, measures.len())) {
+        return Err(invalid_fragment());
+    }
+    for (measure, term) in measures.iter().zip(terms) {
+        if !super::page_admission::mergeable(measure, term) { return Err(invalid_fragment()); }
+    }
+    Ok(())
+}
+
 fn merge_groups(
     key_width: usize, measures: &[Measure], groups: &mut Groups, page: Vec<GroupFragment>,
     limit: usize, budget: &mut impl Admission,
@@ -110,11 +120,7 @@ fn merge_groups(
     let before = budget.charged();
     if !aggregate_step::within_limit(distinct, limit) { return Ok(false); }
     for GroupFragment { key, measures: terms } in page {
-        if !group_limits::matches_width(key.len(), terms.len(), (key_width, measures.len()))
-            || !measures.iter().zip(&terms).all(|(measure, term)| super::page_admission::mergeable(measure, term))
-        {
-            return Err(invalid_fragment());
-        }
+        check_fragment(key.len(), key_width, measures, &terms)?;
         let key = group_key(key).ok_or_else(workspace::exhausted)?;
         // A merged slot is one of its two inputs, so both cover it.
         budget.charge(group_bytes(&key, &terms) as u64)?;

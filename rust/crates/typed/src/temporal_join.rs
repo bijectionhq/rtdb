@@ -45,6 +45,18 @@ fn invalid() -> Anomaly {
         "Temporal joins require nonempty intervals and an ordered, disjoint right timeline")
 }
 
+fn compact_slices(ranks: &mut [usize]) -> Vec<usize> {
+    let mut slices = Vec::new();
+    let mut through = 0;
+    for (index, slot) in ranks.iter_mut().enumerate() {
+        let (next, selected) = join_step::probe_frontier(index, through, *slot);
+        through = next;
+        *slot = slices.len();
+        if selected { slices.push(index); }
+    }
+    slices
+}
+
 impl Timeline {
     pub fn new(spans: Vec<ValidTime>) -> Result<Self> {
         if !spans::ordered(&spans) { return Err(invalid()); }
@@ -100,21 +112,11 @@ impl Timeline {
             }
             offsets.push(range);
         }
-        let mut slices = Vec::new();
-        let mut through = 0;
-        for (index, slot) in ranks.iter_mut().enumerate() {
-            through = through.max(*slot);
-            *slot = slices.len();
-            if index < through { slices.push(index); }
-        }
+        let slices = compact_slices(&mut ranks);
         for range in &mut offsets {
-            if range.is_empty() {
-                *range = 0..0;
-            } else {
-                let first = *ranks.get(range.start).ok_or_else(invalid)?;
-                let end = first.checked_add(range.len()).ok_or_else(invalid)?;
-                *range = first..end;
-            }
+            let (first, end) = join_step::compact_probe(ranks.get(range.start).copied(), range.len())
+                .ok_or_else(invalid)?;
+            *range = first..end;
         }
         Ok(ProbeSelection { slices, offsets })
     }
@@ -212,6 +214,14 @@ mod tests {
 
     fn open_span(from: i64) -> ValidTime {
         ValidTime { from, to: None }
+    }
+
+    #[test]
+    fn compact_offsets_include_the_last_representable_end() {
+        assert_eq!(join_step::compact_probe(None, 0), Some((0, 0)));
+        assert_eq!(join_step::compact_probe(None, 1), None);
+        assert_eq!(join_step::compact_probe(Some(usize::MAX - 1), 1), Some((usize::MAX - 1, usize::MAX)));
+        assert_eq!(join_step::compact_probe(Some(usize::MAX), 1), None);
     }
 
     #[test]

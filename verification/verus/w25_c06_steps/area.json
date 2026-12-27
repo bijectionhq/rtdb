@@ -48,7 +48,9 @@
     "proof::laws::a_frontier_passes_a_prefix": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::a_later_frontier_passes_as_much": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::a_failed_review_never_settles": "verification/verus/w25_c06_steps/laws.rs",
-    "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs"
+    "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs",
+    "proof::join_step::probe_frontier": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::compact_probe": "rust/crates/typed/src/temporal_join/join_step.rs"
   },
   "controls": {
     "a_reserved_entry_drops_its_key": {
@@ -378,6 +380,40 @@
         {
           "file": "rust/crates/typed/src/temporal_join/join_step.rs",
           "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_probe_frontier": {
+      "defect": "Includes the first slice after a half-open probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(next, index < next)",
+          "replace": "(next, index <= next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "probe_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_compact_probe": {
+      "defect": "Rejects a representable exclusive end at the largest offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "rank <= usize::MAX - width",
+          "replace": "rank < usize::MAX - width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "function": "compact_probe",
           "category": "postcondition not satisfied"
         }
       ]

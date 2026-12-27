@@ -115161,6 +115161,7 @@
         "rtdb_typed::summary_witness::summary_witness_w41_step::outcome": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
         "rtdb_typed::summary_witness::witness_step::anchors": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::column_is_quiet": "rust/crates/typed/src/summary_witness/witness_step.rs",
+        "rtdb_typed::summary_witness::witness_step::count_moved": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::count_stands": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::ends_first": "rust/crates/typed/src/summary_witness/witness_step.rs",
         "rtdb_typed::summary_witness::witness_step::entry_role": "rust/crates/typed/src/summary_witness/witness_step.rs",
@@ -115190,6 +115191,7 @@
         "rtdb_typed::suspension::suspension_step::require_serving": "rust/crates/typed/src/suspension_step.rs",
         "rtdb_typed::suspension::suspension_w34_step::no_receipt": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
         "rtdb_typed::suspension::suspension_w34_step::opening": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+        "rtdb_typed::temporal_join::join_step::compact_probe": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::emits_met": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::first_open": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::goes_on": "rust/crates/typed/src/temporal_join/join_step.rs",
@@ -115198,6 +115200,7 @@
         "rtdb_typed::temporal_join::join_step::is_window": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::lengthened": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::next_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
+        "rtdb_typed::temporal_join::join_step::probe_frontier": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::right_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::join_step::total_charge": "rust/crates/typed/src/temporal_join/join_step.rs",
         "rtdb_typed::temporal_join::spans::as_of": "rust/crates/typed/src/temporal_join/spans.rs",
@@ -124990,6 +124993,24 @@
           "file": "rust/crates/typed/src/changes/delivery.rs",
           "find": "    after_cursor && !backwards\n}",
           "replace": "    after_cursor\n}"
+        },
+        "typed_probe_frontier": {
+          "function": "rtdb_typed::temporal_join::join_step::probe_frontier",
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "(next, index < next)",
+          "replace": "(next, index <= next)"
+        },
+        "typed_compact_probe": {
+          "function": "rtdb_typed::temporal_join::join_step::compact_probe",
+          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "find": "rank <= usize::MAX - width",
+          "replace": "rank < usize::MAX - width"
+        },
+        "typed_count_moved": {
+          "function": "rtdb_typed::summary_witness::witness_step::count_moved",
+          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "find": "moves(net) || !same_contributors",
+          "replace": "moves(net)"
         }
       }
     },

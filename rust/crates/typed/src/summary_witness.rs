@@ -250,37 +250,45 @@ fn effect(changed: bool) -> Effect {
     }
 }
 
+fn count_changed<'a>(
+    covered: Option<&CoveredInputs>, contributors: ContributorDigest, mut entries: impl Iterator<Item = &'a SignedEntry>,
+) -> bool {
+    let mut after = contributors;
+    let delta = entries.try_fold(0i128, |delta, entry| {
+        if let Some(covered) = covered {
+            let prefix = covered.fields.prefix(&entry.key)?;
+            if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { return Some(delta); }
+        }
+        let next = net_count(delta, entry.signed_summary().rows)?;
+        after = after.combine(ContributorDigest::signed(entry));
+        Some(next)
+    });
+    witness_step::count_moved(delta, after == contributors)
+}
+
+fn group_changes<'a>(
+    covered: &CoveredInputs, mut after: ContributorDigest, mut entries: impl Iterator<Item = &'a SignedEntry>,
+) -> (Option<GroupDelta>, ContributorDigest) {
+    let deltas = entries.try_fold(GroupDelta::new(), |mut deltas, entry| {
+        let prefix = covered.fields.prefix(&entry.key)?;
+        if covered.residual.as_ref().is_none_or(|filter| prefix.matches(filter)) {
+            let rows = deltas.entry(tuple(prefix.fields)?).or_insert(0i128);
+            *rows = net_count(*rows, entry.signed_summary().rows)?;
+            after = after.combine(ContributorDigest::signed(entry));
+        }
+        Some(deltas)
+    });
+    (deltas, after)
+}
+
 impl SummaryMatch for SummaryWitness {
     fn receives_kept_counts(&self) -> bool { matches!(self, Self::Total(_)) }
 
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, kept_rows: i128) -> Effect {
         let changed = match self {
-            Self::Count { covered, count, contributors } => {
-                let mut delta = 0i128;
-                let mut after = *contributors;
-                for entry in entries {
-                    if let Some(covered) = covered {
-                        let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
-                        if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
-                    }
-                    let Some(next) = delta.checked_add(entry.signed_summary().rows) else { return Effect::Recheck; };
-                    delta = next;
-                    after = after.combine(ContributorDigest::signed(entry));
-                }
-                i128::from(*count).checked_add(delta) != Some(i128::from(*count)) || after != *contributors
-            }
+            Self::Count { covered, contributors, .. } => count_changed(covered.as_ref(), *contributors, entries),
             Self::Groups { covered, keys, measures, inputs, contributors } => {
-                let mut after = *contributors;
-                let mut entries = entries;
-                let deltas = entries.try_fold(GroupDelta::new(), |mut deltas, entry| {
-                    let prefix = covered.fields.prefix(&entry.key)?;
-                    if covered.residual.as_ref().is_none_or(|filter| prefix.matches(filter)) {
-                        let rows = deltas.entry(tuple(prefix.fields)?).or_insert(0i128);
-                        *rows = rows.checked_add(entry.signed_summary().rows)?;
-                        after = after.combine(ContributorDigest::signed(entry));
-                    }
-                    Some(deltas)
-                });
+                let (deltas, after) = group_changes(covered, *contributors, entries);
                 if after != *contributors { return Effect::Recheck; }
                 !maintain_groups(inputs, keys, measures, deltas)
             }

@@ -38447,6 +38447,7 @@ rust/crates/typed/src/query.rs	update_occupied_group	shell	thin query shell dele
 rust/crates/typed/src/query.rs	vector_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	vector_rank_in	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed/src/query.rs	vector_replay_rank	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed/src/query/aggregate.rs	check_fragment	shell	translates width and per-measure mergeable checks into the fragment error
 rust/crates/typed/src/query/aggregate.rs	combine	shell	Dispatches compatible measure fragments to the count, sum and extremum rules.
 rust/crates/typed/src/query/aggregate.rs	combine_count	shell	Decodes a count slot and maps count arithmetic refusals to aggregate errors.
 rust/crates/typed/src/query/aggregate.rs	commit_groups	shell	Installs pending groups and releases their scratch and replaced bytes using the accounting steps.
@@ -38456,6 +38457,7 @@ rust/crates/typed/src/query/aggregate.rs	group_bytes	shell	Enumerates held keys 
 rust/crates/typed/src/query/aggregate.rs	integer_subtotal	shell	Decodes a nullable integer subtotal or returns the typed fragment error.
 rust/crates/typed/src/query/aggregate.rs	invalid_fragment	shell	Builds the typed fragment mismatch anomaly.
 rust/crates/typed/src/query/aggregate.rs	merge	shell	Dispatches matching shapes to count arithmetic or group staging and reports mismatches.
+rust/crates/typed/src/query/aggregate.rs	merge_groups	shell	stages validated fragments under the group limit, charges each slot and commits the updates after combine succeeds
 rust/crates/typed/src/query/aggregate.rs	new	shell	Maps supported query shapes to empty accumulators and reports a typed predicate error otherwise.
 rust/crates/typed/src/query/aggregate.rs	overflow	shell	Builds the typed accumulator overflow anomaly.
 rust/crates/typed/src/query/aggregate.rs	push	shell	Invokes push_bounded at the machine limit and propagates errors.
@@ -40060,11 +40062,14 @@ rust/crates/typed/src/submit/recorded.rs	of_part	shell	hashes the value of the r
 rust/crates/typed/src/submit/recorded.rs	raised	shell	raises each floor; GenerationFloors::raise decides
 rust/crates/typed/src/submit/recorded.rs	tag	shell	gives each part its own text
 rust/crates/typed/src/summary_witness.rs	changed	shell	counts each entry by its role and asks minimum_moved
+rust/crates/typed/src/summary_witness.rs	commit	shell	dispatches to each witness fold and refuses a group patch when contributors differ
 rust/crates/typed/src/summary_witness.rs	contributes	shell	compares a value with the least one
 rust/crates/typed/src/summary_witness.rs	contributor_range	shell	skips fields_before fields of the prefix and clips the range where ends_first says so
 rust/crates/typed/src/summary_witness.rs	count	shell	adds the rows of an entry to the ties or to its lower value
+rust/crates/typed/src/summary_witness.rs	count_changed	shell	folds covered entries with net_count, accumulates contributor digests and returns count_moved
 rust/crates/typed/src/summary_witness.rs	deserialize	shell	reads the fields and refuses those that tuple names no bytes for
 rust/crates/typed/src/summary_witness.rs	effect	shell	outcome of the verified summary_witness_w41_step decides; names its effect
+rust/crates/typed/src/summary_witness.rs	group_changes	shell	groups residual matches by encoded tuple and accumulates net_count and contributor digests
 rust/crates/typed/src/summary_witness.rs	groups_answer	shell	folds the tuples of the affected groups in order
 rust/crates/typed/src/summary_witness.rs	input_group	shell	reads the key columns of a tuple for group_key
 rust/crates/typed/src/summary_witness.rs	keep_groups	shell	tail_is_quiet picks the groups to fold; compares their answer before and after the patch
@@ -40102,6 +40107,7 @@ rust/crates/typed/src/suspension/recovery.rs	retained_restore	shell	asks the pro
 rust/crates/typed/src/suspension/recovery.rs	succeeds	shell	compares the next writer with the successor that the register gives
 rust/crates/typed/src/suspension/recovery.rs	suspend	shell	recovery_step::has_reached decides on the position, and the register on the writer
 rust/crates/typed/src/temporal_join.rs	charge	shell	charges one slice and gives everything back when the budget refuses it
+rust/crates/typed/src/temporal_join.rs	compact_slices	shell	records each rank before appending the slices selected by probe_frontier
 rust/crates/typed/src/temporal_join.rs	emit	shell	charges and appends a slice that does not lengthen the last one
 rust/crates/typed/src/temporal_join.rs	emit_met	shell	asks the join mode and join_step::emits_met which parts of a meeting are emitted
 rust/crates/typed/src/temporal_join.rs	intersect	shell	walks the left rows from the right row that join_step::first_open finds
@@ -40109,6 +40115,7 @@ rust/crates/typed/src/temporal_join.rs	invalid	shell	builds the one refusal of i
 rust/crates/typed/src/temporal_join.rs	lengthens_last	shell	join_step::goes_on decides whether a slice becomes part of the last one
 rust/crates/typed/src/temporal_join.rs	new	shell	spans::ordered admits the timeline
 rust/crates/typed/src/temporal_join.rs	overlap	shell	join_step::is_window admits the window before spans::overlap finds its rows
+rust/crates/typed/src/temporal_join.rs	probe	shell	collects overlap offsets for probes admitted by inside and remaps them with compact_probe
 rust/crates/typed/src/temporal_join.rs	share	shell	walks the right rows that spans::meet shares one left row with
 rust/crates/typed/src/text.rs	add_expansion	shell	text range and dictionary traversal over text_step and the ordered key codecs
 rust/crates/typed/src/text.rs	candidate_digest	shell	encodes the score, identity and slice of one text candidate into the cursor digest
