@@ -26,6 +26,14 @@ pub(super) enum Retire {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) open spec fn retires(held: Held, at: u64) -> bool {
+    held matches Held::Active { expected, position } && expected && position <= at
+}
+
+pub(super) open spec fn standing(held: Held) -> bool {
+    held == (Held::Retired { expected: true })
+}
+
 /// A tip goes on from a held one: the same source, no dependency lost, and a later position.
 pub(super) open spec fn later(same_source: bool, covers: bool, held: u64, at: u64) -> bool {
     same_source && covers && held < at
@@ -70,8 +78,8 @@ pub(super) fn checkpoint_bytes(registration: usize, image: usize, most: usize) -
 
 /// What a retirement at `at` does. Only the active tip that the caller expects retires, and no earlier than its position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Standing <==> held == (Held::Retired { expected: true }),
-    out is Write <==> (held matches Held::Active { expected, position } && expected && position <= at),
+    out is Standing <==> standing(held),
+    out is Write <==> retires(held, at),
 ))]
 pub(super) fn retire_step(held: Held, at: u64) -> Retire {
     match held {

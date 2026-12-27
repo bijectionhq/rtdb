@@ -32337,6 +32337,18 @@
         "rtdb_derivation::checkpoint::checkpoint_step::extends": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
         "rtdb_derivation::checkpoint::checkpoint_step::retire_step": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
         "rtdb_derivation::checkpoint::checkpoint_step::takes_image": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::arrival": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::counts": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::entry_reserve": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::kept_visit": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::leaves_room": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::may_enroll": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::may_prepare": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::rebind": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::resolve_step": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::route_fits": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::same_attempt": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+        "rtdb_derivation::lifecycle::derivation_w34_step::visit_live": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
         "rtdb_derivation::population::population_step::carries_on": "rust/crates/derivation/src/population/population_step.rs",
         "rtdb_derivation::population::population_step::is_no_earlier": "rust/crates/derivation/src/population/population_step.rs",
         "rtdb_derivation::population::population_step::is_over": "rust/crates/derivation/src/population/population_step.rs",
@@ -32425,6 +32437,78 @@
           "file": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
           "find": "Some(extended) => named && extended,",
           "replace": "Some(_) => named,"
+        },
+        "w34_c01_derivation_arrival": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::arrival",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "        Arrival::UnexpectedHead\n",
+          "replace": "        Arrival::Admitted\n"
+        },
+        "w34_c01_derivation_counts": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::counts",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "populated && length != 0 && length <= 1024",
+          "replace": "length != 0 && length <= 1024"
+        },
+        "w34_c01_derivation_entry_reserve": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::entry_reserve",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "192 + (1024 - progress) as u64",
+          "replace": "192 + progress as u64"
+        },
+        "w34_c01_derivation_kept_visit": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::kept_visit",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "if retired { visited } else { None }",
+          "replace": "if retired { visited } else { visited }"
+        },
+        "w34_c01_derivation_leaves_room": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::leaves_room",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "reserved <= most - 64 - used",
+          "replace": "reserved <= most - used"
+        },
+        "w34_c01_derivation_may_enroll": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::may_enroll",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    count < most && !moved && !populated\n",
+          "replace": "    count < most && !moved\n"
+        },
+        "w34_c01_derivation_may_prepare": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::may_prepare",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "held == generation && generation != u64::MAX",
+          "replace": "held == generation"
+        },
+        "w34_c01_derivation_rebind": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::rebind",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "if moved.is_none() { Rebind::Settle } else { Rebind::Refuse }",
+          "replace": "Rebind::Settle"
+        },
+        "w34_c01_derivation_resolve_step": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::resolve_step",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "Stage::Retired => Resolve::Refuse,",
+          "replace": "Stage::Retired => Resolve::Keep,"
+        },
+        "w34_c01_derivation_route_fits": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::route_fits",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    length != 0 && length <= 16_384\n",
+          "replace": "    length <= 16_384\n"
+        },
+        "w34_c01_derivation_same_attempt": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::same_attempt",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    operation && head && endpoint\n",
+          "replace": "    head && endpoint\n"
+        },
+        "w34_c01_derivation_visit_live": {
+          "function": "rtdb_derivation::lifecycle::derivation_w34_step::visit_live",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    turn && populated && !visited\n",
+          "replace": "    false\n"
         },
         "w34_c05_population_carries_on": {
           "function": "rtdb_derivation::population::population_step::carries_on",
@@ -121758,16 +121842,6 @@
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::owes_replay": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::root_bytes": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
         "rtdb_typed_memory::durable::decisions::attachment::attachment_step::suffix": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::arrival": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::counts": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::entry_reserve": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::kept_visit": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::leaves_room": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::may_enroll": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::may_prepare": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::rebind": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::resolve_step": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-        "rtdb_typed_memory::durable::derivation::derivation_w34_step::route_fits": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
         "rtdb_typed_memory::durable::durable_w29_step::behind_sequence": "rust/crates/typed-memory/src/durable_w29_step.rs",
         "rtdb_typed_memory::durable::durable_w29_step::divide_bit": "rust/crates/typed-memory/src/durable_w29_step.rs",
         "rtdb_typed_memory::durable::durable_w29_step::divide_byte": "rust/crates/typed-memory/src/durable_w29_step.rs",
@@ -125707,66 +125781,6 @@
           "find": "{ Some(position - 1) }",
           "replace": "{ Some(position) }",
           "defect": "Compares a change with itself."
-        },
-        "w34_c01_derivation_arrival": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::arrival",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "        Arrival::UnexpectedHead\n",
-          "replace": "        Arrival::Admitted\n"
-        },
-        "w34_c01_derivation_counts": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::counts",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "populated && length != 0 && length <= 1024",
-          "replace": "length != 0 && length <= 1024"
-        },
-        "w34_c01_derivation_entry_reserve": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::entry_reserve",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "128 + (1024 - progress) as u64",
-          "replace": "128 + progress as u64"
-        },
-        "w34_c01_derivation_kept_visit": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::kept_visit",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "if retired { visited } else { None }",
-          "replace": "if retired { visited } else { visited }"
-        },
-        "w34_c01_derivation_leaves_room": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::leaves_room",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "reserved <= most - 64 - used",
-          "replace": "reserved <= most - used"
-        },
-        "w34_c01_derivation_may_enroll": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::may_enroll",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "    count < most && !moved && !populated\n",
-          "replace": "    count < most && !moved\n"
-        },
-        "w34_c01_derivation_may_prepare": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::may_prepare",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "held == generation && generation != u64::MAX",
-          "replace": "held == generation"
-        },
-        "w34_c01_derivation_rebind": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::rebind",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "if moved.is_none() { Rebind::Settle } else { Rebind::Refuse }",
-          "replace": "Rebind::Settle"
-        },
-        "w34_c01_derivation_resolve_step": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::resolve_step",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "Stage::Retired => Resolve::Refuse,",
-          "replace": "Stage::Retired => Resolve::Keep,"
-        },
-        "w34_c01_derivation_route_fits": {
-          "function": "rtdb_typed_memory::durable::derivation::derivation_w34_step::route_fits",
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "    length != 0 && length <= 16_384\n",
-          "replace": "    length <= 16_384\n"
         },
         "w34_c02_transitions_answered": {
           "function": "rtdb_typed_memory::durable::transitions::transitions_w34_step::answered",

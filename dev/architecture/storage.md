@@ -1180,7 +1180,7 @@ checkpoints the predecessor with the opaque application image. Incremental
 replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
-The [embedded registry](../../rust/crates/typed-memory/src/durable/derivation.rs) persists an
+The [portable lifecycle](../../rust/crates/derivation/src/lifecycle.rs) owns a single
 [inventory](../../rust/crates/typed/src/replication/custody.rs) that binds
 the database, writer, source birth and each destination birth. A keeper
 identifies an attachment. The custodian authenticates an external birth and
@@ -1216,8 +1216,29 @@ same operation, including any temporary selection file. Only a cleaned
 receipt permits reuse. A selected successor keeps ordinary publication
 debt. A single atomic journal checkpoint can prepare directly.
 
-The fresh `RTDBIDX4` image admits at most 4096 routes of up to
+The [embedded registry](../../rust/crates/typed-memory/src/durable/derivation.rs) holds the keeper lease, reads source coverage and checkpoints the same lifecycle state that a hosted custodian persists.
+Both writers use private candidates and durably select the encoded inventory before acting on a transition.
+An ambiguous inventory write requires reopening that inventory.
+Keep its attempt ordinal even when no routes remain.
+Reusing a proposal after cleanup consumes a fresh ordinal.
+Each operation binds the source, destination, predecessor, successor and ordered list of exclusively owned objects.
+Neither a repeated stage nor an atomic prepare can take over an unresolved operation.
+For a selected staged head, authenticate its exact revision, finish its private staging and settle with the selected operation.
+
+A published predecessor still owes live denials while its successor owes cleanup.
+After a failed cleanup the next maintenance turn visits the live head if its coverage is outstanding.
+An interrupted destruction persists the returned cursor and typed rejection together.
+The live turn cannot release the destination while cleanup remains.
+An abandoned operation keeps its own refusal, and cleaning it preserves the predecessor's progress and coverage.
+Selection of a new head starts fresh live coverage.
+
+The fresh `RTDBIDX5` image admits at most 4096 routes of up to
 16 KiB within 8 MiB including reserved room for progress and settlement.
+
+The [simulated journal medium](../../rust/crates/embedded/src/sim_fs.rs) owns
+inodes, torn WAL tails, rename and directory barriers and handle revocation.
+A host can supply a writer lease and deterministic incarnation source to
+the same journal used by standalone RTDB. Snapshot recording is test support.
 
 ## Opaque committed images
 

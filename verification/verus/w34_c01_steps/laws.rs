@@ -18,6 +18,25 @@ proof fn a_later_successor_succeeds_the_first(first: u64, second: u64, third: u6
 {
 }
 
+/// Repeated retirement at any later observation consumes no journal turn.
+proof fn a_second_retirement_writes_nothing(at: u64)
+    ensures
+        checkpoint_step::standing(checkpoint_step::Held::Retired { expected: true }),
+        !checkpoint_step::retires(checkpoint_step::Held::Retired { expected: true }, at),
+{
+}
+
+proof fn a_retirement_stays_due(position: u64, now: u64, later: u64)
+    requires position <= now <= later,
+    ensures checkpoint_step::retires(checkpoint_step::Held::Active { expected: true, position }, later),
+{
+}
+
+proof fn a_retired_journal_has_no_successor(held: u64, generation: u64)
+    ensures !step::preparable(true, held, generation, true),
+{
+}
+
 /// A prepared publication names a generation that the destination can still reach.
 proof fn a_prepared_publication_has_a_successor(admitted: bool, held: u64, generation: u64, retired: bool)
     requires step::preparable(admitted, held, generation, retired),

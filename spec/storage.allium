@@ -161,6 +161,13 @@
 -- A move requires the former locator and identical birth with no outstanding preparation.
 -- A staged publication registers absent objects before the first put under exclusive destination custody.
 -- A stopped predecessor owes cleanup under the exact abandoned operation until all private staging is gone.
+-- Every fresh publication consumes a durable attempt ordinal, including a retry of the same proposal after cleanup.
+-- Staging cannot be prepared by the atomic journal path or replaced by another attempt at the same predecessor.
+-- The exact staged operation must accompany preparation, selection, abandonment and cleanup.
+-- The live predecessor and its outstanding staged objects retain independent obligations and refusal reasons.
+-- Failed maintenance rotates between cleanup and live denial work when both are owed.
+-- Cleanup never erases a live cursor, typed destruction failure or completed denial page.
+-- A live predecessor visit cannot authorize a handoff, release or the removal of staged data.
 -- Selection transfers every staged object to live custody. A selected successor cannot authorize abandonment.
 -- Typed refusal survives restart. A closure page advances by inspected dependency even on an empty match.
 -- Preparation precedes conditional send and names the exact predecessor and one exact next generation and digest.
@@ -171,6 +178,8 @@
 -- RTDB preserves bounded continuation bytes and the cursor across reopening.
 -- The host decides when to schedule work and how much to spend.
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
+-- Simulated journal files retain open handles across rename and revoke them on crash.
+-- File sync retains content and directory sync retains names. A crash may retain a torn tail.
 -- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
 -- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.
 -- Retired evidence cannot establish exclusion. Physical settlement cannot authorize a lost logical answer.

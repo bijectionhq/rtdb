@@ -10,7 +10,7 @@ use rtdb_typed::{
     model::{PLACE, Row, TableDef, TableName},
     query::{Answer, Query},
     read::{Read, ReadReport, TypedAnswer},
-    replication::{Frontier, observation::{Capture, Captured, Request}},
+    replication::{Frontier, observation::{Capture, Captured, HostedCapture, Request}},
 };
 use rtdb_value::{
     coord::TimedCut as Cut,
@@ -62,11 +62,17 @@ impl Capture for ObservationCapture<'_> {
         let mut closed = BTreeSet::new();
         // Retired masks may require an asynchronous page fetch. Refuse until
         // coverage is known, even if the in-memory set is empty.
+        let mut pending = false;
         for unit in dependencies {
-            if closes_one(masks, None, [*unit]).map_err(|_| Refusal::OutsideArchive)? {
-                closed.insert(*unit);
+            match closes_one(masks, None, [*unit]) {
+                Ok(true) => { closed.insert(*unit); }
+                Ok(false) => {}
+                // Ask every page on this pass. An incomplete set can
+                // neither authorize delivery nor establish collection.
+                Err(_) => pending = true,
             }
         }
+        if pending { return Err(Refusal::ClosurePending); }
         Ok(closed)
     }
 
@@ -107,6 +113,8 @@ impl Capture for ObservationCapture<'_> {
 /// The refusal of an observation. Only evidence that this cut no longer has may be there at a later one.
 fn refused(reason: Refusal) -> Anomaly {
     match reason {
+        Refusal::ClosurePending => Anomaly::from_code(Kind::Busy(BusyKind::ErasureBehind).code(),
+            "Older erasure pages are pending"),
         Refusal::TooLarge => Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(),
             "Transition observation exceeds its budget"),
         Refusal::OutsideArchive => Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE,
@@ -118,6 +126,8 @@ fn refused(reason: Refusal) -> Anomaly {
 
 #[test]
 fn budget_refusal_is_distinct_from_invalid_history() {
+    assert!(matches!(refused(Refusal::ClosurePending).kind, Kind::Busy(BusyKind::ErasureBehind)));
+    assert_ne!(refused(Refusal::ClosurePending).code, refused(Refusal::OutsideArchive).code);
     assert!(matches!(refused(Refusal::TooLarge).kind, Kind::Busy(BusyKind::ResourceExhausted)));
     assert!(matches!(refused(Refusal::InvalidHistory).kind, Kind::Incorrect(IncorrectKind::Invalid)));
 }
@@ -127,7 +137,7 @@ impl HostedDatabase {
     /// this exact birth and retain delivery authority through serialization.
     pub async fn observe_transitions(
         &self, request: &Request, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<crate::delivery::cleared::Answer<Captured>> {
+    ) -> Result<crate::delivery::cleared::Answer<HostedCapture>> {
         let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Transition export requires an unrestricted database birth");
         let bound = self.capability_scope();
@@ -157,9 +167,19 @@ impl HostedDatabase {
                     let db = ObservationCapture {
                         db: self, head: &head, files: &files, admission, report, frontier, pages: AtomicUsize::new(0),
                     };
-                    request.clone().execute(&db, 256 << 10, 64).await
-                        .map(|observation| Captured { head: head.cut(), observation })
-                        .map_err(refused)
+                    let observation = request.clone().execute(&db, 256 << 10, 64).await.map_err(refused)?;
+                    let masks = head.fold().snapshot().lineage_erasures();
+                    let mut stamp = Sha256::new_with_prefix(b"rtdb/transition/closure/v1\0");
+                    stamp.update(writer);
+                    stamp.update(masks.read_fingerprint());
+                    for (issuer, through) in masks.retired() {
+                        stamp.update(issuer);
+                        stamp.update(through.to_be_bytes());
+                    }
+                    Ok(HostedCapture {
+                        closure_revision: stamp.finalize().into(),
+                        capture: Captured { head: head.cut(), observation },
+                    })
                 }).await?;
             Ok(crate::delivery::cleared::Answer::captured(value, delivery))
         })).await.ok_or_else(interrupted)?

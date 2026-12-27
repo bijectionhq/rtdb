@@ -7,5 +7,6 @@
 pub mod archive;
 pub mod checkpoint;
 pub mod closure;
+pub mod lifecycle;
 mod decisions;
 pub mod population;

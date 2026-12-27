@@ -4,6 +4,17 @@ The [base persisted-family carrier freeze](history-codec-baseline.md) records th
 
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-derivation`, `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
+## Hosted publication
+
+The [publication state](../../rust/crates/history/src/archive/publication.rs) belongs to one installation family and one permanent birth.
+Every participant must address the same private conditional register.
+The host enters a delivery before sampling the writer, keeping the exact winning tag through the complete synchronous consumer call.
+Changes include linked erasures, grant rotation and ordinary commits.
+They take the same register before dispatch and invalidate older grants on completion.
+An interrupted claim remains recorded until the prior holder is independently fenced and its exact operation is settled.
+No local timeout proves that a disconnected host stopped.
+An installation that cannot exclude all relevant changes cannot derive release authority from a signed capture.
+
 ## Portable row archives
 
 The passive [archive index](../../rust/crates/history/src/archive.rs) binds absolute sequence, time and cut digest, including when a checkpoint repeats its predecessor's cut.
@@ -561,6 +572,8 @@ An attachment with an unconsumed suffix cannot act as a checkpoint.
 The source can observe the hosted writer while the journal remains local.
 The [closure protocol](../../rust/crates/derivation/src/closure.rs) supports both held synchronous loans and authenticated asynchronous observations.
 A standalone host can maintain and retire a projection without linking the in-process database.
+The same [lifecycle](../../rust/crates/derivation/src/lifecycle.rs) admits publication and recovery for hosted and embedded copies.
+A host persists each new inventory before acting on its answer, following the [storage contract](storage.md).
 Every page must observe the exact selected head, including the time.
 A new catalog must pass projection admission even when it yields no rows.
 A refused release or stale selection never authorizes a fallback population.

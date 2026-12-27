@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the checkpoints, retirement and registry of derivations, and for the edited and restored deadline slots of a row.",
+  "summary": "Editing and restoring deadline slots of a row.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/derivation.rs",
     "rust/crates/history/src/row_deadline.rs"
   ],
   "flags": [
@@ -12,28 +11,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::derivation_step::is_root_alone": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::registration_length": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::is_same_source": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::succeeds": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::may_publish": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::checkpoint_bytes": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::retire_step": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::kept_visit": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::settled_at": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::owes_write": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::route_fits": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
-    "proof::derivation_step::register_step": "rust/crates/typed-memory/src/durable/derivation/derivation_step.rs",
     "proof::row_deadline_w33_step::is_editable": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
     "proof::row_deadline_w33_step::is_full": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
     "proof::row_deadline_w33_step::kept_marker": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
-    "proof::laws::a_checkpoint_never_succeeds_itself": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_later_successor_succeeds_the_first": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_retired_journal_has_no_successor": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_second_retirement_writes_nothing": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_retirement_stays_due": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_new_coverage_owes_every_visit": "verification/verus/w33_c07_steps/laws.rs",
-    "proof::laws::a_new_route_is_registered_once": "verification/verus/w33_c07_steps/laws.rs",
     "proof::laws::a_second_restore_keeps_the_marker": "verification/verus/w33_c07_steps/laws.rs"
   },
   "controls": {

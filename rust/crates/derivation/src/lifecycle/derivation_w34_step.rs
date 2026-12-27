@@ -1,6 +1,6 @@
 //! What one visit or one route changes in the registry.
 //!
-//! `verification/verus/w34_c01_steps` mounts this file and `rust/crates/typed-memory` verifies it in place.
+//! `verification/verus/w34_c01_steps` mounts this file and `rust/crates/derivation` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -181,4 +181,16 @@ pub(super) fn resolve_step(admitted: bool, stage: Stage) -> Resolve {
         Stage::Prepared => Resolve::Settle,
         Stage::Bound | Stage::Published => Resolve::Keep,
     }
+}
+
+/// A repeated digest alone cannot identify the publishing attempt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (operation && head && endpoint)))]
+pub(super) fn same_attempt(operation: bool, head: bool, endpoint: bool) -> bool {
+    operation && head && endpoint
+}
+
+/// Do not let an unsuccessful cleanup starve an unvisited live head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (turn && populated && !visited)))]
+pub(super) fn visit_live(turn: bool, populated: bool, visited: bool) -> bool {
+    turn && populated && !visited
 }

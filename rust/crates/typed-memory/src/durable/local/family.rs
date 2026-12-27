@@ -1439,8 +1439,8 @@ mod tests {
             for n in ordered {
                 registry.bind(source, candidate(n, 0), [n; 32], vec![n], None).unwrap();
                 assert!(!registry.obligations(source).unwrap()[&candidate(n, 0).id()].pending());
-                let op = registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap();
-                assert_eq!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap(), op);
+                registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap();
+                assert!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).is_err());
                 assert!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [77; 32]).is_err());
             }
             assert!(registry.bind(source, candidate(3, 0), [first; 32], vec![first], None).is_err());

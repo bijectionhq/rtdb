@@ -23,7 +23,10 @@ pub enum Phase {
 pub struct Obligation {
     /// Exclusively owned, previously absent objects. Never include a shared object.
     pub staged: Vec<[u8; 32]>,
+    /// Failure and cursor of the live head survive staging and cleanup.
     pub rejection: Option<Rejection>,
+    pub cleanup_rejection: Option<Rejection>,
+    pub live_turn: bool,
     pub locator: [u8; 32],
     pub route: Vec<u8>,
     pub generation: u64,
@@ -38,7 +41,7 @@ pub struct Obligation {
 pub enum Rejection {
     Unavailable, WrongBirth, UnexpectedHead, InvalidProgress, RetirementFailed,
     AuthorityUnavailable, ProviderUnavailable, CleanupRequired, PublicationUnknown,
-    HistoryCollected, BudgetExhausted, AcknowledgementRequired, ChangedSelection, GrantRevoked,
+    HistoryCollected, BudgetExhausted, AcknowledgementRequired, ChangedSelection, GrantRevoked, DestructionPending, ClosurePending,
 }
 
 impl Rejection {
@@ -59,6 +62,8 @@ impl Rejection {
             Self::AcknowledgementRequired => "AcknowledgementRequired",
             Self::ChangedSelection => "ChangedSelection",
             Self::GrantRevoked => "GrantRevoked",
+            Self::DestructionPending => "DestructionPending",
+            Self::ClosurePending => "ClosurePending",
         }
     }
 }
@@ -78,6 +83,10 @@ impl Obligation {
             Phase::Prepared { staged, .. } => staged && generation == self.generation,
             Phase::Bound | Phase::Published | Phase::Retired { .. } => false,
         }
+    }
+
+    pub fn outstanding(&self) -> Option<Rejection> {
+        self.rejection.or(self.cleanup_rejection)
     }
 
     pub fn pending(&self) -> bool {
@@ -120,6 +129,8 @@ pub struct Inventory {
     pub writer: [u8; 32],
     pub incarnation: [u8; 16],
     pub coverage: [u8; 32],
+    /// Advances across cleanup, release and cancellation, including identical retries.
+    pub attempts: u64,
     pub entries: BTreeMap<RegistrationId, Obligation>,
     pub after: Option<RegistrationId>,
 }

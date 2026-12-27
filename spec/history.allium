@@ -2,11 +2,17 @@
 -- A portable checkpoint selects one image with its complete private tip and generation.
 -- A stopped writer or an unconsumed suffix cannot supply that image.
 -- Synchronous and asynchronous closure observations protect the entire consumer call.
+-- All participating writers share a single conditional register per publication family and birth.
+-- A delivery claim excludes mutations from before capture through handoff. Only a completed delivery preserves the epoch.
+-- A pending change blocks delivery through its exact settlement. An uncertain holder never times out.
+-- Recovery after independent fencing and settlement changes the epoch even for an interrupted delivery.
 -- Archive planning determines the exact object bytes and digest without publishing to the provider.
 -- A rejected object write leaves the previously selected archive index unchanged.
 -- The native receipt census retains the clock and commitment of comparable applied decisions after collection and omits expired or redacted answers.
 -- A child cannot sign an inherited receipt.
 -- An observation covers every traversed position, even when the selected edits are empty. A changed writer cannot advance an old projection.
+-- Recovery of derived copies uses one lifecycle across embedded and hosted journals.
+-- Before changing a selected head or removing abandoned objects, the custodian durably records the corresponding operation under the storage contract.
 -- A maintained population admits the same selected timed head on every page, even across a budget retry.
 -- A change of head or loss of publication authority releases no partial population or checkpoint.
 -- The installation admits each new projection schema, including an empty population.

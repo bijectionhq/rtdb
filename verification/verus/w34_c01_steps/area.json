@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the checkpoints, retirement and publications of derivations, and for the routes, visits and room of their registry.",
   "caller_sources": [
     "rust/crates/derivation/src/checkpoint.rs",
-    "rust/crates/typed-memory/src/durable/derivation.rs"
+    "rust/crates/derivation/src/lifecycle.rs"
   ],
   "flags": [
     "--edition",
@@ -16,16 +16,21 @@
     "proof::checkpoint_step::takes_image": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::checkpoint_bytes": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
     "proof::checkpoint_step::retire_step": "rust/crates/derivation/src/checkpoint/checkpoint_step.rs",
-    "proof::derivation_w34_step::route_fits": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::kept_visit": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::rebind": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::may_enroll": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::entry_reserve": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::leaves_room": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::arrival": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::counts": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::may_prepare": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-    "proof::derivation_w34_step::resolve_step": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+    "proof::derivation_w34_step::route_fits": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::kept_visit": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::rebind": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::may_enroll": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::entry_reserve": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::leaves_room": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::arrival": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::counts": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::may_prepare": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::resolve_step": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::same_attempt": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::derivation_w34_step::visit_live": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+    "proof::laws::a_second_retirement_writes_nothing": "verification/verus/w34_c01_steps/laws.rs",
+    "proof::laws::a_retirement_stays_due": "verification/verus/w34_c01_steps/laws.rs",
+    "proof::laws::a_retired_journal_has_no_successor": "verification/verus/w34_c01_steps/laws.rs",
     "proof::laws::a_checkpoint_never_succeeds_itself": "verification/verus/w34_c01_steps/laws.rs",
     "proof::laws::a_later_successor_succeeds_the_first": "verification/verus/w34_c01_steps/laws.rs",
     "proof::laws::a_prepared_publication_has_a_successor": "verification/verus/w34_c01_steps/laws.rs",
@@ -106,14 +111,14 @@
       "defect": "Registers an empty route.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "    length != 0 && length <= 16_384\n",
           "replace": "    length <= 16_384\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "route_fits",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +128,14 @@
       "defect": "Keeps the visit of a live destination under a new coverage.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "if retired { visited } else { None }",
           "replace": "if retired { visited } else { visited }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "kept_visit",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +145,14 @@
       "defect": "Settles a prepared publication for a caller that moves its destination.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "if moved.is_none() { Rebind::Settle } else { Rebind::Refuse }",
           "replace": "Rebind::Settle"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "rebind",
           "category": "postcondition not satisfied"
         }
@@ -157,15 +162,49 @@
       "defect": "Registers a new destination that already holds an image.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "    count < most && !moved && !populated\n",
           "replace": "    count < most && !moved\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "may_enroll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c01_derivation_same_attempt": {
+      "defect": "Admits an earlier attempt with identical bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    operation && head && endpoint\n",
+          "replace": "    head && endpoint\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "function": "same_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w34_c01_derivation_visit_live": {
+      "defect": "Lets cleanup starve a live predecessor on its turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "    turn && populated && !visited\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "function": "visit_live",
           "category": "postcondition not satisfied"
         }
       ]
@@ -174,14 +213,14 @@
       "defect": "Reserves what a cursor holds in place of what it may still grow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
-          "find": "128 + (1024 - progress) as u64",
-          "replace": "128 + progress as u64"
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
+          "find": "192 + (1024 - progress) as u64",
+          "replace": "192 + progress as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "entry_reserve",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +230,14 @@
       "defect": "Fills the index without room for the entry of the queue.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "reserved <= most - 64 - used",
           "replace": "reserved <= most - used"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "leaves_room",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +247,14 @@
       "defect": "Admits a destination whose head is not the one on record.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "        Arrival::UnexpectedHead\n",
           "replace": "        Arrival::Admitted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "arrival",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +264,14 @@
       "defect": "Records the cursor of an empty destination.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "populated && length != 0 && length <= 1024",
           "replace": "length != 0 && length <= 1024"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "counts",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +281,14 @@
       "defect": "Prepares a publication over the last generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "held == generation && generation != u64::MAX",
           "replace": "held == generation"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "may_prepare",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +298,14 @@
       "defect": "Passes over a retired destination in place of refusing it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "find": "Stage::Retired => Resolve::Refuse,",
           "replace": "Stage::Retired => Resolve::Keep,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/durable/derivation/derivation_w34_step.rs",
+          "file": "rust/crates/derivation/src/lifecycle/derivation_w34_step.rs",
           "function": "resolve_step",
           "category": "postcondition not satisfied"
         }

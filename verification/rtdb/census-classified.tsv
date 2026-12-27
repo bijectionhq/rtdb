@@ -34361,43 +34361,43 @@ rust/crates/typed-memory/src/durable/decisions/attachment.rs	resume	shell	takes 
 rust/crates/typed-memory/src/durable/decisions/attachment.rs	root	shell	attachment_step::root_bytes bounds the root; writes its header and image, or lends the image of a lease that is not stopped
 rust/crates/typed-memory/src/durable/decisions/attachment.rs	settle	shell	asks the journal port under a live lease
 rust/crates/typed-memory/src/durable/decisions/attachment.rs	through	shell	reads the position of the root from the journal port
-rust/crates/typed-memory/src/durable/derivation.rs	admits	shell	Obligation::accepts decides for the same birth
+rust/crates/derivation/src/lifecycle.rs	admits	shell	Obligation::accepts decides for the same birth
 rust/crates/typed-memory/src/durable/derivation.rs	admitted	shell	covered decides; reads the source under its guard
-rust/crates/typed-memory/src/durable/derivation.rs	answer	shell	projects an outcome for counts
-rust/crates/typed-memory/src/durable/derivation.rs	arrived	shell	arrival decides; words the rejection
-rust/crates/typed-memory/src/durable/derivation.rs	attachment	shell	reads the birth, the generation and the head of a journal without records
-rust/crates/typed-memory/src/durable/derivation.rs	bind	shell	rebind and may_enroll decide; writes the index if a route changed
-rust/crates/typed-memory/src/durable/derivation.rs	cancel_unused	shell	removes one bound and empty obligation that its destination admits
+rust/crates/derivation/src/lifecycle.rs	answer	shell	binds a reply to the observed destination
+rust/crates/derivation/src/lifecycle.rs	admitted	shell	arrival decides; words the rejection
+rust/crates/derivation/src/lifecycle.rs	attachment	shell	reads the birth, the generation and the head of a journal without records
+rust/crates/derivation/src/lifecycle.rs	bind	shell	rebind and may_enroll decide; writes the index if a route changed
+rust/crates/derivation/src/lifecycle.rs	cancel_unused	shell	removes one bound and empty obligation that its destination admits
 rust/crates/typed-memory/src/durable/derivation.rs	checkpoint	shell	the tracked journal prepares and resolves publication around a keeper write
 rust/crates/typed-memory/src/durable/derivation.rs	coverage	shell	hashes the position and the closed units
-rust/crates/typed-memory/src/durable/derivation.rs	covered	shell	kept_visit decides for each entry; compares the installation
-rust/crates/typed-memory/src/durable/derivation.rs	derivation	shell	opens the destination of one journal
-rust/crates/typed-memory/src/durable/derivation.rs	enrolled	shell	may_enroll decides; adds one obligation
-rust/crates/typed-memory/src/durable/derivation.rs	external	shell	builds one destination from its authenticated parts
+rust/crates/derivation/src/lifecycle.rs	cover	shell	kept_visit decides for each entry; compares the installation
+rust/crates/derivation/src/lifecycle.rs	derivation	shell	opens the destination of one journal
+rust/crates/derivation/src/lifecycle.rs	enrolled	shell	may_enroll decides; adds one obligation
+rust/crates/derivation/src/lifecycle.rs	external	shell	builds one destination from its authenticated parts
 rust/crates/typed-memory/src/durable/derivation.rs	from_journal	shell	refuses a journal with records and reads its index once
 rust/crates/typed-memory/src/durable/derivation.rs	incarnation	shell	reads one field of the journal
-rust/crates/typed-memory/src/durable/derivation.rs	index	shell	route_fits decides for each route; decodes the index and refuses a doubled locator
+rust/crates/derivation/src/lifecycle.rs	decode	shell	route_fits decides for each route; decodes the index and refuses a doubled locator
 rust/crates/typed-memory/src/durable/derivation.rs	invalid	shell	one fixed refusal
 rust/crates/typed-memory/src/durable/derivation.rs	is_empty	shell	reads the index
-rust/crates/typed-memory/src/durable/derivation.rs	is_taken	shell	compares the locators of the other entries
-rust/crates/typed-memory/src/durable/derivation.rs	next_pending	shell	reads the first entry of the queue
+rust/crates/derivation/src/lifecycle.rs	is_taken	shell	compares the locators of the other entries
+rust/crates/derivation/src/lifecycle.rs	next_pending	shell	reads the first entry of the queue
 rust/crates/typed-memory/src/durable/derivation.rs	obligations	shell	reads the entries of the admitted index
-rust/crates/typed-memory/src/durable/derivation.rs	prepare	shell	may_prepare decides; an identical attempt answers again without a write
+rust/crates/derivation/src/lifecycle.rs	prepare	shell	may_prepare gates a fresh attempt and unresolved attempts refuse repetition
 rust/crates/typed-memory/src/durable/derivation.rs	publisher	shell	admits the source once
-rust/crates/typed-memory/src/durable/derivation.rs	queue	shell	orders the pending routes after the last visited one
-rust/crates/typed-memory/src/durable/derivation.rs	rebound	shell	rebind decides; writes the new place
+rust/crates/derivation/src/lifecycle.rs	queue	shell	orders the pending routes after the last visited one
+rust/crates/derivation/src/lifecycle.rs	rebound	shell	rebind decides; writes the new place
 rust/crates/typed-memory/src/durable/derivation.rs	reconcile	shell	Registry::reconcile lends the installation and reconcile_held visits
-rust/crates/typed-memory/src/durable/derivation.rs	reconcile_held	shell	arrival and counts decide each visit; sums the page and writes the index
-rust/crates/typed-memory/src/durable/derivation.rs	recorded	shell	counts decides; writes the answer in the obligation
+rust/crates/typed-memory/src/durable/derivation.rs	reconcile_held	shell	lifecycle records visits and the journal persists the page
+rust/crates/derivation/src/lifecycle.rs	recorded	shell	counts decides; writes the answer in the obligation
 rust/crates/typed-memory/src/durable/derivation.rs	refused	shell	one fixed refusal
-rust/crates/typed-memory/src/durable/derivation.rs	release	shell	removes one obligation whose receipt the caller holds
-rust/crates/typed-memory/src/durable/derivation.rs	reserved	shell	entry_reserve and leaves_room decide; measures the index
-rust/crates/typed-memory/src/durable/derivation.rs	resolve	shell	resolve_step decides; settles the obligation
+rust/crates/derivation/src/lifecycle.rs	release	shell	removes one obligation whose receipt the caller holds
+rust/crates/derivation/src/lifecycle.rs	reserved	shell	entry_reserve and leaves_room decide; measures the index
+rust/crates/derivation/src/lifecycle.rs	resolve	shell	resolve_step decides; settles the obligation
 rust/crates/typed-memory/src/durable/derivation.rs	retire_nested	shell	reconcile decides; reads the inventory and the destination again
 rust/crates/typed-memory/src/durable/derivation.rs	save	shell	encodes the index within its limit and writes it
-rust/crates/typed-memory/src/durable/derivation.rs	settle	shell	copies the observed destination to its obligation
-rust/crates/typed-memory/src/durable/derivation.rs	stage	shell	projects a phase for the proved rules
-rust/crates/typed-memory/src/durable/derivation.rs	terminal_receipt	shell	hashes the birth, the generation and the head
+rust/crates/derivation/src/lifecycle.rs	settle	shell	copies the observed destination to its obligation
+rust/crates/derivation/src/lifecycle.rs	stage	shell	projects a phase for the proved rules
+rust/crates/derivation/src/lifecycle.rs	terminal_receipt	shell	hashes the birth, the generation and the head
 rust/crates/typed-memory/src/durable/derivation.rs	track	shell	resolves the destination before it is lent
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	stages the advance through register and keeps the caller's pin when it is refused; open callees: advance_cursor_pin (typed-memory/src/memory)

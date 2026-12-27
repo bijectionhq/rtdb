@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod publication;
+
 #[path = "archive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod archive_step;
@@ -90,6 +92,9 @@ pub enum Refusal {
     SourceChanged,
     /// The observation provider could not answer. Retry without advancing.
     ProviderUnavailable,
+    /// Retired erasure pages are being looked up. Retry this same
+    /// selection without advancing or discarding its predecessor.
+    ClosurePending,
     InvalidHistory,
     OutsideArchive,
     Corrupt,

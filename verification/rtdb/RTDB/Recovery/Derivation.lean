@@ -329,4 +329,102 @@ theorem stale_cleanup_refused (b : Batch) (p : BatchPhase) (serial : Nat)
     (seen : Option Destination) (different : b.serial ≠ serial) :
     ¬ mayClean b p serial seen := fun h => different h.2.1
 
+
+/-- A physical name contains the operation ordinal as well as the content
+identity. The provider must supply complete, durable absence observations
+and an injective namespace within this inventory. -/
+structure Fleet where
+  batch : Nat → Batch
+  phase : Nat → BatchPhase
+  copies : Nat → List Nat
+  unique : ∀ i, (batch i).serial = i
+  trace : ∀ i, Reachable (batch i) (phase i) (copies i)
+
+theorem fleet_conservation (f : Fleet) (serial digest : Nat)
+    (present : digest ∈ f.copies serial) :
+    (f.batch serial).serial = serial ∧ digest ∈ (f.batch serial).objects ∧
+      f.phase serial ≠ .reserved :=
+  ⟨f.unique serial, copy_conservation _ _ _ (f.trace serial) digest present⟩
+
+/-- An unlink can remove an abandoned name only. Even two copies with
+identical content have different owners in the physical namespace. -/
+def unlink (serial digest : Nat) (names : List (Nat × Nat)) :=
+  names.filter (fun key => decide (key ≠ (serial, digest)))
+
+theorem unlink_preserves_selected (f : Fleet) (i j digest : Nat)
+    (seen : Option Destination) (allow : mayClean (f.batch i) (f.phase i) i seen)
+    (live : f.phase j = .selected) (names : List (Nat × Nat)) :
+    (j, digest) ∈ unlink i digest names ↔ (j, digest) ∈ names := by
+  have different : j ≠ i := by
+    intro same
+    subst j
+    rw [allow.1] at live
+    cases live
+  simp [unlink, different]
+
+/-- A failed attempt can consume a turn with no decrease. For a fixed
+coverage and predecessor, count only productive provider transitions.
+These are bounds on remaining units of work, not wall-clock deadlines. -/
+structure Debt where
+  live : Nat
+  cleanup : Nat
+
+def service (d : Debt) (liveTurn productive : Bool) : Debt :=
+  if productive then
+    if liveTurn then ⟨d.live - 1, d.cleanup⟩ else ⟨d.live, d.cleanup - 1⟩
+  else d
+
+def runDebt (d : Debt) : List (Bool × Bool) → Debt
+  | [] => d
+  | (turn, ok) :: rest => runDebt (service d turn ok) rest
+
+def credits (side : Bool) : List (Bool × Bool) → Nat
+  | [] => 0
+  | (turn, ok) :: rest => (if turn = side ∧ ok = true then 1 else 0) + credits side rest
+
+theorem debt_accounting (d : Debt) (trace : List (Bool × Bool)) :
+    (runDebt d trace).live = d.live - credits true trace ∧
+    (runDebt d trace).cleanup = d.cleanup - credits false trace := by
+  induction trace generalizing d with
+  | nil => simp [runDebt, credits]
+  | cons pair rest ih =>
+    obtain ⟨turn, ok⟩ := pair
+    have h := ih (service d turn ok)
+    simp only [runDebt, h.1, h.2]
+    cases turn <;> cases ok <;> simp [credits, service, Nat.sub_sub]
+
+theorem finite_debt_clears (d : Debt) (trace : List (Bool × Bool))
+    (live : d.live ≤ credits true trace) (cleanup : d.cleanup ≤ credits false trace) :
+    (runDebt d trace).live = 0 ∧ (runDebt d trace).cleanup = 0 := by
+  rw [(debt_accounting d trace).1, (debt_accounting d trace).2]
+  exact ⟨Nat.sub_eq_zero_of_le live, Nat.sub_eq_zero_of_le cleanup⟩
+
+/-- One successful conditional write installs a held claim. Only a
+confirmed delivery retains the old epoch. A change or an independently
+fenced uncertain operation increments it. Overflow is refused in Rust. -/
+inductive RegisterState where
+  | idle (epoch : Nat)
+  | held (epoch attempt : Nat)
+  deriving DecidableEq
+
+def acquireClaim (expected attempt : Nat) (state : RegisterState) : Option RegisterState :=
+  if state = .idle expected then some (.held expected attempt) else none
+
+def finishClaim (epoch attempt : Nat) (confirmedDelivery : Bool)
+    (state : RegisterState) : Option RegisterState :=
+  if state = .held epoch attempt then
+    some (.idle (if confirmedDelivery then epoch else epoch + 1))
+  else none
+
+theorem held_excludes_writer (epoch attempt expected other : Nat) :
+    acquireClaim expected other (.held epoch attempt) = none := by simp [acquireClaim]
+
+theorem stale_settlement_refused (epoch attempt other : Nat) (different : other ≠ attempt)
+    (known : Bool) : finishClaim epoch other known (.held epoch attempt) = none := by
+  simp [finishClaim, Ne.symm different]
+
+theorem fencing_invalidates_grant (epoch attempt next : Nat) :
+    (finishClaim epoch attempt false (.held epoch attempt)).bind (acquireClaim epoch next) = none := by
+  simp [finishClaim, acquireClaim]
+
 end RTDB.Recovery.Derivation

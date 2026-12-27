@@ -230,6 +230,28 @@ pub struct Captured {
     pub observation: Observation,
 }
 
+/// The hosted wire image. The pool signature covers every byte, including
+/// the erasure admission of a writer whose local cut did not advance.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedCapture {
+    pub closure_revision: Digest,
+    pub capture: Captured,
+}
+
+/// One non-renewable admission across all pages of a hosted publication.
+/// Its caller separately excludes changes until the delivery completes.
+#[derive(Default)]
+pub struct Admission(std::sync::OnceLock<(TimedCut, Digest)>);
+
+impl Admission {
+    pub fn admit(&self, sample: &HostedCapture) -> Result<(), Refusal> {
+        let version = (sample.capture.head, sample.closure_revision);
+        if *self.0.get_or_init(|| version) != version { return Err(Refusal::SourceChanged); }
+        Ok(())
+    }
+}
+
 impl Captured {
     /// Check the authenticated answer against the request before handing
     /// it to a reducer. The caller separately verifies the pool signature
@@ -575,6 +597,13 @@ mod tests {
         let recovered = from_wire::<Captured>(&encoded).unwrap();
         recovered.check(&request).unwrap();
         assert_eq!(recovered.head.basis.position(), 16);
+        let admission = Admission::default();
+        let held = HostedCapture { closure_revision: [7; 32], capture: sample(vec![turn(11), turn(12)]) };
+        let mut held = from_wire::<HostedCapture>(&encode(&held).unwrap()).unwrap();
+        admission.admit(&held).unwrap();
+        admission.admit(&held).unwrap();
+        held.closure_revision = [8; 32];
+        assert_eq!(admission.admit(&held), Err(Refusal::SourceChanged));
         assert_eq!(sample(vec![turn(12)]).check(&request), Err(Refusal::Corrupt));
         assert_eq!(recovered.check(&Request::Resume { prior, through: None }), Err(Refusal::Corrupt));
     }

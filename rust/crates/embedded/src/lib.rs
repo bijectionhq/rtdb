@@ -21,6 +21,7 @@ mod journal;
 mod log;
 mod record;
 pub mod replica;
+pub mod sim_fs;
 #[cfg(feature = "sim")]
 mod simulation;
 mod site;
