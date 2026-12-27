@@ -847,7 +847,7 @@
     },
     "partner_birth_accepts_a_ledger": {
       "defect": "Bears a ledger as a replacement.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "find": "if ledger { return BirthCheck::Ledger; }", "replace": "if !ledger { return BirthCheck::Ledger; }"}],
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "find": "if immutable { return BirthCheck::Immutable; }", "replace": "if !immutable { return BirthCheck::Immutable; }"}],
       "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs", "function": "birth_check", "category": "postcondition not satisfied"}]
     },
     "partner_birth_accepts_a_filtered_source": {

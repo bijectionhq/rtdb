@@ -878,20 +878,20 @@ impl HeadAccess {
         })
     }
 
-    /// The class recorded with the database's birth.
-    pub async fn class(&self, database: AdmittedDatabase) -> Result<rtdb_history::lineage::DatabaseClass> {
-        self.registers.control_records().class(&self.cell, Db(database.uuid())).await
+    /// The lineage policy recorded with the database's birth.
+    pub async fn lineage_policy(&self, database: AdmittedDatabase) -> Result<rtdb_history::lineage::LineagePolicy> {
+        self.registers.control_records().lineage_policy(&self.cell, Db(database.uuid())).await
     }
 
-    /// The database's recorded class and audience, with its published signed birth.
-    /// A birth that signs another class, statement, audience or database is refused.
+    /// The database's recorded lineage policy and audience, with its published signed birth.
+    /// A birth that signs another lineage policy, statement, audience or database is refused.
     pub async fn signed_binding(
         &self, pool: &str, database: AdmittedDatabase,
     ) -> Result<(rtdb_cell_records::records::DatabaseBinding, Option<rtdb_log::sealed_frame::SealedBirth>)> {
         let database = database.uuid();
         let db = Db(database);
         let binding = self.registers.control_records().binding(&self.cell, db).await?.ok_or_else(|| Anomaly::from_code(
-            rtdb_cell_records::errors::CLASS_UNRECORDED, format!("{db} has no birth record"),
+            rtdb_cell_records::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record"),
         ))?;
         let terms = binding.terms(db)?.signed(binding.birth.seed(db)?.salt());
         let log = self.logs.of(&Pool::new(pool)).await?.database(database);
@@ -903,7 +903,7 @@ impl HeadAccess {
             let opened = signed.opened_birth(&rtdb_history::frame_facts::AlignedFacts)?;
             let writer_ok = signed.witness.genesis.verify_kept_writer_binding(log.verifier.as_ref());
             if !head_access_step::signed_binding_terms_valid(
-                opened.class() == binding.birth.class,
+                opened.lineage_policy() == binding.birth.lineage_policy,
                 opened.terms() == terms,
                 writer_ok,
             ) {

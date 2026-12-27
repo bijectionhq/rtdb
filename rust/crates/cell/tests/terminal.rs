@@ -15,7 +15,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::RestorePoints;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell::lifecycle::seats::{Reopening, Rolled};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
@@ -244,7 +244,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )
@@ -293,7 +293,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )

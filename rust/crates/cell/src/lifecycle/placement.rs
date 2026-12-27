@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
-use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+use rtdb_history::lineage::{BirthStatement, LineagePolicy};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{Db, NodeId, Pool};
@@ -32,7 +32,7 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub database: Db,
     pub history_window: Option<Duration>,
     pub custody: rtdb_history::disposal::Custody,
-    pub class: DatabaseClass,
+    pub lineage_policy: LineagePolicy,
     pub statement: BirthStatement,
     pub census: CensusRegister,
     pub audience: A,
@@ -44,9 +44,9 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, class, statement, census, audience, ceilings, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement, census, audience, ceilings, feed_key } = self;
         Ok(PlacedCreate {
-            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, class, statement, census,
+            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, lineage_policy, statement, census,
             audience: admit(audience)?, ceilings, feed_key,
         })
     }
@@ -94,7 +94,7 @@ impl DatabaseCreate {
             history_window: None,
             planned: self.database,
             custody: rtdb_history::disposal::Custody::Managed,
-            class: DatabaseClass::Data,
+            lineage_policy: LineagePolicy::Mutable,
             statement: self.statement,
             census: CensusRegister::ungrouped(),
             custody_edep: None,

@@ -1278,7 +1278,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     assert!(matches!(after.value, Head::Cold(..)));
 }
 
-/// Bijection finds its birth ledger by id, so the directory's class must be the recorded one wherever the database serves.
+/// A caller finds an immutable lineage by id, so the directory's lineage policy must be the recorded one wherever the database serves.
 #[tokio::test]
 async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves() {
     let fixture = Fixture::new();
@@ -1287,7 +1287,7 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
     let ledger = Db(Uuid::from_u128(52));
     records.create_named(&cell, ledger, &NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
-        class: rtdb_history::lineage::DatabaseClass::Ledger, ..NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
+        lineage_policy: rtdb_history::lineage::LineagePolicy::Immutable, ..NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     }).await.unwrap();
     records.claim_route(&cell, "journal", &source, ledger, true).await.unwrap();
     records.put_name(&source, "journal", None, &NameRecord::bound(ledger)).await.unwrap();
@@ -1299,15 +1299,15 @@ async fn the_directory_answers_the_recorded_class_across_writer_and_pool_moves()
     let route = Arc::clone(&fixture.heads);
 
     for (db, name, expected) in [
-        (data, "orders", proto::DatabaseClass::Data), (ledger, "journal", proto::DatabaseClass::Ledger),
+        (data, "orders", proto::LineagePolicy::Mutable), (ledger, "journal", proto::LineagePolicy::Immutable),
     ] {
         let id = DatabaseId(*db.0.as_bytes());
         let answer = || async {
             let bound = Arc::clone(&route).bind(Arc::clone(&principal), None);
-            let (scope, class) = bound.classed_scope(id).await.unwrap();
+            let (scope, lineage_policy) = bound.scope_with_policy(id).await.unwrap();
             let opened = bound.opened_scope(id).await.unwrap();
-            assert_eq!((&opened.scope, opened.class, &opened.birth), (&scope, class, &None));
-            assert_eq!(class, expected, "{name}");
+            assert_eq!((&opened.scope, opened.lineage_policy, &opened.birth), (&scope, lineage_policy, &None));
+            assert_eq!(lineage_policy, expected, "{name}");
             scope
         };
         let parked = answer().await;
@@ -2522,7 +2522,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
+    let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) };
     writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     let asked = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();

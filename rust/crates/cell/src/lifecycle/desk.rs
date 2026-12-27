@@ -16,7 +16,7 @@
 //! It NEVER reads or seals a database head.
 
 use rtdb_cell_records::extension::ExtensionPayload;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
@@ -161,9 +161,9 @@ pub enum LifecycleRequest {
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
-        /// The class the database is born with, fixed for its life.
+        /// The lineage policy the database is born with, fixed for its life.
         custody: rtdb_history::disposal::Custody,
-        class: DatabaseClass,
+        lineage_policy: LineagePolicy,
         /// Signed in the birth and kept for the database's life. RTDB never interprets it.
         statement: rtdb_history::lineage::BirthStatement,
         census: CensusRegister,
@@ -428,11 +428,11 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, custody, class, statement, census, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, custody, lineage_policy, statement, census, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(&mut h, *history_window);
-                h.update([step::class_tag(matches!(class, DatabaseClass::Ledger)), u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
+                h.update([step::lineage_policy_tag(matches!(lineage_policy, LineagePolicy::Immutable)), u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
                 json(&mut h, census)?;
                 json(&mut h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
@@ -623,7 +623,7 @@ pub enum LifecycleAct {
         db: Db,
         window: Duration,
         custody: rtdb_history::disposal::Custody,
-        class: DatabaseClass,
+        lineage_policy: LineagePolicy,
         census: CensusRegister,
         access: TenantAccess,
         statement: rtdb_history::lineage::BirthStatement,
@@ -708,8 +708,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, custody, class, census, custody_edep, access, statement, .. } => {
-                Self::Create { name, db, window, custody, class, census, custody_edep, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, custody, lineage_policy, census, custody_edep, access, statement, .. } => {
+                Self::Create { name, db, window, custody, lineage_policy, census, custody_edep, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }

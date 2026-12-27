@@ -18,7 +18,7 @@ use rtdb_history::fork_scope::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+use rtdb_history::lineage::{BirthStatement, LineagePolicy};
 use rtdb_cell_records::records::fork_step::AttachStep;
 use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
@@ -49,7 +49,7 @@ fn fork_conflict(child: Db) -> Anomaly {
 
 /// Whether the record `bound` is the one that the birth of `named` writes.
 fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
-    bound.name == named.name && bound.custody == named.custody && bound.class == named.class && bound.fork_source == named.fork_source
+    bound.name == named.name && bound.custody == named.custody && bound.lineage_policy == named.lineage_policy && bound.fork_source == named.fork_source
         && bound.birth_access == named.birth_access && bound.statement == named.statement
         && bound.audience_seed == named.audience_seed
         && bound.succeeds == named.succeeds && bound.succeeds_at == named.succeeds_at
@@ -127,13 +127,13 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
     }
 }
 
-/// What a create births: its history window, class and census register.
+/// What a create births: its history window, lineage policy and census register.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
     pub custody_edep: Option<u64>,
     pub window: Duration,
     pub custody: rtdb_history::disposal::Custody,
-    pub class: DatabaseClass,
+    pub lineage_policy: LineagePolicy,
     pub census: CensusRegister,
     pub access: TenantAccess,
     /// Signed in the birth and kept for the database's life.
@@ -183,7 +183,7 @@ impl LifecycleActs {
             birth_step::BirthAdmissionTag::Replay => BirthAdmission::Replay,
         };
         let is_created = matches!(plan, BirthPlan::Created { .. });
-        // The birth root holds the class and signs the creator's access, so storage refuses the root of another birth as a
+        // The birth root holds the lineage policy and signs the creator's access, so storage refuses the root of another birth as a
         // conflict of bytes. The record says whose birth the id has, before anything is written. A genesis compared it above.
         if is_created && claim != IdClaim::Genesis && admission == BirthAdmission::Replay
             && self.records.named(&self.cell, db).await?.is_some_and(|bound| !same_birth(&bound.value, &named))
@@ -434,18 +434,18 @@ impl LifecycleActs {
         }
     }
 
-    /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
+    /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its lineage policy, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, custody, class, census, access, statement, claim, custody_edep } = created;
+        let Created { window, custody, lineage_policy, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         // A reserved id has its record before its founder entry, and every other one gets its record from its first attempt, with
         // the seed of the founder entry. Neither seed changes, so each attempt signs the same bytes.
         let reserved = self.records.named(&self.cell, db).await?.and_then(|record| record.value.audience_seed);
         let named = NamedRecord {
-            custody, class, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
+            custody, lineage_policy, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
             ..NamedRecord::new(name.as_str(), statement)
         };
-        let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, lineage_policy, census, custody_edep }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,

@@ -24,15 +24,15 @@ pub struct Terms {
 pub struct EmptyBirth {
     pub window: u64,
     pub terms: Terms,
-    pub class: EmptyClass,
+    pub lineage_policy: EmptyLineage,
 }
 
-/// A ledger database succeeds no lost one.
+/// An immutable lineage succeeds no lost one.
 #[derive(CanonicalCodec)]
-pub enum EmptyClass {
-    Data,
+pub enum EmptyLineage {
+    Mutable,
     Successor { lost: [u8; 16] },
-    Ledger,
+    Immutable,
 }
 
 /// An imported root, before the family erases it owes.

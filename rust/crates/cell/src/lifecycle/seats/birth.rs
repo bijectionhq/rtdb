@@ -167,8 +167,8 @@ impl Seats {
         use crate::lifecycle::acts::BirthPlan;
         let Bearing { db, plan, terms, .. } = bearing;
         match plan {
-            BirthPlan::Created { window, census, class, custody_edep, .. } => {
-                let cold = RootImage::empty_birth(*window, census.clone(), *class, terms)?.with_birth_custody_edep(*custody_edep)?;
+            BirthPlan::Created { window, census, lineage_policy, custody_edep, .. } => {
+                let cold = RootImage::empty_birth(*window, census.clone(), *lineage_policy, terms)?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
@@ -410,7 +410,7 @@ pub(crate) async fn arm_late_birth(
 mod tests {
     use super::*;
     use rtdb_cell_due::due_store::DueStore;
-    use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+    use rtdb_history::lineage::{BirthStatement, LineagePolicy};
     use crate::{
         lifecycle::{
             acts::{BirthAdmission, BirthPlan, founder_control, test_birth_access},
@@ -436,21 +436,21 @@ mod tests {
             own: hosted.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&hosted)),
             registers, residency: Arc::new(Residency::new(8, 4)),
         });
-        let birth = async |class, creator, admission| {
+        let birth = async |lineage_policy, creator, admission| {
             let founder = records.open_founder_birth(&cell, db, &pool).await.unwrap();
             let plan = BirthPlan::Created {
-                founder, custody_edep: None, window: Duration::from_secs(3600), class,
+                founder, custody_edep: None, window: Duration::from_secs(3600), lineage_policy,
                 census: rtdb_value::census::CensusRegister::ungrouped(),
             };
             let access = test_birth_access(&cell, creator);
             let terms = BirthStatement::new([0x5a; 32]).unwrap().over(access.audience(), rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));
             seats.birth(db, &plan, terms, admission).await
         };
-        birth(DatabaseClass::Data, "alice", BirthAdmission::Fresh).await.unwrap();
+        birth(LineagePolicy::Mutable, "alice", BirthAdmission::Fresh).await.unwrap();
         let born = seats.observe(db).await.unwrap().unwrap().into_head();
-        birth(DatabaseClass::Data, "alice", BirthAdmission::Replay).await.unwrap();
-        for (class, creator) in [(DatabaseClass::Data, "bob"), (DatabaseClass::Ledger, "alice")] {
-            let refused = birth(class, creator, BirthAdmission::Replay).await.err().expect("another birth");
+        birth(LineagePolicy::Mutable, "alice", BirthAdmission::Replay).await.unwrap();
+        for (lineage_policy, creator) in [(LineagePolicy::Mutable, "bob"), (LineagePolicy::Immutable, "alice")] {
+            let refused = birth(lineage_policy, creator, BirthAdmission::Replay).await.err().expect("another birth");
             assert_eq!(refused.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
         }
         assert_eq!(seats.observe(db).await.unwrap().unwrap().head, born, "the first birth stands");

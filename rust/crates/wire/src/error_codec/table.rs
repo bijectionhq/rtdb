@@ -438,7 +438,7 @@ pub fn kind_number(kind: &Kind) -> i32 {
             ForbiddenKind::NoMatchingRule => 20,
             ForbiddenKind::OutOfScope => 58,
             ForbiddenKind::IdTaken => 198,
-            ForbiddenKind::LedgerClass => 59,
+            ForbiddenKind::ImmutableLineage => 59,
             ForbiddenKind::NotOwner => 100,
             ForbiddenKind::GrantRootRotationNotAuthorized => 124,
             ForbiddenKind::ProtectedRowUnreadable => 125,
@@ -637,7 +637,7 @@ pub fn row_of(number: i32) -> Row {
         56 => Row::Plain(Kind::NotFound(NotFoundKind::CutUnsealable)),
         57 => Row::Plain(Kind::NotFound(NotFoundKind::IncompleteHistory)),
         58 => Row::Plain(Kind::Forbidden(ForbiddenKind::OutOfScope)),
-        59 => Row::Plain(Kind::Forbidden(ForbiddenKind::LedgerClass)),
+        59 => Row::Plain(Kind::Forbidden(ForbiddenKind::ImmutableLineage)),
         60 => Row::Plain(Kind::Conflict(ConflictKind::Fenced)),
         61 => Row::Plain(Kind::Conflict(ConflictKind::WriterEpochStale)),
         62 => Row::Plain(Kind::Conflict(ConflictKind::Quarantined)),
@@ -1034,7 +1034,7 @@ pub fn grpc_code_number(kind: &Kind) -> i32 {
             ForbiddenKind::PermissionDenied
             | ForbiddenKind::OutOfScope
             | ForbiddenKind::IdTaken
-            | ForbiddenKind::LedgerClass
+            | ForbiddenKind::ImmutableLineage
             | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized
             | ForbiddenKind::ProtectedRowUnreadable

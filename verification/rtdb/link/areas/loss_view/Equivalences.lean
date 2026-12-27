@@ -75,14 +75,14 @@ theorem link_whole_source_spec (source image replacement point : Nat) (filtered 
 
 private def judgmentOf : BirthJudgment → BirthCheck
   | .mismatch => .Mismatch
-  | .ledger => .Ledger
+  | .immutable => .Immutable
   | .admitBirth => .Admit
 
-theorem link_birth_check_spec (whole bound cut family : Bool) (since cutTime : Int) (ledger : Bool) :
-    birth_check_spec whole bound cut family since cutTime ledger =
-      judgmentOf (birthCheck whole bound cut family since cutTime ledger) := by
+theorem link_birth_check_spec (whole bound cut family : Bool) (since cutTime : Int) (immutable : Bool) :
+    birth_check_spec whole bound cut family since cutTime immutable =
+      judgmentOf (birthCheck whole bound cut family since cutTime immutable) := by
   by_cases h : whole = true ∧ bound = true ∧ cut = true ∧ family = true ∧ since = cutTime <;>
-    cases ledger <;> simp [birth_check_spec, judgmentOf, birthCheck, and_assoc, h]
+    cases immutable <;> simp [birth_check_spec, judgmentOf, birthCheck, and_assoc, h]
 
 theorem link_sibling_end_spec (founder candidate : Nat) (held expires : Int) :
     sibling_end_spec founder candidate held expires = siblingEnd founder candidate held expires := by

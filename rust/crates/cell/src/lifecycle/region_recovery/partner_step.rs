@@ -10,7 +10,7 @@ use vstd::prelude::*;
 // lean-link: loss_view
 pub(crate) enum BirthCheck {
     Mismatch,
-    Ledger,
+    Immutable,
     Admit,
 }
 
@@ -23,10 +23,10 @@ pub open spec fn whole_source_spec(source: u128, image: u128, replacement: u128,
 
 // lean-link: loss_view = RTDB.System.RegionLoss.birthCheck
 pub(crate) open spec fn birth_check_spec(
-    whole: bool, bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, ledger: bool,
+    whole: bool, bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, immutable: bool,
 ) -> BirthCheck {
     if whole && bound && cut && family && since == cut_time {
-        if ledger { BirthCheck::Ledger } else { BirthCheck::Admit }
+        if immutable { BirthCheck::Immutable } else { BirthCheck::Admit }
     } else { BirthCheck::Mismatch }
 }
 
@@ -144,14 +144,14 @@ pub(crate) fn whole_source(source: u128, image: u128, replacement: u128, point: 
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == birth_check_spec(whole, bound, cut, family, since, cut_time, ledger),
-        out is Admit <==> whole && bound && cut && family && since == cut_time && !ledger,
+        out == birth_check_spec(whole, bound, cut, family, since, cut_time, immutable),
+        out is Admit <==> whole && bound && cut && family && since == cut_time && !immutable,
 ))]
 pub(crate) fn birth_check(
-    whole: bool, bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, ledger: bool,
+    whole: bool, bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, immutable: bool,
 ) -> BirthCheck {
     if !whole || !bound || !cut || !family || since != cut_time { return BirthCheck::Mismatch; }
-    if ledger { return BirthCheck::Ledger; }
+    if immutable { return BirthCheck::Immutable; }
     BirthCheck::Admit
 }
 
@@ -181,9 +181,9 @@ mod tests {
     }
 
     #[test]
-    fn binding_faults_precede_the_ledger_refusal() {
+    fn binding_faults_precede_the_immutable_lineage_refusal() {
         assert!(matches!(birth_check(true, true, true, true, 4, 4, false), BirthCheck::Admit));
-        assert!(matches!(birth_check(true, true, true, true, 4, 4, true), BirthCheck::Ledger));
+        assert!(matches!(birth_check(true, true, true, true, 4, 4, true), BirthCheck::Immutable));
         assert!(matches!(birth_check(true, true, true, true, 4, 5, true), BirthCheck::Mismatch));
         assert!(matches!(birth_check(true, true, true, false, 4, 4, true), BirthCheck::Mismatch));
         assert!(matches!(birth_check(true, true, false, true, 4, 4, false), BirthCheck::Mismatch));

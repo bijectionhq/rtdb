@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/rebuildable.rs",
-          "find": "Some(DatabaseClass::Ledger) => Err(Refusal::Ledger),",
-          "replace": "Some(DatabaseClass::Ledger) => Ok(Rebuildable { db }),"
+          "find": "Some(LineagePolicy::Immutable) => Err(Refusal::Immutable),",
+          "replace": "Some(LineagePolicy::Immutable) => Ok(Rebuildable { db }),"
         }
       ],
       "expect": [

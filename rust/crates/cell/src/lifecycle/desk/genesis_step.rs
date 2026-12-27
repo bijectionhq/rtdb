@@ -9,7 +9,7 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Birth {
     pub same_name: bool,
-    pub data: bool,
+    pub mutable: bool,
     pub standalone: bool,
     pub same_access: bool,
     pub same_statement: bool,
@@ -37,7 +37,7 @@ pub open spec fn unfinished<T>(created: bool, database: T) -> Result<T, ()> {
 }
 
 pub(crate) open spec fn genesis(birth: Birth) -> bool {
-    birth.data && birth.standalone && birth.same_name
+    birth.mutable && birth.standalone && birth.same_name
         && terms(birth.same_access, birth.same_statement)
         && !(birth.provisioned || birth.forked || birth.successor)
 }
@@ -47,7 +47,7 @@ pub(crate) open spec fn genesis(birth: Birth) -> bool {
     ensures out <==> genesis(birth),
 ))]
 pub(crate) fn matches_birth(birth: Birth) -> bool {
-    birth.same_name && birth.data && birth.standalone
+    birth.same_name && birth.mutable && birth.standalone
         && exact_terms(birth.same_access, birth.same_statement)
         && !birth.provisioned && !birth.forked && !birth.successor
 }

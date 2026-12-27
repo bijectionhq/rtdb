@@ -8,9 +8,9 @@ verus! {
 /// Two births say the same.
 pub open spec fn alike(one: Birth, other: Birth) -> bool {
     match (one, other) {
-        (Birth::Created { database: a, writer_epoch: b, class: c, terms: d },
-            Birth::Created { database: w, writer_epoch: x, class: y, terms: z }) => {
-            &&& a == w && b.0 == x.0 && (c is Ledger) == (y is Ledger)
+        (Birth::Created { database: a, writer_epoch: b, lineage_policy: c, terms: d },
+            Birth::Created { database: w, writer_epoch: x, lineage_policy: y, terms: z }) => {
+            &&& a == w && b.0 == x.0 && (c is Immutable) == (y is Immutable)
             &&& d.statement.view() == z.statement.view() && d.audience.view() == z.audience.view()
         },
         (Birth::Forked(a), Birth::Forked(b)) => {
@@ -133,9 +133,9 @@ fn a_signed_fork_reads_back(child: DatabaseId, origin: ForkOrigin, statement: [u
 }
 
 // LAW: a database that was created reads back as itself.
-fn a_created_database_reads_back(database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass, statement: [u8; 32], audience: AudienceDigest) {
+fn a_created_database_reads_back(database: DatabaseId, writer_epoch: WriterEpoch, lineage_policy: LineagePolicy, statement: [u8; 32], audience: AudienceDigest) {
     let Some(statement) = BirthStatement::new(statement) else { return; };
-    let birth = Birth::Created { database, writer_epoch, class, terms: BirthTerms { statement, audience } };
+    let birth = Birth::Created { database, writer_epoch, lineage_policy, terms: BirthTerms { statement, audience } };
     let bytes = birth.canonical_bytes();
     let read = Birth::from_canonical_bytes(bytes.as_slice());
     proof {

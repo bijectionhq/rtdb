@@ -387,19 +387,19 @@ enum MemberLiveness {
 }
 
 enum DatabaseCustody {
-    -- Chosen once, independently of access, placement, ledger class and the erasure dependency.
+    -- Chosen once, independently of access, placement, lineage policy and the erasure dependency.
     managed
     standalone
 }
 
-enum DatabaseClass {
+enum LineagePolicy {
     -- Fixed at birth in the database's name-binding record and never changed.
-    -- The signed birth binds the class, so a caller that reopens the database can refuse a wrong class from the reply alone.
-    -- A ledger database is never forked, restored, rewound or succeeded from surviving history.
-    -- Capability admission never reads the class: a grant covering the database, or its route, admits reads and writes of a ledger as of any other database.
-    -- A ledger's synchronous replicas lie apart from the data's (log.allium LedgerReplicasApartFromData).
-    data
-    ledger
+    -- The signed birth binds the policy, so a caller that reopens the database can refuse a wrong one from the reply alone.
+    -- An immutable database is never forked, restored, rewound or succeeded from surviving history.
+    -- Capability admission never reads the policy: a grant covering the database, or its route, admits reads and writes of an immutable database as of any other database.
+    -- An immutable database's synchronous replicas lie apart from the mutable ones' (log.allium ImmutableReplicasApartFromMutable).
+    mutable
+    immutable
 }
 
 enum RegisterClass {
@@ -519,7 +519,7 @@ value FeedPosition {
 entity LifecycleDesk {
     -- Passive admission desk hosted by the control process or pool API.
     -- The boundary that takes a call decides whether its caller may make it: the permit of an operator at the control process, the grant and the audience at a pool's host.
-    -- LifecycleDesk checks CallerScope, HistoryPolicy, and ledger rebuild refusals before writing any receipt.
+    -- LifecycleDesk checks CallerScope, HistoryPolicy, and immutable rebuild refusals before writing any receipt.
     -- LifecycleDesk never reads or seals a database head; it dispatches typed LifecycleAct mutations and receipt-free LifecycleRead queries through ActDispatcher.
     pool: trust/PoolId
     expired_through_micros: Integer
@@ -541,11 +541,11 @@ entity GenesisDeclaration {
 
 entity ControlDatabase {
     database: history/DatabaseId
-    class: DatabaseClass
+    lineage_policy: LineagePolicy
     custody: DatabaseCustody
     inherited_custody: DatabaseCustody?
-    -- The class of the database this one was forked from, or whose declared loss it succeeds; absent for a created database.
-    rebuilt_from_class: DatabaseClass?
+    -- The lineage policy of the database this one was forked from, or whose declared loss it succeeds; absent for a created database.
+    rebuilt_from_policy: LineagePolicy?
     restored_in_place: Boolean
     pool: trust/PoolId
     -- RTDB's route generation for the database's name (`route/<cell>/`): 1 at the route's claim, one more at every change of its pool.
@@ -584,13 +584,13 @@ entity ControlDatabase {
     invariant DerivedBirthRetainsCustody {
         -- A prepared fork, kept copy, loss successor and regional replacement all derive the same custody.
         -- An in-place restore keeps the immutable name binding.
-        (rebuilt_from_class != null implies inherited_custody != null)
+        (rebuilt_from_policy != null implies inherited_custody != null)
         and (inherited_custody != null implies custody == inherited_custody)
     }
 
-    invariant LedgerNeverRebuilt {
-        -- No database is forked from a ledger or succeeds a lost ledger, and no ledger is restored or rewound in place.
-        rebuilt_from_class != ledger and (class == ledger implies not restored_in_place)
+    invariant ImmutableNeverRebuilt {
+        -- No database is forked from an immutable one or succeeds a lost immutable one, and no immutable database is restored or rewound in place.
+        rebuilt_from_policy != immutable and (lineage_policy == immutable implies not restored_in_place)
     }
 
     invariant EndedDatabaseAcceptsNoTransitions {
@@ -1782,7 +1782,7 @@ rule CommissionGenesisDatabase {
     -- The declaration pins the id, initial pool, creator and initial stale-work bound permanently and survives ordinary receipt expiry, drop and disposal.
     -- Terraform passes the initial bound or an explicit null to Control.
     -- Control opens the pending declaration to commission the signed founder entry before dispatch.
-    -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.
+    -- The target pool's acting node binds that exact id to the name and creates an empty mutable database using the default history window.
     -- The create-only birth binding records the creator and any declared tenant selectors before the name or route can publish.
     -- The checked pending declaration's exact audience and birth statement must match the birth on replay.
     -- The Terraform cell module takes each statement as a required input of 64 lowercase hexadecimal digits, not all zero, with no default.
@@ -1856,12 +1856,12 @@ rule CreateRecordsClass {
     -- Its receipt belongs to the creator and a replay cannot replace the birth grant.
     -- For a delegated key-only Create the audience records the chain's authenticated stable member.
     -- It remains readable by that member using a fresh read leaf and proof of possession in the serving pool, including after a change of connection key.
-    -- A fork child, a restore's kept fork, and a declared loss's successor are data databases.
-    -- A retry of the create under the same key with another class is a key conflict.
-    when: DatabaseCreated(db, requested_class)
+    -- A fork child, a restore's kept fork, and a declared loss's successor are mutable databases.
+    -- A retry of the create under the same key with another lineage policy is a key conflict.
+    when: DatabaseCreated(db, requested_policy)
 
     ensures:
-        db.class = requested_class
+        db.lineage_policy = requested_policy
 }
 
 rule BirthStatesItsStatement {
@@ -1941,15 +1941,15 @@ rule AudienceIsFixedAtBirth {
         db.audience == db.audience and db.statement == db.statement
 }
 
-rule RefuseLedgerRebuild {
-    -- A fork or prepared fork whose parent is a ledger, a restore or rewind of a ledger (with or without keep_undone), and a declared loss of a ledger are refused LedgerClass before any effect.
-    -- LifecycleDesk refuses any request whose rebuilt database is a ledger before writing a receipt or dispatching an act.
-    -- LifecycleActs checks the same ledger rule itself on the pool node, so every fork, restore, and declared-loss path is refused identically.
-    -- A database without a birth record may be a ledger, so the act refuses it ClassUnrecorded before any effect.
+rule RefuseImmutableRebuild {
+    -- A fork or prepared fork whose parent is immutable, a restore or rewind of an immutable database (with or without keep_undone), and a declared loss of one are refused ImmutableLineage before any effect.
+    -- LifecycleDesk refuses any request whose rebuilt database is immutable before writing a receipt or dispatching an act.
+    -- LifecycleActs checks the same rule itself on the pool node, so every fork, restore, and declared-loss path is refused identically.
+    -- A database without a birth record may be immutable, so the act refuses it LineagePolicyUnrecorded before any effect.
     -- Disposal deletes the birth record, so LifecycleDesk leaves an absent one to the request's receipt, which can still replay a settled answer, and to the act.
-    -- No fork child, kept fork, or loss successor is ever made from a ledger's state, and a lost ledger is never succeeded: an operator drops it.
+    -- No fork child, kept fork, or loss successor is ever made from an immutable database's state, and a lost one is never succeeded: an operator drops it.
     when: RebuildRequested(db)
-    requires: db.class == ledger
+    requires: db.lineage_policy == immutable
 
     ensures:
         db.restored_in_place = false
@@ -2142,7 +2142,7 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- A copy of the bucket or of a keeper's disk made before is ciphertext, which nobody can read after that.
     -- Kept is not readable: no RTDB command reads the kept commits back. Whoever needs them saves them as readable data before the declaration.
     when: LossDeclared(db)
-    requires: db.standing != ended and db.class != ledger
+    requires: db.standing != ended and db.lineage_policy != immutable
 
     ensures:
         db.standing = ended
@@ -2311,7 +2311,7 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- A slot rekeyed by restore carries the original arming identity and the restore marker that rekeyed it.
     -- A later restore preserves that event only where the marker survives, and preserves its pending fire only where the fire survives too.
     when: DatabaseRestored(db, cap_version, marker_version)
-    requires: db.standing != ended and db.class != ledger and cap_version.value < marker_version.value
+    requires: db.standing != ended and db.lineage_policy != immutable and cap_version.value < marker_version.value
 
     ensures:
         db.restored_in_place = true

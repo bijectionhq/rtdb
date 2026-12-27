@@ -35,7 +35,7 @@ fn page_event(reason: &Reason) -> Event {
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
         | NotWriter(_) | Redirect(_) | AppendEnvelopeExceeded(_) | Unauthorized(_) | FenceEnrolledCellMove(_)
         | ReactionAuthorityRevoked(_) | NoStableActor(_) | LifecycleCapabilityRequired(_) | ConfigurationDrift(_)
-        | Forbidden(_) | DatabaseIdTaken(_) | LedgerClass(_) | ConstraintAboveWriter(_)
+        | Forbidden(_) | DatabaseIdTaken(_) | ImmutableLineage(_) | ConstraintAboveWriter(_)
         | GrantRootRotationNotAuthorized(_) | ProtectedRowUnreadable(_) | FounderAuthorityIntegrity(_)
         | NotAFounder(_) | ClientAdmissionTagInvalid(_) | ClientAdmissionTagTooLarge(_) | OutOfWindow(_)
         | InvalidPredicate(_) | RowPageUnbounded(_) | KeyColumnChanged(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)

@@ -82,7 +82,7 @@
     "proof::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::import_conflict_stops": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::import_holds_birth": "rust/crates/cell-records/src/records/records_step.rs",
-    "proof::records_step::refuse_ledger_keeps_error": "rust/crates/cell-records/src/records/records_step.rs",
+    "proof::records_step::refuse_immutable_keeps_error": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::membership_view_is_empty_checkpoint": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::same_shard_scope_matches": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::probe_coverage_is_complete": "rust/crates/cell-records/src/records/records_step.rs",
@@ -1261,8 +1261,8 @@
         }
       ]
     },
-    "records_step_refuse_ledger_keeps_unrecorded": {
-      "defect": "Ledger rebuild refusal propagates CLASS_UNRECORDED.",
+    "records_step_refuse_immutable_keeps_unrecorded": {
+      "defect": "Ledger rebuild refusal propagates LINEAGE_POLICY_UNRECORDED.",
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/records_step.rs",
@@ -1273,7 +1273,7 @@
       "expect": [
         {
           "file": "rust/crates/cell-records/src/records/records_step.rs",
-          "function": "refuse_ledger_keeps_error",
+          "function": "refuse_immutable_keeps_error",
           "category": "postcondition not satisfied"
         }
       ]

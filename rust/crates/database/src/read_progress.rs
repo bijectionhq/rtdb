@@ -477,7 +477,7 @@ fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
             | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory | NotFoundKind::NoHead) => PageLossKindTag::Other,
         Kind::Unsupported(UnsupportedKind::Unsupported | UnsupportedKind::BehindSchema | UnsupportedKind::ReservationDisabled)
         | Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule
-            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
+            | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
             | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,

@@ -51,7 +51,7 @@ pub(super) fn proof_suffices(required: bool, quorum: bool) -> bool {
 
 /// Neither the signed birth alone nor the unsigned description alone establishes the requested class.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (signed && stated)))]
-pub(super) fn class_matches(signed: bool, stated: bool) -> bool {
+pub(super) fn policy_matches(signed: bool, stated: bool) -> bool {
     signed && stated
 }
 

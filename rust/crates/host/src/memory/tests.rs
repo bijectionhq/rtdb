@@ -414,7 +414,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         retry_key: retry_key.into(),
         stale_work_bound_micros: Some(initial_bound),
         statement: vec![0x5a; 32].into(),
-        class: proto::DatabaseClass::Data.into(), ..Default::default()
+        lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
     };
     let retirement = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::RetirePool), Access::RECOVER, now);
     for denied in [&shape, &narrowed, &other_root, &retirement] {

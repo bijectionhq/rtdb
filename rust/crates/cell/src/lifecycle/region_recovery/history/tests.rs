@@ -11,7 +11,7 @@ use rtdb_keys::family_head::recovery::{
     RecoveryImageBuilder, RegionalKey,
     cell::{BirthBinding, RegionLoss, WriterFence, keeper_rounds::KeeperAt},
     image::{
-        CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBinding, ImageBirth, ImageClass,
+        CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBinding, ImageBirth, ImageLineage,
         ImageRecord, ImageSuffix,
     },
 };
@@ -62,13 +62,13 @@ fn restricted() -> ImageAccess {
     ImageAccess::Restricted { identities, ceilings }
 }
 
-async fn image(class: ImageClass, access: ImageAccess) -> Arc<CertifiedImage> {
-    image_of(class, access, [3; 32], ReplacedRegions::default(), Vec::new()).await
+async fn image(lineage_policy: ImageLineage, access: ImageAccess) -> Arc<CertifiedImage> {
+    image_of(lineage_policy, access, [3; 32], ReplacedRegions::default(), Vec::new()).await
 }
 
 /// An image of the same cut whose base object, and so its inventoried digest, differs with `catalog_root`.
 async fn image_of(
-    class: ImageClass, access: ImageAccess, catalog_root: [u8; 32], replaced: ReplacedRegions, destroyed: Vec<DestroyedRegion>,
+    lineage_policy: ImageLineage, access: ImageAccess, catalog_root: [u8; 32], replaced: ReplacedRegions, destroyed: Vec<DestroyedRegion>,
 ) -> Arc<CertifiedImage> {
     let base = ImageBase {
         database: SOURCE,
@@ -80,7 +80,7 @@ async fn image_of(
         deadlines: b"deadlines".to_vec().into(),
         open_erases: b"open erases".to_vec().into(),
         units: Vec::new(),
-        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), lineage_policy, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
         founder: CERTIFIED_BOUND,
         replaced,
@@ -296,7 +296,7 @@ fn birth(image: &Arc<CertifiedImage>) -> Staged {
 #[tokio::test]
 async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let first = fixture.bear(birth(&image), &intent()).await.unwrap();
     let again = fixture.bear(birth(&image), &intent()).await.unwrap();
     assert_eq!(first, again);
@@ -320,7 +320,7 @@ async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
     let fixture = fixture().await;
     let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5), Timestamp(5)).unwrap();
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
-    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried.clone(), Vec::new()).await;
+    let image = image_of(ImageLineage::Mutable, ImageAccess::Open, [3; 32], carried.clone(), Vec::new()).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
     let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", point(&image).cut.system_time, point(&image).cut.system_time).unwrap();
     let regions = replaced_regions(&fixture.units, REPLACEMENT).await.unwrap();
@@ -362,7 +362,7 @@ async fn an_import_takes_over_the_statements_that_its_image_carries() {
         carried_from: None,
     };
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
-    let image = image_of(ImageClass::Data, ImageAccess::Open, [3; 32], carried, vec![told.clone()]).await;
+    let image = image_of(ImageLineage::Mutable, ImageAccess::Open, [3; 32], carried, vec![told.clone()]).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
     let held = region_destruction(&fixture.units, &earlier).await.unwrap().expect("the statement came with the image");
     assert_eq!(held.statement().destroyed(), &told.carried_to("partner"));
@@ -373,7 +373,7 @@ async fn an_import_takes_over_the_statements_that_its_image_carries() {
 #[tokio::test]
 async fn a_replacement_serves_nothing_before_it_is_admitted() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, restricted()).await;
+    let image = image(ImageLineage::Mutable, restricted()).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let cell = Cell::new("partner");
     assert!(fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().is_none(), "a born replacement has no binding");
@@ -399,7 +399,7 @@ async fn a_replacement_serves_nothing_before_it_is_admitted() {
 #[tokio::test]
 async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, restricted()).await;
+    let image = image(ImageLineage::Mutable, restricted()).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap();
@@ -416,7 +416,7 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
 #[tokio::test]
 async fn a_replacement_inherits_the_certified_source_lineage_under_this_cell_key_home() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     assert!(!fixture.families.holds(FOUNDER).await.unwrap());
     fixture.bear(birth(&image), &intent()).await.unwrap();
     assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&fixture.units, REPLACEMENT).await.unwrap(), FOUNDER);
@@ -432,7 +432,7 @@ async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certifie
     use rtdb_tx::founder_authority::StaleWorkBound;
     let fixture = fixture().await;
     let cell = Cell::new("partner");
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let undeclared = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared);
     assert!(fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap_err().is(&undeclared));
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
@@ -449,7 +449,7 @@ async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certifie
 #[tokio::test]
 async fn a_lineage_key_for_another_family_is_refused_before_anything_is_written() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let foreign = lineage(Uuid::from_u128(77));
     let birth = Staged { lineage: foreign, ..birth(&image) };
     assert_eq!(fixture.bear(birth, &intent()).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
@@ -461,7 +461,7 @@ async fn a_lineage_key_for_another_family_is_refused_before_anything_is_written(
 #[tokio::test]
 async fn a_replacement_refuses_a_family_key_other_than_the_one_this_cell_holds() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     fixture.families.adopt(&LineageKey::new(FOUNDER, rtdb_keys::keyrings::Key32::new([1; 32]))).await.unwrap();
     assert!(fixture.bear(birth(&image), &intent()).await.is_err());
     assert_eq!(fixture.root.births(), 0);
@@ -472,7 +472,7 @@ async fn a_replacement_refuses_a_family_key_other_than_the_one_this_cell_holds()
 #[tokio::test]
 async fn an_import_that_recorded_its_birth_goes_on_only_before_the_images_end() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let end = point(&image).cut.system_time;
     let source = ReplacedRegion::new("source", Uuid::from_u128(4), "east", end, end).unwrap();
     fixture.root.inherit(REPLACEMENT, FOUNDER, &ReplacedRegions::default().followed_by(source).unwrap()).await.unwrap();
@@ -491,18 +491,18 @@ async fn an_import_that_recorded_its_birth_goes_on_only_before_the_images_end() 
 }
 
 #[tokio::test]
-async fn a_ledger_is_never_succeeded_from_regional_history() {
+async fn an_immutable_lineage_is_never_succeeded_from_regional_history() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Ledger, ImageAccess::Open).await;
+    let image = image(ImageLineage::Immutable, ImageAccess::Open).await;
     let refused = fixture.bear(birth(&image), &intent()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
+    assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
     assert_eq!(fixture.root.births(), 0);
 }
 
 #[tokio::test]
 async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_storage_plane() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let mut foreign_base = birth(&image);
     foreign_base.binding.base_digest = [0; 32];
     assert_eq!(fixture.bear(foreign_base, &intent()).await.unwrap_err().code, rtdb_keys::errors::KEY_HOME_FAULT);
@@ -516,7 +516,7 @@ async fn a_birth_whose_binding_disagrees_with_its_image_is_refused_before_the_st
 #[tokio::test]
 async fn control_records_no_birth_for_another_certificate_or_version() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let key = fixture.history.birth_key(REPLACEMENT).unwrap();
     let later = ImportIntent { covered_version: 11, ..intent() };
     for request in [later, intent_for(REPLACEMENT, [8; 32])] {
@@ -531,10 +531,10 @@ async fn control_records_no_birth_for_another_certificate_or_version() {
 #[tokio::test]
 async fn a_retry_from_another_base_or_certificate_is_fenced() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     fixture.bear(birth(&image), &intent()).await.unwrap();
 
-    let rebased = image_of(ImageClass::Data, ImageAccess::Open, [4; 32], ReplacedRegions::default(), Vec::new()).await;
+    let rebased = image_of(ImageLineage::Mutable, ImageAccess::Open, [4; 32], ReplacedRegions::default(), Vec::new()).await;
     assert_eq!(rebased.cut(), image.cut());
     let refused = fixture.bear(birth(&rebased), &intent()).await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::Fenced)));
@@ -549,11 +549,11 @@ async fn a_retry_from_another_base_or_certificate_is_fenced() {
 #[tokio::test]
 async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_data_database() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Closed).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Closed).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().expect("admitted");
-    assert_eq!(binding.birth.class, DatabaseClass::Data);
+    assert_eq!(binding.birth.lineage_policy, LineagePolicy::Mutable);
     assert_eq!(binding.birth.custody, rtdb_history::disposal::Custody::Managed);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
     assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
@@ -564,7 +564,7 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
 #[tokio::test]
 async fn a_failed_handoff_leaves_the_reservation_for_an_exact_retry() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let cell = Cell::new("partner");
     let db = Db(REPLACEMENT);
@@ -585,7 +585,7 @@ async fn a_failed_handoff_leaves_the_reservation_for_an_exact_retry() {
 #[tokio::test]
 async fn another_named_birth_with_the_same_source_and_access_cannot_publish() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let cell = Cell::new("partner");
     let db = Db(REPLACEMENT);
@@ -616,7 +616,7 @@ async fn a_used_id_is_not_free_for_an_import() {
 #[tokio::test]
 async fn an_import_whose_reservation_is_gone_is_not_admitted() {
     let fixture = fixture().await;
-    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let image = image(ImageLineage::Mutable, ImageAccess::Open).await;
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let (cell, db) = (Cell::new("partner"), Db(REPLACEMENT));
     let held = fixture.history.reserved(REPLACEMENT).await.unwrap().unwrap();

@@ -26,10 +26,10 @@ message ServingScopeReply {
   }
   // Latest independently certified position for this database, when available.
   CoveredCut recovery_coverage = 3;
-  // The class recorded with the database's birth, present exactly with a scope.
-  optional DatabaseClass class = 4;
-  // The signed birth whose header binds that class. ServingScope sends it once the birth is published.
-  // ConfirmScopes omits it: a caller verifies the immutable class when it opens the database.
+  // The lineage policy recorded with the database's birth, present exactly with a scope.
+  optional LineagePolicy lineage_policy = 4;
+  // The signed birth whose header binds that policy. ServingScope sends it once the birth is published.
+  // ConfirmScopes omits it: a caller verifies the policy when it opens the database.
   BirthEvidence birth = 5;
   // The 32-byte salt under which that birth signs the digest of its audience, present exactly with the birth. The
   // birth signs SHA-256("rtdb-birth-audience-salted-v1\0" || salt || the digest of audience.rs). Whoever has the salt

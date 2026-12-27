@@ -558,9 +558,9 @@ impl LifecycleDesk {
             return Ok(self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint, budget).await?);
         }
 
-        // A ledger is never re-created from an earlier cut: refused before any receipt or act. The act requires the birth record.
+        // An immutable lineage is never re-created from an earlier cut: refused before any receipt or act. The act requires the birth record.
         if let Some(rebuilt) = request.base_rebuilds() {
-            self.records.refuse_ledger_rebuild(&self.cell, rebuilt).await?;
+            self.records.refuse_immutable_rebuild(&self.cell, rebuilt).await?;
         }
 
         let planned = request.plan_receipt(self.entropy())?;
@@ -662,7 +662,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, custody, class, statement, census, custody_edep, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, custody, lineage_policy, statement, census, custody_edep, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
@@ -670,7 +670,7 @@ impl LifecycleDesk {
                     name: name.clone(),
                     db: *planned,
                     window,
-                    custody: *custody, class: *class,
+                    custody: *custody, lineage_policy: *lineage_policy,
                     census: census.clone(),
                     access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
                     statement: *statement,
@@ -772,7 +772,7 @@ impl LifecycleDesk {
             let mut continued = false;
             // The caller chose the id, so whichever of its keys came first, a birth under the id is its own.
             let mut held = false;
-            if let LifecycleRequest::Create { founder, planned, name, custody, class, statement, audience, ceilings, .. } = request_ref {
+            if let LifecycleRequest::Create { founder, planned, name, custody, lineage_policy, statement, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
                     FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
@@ -784,7 +784,7 @@ impl LifecycleDesk {
                             held_until_micros: id_chosen.then(|| rtdb_cell_records::records::Provisioned::held_from(now_millis)),
                         };
                         let birth = rtdb_cell_records::records::NamedRecord {
-                            custody: *custody, class: *class,
+                            custody: *custody, lineage_policy: *lineage_policy,
                             birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
                             provisioned: Some(provision.clone()),
                             ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), *statement)

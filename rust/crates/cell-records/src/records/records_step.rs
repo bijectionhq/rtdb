@@ -2,7 +2,7 @@
 //!
 //! Covers route-generation saturating advance, founder-lineage inheritance, provisioned-birth
 //! equivalence, split-source and digest-extension validation, birth-record feed-key/seed/end
-//! guards, import conflict resolution, ledger rebuild refusal filtering, membership checkpoint
+//! guards, import conflict resolution, immutable-lineage rebuild refusal filtering, membership checkpoint
 //! emptiness, shard-scope matching, probe coverage, and writer advertisement matching.
 //!
 //! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/cell-records` verifies it in place.
@@ -146,12 +146,12 @@ pub fn import_holds_birth(birth_reserved: bool, attaches: bool) -> bool {
     birth_reserved && !attaches
 }
 
-/// Whether `refuse_ledger_rebuild` propagates an error (ignoring `CLASS_UNRECORDED` before receipt lookup).
+/// Whether `refuse_immutable_rebuild` propagates an error (ignoring `LINEAGE_POLICY_UNRECORDED` before receipt lookup).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (is_err && !is_unrecorded_code),
 ))]
-pub fn refuse_ledger_keeps_error(is_err: bool, is_unrecorded_code: bool) -> bool {
+pub fn refuse_immutable_keeps_error(is_err: bool, is_unrecorded_code: bool) -> bool {
     is_err && !is_unrecorded_code
 }
 

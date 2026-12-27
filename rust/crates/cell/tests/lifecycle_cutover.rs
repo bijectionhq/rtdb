@@ -23,7 +23,7 @@ use rtdb_cell::lifecycle::desk::{
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell::lifecycle::seats::Rolled;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
@@ -847,7 +847,7 @@ async fn a_fork_signs_its_audience_at_preparation_and_attach_binds_no_other() {
 /// fences nothing.
 #[tokio::test]
 async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more() {
-    use rtdb_cell_records::errors::{CLASS_UNRECORDED, FORK_ID_SPENT};
+    use rtdb_cell_records::errors::{FORK_ID_SPENT, LINEAGE_POLICY_UNRECORDED};
     use rtdb_cell_records::records::ForkSource;
 
     #[derive(Clone, Copy, Debug)]
@@ -919,7 +919,7 @@ async fn a_refused_fork_is_final_only_when_nothing_can_bear_its_child_any_more()
                 assert!(heads.retired_unborn.lock().is_empty());
             }
             Case::Open | Case::OtherBirth | Case::OtherFork | Case::HeadStands => {
-                let expected = if matches!(case, Case::Open) { CLASS_UNRECORDED } else { rtdb_lineage::errors::LINEAGE_UNLINKED };
+                let expected = if matches!(case, Case::Open) { LINEAGE_POLICY_UNRECORDED } else { rtdb_lineage::errors::LINEAGE_UNLINKED };
                 for refused in [lost, retried, renewed] { assert_eq!(refused.unwrap_err().code, expected, "{case:?}"); }
                 assert_eq!(replayed.unwrap(), LifecycleReadAnswer::ForkBirth(None), "{case:?}");
                 assert!(heads.retired_unborn.lock().is_empty(), "{case:?}: an id that can still be born is not fenced");
@@ -1203,11 +1203,11 @@ async fn a_fork_retried_after_its_reservation_expired_learns_that_its_id_is_spen
 }
 
 #[tokio::test]
-async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_child_ended() {
+async fn prepare_fork_refuses_an_immutable_lineage_and_discarded_child_and_attach_unbinds_if_child_ended() {
     let (records, heads, acts, _, desk) = harness();
     let ledger = Db(Uuid::from_u128(200));
     records
-        .create_named(&Cell::new("c1"), ledger, &NamedRecord { class: DatabaseClass::Ledger, ..NamedRecord::new("led", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) })
+        .create_named(&Cell::new("c1"), ledger, &NamedRecord { lineage_policy: LineagePolicy::Immutable, ..NamedRecord::new("led", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) })
         .await
         .unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
@@ -1227,7 +1227,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
         feed_key: Vec::new(),
         history_window: None,
     };
-    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell_records::errors::LEDGER_CLASS);
+    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
 
     // If a child ends between bind and re-check in attach, attach unbinds its name and refuses.
     let child = Db(Uuid::from_u128(202));

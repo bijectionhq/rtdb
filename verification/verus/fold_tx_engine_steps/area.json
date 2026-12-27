@@ -14,7 +14,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::roots_step::empty_birth_class": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::empty_birth_lineage": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::mark_kind_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::bare_tag_kind": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::needs_fold_encoder": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
@@ -108,19 +108,19 @@
     "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
   },
   "controls": {
-    "empty_birth_class_allows_ledger_successor": {
-      "defect": "Ledger database with loss predecessor is classified as Ledger instead of InvalidLedgerSuccessor.",
+    "empty_birth_lineage_allows_ledger_successor": {
+      "defect": "Ledger database with loss predecessor is classified as Ledger instead of InvalidImmutableSuccessor.",
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "if is_ledger && has_lost {\n        EmptyBirthKind::InvalidLedgerSuccessor",
-          "replace": "if is_ledger && has_lost {\n        EmptyBirthKind::Ledger"
+          "find": "if is_immutable && has_lost {\n        EmptyBirthKind::InvalidImmutableSuccessor",
+          "replace": "if is_immutable && has_lost {\n        EmptyBirthKind::Immutable"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "function": "empty_birth_class",
+          "function": "empty_birth_lineage",
           "category": "postcondition not satisfied"
         }
       ]

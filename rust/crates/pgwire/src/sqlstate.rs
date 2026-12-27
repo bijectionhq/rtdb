@@ -85,7 +85,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
-            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
+            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
             | ForbiddenKind::ReactionAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift
@@ -304,7 +304,7 @@ mod tests {
             assert_eq!(sqlstate(&Kind::NotFound(leaf)), sqlstate(&Kind::NotFound(NotFoundKind::NotFound)));
             assert!(is_uncaught(&Kind::NotFound(leaf)));
         }
-        for leaf in [ForbiddenKind::OutOfScope, ForbiddenKind::IdTaken, ForbiddenKind::LedgerClass, ForbiddenKind::NotOwner] {
+        for leaf in [ForbiddenKind::OutOfScope, ForbiddenKind::IdTaken, ForbiddenKind::ImmutableLineage, ForbiddenKind::NotOwner] {
             assert_eq!(sqlstate(&Kind::Forbidden(leaf)), SqlState("42501"));
         }
         for leaf in [

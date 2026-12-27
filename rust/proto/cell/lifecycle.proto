@@ -86,8 +86,8 @@ message CreateRequest {
   bytes feed_key = 8;
   // The initial census declaration. Absent selects version 1 with all keys ungrouped.
   CensusRegister census_register = 9;
-  // Required. The database's class, fixed at birth and never changed.
-  DatabaseClass class = 10;
+  // Required. What RTDB may do with the database's history, fixed at birth and never changed.
+  LineagePolicy lineage_policy = 10;
   // The placement class of the serving pools. The deployment names its own classes, and RTDB gives none a meaning.
   // RTDB chooses an Open pool of the requested class.
   string pool_class = 11;
@@ -158,16 +158,16 @@ message IdentitySelector {
   }
 }
 
-// What a database is for, recorded immutably with its birth.
-enum DatabaseClass {
+// Whether the state of a database may be created again from an earlier cut. Recorded immutably with its birth.
+enum LineagePolicy {
   // Refused. The caller states one of the two.
-  DATABASE_CLASS_UNSPECIFIED = 0;
-  // An ordinary database: it may be forked, restored, rewound and succeeded after a declared loss.
-  DATABASE_CLASS_DATA = 2;
-  // A ledger database: RTDB never forks, restores, rewinds or succeeds it
-  // from surviving history: each such request naming it is refused Refusal.ledger_class. Reads, writes,
+  LINEAGE_POLICY_UNSPECIFIED = 0;
+  // The database may be forked, restored, rewound and succeeded after a declared loss.
+  LINEAGE_POLICY_MUTABLE = 2;
+  // RTDB never forks, restores, rewinds or succeeds the database
+  // from surviving history: each such request naming it is refused Refusal.immutable_lineage. Reads, writes,
   // erasure and capability admission treat it as any other database.
-  DATABASE_CLASS_LEDGER = 1;
+  LINEAGE_POLICY_IMMUTABLE = 1;
 }
 
 message CensusRegister {

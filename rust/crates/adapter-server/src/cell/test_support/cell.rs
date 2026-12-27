@@ -48,7 +48,7 @@ use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 use rtdb_cell::lifecycle::seats::{Seats, SeatsParts};
 use rtdb_cell::seat::SeatKind;
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_records::records::{LifecycleOutcome, MemberRecord, MemberRole};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
@@ -679,7 +679,7 @@ impl Node {
         let created = Created {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             window,
-            class: DatabaseClass::Data,
+            lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(),
             access: rtdb_database::attached::TenantAccess::for_local(
                 rtdb_domain::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb", rtdb_domain::tenant::AccountIncarnation::ROOT,

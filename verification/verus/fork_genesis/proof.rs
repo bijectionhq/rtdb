@@ -21,7 +21,7 @@ mod carried {
 
     pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unknown_class() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
     pub fn imported_catalog() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unsigned_cut() -> Anomaly { Anomaly(Vec::new()) }
@@ -36,7 +36,7 @@ mod carried {
     }
 }
 use carried::{
-    imported_catalog, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unknown_class,
+    imported_catalog, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unknown_lineage_policy,
     unmapped_version, unopened_filter, unset_statement, unsigned_cap, unsigned_cut, unsupported_stream,
 };
 pub mod error {

@@ -27,7 +27,7 @@ mod audience;
 mod statement;
 mod statement_text;
 
-pub use birth::{Birth, DatabaseClass, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+pub use birth::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LineagePolicy, LossStart};
 pub use fork_genesis::{ForkCatalog, ForkGenesis};
 pub use imported::Imported;
 pub use audience::Audience;
@@ -274,7 +274,7 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
 }
 
 impl Birth {
-    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch, class and
+    /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch, lineage policy and
     /// the 32-byte statement and audience digest).
     pub const MIN_CANONICAL_BYTES: usize = 24 + 2 * 34;
 
@@ -315,8 +315,8 @@ fn unfit_import() -> Anomaly {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unknown_class() -> Anomaly {
-    invalid("The birth names an unknown database class")
+fn unknown_lineage_policy() -> Anomaly {
+    invalid("The birth names an unknown lineage policy")
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
@@ -346,12 +346,12 @@ mod tests {
         fn from(birth: Birth) -> Self {
             use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
             let origin = match birth {
-                Birth::Created { database, writer_epoch, class, terms } => Origin::Created(proto::Created {
+                Birth::Created { database, writer_epoch, lineage_policy, terms } => Origin::Created(proto::Created {
                     database: Some(database.0.to_vec()),
                     writer_epoch: Some(writer_epoch.0),
-                    class: Some(match class {
-                        DatabaseClass::Data => proto::DatabaseClass::Data,
-                        DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
+                    lineage_policy: Some(match lineage_policy {
+                        LineagePolicy::Mutable => proto::LineagePolicy::Mutable,
+                        LineagePolicy::Immutable => proto::LineagePolicy::Immutable,
                     }.into()),
                     statement: Some(terms.statement.bytes().to_vec()),
                     audience: Some(terms.audience.bytes().to_vec()),
@@ -499,7 +499,7 @@ mod tests {
             filter: Some(FilterDigest([4; 32])),
         };
         let births = [
-            Birth::Created { database: child, writer_epoch: WriterEpoch(5), class: DatabaseClass::Ledger, terms: terms() },
+            Birth::Created { database: child, writer_epoch: WriterEpoch(5), lineage_policy: LineagePolicy::Immutable, terms: terms() },
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }, terms()).unwrap()),
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::Empty }, terms()).unwrap()),
             Birth::Forked(ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) }, terms()).unwrap()),
@@ -535,7 +535,7 @@ mod tests {
             assert!(Birth::try_decode(&forked.encode_to_vec()).is_err());
         }
         assert!(births.iter().all(|birth| birth.terms() == terms()));
-        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1), class: DatabaseClass::Data, terms: terms() };
+        let shortest = Birth::Created { database: child, writer_epoch: WriterEpoch(1), lineage_policy: LineagePolicy::Mutable, terms: terms() };
         assert_eq!(shortest.canonical_bytes().len(), Birth::MIN_CANONICAL_BYTES);
     }
 

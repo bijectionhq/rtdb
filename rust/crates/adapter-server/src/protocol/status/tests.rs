@@ -284,7 +284,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidMutation(refusal::InvalidMutation { mutation_index: 0 }),
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0, table: None }),
         Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0, coverage: None }),
-        Reason::LedgerClass(Empty {}),
+        Reason::ImmutableLineage(Empty {}),
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
         Reason::GenerationBelowFloor(refusal::GenerationBelowFloor {
             mutation_index: Some(0), protection: Bytes::from_static(&[9; 32]), generation: Some(7), minimum_generation: Some(8),

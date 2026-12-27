@@ -55,7 +55,7 @@ fn birth() -> ImageBirth {
     let ceilings = ExplicitCeilings::declared(
         vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
     ).unwrap();
-    ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), class: ImageClass::Data, access: ImageAccess::Restricted { identities, ceilings },
+    ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Restricted { identities, ceilings },
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) }
 }
@@ -145,7 +145,7 @@ fn the_base_carries_the_source_birth_facts_exactly_and_refuses_a_ceiling_outside
     for access in [ImageAccess::Closed, ImageAccess::Hidden, ImageAccess::Open] {
         let mut plain = base();
         plain.birth.access = access;
-        plain.birth.class = ImageClass::Ledger;
+        plain.birth.lineage_policy = ImageLineage::Immutable;
         assert_eq!(ImageBase::decode(&plain.encode(&ImageSalt::FIXTURE).unwrap()).unwrap().birth, plain.birth);
     }
     let decoded = ImageBase::decode(&base().encode(&ImageSalt::FIXTURE).unwrap()).unwrap();
@@ -188,7 +188,7 @@ async fn a_replacement_keeps_the_source_explicit_ceilings_and_its_erase_grant() 
     let moved = image.birth().rebased(&realm("replacement")).unwrap();
     let (ImageAccess::Restricted { ceilings: source, .. }, ImageAccess::Restricted { identities, ceilings }) =
         (&image.birth().access, &moved.access) else { panic!("the replacement keeps a restricted audience") };
-    assert_eq!(moved.class, ImageClass::Data);
+    assert_eq!(moved.lineage_policy, ImageLineage::Mutable);
     assert_eq!(ceilings.entries().len(), source.entries().len());
     assert_eq!(ceilings.rights_of(&realm("replacement"), [7; 32]), source.rights_of(&realm("source"), [7; 32]));
     assert!(ceilings.rights_of(&realm("replacement"), [7; 32]).erase);

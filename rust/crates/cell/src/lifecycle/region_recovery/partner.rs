@@ -28,7 +28,7 @@ use rtdb_keys::family_head::recovery::{
         CellRecoveryRead, DatabaseCut, KeeperClock, ReaderGrant, VerifiedCellCut, WriterFence, verify_cell_cut,
         verify_fenced_database_cut,
     },
-    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageClass},
+    image::{CertifiedImage, CertifiedImageBuilder, FounderBound, ImageAccess, ImageLineage},
     replaced::{DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
 use logkeeper_contract::OnlineBounds;
@@ -201,11 +201,11 @@ fn check_replacement(birth: &ReplacementBirth<'_>) -> Result<()> {
     match partner_step::birth_check(
         whole, *binding == image.binding(binding.certificate_digest), point.cut == binding.cut,
         lineage.founder() == binding.lineage, lost.since().0, point.cut.system_time.0,
-        image.birth().class == ImageClass::Ledger,
+        image.birth().lineage_policy == ImageLineage::Immutable,
     ) {
         BirthCheck::Mismatch => Err(fault("A replacement birth disagrees with its checked image")),
-        BirthCheck::Ledger => Err(Anomaly::from_code(
-            rtdb_cell_records::errors::LEDGER_CLASS, "A ledger database is never succeeded from surviving history",
+        BirthCheck::Immutable => Err(Anomaly::from_code(
+            rtdb_cell_records::errors::IMMUTABLE_LINEAGE, "An immutable lineage is never succeeded from surviving history",
         )),
         BirthCheck::Admit => Ok(()),
     }

@@ -18,7 +18,7 @@ pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind
 /// reaches the database of that birth.
 pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::IdTaken));
 pub const STATEMENT_UNRECORDED: Code = Code::new("rtdb.multi/statement-unrecorded", Kind::Fault(FaultKind::Internal));
-pub const CLASS_UNRECORDED: Code = Code::new("rtdb.multi/class-unrecorded", Kind::Fault(FaultKind::Internal));
+pub const LINEAGE_POLICY_UNRECORDED: Code = Code::new("rtdb.multi/lineage-policy-unrecorded", Kind::Fault(FaultKind::Internal));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -81,8 +81,8 @@ pub const HANDOFF_SEAL: Code = Code::new("rtdb.multi/handoff-seal", Kind::Unavai
 pub const HANDOFF_SUCCESSOR: Code = Code::new("rtdb.multi/handoff-successor", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const HEAD_CHANGING: Code = Code::new("rtdb.census/head-changing", Kind::Busy(BusyKind::Busy));
 pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind::Unavailable));
-/// The code a node refuses a fork, restore, rewind or declared loss of a ledger database with.
-pub const LEDGER_CLASS: Code = Code::new("rtdb.multi/ledger-class", Kind::Forbidden(ForbiddenKind::LedgerClass));
+/// The code a node refuses a fork, restore, rewind or declared loss of an immutable lineage with.
+pub const IMMUTABLE_LINEAGE: Code = Code::new("rtdb.multi/immutable-lineage", Kind::Forbidden(ForbiddenKind::ImmutableLineage));
 pub const LIFECYCLE_CONFLICT: Code = Code::new("rtdb.multi/lifecycle-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const LOSS_DURABLE: Code = Code::new("rtdb.multi/loss-durable", Kind::Fault(FaultKind::Internal));
 pub const LOSS_EVIDENCE: Code = Code::new("rtdb.multi/loss-evidence", Kind::Incorrect(IncorrectKind::Invalid));

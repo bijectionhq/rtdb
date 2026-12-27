@@ -112,14 +112,14 @@ pub(super) fn window_seconds(stated: Option<u64>) -> u64 {
     }
 }
 
-/// The byte of a database's class in a fingerprint.
+/// The byte of a database's lineage policy in a fingerprint.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        ledger ==> out == 1,
-        !ledger ==> out == 0,
+        immutable ==> out == 1,
+        !immutable ==> out == 0,
 ))]
-pub(super) fn class_tag(ledger: bool) -> u8 {
-    if ledger { 1 } else { 0 }
+pub(super) fn lineage_policy_tag(immutable: bool) -> u8 {
+    if immutable { 1 } else { 0 }
 }
 
 /// The byte of a founder in a fingerprint. `id_chosen` says whether the caller chose the id of a declared founder, and is

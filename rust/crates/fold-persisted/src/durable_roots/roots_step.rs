@@ -18,33 +18,33 @@ pub const TAG_IMPORTED: u8 = 5;
 pub const TAG_OWING: u8 = 6;
 pub const TAG_ROOT: u8 = 8;
 
-/// Stored class for an empty birth root; ledger databases admit no loss successor.
+/// Stored lineage policy of an empty birth root; an immutable lineage admits no loss successor.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EmptyBirthKind {
-    Data,
+    Mutable,
     Successor,
-    Ledger,
-    InvalidLedgerSuccessor,
+    Immutable,
+    InvalidImmutableSuccessor,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Data <==> !has_lost && !is_ledger,
-        out is Successor <==> has_lost && !is_ledger,
-        out is Ledger <==> !has_lost && is_ledger,
-        out is InvalidLedgerSuccessor <==> has_lost && is_ledger,
+        out is Mutable <==> !has_lost && !is_immutable,
+        out is Successor <==> has_lost && !is_immutable,
+        out is Immutable <==> !has_lost && is_immutable,
+        out is InvalidImmutableSuccessor <==> has_lost && is_immutable,
 ))]
-pub fn empty_birth_class(has_lost: bool, is_ledger: bool) -> EmptyBirthKind {
-    if is_ledger && has_lost {
-        EmptyBirthKind::InvalidLedgerSuccessor
-    } else if is_ledger {
-        EmptyBirthKind::Ledger
+pub fn empty_birth_lineage(has_lost: bool, is_immutable: bool) -> EmptyBirthKind {
+    if is_immutable && has_lost {
+        EmptyBirthKind::InvalidImmutableSuccessor
+    } else if is_immutable {
+        EmptyBirthKind::Immutable
     } else if has_lost {
         EmptyBirthKind::Successor
     } else {
-        EmptyBirthKind::Data
+        EmptyBirthKind::Mutable
     }
 }
 

@@ -21,7 +21,7 @@
     "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::laws::unsigned_claim_names_the_callers_database": "verification/verus/w21_c08_steps/laws.rs",
     "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::class_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::policy_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
     "proof::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",

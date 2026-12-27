@@ -18,12 +18,12 @@ proof fn cut_basis_pairing_is_exclusive(root_kind: RootKindTag, basis_kind: Basi
 }
 
 /// Ledger databases never admit a loss successor class.
-proof fn ledger_never_succeeds_loss(has_lost: bool, is_ledger: bool)
+proof fn immutable_never_succeeds_loss(has_lost: bool, is_immutable: bool)
     requires
-        has_lost && is_ledger,
+        has_lost && is_immutable,
     ensures
-        !(has_lost && !is_ledger),
-        !(!has_lost && is_ledger),
+        !(has_lost && !is_immutable),
+        !(!has_lost && is_immutable),
 {
 }
 

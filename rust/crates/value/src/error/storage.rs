@@ -186,7 +186,7 @@ impl ForbiddenKind {
             // The deployment has to change, and not the request.
             Self::ConfigurationDrift => None,
             Self::PermissionDenied | Self::AuthenticationFailed | Self::NoMatchingRule | Self::OutOfScope | Self::IdTaken
-            | Self::LedgerClass | Self::NotOwner | Self::GrantRootRotationNotAuthorized | Self::ProtectedRowUnreadable
+            | Self::ImmutableLineage | Self::NotOwner | Self::GrantRootRotationNotAuthorized | Self::ProtectedRowUnreadable
             | Self::ConstraintAboveWriter | Self::FenceEnrolledCellMove | Self::ReactionAuthorityRevoked
             | Self::NoStableActor => Some(StorageRefusal::ScopeDenied),
         }

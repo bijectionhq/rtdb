@@ -568,7 +568,7 @@ The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_com
 | The space for the images | Nothing deletes an image, so each pass adds one of each database that was written to. | The owner decides who may delete them ([cost](second-region-outage-proposal.md#what-the-images-cost)). That is a condition of `RecoveryActivation`. |
 | The end of the images | An image ends with its bucket, `windowSeconds` after the start of that bucket. | See below. |
 | The import of one database | Its copy in the recovery region is damaged. | Only this database does not come back. The others do. |
-| A ledger database | It is never imported. | Nothing. Its records do not come back. |
+| An immutable database | It is never imported. | Nothing. Its records do not come back. |
 
 **A loss has a deadline.** Nobody makes a new image for a lost Cell, so all of its data ends with the buckets of its last cut. Counted from that cut this is at least `windowSeconds` less `widthSeconds` for a database that is served. With 4 hours and 1 hour that is 3 hours.
 Every database has to be imported before. The window is short on purpose, since an image outlives an erase by no more than it.
@@ -797,7 +797,7 @@ Before signing, `ResidentTenures` (`rtdb-cell` `region_recovery/source.rs`) chec
 A cut whose writer already rolled to a later segment gets no signer; the next barrier certifies a cut of the current segment.
 Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
 The image format has one owner, `rtdb-keys` `family_head/recovery/image.rs`: a base of the plaintext catalog closure at one applied keeper position, with its logical cut and reflected retirement effects, and suffix objects of committed batches over contiguous keeper positions, all canonical CBOR under the bucket's outer AEAD.
-The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: class and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.
+The base also carries the framed catalog publication its root names and the source's birth facts (`ImageBirth`: lineage policy and tenant access with its `ExplicitCeilings`), authenticated by the base digest in the signed inventory.
 A replacement inherits them only from the checked image: `ImageBirth::rebased` renames each stable assigned key into the replacement Cell's realm with exactly its rights, while a source local account keeps its realm and admits no one in the new Cell.
 A selector that already names the replacement Cell admitted no one at the source, so it is dropped with its ceiling (`rtdb_domain` `tenant/renaming.rs`, Verus `audience_renaming`), and an audience left empty is closed.
 `prepare_image_shipment` seals one capture under a fresh attempt scope and prepares its certificate through `prepare_shipment`.
@@ -843,7 +843,7 @@ If a refresh fails, the census rereads the routed head and may reuse an eligible
 Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the witness numbers the barrier, so every later barrier advances the current publication.
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
-`ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
+`ImportedHistory` and `RegionalReplacementInstaller` refuse only an immutable lineage: a Cell-pool mutable database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.
 `RegionalCustody` (`rtdb-keys` `family_head/recovery/custody.rs`) is the production `RecoveryCustody`: one create-only medium per region, the serving region's in the deployment's `recoveryShipping.servingBucket` and the recovery region's in the history bucket, with each shipment registered in both before any copy.
 The witness capture binding opens the founder's family head, the live bucket and the committed marks and retirements at that revision.
 A serving capture uses the census time of its barrier for bucket selection and borrows its signer through `ResidentTenures`.

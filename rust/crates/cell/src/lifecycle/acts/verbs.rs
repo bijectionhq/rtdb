@@ -97,8 +97,8 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, custody, class, census, access, statement, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, custody, class, census, access, statement, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, custody, lineage_policy, census, access, statement, claim, custody_edep } => {
+                self.create(db, &name, super::Created { window, custody, lineage_policy, census, access, statement, claim, custody_edep }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await

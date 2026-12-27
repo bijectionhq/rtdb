@@ -12,7 +12,7 @@ use rtdb_keys::family_head::{
         Bucket, CertificateBody, ClosureReplay, CommittedRecoveryState, EligibleBucket, Exposure, Generation, IssuerMark,
         Object, RecoveryAuthority, RecoveryExposure, RecoveryImage as _, RecoveryImageBuilder, RegionalKey, Tenure,
         family_state::{FamilyEraseEffect, RegionalFamilyMaterial},
-        image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageClass},
+        image::{CertifiedImageBuilder, FounderBound, ImageAccess, ImageBase, ImageBirth, ImageLineage},
     },
 };
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
@@ -85,7 +85,7 @@ async fn image_objects(
         founder: FounderBound::Unregistered,
         replaced: Default::default(),
         destroyed: Vec::new(),
-        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), class: ImageClass::Data, access: ImageAccess::Open,
+        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: CellName::try_from("source".to_owned()).unwrap(), lineage_policy: ImageLineage::Mutable, access: ImageAccess::Open,
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
     }.encode(&rtdb_keys::family_head::recovery::image::ImageSalt::FIXTURE).unwrap();

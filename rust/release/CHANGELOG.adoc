@@ -130,6 +130,12 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A database has a lineage policy, not a class
+
+`DatabaseClass` is gone. `CreateRequest.lineage_policy` and `ServingScopeReply.lineage_policy` are `LINEAGE_POLICY_MUTABLE` or `LINEAGE_POLICY_IMMUTABLE`.
+RTDB never forks, restores, rewinds or succeeds an immutable database, and refuses such a request with `Refusal.immutable_lineage` (`rtdb.multi/immutable-lineage`).
+The birth record of a database names the policy under a new field, so a cell of an earlier build has to be made anew.
+
 === One interface for an embedded and a hosted database
 
 `rtdb-client-api` declares `Database`: submit, settle, read, follow changes, pin, raise the floor and retire a scope.
@@ -288,7 +294,7 @@ A field that was left out used to read as zero, and zero is a valid version, gen
 `SubmitRequest.within` and `PublishRequest.within` are required, and `HistoryWindow` names both its ends (`start` and `end`, numbers 3 to 6; 1 and 2 are reserved). `HistoryWindow::open()` is the window of a write that may land at any time.
 `Retract.from` and `Retract.to` are required, with `ValidTimeBound.unbounded`. `ReactionEdit.Enroll.members` is required, with `every_place`. `ChangesOpen.until` is `through` or `live`, and `SealedChangesRequest.until` is `through` or `terminal`.
 `ReadRequest`, `ReadIndexRequest` and `PlaceRequest` have a required `identity`, which is `database_id` or `by_name`. `EraseStatusRequest.bound`, `PublicationTarget.bound` and `SubmitRequest.bound` are `writer_epoch` or `any_epoch`. `SubmitRequest.incarnation` and `PublicationTarget.incarnation` are `expected_incarnation` or `any_incarnation`, and `AdmitPublicationPartRequest.replaces` is `expected_part` or `new_part`. `HandoffRequest.predecessor` is `from_epoch` or `current`. Until now a handoff that lost its epoch handed off whichever one was current.
-* `CreateRequest.class` and the `mode` of a fork, a restore and a terminal seal are required. `DATABASE_CLASS_DATA` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
+* `CreateRequest.lineage_policy` and the `mode` of a fork, a restore and a terminal seal are required. `LINEAGE_POLICY_MUTABLE` and `LIFECYCLE_MODE_ORDER` have the number 2, and 0 is `UNSPECIFIED`, which is refused.
 * `UnitBindingRef.must_exist` and `UnitBindingRef.attach_only` have presence and are required. An `EpochMismatch` whose cut is above 0 says the time of that cut.
 
 An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that the reader does not know, counts as `MAY_HAVE_APPLIED`. Resolve such a write under its key, and do not send it again under another one.

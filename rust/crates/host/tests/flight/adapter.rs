@@ -1522,7 +1522,7 @@ mod pool_desk {
                     stale_work_bound_micros: request.stale_work_bound_micros, id_chosen: false,
                 },
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, custody: request.custody, class: request.class, census: request.census, custody_edep: request.custody_edep,
+                planned: request.database, custody: request.custody, lineage_policy: request.lineage_policy, census: request.census, custody_edep: request.custody_edep,
                 audience: request.audience, ceilings: Default::default(),
             }).await
         }
@@ -1611,7 +1611,7 @@ mod pool_desk {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),
                 digest: [3; 32],
-                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             },
             record_leaf: [5; 32],
         };
@@ -1733,7 +1733,7 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
     ).await;
     let create = proto::CreateRequest {
         name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(),
-        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default()
+        database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default()
     };
     for credentials in [Some("reader:secret"), None] {
         let mut client = Cell::connect(&running.server, credentials).await;
@@ -1776,7 +1776,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), class: proto::DatabaseClass::Data.into(), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "data".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), statement: Bytes::from_static(&[0x5a; 32]), lineage_policy: proto::LineagePolicy::Mutable.into(), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");

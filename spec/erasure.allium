@@ -266,7 +266,7 @@ rule EraseByUnit {
     -- An ancestor's erase hides such an entry in its forks too, at once and before a fork resolves the erase. A fork that wrote a version of the row with the very same end keeps the end in its live index, which a rebuild judges by the row and not by the entry.
     -- The review asks both indexes all the same. An entry for a row that the erase reached holds the erase, unless a version of the row that stands has the end which the entry names, at whatever valid time that version holds (area named_rows).
     -- A version with another end does not keep the entry, and an end that cannot be read is told as none.
-    -- A ledger database is its own family root and erases every carrying version of a key row, including from retained history.
+    -- An immutable database is its own family root and erases every carrying version of a key row, including from retained history.
     -- Its purge accounts for all keeper log replicas and backup pins.
     when: TypedUnitsErased(submit)
     ensures:

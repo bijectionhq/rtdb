@@ -39,7 +39,7 @@ theorem widening_the_drop_witness_can_only_advance_the_deadline {earlier later f
     · contradiction
   · contradiction
 
-/-! Birth fixes one policy independently of ledger class or audience. A fork,
+/-! Birth fixes one policy independently of lineage policy or audience. A fork,
 a restore (including its kept copy), a loss successor and a replacement
 transport the original policy. Absence of the birth is no authority. -/
 inductive Custody where

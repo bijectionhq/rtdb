@@ -868,10 +868,10 @@ message Refusal {
     // A definition changes a defined table in a way that would discard or
     // reinterpret its stored values.
     IncompatibleDefinition incompatible_definition = 66;
-    // DEFINITE: the request forks, restores, rewinds or declares lost a database of class
-    // DATABASE_CLASS_LEDGER. RTDB never re-creates a ledger
-    // database's state from an earlier cut; nothing was applied.
-    Empty ledger_class = 67;
+    // DEFINITE: the request forks, restores, rewinds or declares lost a database of
+    // LINEAGE_POLICY_IMMUTABLE. RTDB never re-creates its state from an
+    // earlier cut; nothing was applied.
+    Empty immutable_lineage = 67;
     Moved moved = 68;
     Erased erased = 69;
     Expired expired = 70;

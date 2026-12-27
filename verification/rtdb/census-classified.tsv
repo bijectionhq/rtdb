@@ -291,15 +291,15 @@ rust/crates/adapter-api/src/evidence/reply.rs	admit_writer	shell	projects the tw
 rust/crates/adapter-api/src/evidence/reply.rs	applied	shell	decodes the typed outcome and passes the original request, admission bytes and frame fields to decision
 rust/crates/adapter-api/src/evidence/reply.rs	birth	shell	projects the birth arm and seal into seal_is_whole and birth_form_matches around SealedFrame decoding, admit_writer and frame.birth
 rust/crates/adapter-api/src/evidence/reply.rs	birth_cut	shell	birth_cut_frame and admit_writer decide
-rust/crates/adapter-api/src/evidence/reply.rs	class_of	shell	maps the two named wire classes to their domain variants and the unspecified tag to absence
 rust/crates/adapter-api/src/evidence/reply.rs	committed	shell	maps CommitEvidence::is_committed to the opening or the typed downgrade
-rust/crates/adapter-api/src/evidence/reply.rs	database_class	shell	unwraps the scope and stated class with class_of, opens the birth and translates is_in_scope and class_matches refusals
 rust/crates/adapter-api/src/evidence/reply.rs	decision	shell	passes the exact signed cut, writer, receipt commitment and proof callbacks to check and the original requirement and checked keeper evidence to proof_suffices
 rust/crates/adapter-api/src/evidence/reply.rs	erased	shell	checks both names with same_database and opens only the evidence pair selected by erased_form through exact_frame_at, admit_writer and attests
 rust/crates/adapter-api/src/evidence/reply.rs	erased_late	shell	unwraps the Applied and delegates the erasure count to names_any before handing the reply to applied
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_cut	shell	inherited_cut_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	inherited_page	shell	inherited_page_frame and admit_writer decide
 rust/crates/adapter-api/src/evidence/reply.rs	keeper_quorum	shell	projects the checked keeper variant into proof_suffices with the strict requirement and maps rejection to Downgrade
+rust/crates/adapter-api/src/evidence/reply.rs	lineage_policy	shell	unwraps the scope and stated policy with lineage_policy_of, opens the birth and translates is_in_scope and policy_matches refusals
+rust/crates/adapter-api/src/evidence/reply.rs	lineage_policy_of	shell	maps the two named wire policies to their domain variants and the unspecified tag to absence
 rust/crates/adapter-api/src/evidence/reply.rs	refused	shell	checks same_database and decodes the recorded class and evidence for decision
 rust/crates/adapter-api/src/evidence/reply.rs	registry_comparison_base	shell	requires registry_comparison_frame and admit_writer before a signed origin can replace the cursor
 rust/crates/adapter-api/src/evidence/reply.rs	unrecorded	shell	maps unsigned_header, unrecorded_refusal, judged_by_writer and is_fence_answer and projects the position only after same_database
@@ -1150,8 +1150,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	armed_deadlines	shell	passes 
 rust/crates/adapter-server/src/cell/heads/route.rs	authorize_whole_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	capable_binding	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	capable_ledger_name	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	class_wire	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
-rust/crates/adapter-server/src/cell/heads/route.rs	classed_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	configured_position	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	configured_whole_release	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	confirm_region	shell	asks the cell for the region of the pool of the scope and maps the refusal
@@ -1177,6 +1175,7 @@ rust/crates/adapter-server/src/cell/heads/route.rs	heads	shell	passes the call o
 rust/crates/adapter-server/src/cell/heads/route.rs	holds	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	in_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	incarnation	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
+rust/crates/adapter-server/src/cell/heads/route.rs	lineage_policy_wire	shell	thin cell-heads route wrapper delegating pure routing, authorization, and lineage policy decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	logical_census	shell	passes the call on with its own arguments; open callees: censuses (adapter-server/src/cell/heads/route/footprint.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	name_birth	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	opened_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1200,6 +1199,7 @@ rust/crates/adapter-server/src/cell/heads/route.rs	roots_for	shell	thin cell-hea
 rust/crates/adapter-server/src/cell/heads/route.rs	roots_rotated	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	route	shell	reads the reservation under parent authority, applies pool_told to the discovered pool, renews the release and delegates an absent reservation to database_route
 rust/crates/adapter-server/src/cell/heads/route.rs	route_view_follower	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/cell/heads/route.rs	scope_with_policy	shell	thin cell-heads route wrapper delegating pure routing, authorization, and lineage policy decisions to route_step/reach_step/address_step
 rust/crates/adapter-server/src/cell/heads/route.rs	sealed_changes	shell	passes the call on with its own arguments; open callees: sealed_changes_read (adapter-server/src/cell/heads/route/sealed_changes.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	sealed_read	shell	passes the call on with its own arguments; open callees: sealed_snapshot_read (adapter-server/src/cell/heads/route/sealed_read.rs)
 rust/crates/adapter-server/src/cell/heads/route.rs	seals_after	shell	passes the call on with its own arguments; open callees: seal_history (adapter-server/src/cell/heads/route/seal_history.rs)
@@ -4369,7 +4369,7 @@ rust/crates/cell-records/src/records.rs	receipt_key	shell	thin control-records o
 rust/crates/cell-records/src/records.rs	receipt_watermark_key	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	receipts	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	refusal	shell	gives each refusal of a split child its code and carries it as context
-rust/crates/cell-records/src/records.rs	refuse_ledger_rebuild	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	refuse_immutable_rebuild	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	require_rebuildable	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	reserve_fork_until	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	resolve	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -4389,7 +4389,7 @@ rust/crates/cell-records/src/records.rs	terminal_evidence_key	shell	thin control
 rust/crates/cell-records/src/records.rs	terminal_predecessor	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	terms	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	unfinished_receipt_act	shell	unfinished_of judges the fingerprint and outcome on the identified row carried to the conditional delete
-rust/crates/cell-records/src/records.rs	unrecorded_class	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
+rust/crates/cell-records/src/records.rs	unrecorded_lineage_policy	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	unrecorded_statement	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	validate_split	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	write_membership_view	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
@@ -19521,7 +19521,7 @@ rust/crates/history/src/lineage.rs	salt	shell	Schema trait and SHA-256 adapter d
 rust/crates/history/src/lineage.rs	shown	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	try_decode	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unfit_import	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
-rust/crates/history/src/lineage.rs	unknown_class	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
+rust/crates/history/src/lineage.rs	unknown_lineage_policy	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
 rust/crates/history/src/lineage.rs	unopened_filter	shell	Schema trait and SHA-256 adapter delegating record layout and genesis checks to lineage::{birth,birth_image,fork_wire,fork_genesis} and commitment
 rust/crates/history/src/lineage.rs	unread_birth	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised
 rust/crates/history/src/lineage.rs	unset_statement	shell	answers the one INVALID_BIRTH anomaly of its refusal, as its contract states; the checks of fork_genesis, birth and fork_wire decide when it is raised

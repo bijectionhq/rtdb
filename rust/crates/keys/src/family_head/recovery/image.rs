@@ -11,7 +11,7 @@
 //! Every object is canonical CBOR, tagged with its format domain, and decodes only when it is consumed exactly.
 //! The checked image carries no key. A replacement inherits the source's lineage, whose key reaches the replacement
 //! Cell only through [`super::RecoveryAuthority::inherited_lineage`] and is wrapped there under that Cell's own key home.
-//! The base also carries the source database's immutable birth facts, its class and tenant access with the explicit
+//! The base also carries the source database's immutable birth facts, its lineage policy and tenant access with the explicit
 //! Erase and Export ceilings, so a replacement inherits them from certified history and never from its caller.
 //! It carries the family founder's stale-work bound as the source Cell's Control held it at capture, from which the
 //! replacement Cell re-establishes the inherited family's founder authority.
@@ -96,11 +96,11 @@ pub struct ImageUnit {
     pub bytes: Zeroizing<Vec<u8>>,
 }
 
-/// The class the source database was born with. A ledger is never succeeded from surviving history.
+/// The lineage policy the source database was born with. An immutable lineage is never succeeded from surviving history.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ImageClass {
-    Data,
-    Ledger,
+pub enum ImageLineage {
+    Mutable,
+    Immutable,
 }
 
 /// The source database's tenant access as its birth decided it.
@@ -119,7 +119,7 @@ pub enum ImageAccess {
 pub struct ImageBirth {
     pub custody: rtdb_history::disposal::Custody,
     pub realm: CellName,
-    pub class: ImageClass,
+    pub lineage_policy: ImageLineage,
     pub access: ImageAccess,
     /// What the source's birth states. The replacement's birth repeats it.
     pub statement: BirthStatement,
@@ -144,7 +144,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), class: self.class, custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
+        Ok(Self { realm: to.clone(), lineage_policy: self.lineage_policy, custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
     }
 
     /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
@@ -335,8 +335,8 @@ impl ImageBase {
     }
 }
 
-const CLASS_DATA: u8 = 0;
-const CLASS_LEDGER: u8 = 1;
+const LINEAGE_MUTABLE: u8 = 0;
+const LINEAGE_IMMUTABLE: u8 = 1;
 const ACCESS_CLOSED: u8 = 0;
 const ACCESS_HIDDEN: u8 = 1;
 const ACCESS_OPEN: u8 = 2;
@@ -346,11 +346,11 @@ const SELECTOR_OIDC: u8 = 1;
 const SELECTOR_KEY: u8 = 2;
 
 fn write_birth(out: &mut Writer, birth: &ImageBirth) {
-    let class = match birth.class {
-        ImageClass::Data => CLASS_DATA,
-        ImageClass::Ledger => CLASS_LEDGER,
+    let lineage_policy = match birth.lineage_policy {
+        ImageLineage::Mutable => LINEAGE_MUTABLE,
+        ImageLineage::Immutable => LINEAGE_IMMUTABLE,
     };
-    out.array(6).str(birth.realm.as_str()).u8(class).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
+    out.array(6).str(birth.realm.as_str()).u8(lineage_policy).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
         .bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
     match &birth.access {
         ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
@@ -381,10 +381,10 @@ fn write_selector(out: &mut Writer, selector: &TenantSelector) {
     };
 }
 
-fn read_class(input: &mut Reader<'_>) -> Option<ImageClass> {
+fn read_lineage_policy(input: &mut Reader<'_>) -> Option<ImageLineage> {
     Some(match input.u8()? {
-        CLASS_DATA => ImageClass::Data,
-        CLASS_LEDGER => ImageClass::Ledger,
+        LINEAGE_MUTABLE => ImageLineage::Mutable,
+        LINEAGE_IMMUTABLE => ImageLineage::Immutable,
         _ => return None,
     })
 }
@@ -392,12 +392,12 @@ fn read_class(input: &mut Reader<'_>) -> Option<ImageClass> {
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
     array(input, 6)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
-    let class = read_class(input)?;
+    let lineage_policy = read_lineage_policy(input)?;
     let custody = if input.bool()? { rtdb_history::disposal::Custody::Managed } else { rtdb_history::disposal::Custody::Standalone };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
     let access = read_access(input)?;
-    Some(ImageBirth { realm, class, custody, access, statement, audience_seed })
+    Some(ImageBirth { realm, lineage_policy, custody, access, statement, audience_seed })
 }
 
 fn read_access(input: &mut Reader<'_>) -> Option<ImageAccess> {

@@ -1305,10 +1305,10 @@ fn the_loss_record_refuses_a_retired_certificate() {
 
 #[test]
 fn a_birth_record_states_its_class_and_never_decodes_without_one() {
-    for class in [DatabaseClass::Data, DatabaseClass::Ledger] {
-        let mut record = serde_json::to_value(NamedRecord { class, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).unwrap();
-        assert_eq!(serde_json::from_value::<NamedRecord>(record.clone()).unwrap().class, class);
-        assert!(record.as_object_mut().unwrap().remove("class").is_some());
+    for lineage_policy in [LineagePolicy::Mutable, LineagePolicy::Immutable] {
+        let mut record = serde_json::to_value(NamedRecord { lineage_policy, ..NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) }).unwrap();
+        assert_eq!(serde_json::from_value::<NamedRecord>(record.clone()).unwrap().lineage_policy, lineage_policy);
+        assert!(record.as_object_mut().unwrap().remove("lineage_policy").is_some());
         assert!(serde_json::from_value::<NamedRecord>(record).is_err());
     }
 }
@@ -1323,23 +1323,23 @@ async fn a_cells_named_census_lists_its_cell_pool_catalog_root_beside_installati
     for db in [catalog_root, installation] {
         assert!(matches!(records.create_named(&cell, db, &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap(), CasOutcome::Applied(_)));
     }
-    let ledger_birth = NamedRecord { class: DatabaseClass::Ledger, ..NamedRecord::at_birth(Some("journal".into()), Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())) };
+    let ledger_birth = NamedRecord { lineage_policy: LineagePolicy::Immutable, ..NamedRecord::at_birth(Some("journal".into()), Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())) };
     assert!(matches!(records.create_named(&cell, ledger, &ledger_birth).await.unwrap(), CasOutcome::Applied(_)));
     let elsewhere = Cell::new("partner");
     records.create_named(&elsewhere, Db(Uuid::from_u128(0x02)), &NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))).await.unwrap();
 
     assert_eq!(records.named_databases(&cell).await.unwrap(), vec![installation, ledger, catalog_root]);
-    assert_eq!(records.class(&cell, installation).await.unwrap(), DatabaseClass::Data);
-    assert_eq!(records.class(&cell, ledger).await.unwrap(), DatabaseClass::Ledger);
-    let unrecorded = records.class(&cell, Db(Uuid::from_u128(0x02))).await.unwrap_err();
-    assert_eq!(unrecorded.code, crate::errors::CLASS_UNRECORDED);
+    assert_eq!(records.lineage_policy(&cell, installation).await.unwrap(), LineagePolicy::Mutable);
+    assert_eq!(records.lineage_policy(&cell, ledger).await.unwrap(), LineagePolicy::Immutable);
+    let unrecorded = records.lineage_policy(&cell, Db(Uuid::from_u128(0x02))).await.unwrap_err();
+    assert_eq!(unrecorded.code, crate::errors::LINEAGE_POLICY_UNRECORDED);
     records.require_rebuildable(&cell, installation).await.unwrap();
-    records.refuse_ledger_rebuild(&cell, installation).await.unwrap();
-    assert_eq!(records.require_rebuildable(&cell, ledger).await.unwrap_err().code, crate::errors::LEDGER_CLASS);
-    assert_eq!(records.refuse_ledger_rebuild(&cell, ledger).await.unwrap_err().code, crate::errors::LEDGER_CLASS);
+    records.refuse_immutable_rebuild(&cell, installation).await.unwrap();
+    assert_eq!(records.require_rebuildable(&cell, ledger).await.unwrap_err().code, crate::errors::IMMUTABLE_LINEAGE);
+    assert_eq!(records.refuse_immutable_rebuild(&cell, ledger).await.unwrap_err().code, crate::errors::IMMUTABLE_LINEAGE);
     let unborn = Db(Uuid::from_u128(0x02));
-    assert_eq!(records.require_rebuildable(&cell, unborn).await.unwrap_err().code, crate::errors::CLASS_UNRECORDED);
-    records.refuse_ledger_rebuild(&cell, unborn).await.unwrap();
+    assert_eq!(records.require_rebuildable(&cell, unborn).await.unwrap_err().code, crate::errors::LINEAGE_POLICY_UNRECORDED);
+    records.refuse_immutable_rebuild(&cell, unborn).await.unwrap();
     assert_eq!(records.named_databases(&Cell::new("empty")).await.unwrap(), Vec::<Db>::new());
 }
 

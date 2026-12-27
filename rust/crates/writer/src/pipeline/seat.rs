@@ -515,8 +515,8 @@ impl WriterCore {
             }
             ColdRoot::Empty { lost: Some(lost), terms, .. } => Some(self.prepare_empty_loss_birth(*lost, *terms)?),
             ColdRoot::Imported(imported) => Some(self.prepare_imported_birth(cold, imported)?),
-            ColdRoot::Empty { lost: None, class, terms, .. } =>
-                Some(rtdb_tx::log_entry::GenesisAppend::Created { class: *class, terms: *terms }),
+            ColdRoot::Empty { lost: None, lineage_policy, terms, .. } =>
+                Some(rtdb_tx::log_entry::GenesisAppend::Created { lineage_policy: *lineage_policy, terms: *terms }),
             ColdRoot::Root(_) => None,
         })
     }

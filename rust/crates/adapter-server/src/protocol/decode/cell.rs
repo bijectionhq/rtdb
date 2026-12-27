@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_cell::lifecycle::placement::PlacedCreate;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{ForkRetryKey, HoldDecision, HoldStatement, RestoreBasis, RestoreStatement}};
-use rtdb_history::lineage::{AdmittedDigest, BirthStatement, DatabaseClass, ForkPurpose};
+use rtdb_history::lineage::{AdmittedDigest, BirthStatement, ForkPurpose, LineagePolicy};
 use rtdb_adapter_api::carried::{self, ForkForm, IdsForm, RestoreForm, SealForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_cell_records::{
@@ -753,10 +753,10 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long").map_err(Malformed)?;
         let census = census_register(request.census_register.as_ref())
             .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
-        let class = match proto::DatabaseClass::try_from(request.class) {
-            Ok(proto::DatabaseClass::Data) => DatabaseClass::Data,
-            Ok(proto::DatabaseClass::Ledger) => DatabaseClass::Ledger,
-            Ok(proto::DatabaseClass::Unspecified) | Err(_) => return Err(Malformed(invalid_request_status("adapter create names a known database class"))),
+        let lineage_policy = match proto::LineagePolicy::try_from(request.lineage_policy) {
+            Ok(proto::LineagePolicy::Mutable) => LineagePolicy::Mutable,
+            Ok(proto::LineagePolicy::Immutable) => LineagePolicy::Immutable,
+            Ok(proto::LineagePolicy::Unspecified) | Err(_) => return Err(Malformed(invalid_request_status("adapter create names a known lineage policy"))),
         };
         require(!request.name.is_empty(), "adapter create requires a name").map_err(Malformed)?;
         let pool_class = PoolClass::parse(&request.pool_class)
@@ -776,7 +776,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             pool_class,
             history_window: request.window_micros.map(Duration::from_micros),
             database,
-            class,
+            lineage_policy,
             statement,
             census,
             ceilings: explicit_ceilings(request.tenant_disposition.as_ref()).map_err(invalid)?,
@@ -1404,7 +1404,7 @@ mod tests {
             retry_key: retry_key.clone(),
             name: "orders".into(),
             pool_class: "data".into(),
-            class: proto::DatabaseClass::Ledger.into(),
+            lineage_policy: proto::LineagePolicy::Immutable.into(),
             window_micros: Some(23),
             stale_work_bound_micros: Some(2_592_000_000_000),
             tenant_disposition: Some(restricted_test_audience(&["alice", "bob", "alice"])),
@@ -1418,7 +1418,7 @@ mod tests {
         assert_eq!(decoded.retry_key, retry_key);
         assert_eq!(decoded.placement.name.as_str(), "orders");
         assert_eq!(decoded.placement.pool_class, PoolClass::parse("data").unwrap());
-        assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
+        assert_eq!(decoded.placement.lineage_policy, LineagePolicy::Immutable);
         assert_eq!(decoded.placement.custody, rtdb_history::disposal::Custody::Managed);
         let standalone = DecodedCreate::try_from(proto::CreateRequest { standalone: true, ..request.clone() }).unwrap();
         assert_eq!(standalone.placement.custody, rtdb_history::disposal::Custody::Standalone);
@@ -1429,7 +1429,7 @@ mod tests {
         assert_eq!(decoded.placement.census, rtdb_value::census::CensusRegister::ungrouped());
 
         assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
-        assert!(DecodedCreate::try_from(proto::CreateRequest { class: 0, ..request.clone() }).is_err(), "a create says its class");
+        assert!(DecodedCreate::try_from(proto::CreateRequest { lineage_policy: 0, ..request.clone() }).is_err(), "a create says its lineage policy");
         for statement in [Bytes::new(), Bytes::from_static(&[0; 32]), Bytes::from_static(&[0x5a; 33])] {
             assert!(matches!(DecodedCreate::try_from(proto::CreateRequest { statement, ..request.clone() }),
                 Err(LifecycleDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument));
@@ -1438,7 +1438,7 @@ mod tests {
         request.name = "invalid/name".into();
         assert!(matches!(DecodedCreate::try_from(request.clone()),
             Err(LifecycleDecodeError::Invalid { database: id, .. }) if id == database));
-        request.class = -1;
+        request.lineage_policy = -1;
         assert!(matches!(DecodedCreate::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
     }

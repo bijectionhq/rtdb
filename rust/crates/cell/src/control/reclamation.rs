@@ -1315,7 +1315,7 @@ mod tests {
             statement: BirthStatement::new([0x5a; 32]).unwrap(), custody_edep: None,
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared, stale_work_bound_micros: None,
             pool_class: PoolClass::parse("hot").unwrap(), name: DatabaseName::parse(name).unwrap(), database, history_window: None,
-            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(),
+            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(),
             audience: TenantSelectors::provision(holder(&harness.cell), None).unwrap(), feed_key: Vec::new(), ceilings: Default::default(),
         }
     }

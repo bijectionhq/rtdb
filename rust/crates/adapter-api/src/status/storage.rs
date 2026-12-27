@@ -41,7 +41,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::CapacityExceeded(_) | Reason::VectorWork(_) | Reason::ReservationStockExhausted(_)
         | Reason::RowPageUnbounded(_) => Because::QuotaExceeded,
 
-        Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::Withheld(_) | Reason::LedgerClass(_)
+        Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::Withheld(_) | Reason::ImmutableLineage(_)
         | Reason::GrantRootRotationNotAuthorized(_) | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_)
         | Reason::FenceEnrolledCellMove(_) | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_) | Reason::BirthPoolUncovered(_) => Because::ScopeDenied,

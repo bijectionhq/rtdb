@@ -298,7 +298,7 @@ pub fn created_birth_evidence(
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
-            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch), lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
         },
         record_leaf: [5; 32],
     };
@@ -346,7 +346,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let (birth, genesis) = verify_birth(&wrapped).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
-    assert_eq!(birth.class(), rtdb_history::lineage::DatabaseClass::Data);
+    assert_eq!(birth.lineage_policy(), rtdb_history::lineage::LineagePolicy::Mutable);
     assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let written = segment_replication(&genesis);
     let under = |replication| verify_created_birth_with_replication(&created, replication).map(drop);
@@ -801,7 +801,7 @@ fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() 
 #[test]
 fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() {
     use rtdb_adapter_api::evidence::reply::ReplyVerifier;
-    use rtdb_history::lineage::DatabaseClass;
+    use rtdb_history::lineage::LineagePolicy;
     struct Refuses;
     impl logkeeper_contract::IdentityVerifier for Refuses {
         fn verify_identity(
@@ -816,8 +816,8 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
         fn snapshot(&self) -> Option<std::sync::Arc<dyn logkeeper_contract::IdentityVerifier>> { None }
     }
     let birth = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created_birth_evidence([6; 16], 2, "p", "c"))) };
-    let reply = |class: proto::DatabaseClass, birth| proto::ServingScopeReply {
-        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, class: Some(class.into()), birth,
+    let reply = |lineage_policy: proto::LineagePolicy, birth| proto::ServingScopeReply {
+        database_id: Bytes::from_static(&[6; 16]), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth,
         audience_salt: Some(Bytes::from_static(&[0x5c; 32])),
         outcome: Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
             proto::ScopeRef { database_id: Bytes::from_static(&[6; 16]), writer_epoch: 2 }, "p", "c",
@@ -825,17 +825,17 @@ fn an_opened_database_is_refused_under_another_class_cell_or_writer_authority() 
     };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("c", [6; 16], &trust);
-    let honest = reply(proto::DatabaseClass::Data, Some(birth.clone()));
-    let opened = verifier.database_class(&honest, DatabaseClass::Data).unwrap();
-    assert_eq!(opened.class(), DatabaseClass::Data);
+    let honest = reply(proto::LineagePolicy::Mutable, Some(birth.clone()));
+    let opened = verifier.lineage_policy(&honest, LineagePolicy::Mutable).unwrap();
+    assert_eq!(opened.lineage_policy(), LineagePolicy::Mutable);
     let salt = rtdb_history::lineage::AudienceSalt::new([0x5c; 32]);
     assert!(opened.terms().admits(rtdb_history::lineage::Audience::Closed.digest(), salt), "the opener compares the audience it commissioned");
     assert!(!opened.terms().admits(rtdb_history::lineage::Audience::Open.digest(), salt));
-    assert!(verifier.database_class(&honest, DatabaseClass::Ledger).is_err());
-    assert!(verifier.database_class(&reply(proto::DatabaseClass::Ledger, Some(birth)), DatabaseClass::Ledger).is_err(), "the stated class is not the signed one");
-    assert!(verifier.database_class(&reply(proto::DatabaseClass::Data, None), DatabaseClass::Data).is_err(), "a class without its birth");
-    assert!(ReplyVerifier::new("other", [6; 16], &trust).database_class(&honest, DatabaseClass::Data).is_err());
-    assert!(ReplyVerifier::new("c", [6; 16], &logkeeper_contract::NoneRetired::new(std::sync::Arc::new(Refuses))).database_class(&honest, DatabaseClass::Data).is_err());
+    assert!(verifier.lineage_policy(&honest, LineagePolicy::Immutable).is_err());
+    assert!(verifier.lineage_policy(&reply(proto::LineagePolicy::Immutable, Some(birth)), LineagePolicy::Immutable).is_err(), "the stated policy is not the signed one");
+    assert!(verifier.lineage_policy(&reply(proto::LineagePolicy::Mutable, None), LineagePolicy::Mutable).is_err(), "a policy without its birth");
+    assert!(ReplyVerifier::new("other", [6; 16], &trust).lineage_policy(&honest, LineagePolicy::Mutable).is_err());
+    assert!(ReplyVerifier::new("c", [6; 16], &logkeeper_contract::NoneRetired::new(std::sync::Arc::new(Refuses))).lineage_policy(&honest, LineagePolicy::Mutable).is_err());
 }
 
 #[test]

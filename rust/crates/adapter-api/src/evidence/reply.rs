@@ -7,7 +7,7 @@
 
 use rtdb_history::certificate::{EvidenceVerifier, Invalid, SealedFrame};
 use rtdb_history::frame_facts::AlignedFacts;
-use rtdb_history::lineage::{Birth, DatabaseClass};
+use rtdb_history::lineage::{Birth, LineagePolicy};
 pub use rtdb_history::writer_evidence::CommitEvidence;
 use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
@@ -118,20 +118,20 @@ impl<'a> ReplyVerifier<'a> {
         Self { cell, database, writers }
     }
 
-    /// Verifies that an opened database is of the class the caller expects.
-    /// The class the reply states must equal the class its signed birth binds, and both must equal `expected`.
-    /// A reply without a birth is refused, because the stated class is then the node's word alone.
-    pub fn database_class(&self, reply: &cell::ServingScopeReply, expected: DatabaseClass) -> Result<Birth> {
+    /// Verifies that an opened database has the lineage policy the caller expects.
+    /// The lineage policy the reply states must equal the lineage policy its signed birth binds, and both must equal `expected`.
+    /// A reply without a birth is refused, because the stated lineage policy is then the node's word alone.
+    pub fn lineage_policy(&self, reply: &cell::ServingScopeReply, expected: LineagePolicy) -> Result<Birth> {
         let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = &reply.outcome else {
             return Err(Invalid::Malformed.anomaly());
         };
         if !step::is_in_scope(&reply.database_id, &self.database, &scope.cell, self.cell) {
             return Err(Invalid::Identity.anomaly());
         }
-        let stated = reply.class.and_then(|class| cell::DatabaseClass::try_from(class).ok()).and_then(class_of)
+        let stated = reply.lineage_policy.and_then(|lineage_policy| cell::LineagePolicy::try_from(lineage_policy).ok()).and_then(lineage_policy_of)
             .ok_or_else(|| Invalid::Malformed.anomaly())?;
         let birth = self.birth(required(&reply.birth)?)?;
-        if !step::class_matches(birth.class() == expected, stated == expected) { return Err(Invalid::Identity.anomaly()); }
+        if !step::policy_matches(birth.lineage_policy() == expected, stated == expected) { return Err(Invalid::Identity.anomaly()); }
         Ok(birth)
     }
 
@@ -363,10 +363,10 @@ impl<'a> ReplyVerifier<'a> {
     }
 }
 
-fn class_of(wire: cell::DatabaseClass) -> Option<DatabaseClass> {
+fn lineage_policy_of(wire: cell::LineagePolicy) -> Option<LineagePolicy> {
     match wire {
-        cell::DatabaseClass::Data => Some(DatabaseClass::Data),
-        cell::DatabaseClass::Ledger => Some(DatabaseClass::Ledger),
-        cell::DatabaseClass::Unspecified => None,
+        cell::LineagePolicy::Mutable => Some(LineagePolicy::Mutable),
+        cell::LineagePolicy::Immutable => Some(LineagePolicy::Immutable),
+        cell::LineagePolicy::Unspecified => None,
     }
 }

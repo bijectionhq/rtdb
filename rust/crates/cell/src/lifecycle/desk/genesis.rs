@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::name::DatabaseName;
-use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+use rtdb_history::lineage::{BirthStatement, LineagePolicy};
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, LifecycleOutcome, NameRecord, NamedRecord};
 
 /// The one local account the deployment selects as this genesis database's creator: its name and its incarnation, the
@@ -106,7 +106,7 @@ impl GenesisDatabase {
     pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, statement: BirthStatement, birth: &NamedRecord) -> bool {
         genesis_step::matches_birth(genesis_step::Birth {
             same_name: birth.name.as_deref() == Some(name.as_str()),
-            data: birth.class == DatabaseClass::Data,
+            mutable: birth.lineage_policy == LineagePolicy::Mutable,
             standalone: birth.custody == rtdb_history::disposal::Custody::Standalone,
             same_access: birth.birth_access.as_ref() == Some(access),
             same_statement: birth.statement == Some(statement),
@@ -247,7 +247,7 @@ impl LifecycleDesk {
             name: name.clone(),
             db: *database_id,
             window: self.policy.resolve(None)?,
-            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(),
             access: access.clone(),
             statement: *statement,

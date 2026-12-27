@@ -53,7 +53,7 @@ pub fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
 /// `Gone` is for a gone route and for a database that its own record says is absent ([`absent_database`]), `NotWriter` is for a node without the
 /// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code, one refusal
 /// per decision leaf (fenced, stale writer epoch, quarantine, retry key conflict or expiry, unknown table, predicate,
-/// hold and window refusals, a taken name, a settled fork, a ledger class), `InvalidRequest` for any other incorrect
+/// hold and window refusals, a taken name, a settled fork, an immutable lineage), `InvalidRequest` for any other incorrect
 /// request, `Unauthorized` for a refusal on authority and `Forbidden` for a target outside the caller's scope.
 /// The anomaly's context only fills the refusal's payload (scope, cut, epoch, name); it never chooses the refusal.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
@@ -197,7 +197,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // An id that another birth holds says that a database exists. Only a caller that reaches it is told so, which the
         // lifecycle service judges.
         Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
-        Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
+        Kind::Forbidden(ForbiddenKind::ImmutableLineage) => Reason::ImmutableLineage(Empty {}),
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return None,
     })
@@ -853,7 +853,7 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Default::default())),
             (Kind::Incorrect(IncorrectKind::RowPageUnbounded), Reason::RowPageUnbounded(Empty {})),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),
-            (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
+            (Kind::Forbidden(ForbiddenKind::ImmutableLineage), Reason::ImmutableLineage(Empty {})),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), Reason::ConstraintAboveWriter(Empty {})),
         ];

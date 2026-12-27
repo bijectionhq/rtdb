@@ -90,11 +90,11 @@ The raise carries the exact nonnegative issuance stamp and stable retry nonce, a
 The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
-`rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
-The first writer signs the same class in the database's birth header, which `Birth::Created` carries.
+`rtdb-cell-records` records each database's `LineagePolicy` (`Mutable` or `Immutable`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.lineage_policy`.
+The first writer signs the same policy in the database's birth header, which `Birth::Created` carries.
 Every signed birth also carries a statement: 32 bytes, not all zero, that the creator chooses, RTDB never interprets, and `Birth::statement` returns.
 `CreateRequest`, `CreateDatabaseRequest`, operator `create` and each genesis declaration must supply it, and a replay with another statement conflicts.
-The class and the statement are recorded in the same `NamedRecord`.
+The lineage policy and the statement are recorded in the same `NamedRecord`.
 Every signed birth carries a second value: the SHA-256 digest of the database's audience and explicit ceilings (`rtdb_history::lineage::Audience::digest`) under a salt of 32 bytes (`AdmittedDigest::salted`). `Birth::audience` returns it.
 An audience is easy to guess, and the signed birth is handed on as evidence. The salt follows from a secret seed in `NamedRecord.audience_seed`. Only a reply that opens the database tells the salt, and no reply tells the seed.
 A create takes the seed from its founder entry, which stands before the birth, or from the record that reserved the id, so every attempt signs the same bytes. A fork's seed follows from its parent's and the child's id, so whoever hears the salt of one database finds that of no parent and no fork. The successor of a loss and a regional replacement keep the seed of their source.
@@ -139,14 +139,15 @@ When the parent opens no fork edge any more and no birth image of the child stan
 It speaks of the id and not of the order, so its effect is `MAY_HAVE_APPLIED` unless no attempt under the key was recorded.
 Any other refusal says nothing about the id. After `ForkIdSpent` the caller forks under another id and has nothing to discard.
 RTDB does not check the statement against the audience: databases with different audiences may carry the same one.
-`ServingScope` answers the recorded class and that signed birth, and refuses when the birth's class, statement or salted audience digest differs from the record. It tells the salt in `audience_salt`.
+`ServingScope` answers the recorded lineage policy and that signed birth, and refuses when the birth's policy, statement or salted audience digest differs from the record. It tells the salt in `audience_salt`.
 No reply lists a database's members.
 An opener knows whom the database should admit, computes `Audience::digest` over that and refuses a birth that signs another one under the salt of the reply (`BirthTerms::admits`). A false salt never makes another audience pass.
-A database without a birth record has no known class: `ServingScope` and `ConfirmScopes` fail and never answer `Data`, and a fork, restore or declared loss of it is refused `rtdb.multi/class-unrecorded` by the act.
+A database without a birth record has no known lineage policy: `ServingScope` and `ConfirmScopes` fail and never answer `Mutable`, and a fork, restore or declared loss of it is refused `rtdb.multi/lineage-policy-unrecorded` by the act.
 Every birth writes the record, though a birth interrupted before it, and a region replacement until its admission, has a head and no record.
 Disposal deletes the record, so the desk reads the receipt of a repeated request before the act looks for it.
-`rtdb_adapter_api::evidence::reply::ReplyVerifier::database_class` lets a caller refuse a wrong class on reopen from the reply and the cell's certificate authority.
-A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
+`rtdb_adapter_api::evidence::reply::ReplyVerifier::lineage_policy` lets a caller refuse a wrong policy on reopen from the reply and the cell's certificate authority.
+An immutable database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `IMMUTABLE_LINEAGE`, answered `Refusal.immutable_lineage`.
+The policy says only what RTDB may do with the history. What a caller keeps in such a database is not RTDB's concern.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
 A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_scope::ForkScopeFilter`, which a caller makes with its builder and never from entries); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
 The cell compares the root bytes and basis with the current registered birth before it adopts a fork or a loss successor.
@@ -901,7 +902,7 @@ The signature envelope carries the exact certificate chain checked for that sign
 An anchor rotation commits the new anchor set under the previous recorded set, preserving historical verification for each signed body and original accepted raise.
 An existing keeper head with an absent founder entry is a pre-rule birth and receives the typed undeclared refusal.
 A founder-only operation targeting a known fork or declared-loss successor receives the definite NotAFounder refusal.
-Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
+Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty mutable database at that UUID with the default history window, and bind it through the ordinary route journal.
 An ordinary create and genesis both record the creator access in the immutable birth binding before the pool name and route publish.
 For delegated key-only Create, this is the stable key named by the first verified delegation.
 A fresh read leaf in the destination pool can prove a different connection key under that same stable member and still read the birth.

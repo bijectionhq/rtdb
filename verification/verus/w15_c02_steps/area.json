@@ -59,7 +59,7 @@
     "proof::desk_step::rebuilds_base": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::plan": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::window_seconds": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-    "proof::desk_step::class_tag": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
+    "proof::desk_step::lineage_policy_tag": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::founder_tag": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::may_move": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::providers_step::local_pair": "rust/crates/deploy/src/providers/providers_step.rs",
@@ -790,19 +790,19 @@
         }
       ]
     },
-    "w15_c02_desk_class_tag": {
-      "defect": "Gives a ledger and a data database one fingerprint.",
+    "w15_c02_desk_lineage_policy_tag": {
+      "defect": "Gives an immutable and a mutable database one fingerprint.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "find": "if ledger { 1 } else { 0 }",
-          "replace": "if ledger { 0 } else { 0 }"
+          "find": "if immutable { 1 } else { 0 }",
+          "replace": "if immutable { 0 } else { 0 }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
-          "function": "class_tag",
+          "function": "lineage_policy_tag",
           "category": "postcondition not satisfied"
         }
       ]

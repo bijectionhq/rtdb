@@ -86,8 +86,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "_ => return Err(super::unknown_class()),",
-          "replace": "_ => DatabaseClass::Data,"
+          "find": "_ => return Err(super::unknown_lineage_policy()),",
+          "replace": "_ => LineagePolicy::Mutable,"
         }
       ],
       "expect": [
@@ -103,8 +103,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "DatabaseClass::Ledger => 1 }",
-          "replace": "DatabaseClass::Ledger => 0 }"
+          "find": "LineagePolicy::Immutable => 1 }",
+          "replace": "LineagePolicy::Immutable => 0 }"
         }
       ],
       "expect": [
@@ -239,7 +239,7 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "        put_number(&mut out, 24, self.class);\n",
+          "find": "        put_number(&mut out, 24, self.lineage_policy);\n",
           "replace": ""
         }
       ],
@@ -256,8 +256,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth_image.rs",
-          "find": "let out = Self { database, writer_epoch, class, statement, audience };",
-          "replace": "let out = Self { database, writer_epoch, class: 0, statement, audience };"
+          "find": "let out = Self { database, writer_epoch, lineage_policy, statement, audience };",
+          "replace": "let out = Self { database, writer_epoch, lineage_policy: 0, statement, audience };"
         }
       ],
       "expect": [

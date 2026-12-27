@@ -676,8 +676,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/birth.rs",
-          "find": "Self::Forked(_) => DatabaseClass::Data,",
-          "replace": "Self::Forked(_) => DatabaseClass::Ledger,"
+          "find": "Self::Forked(_) => LineagePolicy::Mutable,",
+          "replace": "Self::Forked(_) => LineagePolicy::Immutable,"
         }
       ],
       "expect": [

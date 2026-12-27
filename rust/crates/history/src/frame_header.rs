@@ -428,7 +428,7 @@ mod tests {
     use uuid::Uuid;
 
     fn created() -> Birth {
-        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) }
+        Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(2), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) }
     }
 
     fn forked(position: u64, time: Timestamp, filter: Option<FilterDigest>) -> Birth {
@@ -561,11 +561,11 @@ mod tests {
         let commit = header.commitment(&leaf).unwrap();
         let bytes = header.encode().unwrap();
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
-        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) };
+        let edited = Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(3), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) };
         assert_ne!(genesis(edited, FrameCoordinates::default()).commitment(&leaf).unwrap(), commit);
         for invalid in [
-            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
-            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
+            Birth::Created { database: DatabaseId::default(), writer_epoch: WriterEpoch(2), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
+            Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
         ] {
             let bad = genesis(invalid, FrameCoordinates::default());
             assert_eq!(bad.encode().unwrap_err().code.name, "rtdb.adapter/frame-header");
@@ -857,7 +857,7 @@ mod tests {
     fn frame_opening_decodes_each_header_variant_at_its_own_minimum_and_refuses_the_other() {
         let genesis_opening = FrameOpening {
             header: genesis(
-                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), class: crate::lineage::DatabaseClass::Data, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
+                Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(1), lineage_policy: crate::lineage::LineagePolicy::Mutable, terms: crate::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(crate::lineage::Audience::Closed, crate::lineage::AudienceSalt::new([0x5c; 32])) },
                 FrameCoordinates::default(),
             ),
             record_leaf: [4; 32],

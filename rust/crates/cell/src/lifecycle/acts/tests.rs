@@ -10,7 +10,7 @@ use super::suspension::resume_unsettled;
 use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
 use rtdb_cell_records::records::{ControlFamily, ForkDiscard, ForkDiscardFence, ForkDisposition, MoveAdmission, MoveReservation, NamedRecord, Relocation, RouteClaim, RouteGeneration};
-use rtdb_history::lineage::DatabaseClass;
+use rtdb_history::lineage::LineagePolicy;
 use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_cell_records::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
@@ -1304,7 +1304,7 @@ async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
     for claim in [IdClaim::First, IdClaim::Again, IdClaim::Genesis] {
         let error = acts.act(LifecycleAct::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim,
         }).await.unwrap_err();
         assert!(error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::FounderUndeclared)));
@@ -1321,7 +1321,7 @@ async fn an_attempt_past_its_bound_writes_neither_a_birth_nor_its_record() {
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
     let create = || LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
     };
     *trace.outlived.lock() = true;
@@ -1343,7 +1343,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
         records.create_founder_authority(&acts.cell, founder, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     }
 
-    let created = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+    let created = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
     assert_eq!(
         created,
         LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -1359,7 +1359,7 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
     trace.events.lock().clear();
-    let replayed = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+    let replayed = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
     assert_eq!(replayed, created);
     assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
@@ -1368,18 +1368,18 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
     let another_creator = acts.act(LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         access: test_birth_access(&acts.cell, "bob"),
-        custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody_edep: None, name: name("orders"), db, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), claim: IdClaim::Again,
     }).await.unwrap_err();
     assert_eq!(another_creator.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
     assert!(trace.armed_births.lock().is_empty() && trace.events.lock().is_empty(), "refused before the timer and the root");
     assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
 
-    let other = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
+    let other = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
     assert_eq!(other.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
 
     let taken = acts
-        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), claim: IdClaim::First })
         .await
         .unwrap_err();
     assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
@@ -1398,7 +1398,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
         name: name("orders"),
         db,
         window,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(),
         claim,
     };
@@ -1406,7 +1406,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
     let salt = founder.birth_seed().unwrap().salt();
-    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped() },
+    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped() },
         rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(test_birth_access(&acts.cell, "alice").audience(), salt), BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
@@ -1419,18 +1419,18 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
 }
 
 #[tokio::test]
-async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_loss_before_any_effect() {
+async fn an_immutable_lineage_is_born_with_its_policy_and_refuses_fork_restore_and_declared_loss_before_any_effect() {
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let ledger = Db(Uuid::from_u128(25));
     let window = Duration::from_secs(60);
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, ledger, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
-    acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
-    assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
+    acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Immutable, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap();
+    assert_eq!(records.lineage_policy(&Cell::new("c1"), ledger).await.unwrap(), LineagePolicy::Immutable);
     trace.armed_births.lock().clear();
     trace.events.lock().clear();
     let reclassed = acts
-        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
+        .act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable, census: CensusRegister::ungrouped(), claim: IdClaim::First })
         .await
         .unwrap_err();
     assert_eq!(reclassed.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
@@ -1477,7 +1477,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
         .await
         .unwrap_err();
     for refused in [fork, restore, kept, lost] {
-        assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
+        assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
     }
     assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
 }
@@ -1513,9 +1513,9 @@ async fn fork_records_its_parent_cut_and_a_restore_with_keep_as_forks_before_it_
         custody_edep: None, child: name("orders-before"), db: kept, parent, cut_position: 6, filter: None, window: None,
     };
     for unrecorded in [fork, restore_act(parent, 6, 1, Some((name("orders-before"), kept)))] {
-        assert_eq!(acts.act(unrecorded).await.unwrap_err().code, rtdb_cell_records::errors::CLASS_UNRECORDED);
+        assert_eq!(acts.act(unrecorded).await.unwrap_err().code, rtdb_cell_records::errors::LINEAGE_POLICY_UNRECORDED);
     }
-    assert!(trace.events.lock().is_empty(), "a database of unknown class is never rebuilt");
+    assert!(trace.events.lock().is_empty(), "a database of unknown lineage policy is never rebuilt");
     records.create_named(acts.cell(), parent, &rtdb_cell_records::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
 
     let restored = acts
@@ -2481,7 +2481,7 @@ async fn a_repeated_create_frees_the_name_of_a_dropped_database_only() {
         records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
         let create = || LifecycleAct::Create {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-            name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+            name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
             census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
         };
         acts.act(create()).await.unwrap();
@@ -2626,7 +2626,7 @@ async fn one_of_the_publication_and_the_timer_wins_the_head() {
     let (cell, pool, db) = (Cell::new("c1"), Pool::new("p1"), Db(Uuid::from_u128(83)));
     let create = || LifecycleAct::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        name: name("orders"), db, window: Duration::from_secs(60), custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&cell, "alice"), claim: IdClaim::First,
     };
     for timer_first in [false, true] {

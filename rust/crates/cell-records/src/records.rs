@@ -9,7 +9,7 @@
 use crate::standing::ReceiptKey;
 use bijection_effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
-use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, DatabaseClass, UNBORN_HOLD_MICROS};
+use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, LineagePolicy, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
@@ -430,8 +430,8 @@ pub struct NamedRecord {
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
-    /// The class the database was created with, fixed at birth. A record without one does not decode.
-    pub class: DatabaseClass,
+    /// The lineage policy the database was created with, fixed at birth. A record without one does not decode.
+    pub lineage_policy: LineagePolicy,
     /// What the database's signed birth states, fixed at birth. `None` only for an id discarded before any birth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statement: Option<BirthStatement>,
@@ -479,7 +479,7 @@ impl NamedRecord {
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
-            class: DatabaseClass::Data,
+            lineage_policy: LineagePolicy::Mutable,
             statement,
             audience_seed: None,
             preparation: None,
@@ -885,8 +885,8 @@ fn unrecorded_statement(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::STATEMENT_UNRECORDED, format!("{db} has no recorded birth statement"))
 }
 
-fn unrecorded_class(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::CLASS_UNRECORDED, format!("{db} has no birth record, so its class is unknown"))
+fn unrecorded_lineage_policy(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::LINEAGE_POLICY_UNRECORDED, format!("{db} has no birth record, so its lineage policy is unknown"))
 }
 
 /// Creates a record that is never replaced, or confirms that the one in its place is `value`. `other` refuses any other.
@@ -1137,40 +1137,40 @@ impl ControlRecords {
         Ok(databases)
     }
 
-    /// The class `db` was created with. A database without a birth record has no known class, never the Data class.
-    pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
-        self.named(cell, db).await?.map(|named| named.value.class)
-            .ok_or_else(|| unrecorded_class(db))
+    /// The lineage policy `db` was created with. A database without a birth record has no known lineage policy, never the mutable one.
+    pub async fn lineage_policy(&self, cell: &Cell, db: Db) -> Result<LineagePolicy> {
+        self.named(cell, db).await?.map(|named| named.value.lineage_policy)
+            .ok_or_else(|| unrecorded_lineage_policy(db))
     }
 
     /// A pre-birth fence or an absent record supplies no exemption.
     pub async fn custody(&self, cell: &Cell, db: Db) -> Result<rtdb_history::disposal::Custody> {
         self.named(cell, db).await?.filter(|named| named.value.statement.is_some())
-            .map(|named| named.value.custody).ok_or_else(|| unrecorded_class(db))
+            .map(|named| named.value.custody).ok_or_else(|| unrecorded_lineage_policy(db))
     }
 
     /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.
     pub async fn birth_terms(&self, cell: &Cell, db: Db) -> Result<(AdmittedTerms, AudienceSeed)> {
-        let binding = self.binding(cell, db).await?.ok_or_else(|| unrecorded_class(db))?;
+        let binding = self.binding(cell, db).await?.ok_or_else(|| unrecorded_lineage_policy(db))?;
         Ok((binding.terms(db)?, binding.birth.seed(db)?))
     }
 
-    /// Refuses [`crate::errors::LEDGER_CLASS`] an act that would re-create `db`'s state from an earlier cut when `db` is a ledger.
-    /// A database without a birth record refuses [`crate::errors::CLASS_UNRECORDED`]: it may be a ledger.
+    /// Refuses [`crate::errors::IMMUTABLE_LINEAGE`] an act that would re-create `db`'s state from an earlier cut when its lineage is immutable.
+    /// A database without a birth record refuses [`crate::errors::LINEAGE_POLICY_UNRECORDED`]: it may be immutable.
     pub async fn require_rebuildable(&self, cell: &Cell, db: Db) -> Result<Rebuildable> {
-        let class = self.named(cell, db).await?.map(|named| named.value.class);
-        rebuildable::rebuildable(db, class).map_err(|refused| match refused {
-            rebuildable::Refusal::Ledger => Anomaly::from_code(crate::errors::LEDGER_CLASS,
-                format!("{db} is a ledger database: it is never forked, restored, rewound or succeeded")),
-            rebuildable::Refusal::Unrecorded => unrecorded_class(db),
+        let lineage_policy = self.named(cell, db).await?.map(|named| named.value.lineage_policy);
+        rebuildable::rebuildable(db, lineage_policy).map_err(|refused| match refused {
+            rebuildable::Refusal::Immutable => Anomaly::from_code(crate::errors::IMMUTABLE_LINEAGE,
+                format!("{db} has an immutable lineage: it is never forked, restored, rewound or succeeded")),
+            rebuildable::Refusal::Unrecorded => unrecorded_lineage_policy(db),
         })
     }
 
     /// The part of [`Self::require_rebuildable`] a request answers before its receipt is read. Disposal deletes a birth record,
     /// so an absent one leaves the request to its receipt, which may hold a settled answer, and then to the act.
-    pub async fn refuse_ledger_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
+    pub async fn refuse_immutable_rebuild(&self, cell: &Cell, db: Db) -> Result<()> {
         match self.require_rebuildable(cell, db).await {
-            Err(error) if records_step::refuse_ledger_keeps_error(true, error.code == crate::errors::CLASS_UNRECORDED) => Err(error),
+            Err(error) if records_step::refuse_immutable_keeps_error(true, error.code == crate::errors::LINEAGE_POLICY_UNRECORDED) => Err(error),
             _ => Ok(()),
         }
     }

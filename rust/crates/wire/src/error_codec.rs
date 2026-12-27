@@ -565,7 +565,7 @@ mod tests {
             (Kind::Busy(BusyKind::NoBirthPool), ErrorKind::BusyNoBirthPool),
             (Kind::Busy(BusyKind::FenceCensusUnsettled), ErrorKind::BusyFenceCensusUnsettled),
             (Kind::Forbidden(ForbiddenKind::FenceEnrolledCellMove), ErrorKind::ForbiddenFenceEnrolledCellMove),
-            (Kind::Forbidden(ForbiddenKind::LedgerClass), ErrorKind::ForbiddenLedgerClass),
+            (Kind::Forbidden(ForbiddenKind::ImmutableLineage), ErrorKind::ForbiddenImmutableLineage),
             (Kind::Conflict(ConflictKind::Fenced), ErrorKind::ConflictFenced),
             (Kind::Conflict(ConflictKind::WriterEpochStale), ErrorKind::ConflictWriterEpochStale),
             (Kind::Conflict(ConflictKind::Quarantined), ErrorKind::ConflictQuarantined),

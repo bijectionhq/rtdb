@@ -32,10 +32,10 @@ use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
-    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate, WireDbClass,
+    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate, WireLineagePolicy,
     birth_generation_unchanged, capability_name_matches, capable_binding_step, classify_confirmed,
     confirmed_or_end_checks_capability, fork_birth_is_imported, grant_roots_capacity,
-    map_database_class, opened_scope_audience_salt_present, renewed_wall_micros,
+    map_lineage_policy, opened_scope_audience_salt_present, renewed_wall_micros,
     served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
 };
 use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, configured_birth, names, pool_told}, basis_bytes};
@@ -387,7 +387,7 @@ pub fn refused(reason: Reason) -> Kind {
 #[derive(Debug, PartialEq)]
 pub(crate) struct OpenedScope {
     pub(crate) scope: proto::ServingScope,
-    pub(crate) class: proto::DatabaseClass,
+    pub(crate) lineage_policy: proto::LineagePolicy,
     /// Absent until the birth is published.
     pub(crate) birth: Option<proto::BirthEvidence>,
     pub(crate) audience_salt: Option<Bytes>,
@@ -703,15 +703,15 @@ impl BoundHeads {
         self.heads.access.confirm_region(&scope.pool).await.map_err(|error| refusal(&error))
     }
 
-    /// The serving scope with the class recorded at the database's birth.
-    pub(crate) async fn classed_scope(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::DatabaseClass)> {
+    /// The serving scope with the lineage policy recorded at the database's birth.
+    pub(crate) async fn scope_with_policy(&self, database: DatabaseId) -> Reply<(proto::ServingScope, proto::LineagePolicy)> {
         let (admitted, scope) = self.admitted_scope(database).await?;
-        let class = self.heads.access.class(admitted).await.map_err(|error| refusal(&error))?;
-        Ok((scope, class_wire(class)))
+        let lineage_policy = self.heads.access.lineage_policy(admitted).await.map_err(|error| refusal(&error))?;
+        Ok((scope, lineage_policy_wire(lineage_policy)))
     }
 
-    /// The scope, the recorded class and the signed birth that binds it and the audience's digest.
-    /// A birth signing another class or audience than the record refuses, and one not yet published is absent.
+    /// The scope, the recorded lineage policy and the signed birth that binds it and the audience's digest.
+    /// A birth signing another lineage policy or audience than the record refuses, and one not yet published is absent.
     pub(crate) async fn opened_scope(&self, database: DatabaseId) -> Reply<OpenedScope> {
         let (admitted, scope) = self.admitted_scope(database).await?;
         let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
@@ -719,7 +719,7 @@ impl BoundHeads {
         let audience_salt = opened_scope_audience_salt_present(birth.is_some(), binding.birth.audience_seed.is_some())
             .then(|| binding.birth.audience_seed.map(|seed| Bytes::copy_from_slice(&seed.salt().bytes())))
             .flatten();
-        Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth, audience_salt })
+        Ok(OpenedScope { scope, lineage_policy: lineage_policy_wire(binding.birth.lineage_policy), birth, audience_salt })
     }
 
     pub(crate) async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
@@ -855,11 +855,11 @@ fn seen<T>(confirmed: &Result<T>) -> Confirmed {
     }
 }
 
-fn class_wire(class: rtdb_history::lineage::DatabaseClass) -> proto::DatabaseClass {
-    use rtdb_history::lineage::DatabaseClass;
-    match map_database_class(matches!(class, DatabaseClass::Ledger)) {
-        WireDbClass::Data => proto::DatabaseClass::Data,
-        WireDbClass::Ledger => proto::DatabaseClass::Ledger,
+fn lineage_policy_wire(lineage_policy: rtdb_history::lineage::LineagePolicy) -> proto::LineagePolicy {
+    use rtdb_history::lineage::LineagePolicy;
+    match map_lineage_policy(matches!(lineage_policy, LineagePolicy::Immutable)) {
+        WireLineagePolicy::Mutable => proto::LineagePolicy::Mutable,
+        WireLineagePolicy::Immutable => proto::LineagePolicy::Immutable,
     }
 }
 

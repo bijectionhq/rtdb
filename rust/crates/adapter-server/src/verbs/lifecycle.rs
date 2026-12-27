@@ -35,7 +35,7 @@ fn birth_refused(refused: seal_evidence::SealRefused) -> Status {
 }
 
 pub(crate) fn created(
-    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], class: rtdb_history::lineage::DatabaseClass,
+    created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8], lineage_policy: rtdb_history::lineage::LineagePolicy,
     replication: rtdb_log::physical::Replication,
 ) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
@@ -50,7 +50,7 @@ pub(crate) fn created(
     let (birth, genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
         .map_err(birth_refused)?;
     let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
-    let same_subject = database.0.as_slice() == database_id && birth.class() == class;
+    let same_subject = database.0.as_slice() == database_id && birth.lineage_policy() == lineage_policy;
     let same_place = genesis.db.cell.as_str() == scope.cell.as_str() && genesis.db.pool.name.as_str() == scope.pool.as_str();
     let same_key = genesis.feed_key.as_bytes() == expected_feed_key;
     if !receipt_step::names_birth(same_subject, writer_epoch.0, scope_ref.writer_epoch, same_place, same_key) {

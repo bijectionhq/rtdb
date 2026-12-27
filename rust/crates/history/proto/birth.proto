@@ -12,17 +12,17 @@ message Birth {
 message Created {
   optional bytes database = 1;
   optional uint64 writer_epoch = 2;
-  optional DatabaseClass class = 3;
+  optional LineagePolicy lineage_policy = 3;
   // 32 bytes from the creator, never all zero. A birth without them does not decode.
   optional bytes statement = 4;
   // The 32-byte digest of the database's audience and its explicit ceilings. A birth without it does not decode.
   optional bytes audience = 5;
 }
 
-// The class a database is created with. A ledger is never forked or succeeded, so a forked birth is always DATA.
-enum DatabaseClass {
-  DATABASE_CLASS_DATA = 0;
-  DATABASE_CLASS_LEDGER = 1;
+// The lineage policy a database is created with. An immutable lineage is never forked or succeeded, so a forked birth is always MUTABLE.
+enum LineagePolicy {
+  LINEAGE_POLICY_MUTABLE = 0;
+  LINEAGE_POLICY_IMMUTABLE = 1;
 }
 
 message Forked {

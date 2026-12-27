@@ -45,7 +45,7 @@
     "proof::route_step::grant_roots_capacity": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::trust_root_lookup_admitted": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::classify_confirmed": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-    "proof::route_step::map_database_class": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
+    "proof::route_step::map_lineage_policy": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::renewed_wall_micros": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::served_outcome_kind": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
     "proof::route_step::fork_birth_is_imported": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
@@ -593,19 +593,19 @@
         }
       ]
     },
-    "w10_route_map_database_class_inverts": {
-      "defect": "map_database_class returns Data for Ledger.",
+    "w10_route_map_lineage_policy_inverts": {
+      "defect": "map_lineage_policy returns Data for Ledger.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-          "find": "    if is_ledger {\n        WireDbClass::Ledger",
-          "replace": "    if is_ledger {\n        WireDbClass::Data"
+          "find": "    if is_immutable {\n        WireLineagePolicy::Immutable",
+          "replace": "    if is_immutable {\n        WireLineagePolicy::Mutable"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/route_step.rs",
-          "function": "map_database_class",
+          "function": "map_lineage_policy",
           "category": "postcondition not satisfied"
         }
       ]

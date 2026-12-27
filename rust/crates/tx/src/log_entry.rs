@@ -80,8 +80,8 @@ pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
 
 /// The sections a writer will append in its singleton genesis.
 pub enum GenesisAppend {
-    /// The class and the terms come from the database's registered birth root.
-    Created { class: rtdb_history::lineage::DatabaseClass, terms: rtdb_history::lineage::BirthTerms },
+    /// The lineage policy and the terms come from the database's registered birth root.
+    Created { lineage_policy: rtdb_history::lineage::LineagePolicy, terms: rtdb_history::lineage::BirthTerms },
     EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkBirthProof> },
     /// A regional replacement's genesis, succeeding its source's declared loss at the certified cut: its birth root is
@@ -177,8 +177,8 @@ impl RecordLog for SegmentLog {
         let coordinates = stream.require_aligned()?;
         let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
         let (birth, fork, body, filter) = match genesis {
-            GenesisAppend::Created { class, terms } => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, class: *class, terms: *terms },
+            GenesisAppend::Created { lineage_policy, terms } => (
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, lineage_policy: *lineage_policy, terms: *terms },
                 None, sections, None,
             ),
             GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None, sections, None),
@@ -935,7 +935,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
@@ -1004,7 +1004,7 @@ mod tests {
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a child's line above its log position");
         // A created one is refused there.
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created { lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
         // unprotected log then refuses for another reason.
@@ -1055,7 +1055,7 @@ mod tests {
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
             coordinates: FrameCoordinates::default(),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch, class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }, digest: [0; 32],
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch, lineage_policy: rtdb_history::lineage::LineagePolicy::Mutable, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }, digest: [0; 32],
         };
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
         let cover = 0;

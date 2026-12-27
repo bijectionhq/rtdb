@@ -189,7 +189,7 @@ fn leaf(reason: &Reason) -> Kind {
         Reason::ConstraintAboveWriter(_) => Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),
         Reason::ReactionAuthorityRevoked(_) => Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked),
         Reason::ConfigurationDrift(_) => Kind::Forbidden(ForbiddenKind::ConfigurationDrift),
-        Reason::LedgerClass(_) => Kind::Forbidden(ForbiddenKind::LedgerClass),
+        Reason::ImmutableLineage(_) => Kind::Forbidden(ForbiddenKind::ImmutableLineage),
         Reason::Unsupported(_) | Reason::Unindexed(_) => Kind::Unsupported(UnsupportedKind::Unsupported),
         Reason::ReservationDisabled(_) => Kind::Unsupported(UnsupportedKind::ReservationDisabled),
         Reason::InvalidRequest(_) | Reason::InvalidMutation(_) | Reason::IncompatibleDefinition(_) => Kind::Incorrect(IncorrectKind::Invalid),

@@ -790,7 +790,7 @@ No separately supplied point path is consumed here.
 The frame encoder caps overhead above ciphertext for every frame, including a genesis with a signed birth.
 The continuing-frame bound remains tighter, and both bounds include the opened frame's stored-length field.
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
-A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
+An immutable database's segment keepers must lie in a failure domain no mutable database's segment uses; Logkeeper's keeper placement does not yet take the lineage policy, so this is owed (`ImmutableReplicasApartFromMutable`).
 Created and empty-loss genesis frames use offset zero.
 A fork's birth, filtered or not, uses the offset between the version and the log position of the root it is born on, and its filter is staged at that same address.
 Before a declared-loss successor first seats, the log checks its cold root basis against the exact durable checkpoint or birth basis of the predecessor's checked `End`.

@@ -90,7 +90,7 @@ mod carried {
     pub fn misaligned(_at: Lsn, _version: Version, _offset: i64) -> Anomaly { Anomaly(Vec::new()) }
     pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
-    pub fn unknown_class() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unknown_lineage_policy() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unset_statement() -> Anomaly { Anomaly(Vec::new()) }
     pub fn unread_birth(_error: FieldError) -> Anomaly { Anomaly(Vec::new()) }
 
@@ -104,7 +104,7 @@ mod carried {
 pub use carried::{CellId, ClockBounds, SegmentHeader, SegmentId};
 use carried::{
     CONTINUING_FRAME_HEADER_MAX_BYTES, extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import,
-    unheld_version, unknown_class, unmapped_version, unread_birth, unset_statement, unsupported_stream,
+    unheld_version, unknown_lineage_policy, unmapped_version, unread_birth, unset_statement, unsupported_stream,
 };
 pub mod error {
     pub use crate::carried::Anomaly;

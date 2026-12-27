@@ -613,7 +613,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
@@ -655,7 +655,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key = |principal: &str, key: &str| ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
@@ -706,7 +706,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let asked = async |principal: &str, key: &str, name: &str| {
@@ -796,7 +796,7 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(planned)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() };
@@ -843,7 +843,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(7200)),
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -866,7 +866,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(11)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
@@ -885,7 +885,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: outside,
     };
     let other_key = ReceiptKey { key: "req-ceiling".into(), ..key.clone() };
@@ -903,7 +903,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(90_000)),
         planned: Db(Uuid::from_u128(12)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
@@ -976,7 +976,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -1033,7 +1033,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         pool: pool.clone(),
         history_window: None,
         planned: Db(Uuid::from_u128(99)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -1317,7 +1317,7 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
 }
 
 #[test]
-fn a_create_fingerprint_binds_its_database_class() {
+fn a_create_fingerprint_binds_its_lineage_policy() {
     let data = LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
@@ -1327,7 +1327,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(1)),
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Mutable,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
@@ -1342,7 +1342,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         pool: pool.clone(),
         history_window,
         planned,
-        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Ledger,
+        custody: rtdb_history::disposal::Custody::Standalone, lineage_policy: LineagePolicy::Immutable,
         census: census.clone(), ceilings: Default::default(),
     };
     assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
@@ -1353,11 +1353,11 @@ fn a_create_fingerprint_binds_its_database_class() {
 }
 
 #[tokio::test]
-async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_receipt_or_dispatch() {
+async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_an_immutable_lineage_before_any_receipt_or_dispatch() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let ledger = Db(Uuid::from_u128(80));
-    let named = rtdb_cell_records::records::NamedRecord { class: DatabaseClass::Ledger, ..rtdb_cell_records::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
+    let named = rtdb_cell_records::records::NamedRecord { lineage_policy: LineagePolicy::Immutable, ..rtdb_cell_records::records::NamedRecord::new("journal", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()) };
     records.create_named(&cell, ledger, &named).await.unwrap();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
@@ -1389,14 +1389,14 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     for (index, request) in [fork, restore].into_iter().enumerate() {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
         let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
+        assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
         assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
     }
     let operator = CallerScope::Control { principal: "operator.c1.alice".into() };
     let lost = LossDeclaration { name: journal, evidence: complete_evidence(), custody_edep: None };
     let refused = desk.declare_loss(&operator, &loss_key(1), 1_000, lost, async { Ok(Some((Pool::new("p1"), ledger))) },
         &DispatchBudget::standard(rtdb_effects::system::effects().monotonic())).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
+    assert_eq!(refused.code, rtdb_cell_records::errors::IMMUTABLE_LINEAGE);
     assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
 }
 

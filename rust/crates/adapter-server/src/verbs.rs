@@ -1231,10 +1231,10 @@ pub async fn serving_scope(
     let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
     let database_id = Bytes::copy_from_slice(&database.0);
     let mut reply = match backend.opened_scope(database).await {
-        Ok(OpenedScope { scope, class, birth, audience_salt }) => {
+        Ok(OpenedScope { scope, lineage_policy, birth, audience_salt }) => {
             fields::serving_scope_reply(Some(&scope), &database_id)?;
             proto::ServingScopeReply {
-                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth,
+                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth,
                 audience_salt,
             }
         }
@@ -1383,11 +1383,11 @@ pub async fn confirm_scopes(
     let mut scopes = futures::stream::iter(databases)
         .map(|database| async move {
             let database_id = Bytes::copy_from_slice(&database.0);
-            Ok(match backend.classed_scope(database).await {
-                Ok((scope, class)) => {
+            Ok(match backend.scope_with_policy(database).await {
+                Ok((scope, lineage_policy)) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     proto::ServingScopeReply {
-                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, class: Some(class.into()), birth: None,
+                        database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, lineage_policy: Some(lineage_policy.into()), birth: None,
                         audience_salt: None,
                     }
                 }
@@ -1692,10 +1692,10 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
         Ok(decoded) => {
             let database = decoded.placement.database.0;
             let feed_key = rtdb_log::feed_key::at_birth(&decoded.placement.feed_key, database);
-            let class = decoded.placement.class;
+            let lineage_policy = decoded.placement.lineage_policy;
             let result = backend.create(decoded).await;
             if let Ok(created) = &result {
-                lifecycle::created(created, database.as_bytes(), &feed_key, class, backend.replication()).map_err(post)?;
+                lifecycle::created(created, database.as_bytes(), &feed_key, lineage_policy, backend.replication()).map_err(post)?;
             }
             (database, result)
         }

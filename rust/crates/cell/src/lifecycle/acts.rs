@@ -248,8 +248,8 @@ pub struct RestoreOrder {
 /// What a birth seals: the database is born `Cold` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
-    /// A new empty database, born with its class and census register.
-    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, class: rtdb_history::lineage::DatabaseClass, census: CensusRegister, custody_edep: Option<u64> },
+    /// A new empty database, born with its lineage policy and census register.
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, lineage_policy: rtdb_history::lineage::LineagePolicy, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     /// It keeps `window`, or its parent's where none was asked.
     /// `kept_by` is the restore whose undone head the child keeps. It alone may copy the suspended database it restores.

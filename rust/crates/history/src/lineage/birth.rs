@@ -19,25 +19,25 @@ use crate::frame_header::{FrameCoordinates, FrameStream};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The class a database is created with, signed in its birth and fixed for its life.
+/// The lineage policy a database is created with, signed in its birth and fixed for its life.
 ///
-/// A ledger database is never forked, restored, rewound or succeeded from surviving history.
+/// A database of immutable lineage is never forked, restored, rewound or succeeded from surviving history.
 /// Erasure, reads, writes and capability admission treat it as any other database.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub enum DatabaseClass {
+pub enum LineagePolicy {
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
-    Data,
-    Ledger,
+    Mutable,
+    Immutable,
 }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum Birth {
-    Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass, terms: BirthTerms },
+    Created { database: DatabaseId, writer_epoch: WriterEpoch, lineage_policy: LineagePolicy, terms: BirthTerms },
     Forked(ForkedBirth),
 }
 
@@ -351,15 +351,15 @@ impl Birth {
         }
     }
 
-    /// The class this birth signs. No ledger is forked or succeeded, so a fork is always a data database.
+    /// The lineage policy this birth signs. No immutable lineage is forked or succeeded, so a fork is always mutable.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ledger ==> (self matches Self::Created { class, .. } && class is Ledger),
-        self matches Self::Created { class, .. } ==> out == class,
+        out is Immutable ==> (self matches Self::Created { lineage_policy, .. } && lineage_policy is Immutable),
+        self matches Self::Created { lineage_policy, .. } ==> out == lineage_policy,
     ))]
-    pub fn class(self) -> DatabaseClass {
+    pub fn lineage_policy(self) -> LineagePolicy {
         match self {
-            Self::Created { class, .. } => class,
-            Self::Forked(_) => DatabaseClass::Data,
+            Self::Created { lineage_policy, .. } => lineage_policy,
+            Self::Forked(_) => LineagePolicy::Mutable,
         }
     }
 

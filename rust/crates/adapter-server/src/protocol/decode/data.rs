@@ -1231,7 +1231,7 @@ mod tests {
         assert_retired_field_is_refused::<cell::ForkRequest>(&[15]);
         assert_retired_field_is_refused::<cell::ForkRequest>(&[14, 11]);
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
-        let request = cell::CreateRequest { custody_edep: Some(0), class: cell::DatabaseClass::Data.into(), ..Default::default() };
+        let request = cell::CreateRequest { custody_edep: Some(0), lineage_policy: cell::LineagePolicy::Mutable.into(), ..Default::default() };
         assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into(), &DecodeMemory::alone()).unwrap().custody_edep, Some(0));
     }
 

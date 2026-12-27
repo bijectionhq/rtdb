@@ -205,8 +205,8 @@ pub enum ForbiddenKind {
     OutOfScope,
     /// Another birth holds the database id of this one.
     IdTaken,
-    /// The database's class refuses the request.
-    LedgerClass,
+    /// The database's lineage policy refuses the request.
+    ImmutableLineage,
     /// The answering node does not own what the request names (a register disposal whose invitation it no longer
     /// arms): the caller asks the owner instead.
     NotOwner,
@@ -850,7 +850,7 @@ impl Kind {
                 | ForbiddenKind::NoMatchingRule
                 | ForbiddenKind::OutOfScope
                 | ForbiddenKind::IdTaken
-                | ForbiddenKind::LedgerClass
+                | ForbiddenKind::ImmutableLineage
                 | ForbiddenKind::NotOwner
                 | ForbiddenKind::GrantRootRotationNotAuthorized
                 | ForbiddenKind::ProtectedRowUnreadable

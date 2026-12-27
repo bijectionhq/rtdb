@@ -1,7 +1,7 @@
 // What the writer's seal relies on: the bytes it signs are the bytes of one header, and a reader who has them has that header.
 
 use crate::{
-    SegmentId, birth::{Birth, DatabaseClass}, birth_image::{BirthRecord, imaged, said}, commitment::named,
+    SegmentId, birth::{Birth, LineagePolicy}, birth_image::{BirthRecord, imaged, said}, commitment::named,
     coord::{DatabaseId, WriterEpoch}, coordinates::FrameCoordinates, header::*, layout::*,
     local::{local_not_sheet, one_local}, opening::*, statement::*, wire::*,
 };
@@ -93,10 +93,10 @@ fn what_was_written_is_what_is_read(header: FrameHeader) {
 // LAW: the genesis of a created database is read, with its database and its first writer.
 fn a_created_genesis_is_read(
     segment: SegmentId, coordinates: FrameCoordinates, digest: [u8; 32], database: DatabaseId, writer_epoch: WriterEpoch,
-    class: DatabaseClass, statement: [u8; 32], audience: AudienceDigest,
+    lineage_policy: LineagePolicy, statement: [u8; 32], audience: AudienceDigest,
 ) {
     let Some(statement) = BirthStatement::new(statement) else { return; };
-    let birth = Birth::Created { database, writer_epoch, class, terms: BirthTerms { statement, audience } };
+    let birth = Birth::Created { database, writer_epoch, lineage_policy, terms: BirthTerms { statement, audience } };
     let header = FrameHeader::Genesis { segment, birth, coordinates, digest };
     let Ok(bytes) = header.encode() else { return; };
     let read = FrameHeader::decode(bytes.as_slice());
