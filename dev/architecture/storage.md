@@ -4,6 +4,20 @@
 
 Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`.
 
+## Installed host attachments
+
+An [attachment](../../rust/crates/typed-memory/src/durable/decisions/attachment.rs) shares the local keeper barrier with typed writers and reserves a distinct installation domain.
+It is an exclusive, passive writer for an independently addressed store whose owner supplies an opaque checkpoint and the ordered, already-decided effects after it.
+A host can place its family image and metadata in one such record.
+Two independent journals do not provide a joint commit.
+Reopening checks the root ordinal and consumes the entire held suffix in order.
+Discard the detached candidate if any record fails the host decoder.
+A replacement covers exactly the current end and increments the generation without consuming a decision.
+The selected objects must remain readable.
+A missing or invalid held object stops recovery, and a partial staging write is never selected.
+An uncertain append or replacement requires reopening.
+The local keeper limits each stored object, including framing, to 256 MiB.
+
 ## Scope and invariants
 
 `rtdb-blob` defines the provider-neutral `BlobStore`, `BlobRetirement`, `ProviderProfile`, and disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle` spaces.

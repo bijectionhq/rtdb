@@ -4,7 +4,7 @@
 use std::io;
 
 #[derive(Clone, Copy)]
-pub enum Kind { Database, Family, Installation }
+pub enum Kind { Database, Family, Installation, Attachment }
 
 pub trait JournalDirectory {
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>>;

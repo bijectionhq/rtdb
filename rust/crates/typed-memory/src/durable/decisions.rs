@@ -1,5 +1,6 @@
 //! Passive journal for already-decided opaque images and immutable archives.
-//! The caller owns custody, the checkpoint, the writer lock and publication.
+//! Use AttachmentJournal to select and publish on a local keeper. For bare
+//! segments the caller owns the checkpoint, writer lock and publication.
 //! Every stream starts at its checkpoint digest and uses relative positions.
 //! A digest checks continuity. It supplies no authority or authentication.
 use std::{
@@ -10,6 +11,9 @@ use std::{
 use logkeeper_durable::segment::{self, prefix};
 pub use logkeeper_durable::segment::Tail;
 use sha2::{Digest as _, Sha256};
+
+mod attachment;
+pub use attachment::AttachmentJournal;
 
 use super::{Stamp, invalid, local::family::delta};
 

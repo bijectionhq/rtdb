@@ -16,7 +16,7 @@ impl Directory {
 }
 
 fn installation(kind: Kind, id: [u8; 16]) -> [u8; 16] {
-    let domain = match kind { Kind::Database => 1u8, Kind::Family => 2, Kind::Installation => 3 };
+    let domain = match kind { Kind::Database => 1u8, Kind::Family => 2, Kind::Installation => 3, Kind::Attachment => 4 };
     let digest = Sha256::new().chain_update(b"rtdb/local/installation/v1")
         .chain_update([domain]).chain_update(id).finalize();
     let mut installation = [0; 16];
@@ -45,7 +45,7 @@ impl JournalDirectory for Directory {
         }
         builder.create(path)?;
         let path = path.canonicalize()?;
-        let cache = if matches!(kind, Kind::Database | Kind::Installation) {
+        let cache = if matches!(kind, Kind::Database | Kind::Installation | Kind::Attachment) {
             let file = options.read(true).write(true).create_new(true).open(path.join("cache.lock"))?;
             file.try_lock().map_err(io::Error::from)?;
             Some(file)
@@ -60,7 +60,7 @@ impl JournalDirectory for Directory {
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
         let path = self.0.as_path();
         let path = path.canonicalize()?;
-        let cache = if matches!(kind, Kind::Database | Kind::Installation) {
+        let cache = if matches!(kind, Kind::Database | Kind::Installation | Kind::Attachment) {
             let file = OpenOptions::new().read(true).write(true).open(path.join("cache.lock"))?;
             file.try_lock().map_err(io::Error::from)?;
             Some(file)
@@ -171,5 +171,27 @@ impl Journal for BoundJournal {
         }))?;
         if previous != self.end() { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(())
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Directory {
+    /// Interrupt an unpublished keeper object. The simulation owns the
+    /// installation exclusively and supplies an already protected body.
+    /// No held object, register or acknowledged ordinal is edited.
+    pub fn tear_staged_write(&self, protected: &[u8], offset: u64) -> io::Result<u64> {
+        use io::Write as _;
+        if protected.len() < 2 { return Err(io::ErrorKind::InvalidInput.into()); }
+        let size = 1 + offset % (protected.len() as u64 - 1);
+        let path = self.0.join("keeper/staged");
+        let mut file = File::create_new(&path)?;
+        file.write_all(protected.split_at(size as usize).0)?;
+        file.sync_all()?;
+        logkeeper_durable::sync_entry(&path, logkeeper_durable::SyncPolicy::Full)?;
+        Ok(size)
+    }
+
+    pub fn staged_write_exists(&self) -> io::Result<bool> {
+        self.0.join("keeper/staged").try_exists()
     }
 }

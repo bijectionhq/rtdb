@@ -11,3 +11,6 @@ logkeeper-durable.workspace = true
 logkeeper-local.workspace = true
 rtdb-effects.workspace = true
 sha2.workspace = true
+
+[features]
+test-support = []

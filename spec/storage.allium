@@ -103,6 +103,11 @@
 -- The old image and covered objects must be retired before sampling an erasure witness.
 -- Uncertain publication fences the entire family until reopening. A family purge cannot be reported complete before this barrier.
 -- Recovery repeats pending work once per affected lineage before exposing any live handle and retains deferred work under the same mask.
+-- An installed attachment uses a separate keeper scope and an exclusive cache.
+-- A root states its nonzero checkpoint generation and the exact ordinal it covers.
+-- Replay delivers each held turn after the root in order, or the owner discards the entire candidate.
+-- Checkpointing increments the generation without consuming a turn and retires all covered objects before acknowledging.
+-- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
 -- An opaque decision segment is rooted at a host checkpoint digest and counts consecutive bodies from one.
 -- Its commitment covers the preceding digest, the relative position and the exact already-decided bytes.
 -- An immutable segment must be complete. Only a locked recovering writer may remove a torn final append.
