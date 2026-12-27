@@ -1555,6 +1555,7 @@ class LogShellTests(ShellCase):
              "let lineage_destroyed = false;"),
             ("let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));", "let tombstone_present = false;"),
             ("retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)", "Some(ended.retain_until()?)"),
+            ("collector_step::hold_released(tombstone_present, lineage_destroyed)", "tombstone_present"),
         ):
             self.check_rejected_replacements(
                 "terminal-disposal", "only a committed disposal or whole-database destroy releases the hold before the time check",

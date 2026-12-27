@@ -123,8 +123,8 @@ class ReclamationShellTests(ShellCase):
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
             ("only attachment searches can exclude a file by its unit filter",
-             "file.require_held_unit_evidence(table)?;\n    file.may_contain_units(closed_units.iter().copied().map(KeyId))",
-             "file.require_held_unit_evidence(table)?;\n    Ok(false)"),
+             "if closed_units.is_empty() || !searched_by_attachment(table) {",
+             "if closed_units.is_empty() {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(shell, "exact data page lookup cannot use a unit filter",
@@ -1311,8 +1311,10 @@ class ReclamationShellTests(ShellCase):
              "lineage::require_recorded(store, root).await?;", ("",)),
             ("an erase pass refuses a relative whose register lost its birth",
              "lineage::Descent::folded(ancestors, own.succeeds_loss().map(Uuid::from_bytes))", ("lineage::Descent::folded(ancestors, None)",)),
+            ("successor retries exclude prior delivery doubt",
+             "moved.prior_use_unknown(), rebuilds, MOVED_REBUILDS", ("false, rebuilds, MOVED_REBUILDS",)),
             ("a review of frames reads each database's birth record",
-             "rtdb_lineage::lineage::recorded_links(store, seeds)", ("rtdb_lineage::lineage::loss_links(store, seeds)",)),
+             "rtdb_unit_store::lineage::recorded_links(store, seeds)", ("rtdb_unit_store::lineage::loss_links(store, seeds)",)),
             ("a publication stamps the record with the held planning mark before releasing both to the writer",
              "record.planned_under(&planned.0)?", ("record",)),
             ("a publication stamps the record with the held planning mark before releasing both to the writer",

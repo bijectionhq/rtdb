@@ -374,7 +374,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "KeyFamily::AdapterEvidence => \\(SweptWith::Objects, vec!\\[rtdb_reclaim_ledger::receipt_seals::prefix\\(domain,\\s*database\\)\\?\\]\\),[\\s\\S]*?for &family in EVERY_FAMILY \\{\\s*let \\(with, directories\\) = swept_directories\\(family, domain, database\\)\\?;[\\s\\S]*?SweptWith::Objects => objects\\.extend\\(directories\\),[\\s\\S]*?objects_and_claims:\\s*list\\(store,\\s*objects\\)\\.await\\?,"
+        "disposal sweeps the database kept seal prefix": "(?s)let\\s+with\\s+=\\s+disposal_evidence_w50_step::sweep_phase\\(\\s*matches!\\(family,\\s+KeyFamily::ErasurePatch\\),\\s*matches!\\(family,\\s+KeyFamily::EraseLedger\\s+\\|\\s+KeyFamily::EraseProgress\\),\\s*\\);\\s*let\\s+directories\\s+=\\s+match\\s+family\\s+\\{(?>.*?other\\s+=>\\s+object_directory\\(other,\\s+domain,\\s+database\\)\\?\\.into_iter\\(\\)\\.collect\\(\\),\\s*\\};\\s*Ok\\(\\(with,\\s+directories\\)\\))(?>.*?KeyFamily::AdapterEvidence\\s+=>\\s+Some\\(rtdb_reclaim_ledger::receipt_seals::prefix\\(domain,\\s+database\\)\\?\\),)(?>.*?for\\s+&family\\s+in\\s+EVERY_FAMILY\\s+\\{\\s*let\\s+\\(with,\\s+directories\\)\\s+=\\s+swept_directories\\(family,\\s+domain,\\s+database\\)\\?;\\s*match\\s+with\\s+\\{\\s*SweptWith::Objects\\s+=>\\s+objects\\.extend\\(directories\\),\\s*SweptWith::Progress\\s+=>\\s+progress\\.extend\\(directories\\),\\s*SweptWith::Ledger\\s+=>\\s+ledger\\.extend\\(directories\\),\\s*\\}\\s*\\}\\s*Ok\\(DisposalInventory\\s+\\{\\s*objects_and_claims:\\s+list\\(store,\\s+objects\\)\\.await\\?,)"
       }
     },
     {

@@ -3866,7 +3866,7 @@ class HistoryShellTests(ShellCase):
             ("a marker is made from the one that stands and from what the review read",
              "roots::carried(&before.kept_of(store, database).await?, &roots, uploads)", ("roots::carried(&Kept::born(true), &roots, uploads)",)),
             ("the word that no older upload is open comes from the review of the images",
-             "NoOlderUploads::of(writing, &judged, open.is_some())", ("NoOlderUploads::of(false, &[], false)",)),
+             "NoOlderUploads::of(false, &judged, open.is_some())", ("NoOlderUploads::of(false, &[], false)",)),
             ("the rows of learned models are always read", ".filter(|table| !asks_beside_files(table));", (";",)),
             ("only a root that the register names as published leaves rows in the ledger",
              "let published = RegisteredRetainedRoot::is_published_now(store, reader.database(), root.through, root.root_publish.root);",
