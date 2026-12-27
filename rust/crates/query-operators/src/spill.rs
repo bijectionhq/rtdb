@@ -28,12 +28,13 @@ const IPC_ALIGNMENT: usize = 64;
 
 /// A query's spill files, always sealed under a process-only ephemeral key via [`ScratchRegion`].
 pub struct SpillRegion {
+    runtime: Arc<dyn logkeeper_effects::Monotonic>,
     scratch: Arc<ScratchRegion>,
 }
 
 impl SpillRegion {
-    pub fn new(limit: u64) -> Result<Self> {
-        Ok(Self { scratch: ScratchRegion::new(limit).map_err(io_error)? })
+    pub fn new(runtime: Arc<dyn logkeeper_effects::Monotonic>, limit: u64) -> Result<Self> {
+        Ok(Self { runtime, scratch: ScratchRegion::new(limit).map_err(io_error)? })
     }
 
     pub fn retained_bytes(&self) -> u64 { self.scratch.retained_bytes() }
@@ -42,7 +43,7 @@ impl SpillRegion {
     pub async fn create(self: &Arc<Self>, memory: &Arc<MemoryBudget>) -> Result<SpillWriter> {
         let region = Arc::clone(self);
         let memory = Arc::clone(memory);
-        blocking(move || region.create_blocking(&memory)).await.map(|writer| SpillWriter(Some(writer)))
+        blocking(self.runtime.as_ref(), move || region.create_blocking(&memory)).await.map(|writer| SpillWriter(Some(writer)))
     }
 
     fn create_blocking(self: &Arc<Self>, memory: &Arc<MemoryBudget>) -> Result<BlockingWriter> {
@@ -88,6 +89,7 @@ fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
 }
 
 pub struct SpillFile {
+    runtime: Arc<dyn logkeeper_effects::Monotonic>,
     file: Option<ScratchFile>,
     run: Arc<()>,
     frame_ends: FundedVec<u64>,
@@ -97,7 +99,7 @@ pub struct SpillFile {
 impl SpillFile {
     pub async fn reader(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<SpillReader> {
         let file = Arc::clone(self);
-        blocking(move || file.reader_blocking(memory, cancellation)).await.map(|reader| SpillReader(Some(reader)))
+        blocking(self.runtime.as_ref(), move || file.reader_blocking(memory, cancellation)).await.map(|reader| SpillReader(Some(reader)))
     }
 
     #[allow(clippy::expect_used, reason = "Only `Drop` takes the scratch file.")]
@@ -113,7 +115,7 @@ impl SpillFile {
 impl Drop for SpillFile {
     fn drop(&mut self) {
         if let Some(file) = self.file.take() {
-            rtdb_scratch::drop_blocking(file);
+            logkeeper_effects::release(self.runtime.as_ref(), file);
         }
     }
 }
@@ -326,7 +328,7 @@ impl BlockingWriter {
         if file.len() != plaintext_bytes {
             return Err(replay_fault("Spill manifest and file extent disagree"));
         }
-        Ok(Arc::new(SpillFile { file: Some(file), run: self.run, frame_ends: self.frame_ends, _manifest_charge: self.manifest_charge }))
+        Ok(Arc::new(SpillFile { runtime: Arc::clone(&self.region.runtime), file: Some(file), run: self.run, frame_ends: self.frame_ends, _manifest_charge: self.manifest_charge }))
     }
 }
 
@@ -721,9 +723,9 @@ fn cancelled_spill_body_stops_before_the_next_chunk() {
 
 #[test]
 fn a_configured_spill_limit_refuses_past_it() {
-    let unlimited = Arc::new(SpillRegion::new(u64::MAX).unwrap());
+    let unlimited = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), u64::MAX).unwrap());
     assert!(unlimited.scratch.check_capacity(1 << 40).is_ok());
-    let limited = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(1 << 10).unwrap()).unwrap());
+    let limited = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(1 << 10).unwrap()).unwrap());
     let mut writer = limited.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_frame(&vec![1u8; (1 << 10) - 8]).unwrap();
     assert!(writer.write_frame(&[0]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
@@ -732,7 +734,7 @@ fn a_configured_spill_limit_refuses_past_it() {
 #[test]
 fn empty_spill_page_needs_only_its_output_reservation() {
     let memory = MemoryBudget::new(256);
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
     let batch = ColumnBatch::empty_with_width(0, &memory).unwrap();
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &rtdb_plan::Schema::default(), &memory).unwrap();
@@ -750,7 +752,7 @@ fn empty_spill_page_needs_only_its_output_reservation() {
 #[test]
 fn malformed_column_spill_markers_fail_before_body_admission() {
     let memory = MemoryBudget::new(0);
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(64).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(64).unwrap()).unwrap());
     let missing_marker = 1u64.to_le_bytes();
     let zero_width = 0u64.to_le_bytes();
     let wide_marker = u64::MAX.to_le_bytes();
@@ -775,7 +777,7 @@ fn malformed_column_spill_markers_fail_before_body_admission() {
 #[test]
 fn spill_bounds_the_body_by_its_frame_after_the_prefix() {
     let memory = MemoryBudget::new(1 << 20);
-    let region = Arc::new(SpillRegion::new(u64::MAX).unwrap());
+    let region = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), u64::MAX).unwrap());
     let mut writer = region.create_blocking(&memory).unwrap();
     writer.write_frame(&[0; 82]).unwrap();
     assert_eq!(writer.plaintext_bytes(), 90);
@@ -793,7 +795,7 @@ fn spill_bounds_the_body_by_its_frame_after_the_prefix() {
 #[test]
 fn spill_positions_name_their_run_and_certified_end() {
     let memory = MemoryBudget::new(1 << 20);
-    let region = Arc::new(SpillRegion::new(u64::MAX).unwrap());
+    let region = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), u64::MAX).unwrap());
     let mut first = region.create_blocking(&memory).unwrap();
     let head = first.position();
     first.write_frame(b"first").unwrap();
@@ -820,7 +822,7 @@ fn spill_positions_name_their_run_and_certified_end() {
 #[test]
 fn compacted_join_spill_does_not_leave_a_marker_after_quota_refusal() {
     let memory = MemoryBudget::new(1 << 20);
-    let region = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
+    let region = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(9).unwrap()).unwrap());
     let batch = RecordBatch::try_from_iter([("id", Arc::new(arrow_array::Int64Array::from(vec![1])) as ArrayRef)]).unwrap();
     let spans = RecordSpans::concat(&[&batch, &batch], IPC_ALIGNMENT, &memory).unwrap().unwrap();
     for using_spans in [false, true] {
@@ -845,7 +847,7 @@ fn join_spill_replays_small_records_across_offsets() {
 
     let memory = MemoryBudget::new(1 << 20);
     let scratch = MemoryBudget::new(1 << 20);
-    let spill = Arc::new(SpillRegion::new(1536).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 1536).unwrap());
     let schema = Arc::new(Schema::new(vec![
         Field::new("key", DataType::Int64, false),
         Field::new("value", DataType::Utf8, true),
@@ -898,7 +900,7 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
     expected.extend_from_slice(&encoded.arrow_data);
     let size = expected.len() as u64 + 17;
 
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_single_join_record(batch, &scratch).unwrap();
     assert_eq!(writer.plaintext_bytes(), size);
@@ -941,7 +943,7 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
     let expected = reference.into_inner().unwrap();
     let size = expected.len() as u64 + 8;
 
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
     assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap_err().code.name, "rtdb.query/spill-limit");
@@ -958,7 +960,7 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
 /// Zero is a quota like any other, not a switch: it refuses the first byte written.
 #[test]
 fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit() {
-    let spill = Arc::new(SpillRegion::new(0).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 0).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     let error = writer.write_frame(&[0]).unwrap_err();
     assert_eq!(error.code.name, "rtdb.query/spill-limit");
@@ -994,7 +996,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     let bytes = reference.into_inner().unwrap();
     let size = bytes.len() as u64 + 17;
 
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_columns(&batch, &schema, &memory).unwrap();
     assert_eq!(writer.write_columns(&batch, &schema, &memory).unwrap_err().code.name, "rtdb.query/spill-limit");
@@ -1050,7 +1052,7 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
     let expected = reference.into_inner().unwrap();
     let size = expected.len() as u64 + 17;
 
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap();
     let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap_err();
@@ -1071,7 +1073,7 @@ fn homogeneous_spill_clears_unused_bits_in_aligned_bitmap_slices() {
     use rtdb_arrow_ipc::writer::StreamWriter;
 
     let memory = MemoryBudget::new(1 << 20);
-    let spill = Arc::new(SpillRegion::new(1 << 16).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 1 << 16).unwrap());
     let arrays = [
         (Arc::new(BooleanArray::from(vec![true; 8]).slice(0, 3)) as ArrayRef, Arc::new(BooleanArray::from(vec![true; 3])) as ArrayRef),
         (Arc::new(Int32Array::from(vec![None, Some(1), None, Some(2), Some(3)]).slice(0, 3)) as ArrayRef,
@@ -1100,7 +1102,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
     use rtdb_value::{ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(1 << 23);
-    let spill = Arc::new(SpillRegion::new(1 << 20).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 1 << 20).unwrap());
     let values = [
         Value::Struct(StructFields::from([("a".into(), Value::I64(3))])),
         Value::Struct(StructFields::from([("b".into(), Value::Utf8("text".into()))])),
@@ -1157,7 +1159,7 @@ fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
     use rtdb_value::{decimal_text::DecimalValue, ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(8 << 20);
-    let spill = Arc::new(SpillRegion::new(1 << 20).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 1 << 20).unwrap());
     let amount = Value::Decimal(DecimalValue::new(72i64.to_be_bytes().to_vec(), 300, 130, 64).unwrap());
     let values = [
         Value::Struct(StructFields::from([("amount".into(), amount)])),
@@ -1228,7 +1230,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
 #[test]
 fn malformed_spill_fragments_keep_the_decoder_error() {
     let memory = MemoryBudget::new(1 << 20);
-    let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(64).unwrap()).unwrap());
+    let spill = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), ScratchRegion::sealed_size_for(64).unwrap()).unwrap());
     let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
     writer.write_frame(&[2]).unwrap();
     writer.write_frame(&[0; 7]).unwrap();
@@ -1245,7 +1247,7 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     let secret = b"an erased row's payload, which must not reach the disk in the clear".to_vec();
     let long = vec![7; REPLAY_CHUNK_BYTES * 2 + 3];
     let mut ciphertexts = Vec::new();
-    for region in [SpillRegion::new(1 << 18).unwrap(), SpillRegion::new(1 << 18).unwrap()] {
+    for region in [SpillRegion::new(rtdb_effects::system::monotonic(), 1 << 18).unwrap(), SpillRegion::new(rtdb_effects::system::monotonic(), 1 << 18).unwrap()] {
         let spill = Arc::new(region);
         let mut writer = spill.create_blocking(&MemoryBudget::new(1 << 20)).unwrap();
         writer.write_frame(b"first").unwrap();
@@ -1271,8 +1273,8 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    rtdb_scratch::offload_blocking(work)
+async fn blocking<T: Send + 'static>(runtime: &dyn logkeeper_effects::Monotonic, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    rtdb_scratch::offload_blocking(runtime, work)
         .await
         .map_err(|error| invalid(crate::errors::SPILL_IO, error.to_string()))?
 }
@@ -1280,10 +1282,10 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + '
 // The blocking task owns the cursor until the operation completes. Cancelling its caller retires
 // the cursor on the blocking thread, so a partially advanced reader cannot be used again.
 async fn on_cursor<C: Send + 'static, T: Send + 'static>(
-    cursor: &mut Option<C>, work: impl FnOnce(&mut C) -> Result<T> + Send + 'static,
+    runtime: Arc<dyn logkeeper_effects::Monotonic>, cursor: &mut Option<C>, work: impl FnOnce(&mut C) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let mut owned = cursor.take().ok_or_else(|| replay_fault("Spill cursor was retired"))?;
-    let (owned, result) = blocking(move || {
+    let (owned, result) = blocking(runtime.as_ref(), move || {
         let result = work(&mut owned);
         Ok((owned, result))
     }).await?;
@@ -1304,7 +1306,7 @@ impl SpillWriter {
     pub(crate) async fn apply<T: Send + 'static>(
         &mut self, work: impl FnOnce(&mut BlockingWriter) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        on_cursor(&mut self.0, work).await
+        on_cursor(Arc::clone(&self.writer()?.region.runtime), &mut self.0, work).await
     }
 
     pub async fn write_frame(&mut self, bytes: Vec<u8>) -> Result<()> {
@@ -1320,16 +1322,17 @@ impl SpillWriter {
 
     pub async fn finish(mut self) -> Result<Arc<SpillFile>> {
         let writer = self.0.take().ok_or_else(|| replay_fault("Spill writer was retired"))?;
-        blocking(move || writer.finish()).await
+        let runtime = Arc::clone(&writer.region.runtime);
+        blocking(runtime.as_ref(), move || writer.finish()).await
     }
 }
 
 impl Drop for SpillWriter {
     fn drop(&mut self) {
-        if let Some(BlockingWriter { file, .. }) = self.0.take() {
+        if let Some(BlockingWriter { file, region, .. }) = self.0.take() {
             // Release the manifest and discard unwritten bytes before retiring the scratch file.
             let (scratch, _) = file.into_parts();
-            rtdb_scratch::drop_blocking(scratch);
+            logkeeper_effects::release(region.runtime.as_ref(), scratch);
         }
     }
 }
@@ -1340,7 +1343,8 @@ impl SpillReader {
     pub(crate) async fn apply<T: Send + 'static>(
         &mut self, work: impl FnOnce(&mut BlockingReader) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        on_cursor(&mut self.0, work).await
+        let reader = self.0.as_ref().ok_or_else(|| replay_fault("Spill reader was retired"))?;
+        on_cursor(Arc::clone(&reader.retained.runtime), &mut self.0, work).await
     }
 
     pub async fn rewind(&mut self) -> Result<()> { self.apply(BlockingReader::rewind).await }
@@ -1356,8 +1360,8 @@ impl SpillReader {
 
 impl Drop for SpillReader {
     fn drop(&mut self) {
-        if let Some(BlockingReader { file, .. }) = self.0.take() {
-            rtdb_scratch::drop_blocking(file);
+        if let Some(BlockingReader { file, retained, .. }) = self.0.take() {
+            logkeeper_effects::release(retained.runtime.as_ref(), file);
         }
     }
 }
@@ -1366,7 +1370,7 @@ impl Drop for SpillReader {
 #[tokio::test]
 async fn an_append_refusal_preserves_the_last_complete_spill_boundary() {
     let memory = MemoryBudget::new(1 << 20);
-    let region = Arc::new(SpillRegion::new(1024).unwrap());
+    let region = Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), 1024).unwrap());
     let mut writer = region.create(&memory).await.unwrap();
     writer.write_frame(vec![1]).await.unwrap();
     let boundary = writer.position().unwrap();

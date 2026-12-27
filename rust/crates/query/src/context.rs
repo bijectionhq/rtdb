@@ -338,10 +338,10 @@ impl QueryContext {
         let ReadSettings { clock: current_time, pinned, timezone, asker, default_valid_time, default_valid_time_range, scan_iid_range, snapshot_token, reader_scope: visibility, delivery_guard, traffic_lane, deadline, .. } = settings;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(rtdb_unit_store::ReadContext::foreground());
         catalog.bind_read_context(read_ctx.clone());
-        let spill = Arc::new(SpillRegion::new(options.spill_limit_bytes)?);
         let session_env = session_env(&timezone, &catalog.default_database, asker)?;
         let statement_instant = statement_instant(current_time, pinned);
         let monotonic = host.monotonic.clone().unwrap_or_else(|| Arc::clone(catalog.monotonic()));
+        let spill = Arc::new(SpillRegion::new(Arc::clone(&monotonic), options.spill_limit_bytes)?);
         let held = Arc::new(HeldJudgement::new(Arc::clone(&monotonic)));
         let plaintext = PlaintextView::new(Arc::clone(&memory), monotonic, host.wall.clone());
         let delivery = QueryDelivery { plaintext, guard: delivery_guard, held };

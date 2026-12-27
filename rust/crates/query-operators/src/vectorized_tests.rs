@@ -1310,7 +1310,7 @@ async fn run_primitive_join_case(
     });
     let work = Arc::new(TestJoinWork {
         memory: Arc::clone(mem),
-        spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
+        spill: Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), u64::MAX).unwrap()),
         build_rows_limit: 100_000,
     });
     let mut join = BatchJoin::new(
@@ -1545,7 +1545,7 @@ async fn run_primitive_join_with_config(
     });
     let work: Arc<dyn JoinWork> = Arc::new(TestJoinWork {
         memory: Arc::clone(mem),
-        spill: Arc::new(SpillRegion::new(u64::MAX).unwrap()),
+        spill: Arc::new(SpillRegion::new(rtdb_effects::system::monotonic(), u64::MAX).unwrap()),
         build_rows_limit: 1_000_000,
     });
     let mut join = BatchJoin::new(

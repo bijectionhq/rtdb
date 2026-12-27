@@ -986,6 +986,7 @@ entity PublicationReceipt {
 -- A copy of a sealed unit retains the original AEAD header, ciphertext and key reference.
 -- A deletion leaves a byte-empty recovery tombstone so a delayed copy cannot recreate the object.
 
+-- Disk reads, stage creation and spill cursor I/O use the host offload port, retaining their resources through completion.
 -- Opening managed scratch keeps the directory and removes its previous contents.
 -- Opening managed scratch refuses a symlink as the directory itself.
 -- A Frames header refuses a stored extent that exceeds the unsigned 64-bit length bound.

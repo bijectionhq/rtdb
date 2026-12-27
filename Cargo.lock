@@ -6025,7 +6025,6 @@ dependencies = [
  "rtdb-seal",
  "rtdb-value",
  "tempfile",
- "tokio",
 ]
 
 [[package]]

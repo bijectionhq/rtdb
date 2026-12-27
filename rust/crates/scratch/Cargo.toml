@@ -25,7 +25,6 @@ rtdb-effects.workspace = true
 rtdb-seal.workspace = true
 rtdb-value.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

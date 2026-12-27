@@ -298,12 +298,10 @@ struct DiskWriter {
 }
 
 impl DiskWriter {
-    fn start(shared: Arc<Shared>, root: &Path) -> Result<Self> {
+    fn start(shared: Arc<Shared>, root: &Path, runtime: &dyn Monotonic) -> Result<Self> {
         let (commands, rx) = mpsc::channel(WRITER_QUEUE);
         let (done, finished) = oneshot::channel();
-        if tokio::runtime::Handle::try_current()
-            .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread)
-        {
+        if !runtime.parallel() {
             rtdb_effects::task::spawn(async move {
                 Self::run_async(shared, rx).await;
                 let _ = done.send(());
@@ -579,7 +577,7 @@ impl DiskCache {
         fs::create_dir_all(&staging).map_err(|error| Error::io(&staging, error))?;
 
         let traffic = Arc::new(Traffic::default());
-        let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock)?;
+        let keeping = Self::recover(&root, &regions_dir, &staging, geometry, maximum_bytes, &traffic, &lock, monotonic.as_ref())?;
 
         Ok(Arc::new(Self {
             monotonic,
@@ -597,7 +595,7 @@ impl DiskCache {
     /// The regions of an earlier run and the thread that writes more, or `None` for a cache too small to keep a region.
     fn recover(
         root: &Path, regions_dir: &Path, staging: &Path, geometry: Geometry, maximum_bytes: u64,
-        traffic: &Arc<Traffic>, lock: &Arc<File>,
+        traffic: &Arc<Traffic>, lock: &Arc<File>, runtime: &dyn Monotonic,
     ) -> Result<Option<(Arc<Shared>, DiskWriter)>> {
         let Some((fitted, region_bytes)) = geometry.fitted(maximum_bytes) else { return Ok(None) };
         let tombstones_path = root.join(TOMBSTONES);
@@ -617,7 +615,7 @@ impl DiskCache {
             traffic: Arc::clone(traffic),
             _lock: Arc::clone(lock),
         });
-        let writer = DiskWriter::start(Arc::clone(&shared), root)?;
+        let writer = DiskWriter::start(Arc::clone(&shared), root, runtime)?;
         Ok(Some((shared, writer)))
     }
 
@@ -742,20 +740,12 @@ impl DiskCache {
         #[cfg(feature = "sim")]
         shared.check_io(key, CacheIo::Read).ok()?;
         let lock = Arc::clone(&self._lock);
-        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            let _lock = lock;
-            let _retained_owner = retained_owner;
-            return read_verified_record(&path, &loc, range);
-        }
-        tokio::task::spawn_blocking(move || {
+        logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _lock = lock;
             // The reservation must outlive the blocking read even if its caller is cancelled.
             let _retained_owner = retained_owner;
             read_verified_record(&path, &loc, range)
-        })
-        .await
-        .ok()
-        .flatten()
+        }).await
     }
 
     pub fn keep_object(&self, key: &ObjectKey, bytes: &Bytes) {
@@ -812,17 +802,10 @@ impl DiskCache {
         };
         let path = self.staging.clone();
         let lock = Arc::clone(&self._lock);
-        let file = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
+        let file = logkeeper_effects::run_offloaded(self.monotonic.as_ref(), move || {
             let _lock = lock;
-            tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))?
-        } else {
-            tokio::task::spawn_blocking(move || {
-                let _lock = lock;
-                tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
-            })
-            .await
-            .map_err(|error| Error::Task(rtdb_effects::task_stopped(&error).into()))??
-        };
+            tempfile::tempfile_in(&path).map_err(|error| Error::io(path, error))
+        }).await?;
         Ok(Some(Staged {
             file: tokio::fs::File::from_std(file),
             capacity,
