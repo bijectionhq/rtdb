@@ -47,3 +47,19 @@ pub(super) fn park_room(caller_end: Option<i64>, now: i64, limit: u64) -> u64 {
 pub(super) fn next_round(taken: u32, most: u32) -> Option<u32> {
     if taken < most { Some(taken + 1) } else { None }
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RefusalAction { Wait, Lookup, Answer }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Wait <==> waits,
+        out is Lookup <==> !waits && lacks_answers,
+        out is Answer <==> !waits && !lacks_answers,
+))]
+pub(super) fn refusal_action(waits: bool, lacks_answers: bool) -> RefusalAction {
+    if waits { RefusalAction::Wait }
+    else if lacks_answers { RefusalAction::Lookup }
+    else { RefusalAction::Answer }
+}

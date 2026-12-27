@@ -62,6 +62,7 @@
     "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::sequencer::Batch::next": "rust/crates/writer/src/pipeline/sequencer.rs",
+    "proof::sequencer::Batch::take_grant": "rust/crates/writer/src/pipeline/sequencer.rs",
     "proof::laws::paired": "verification/verus/system_time/laws.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
@@ -1378,7 +1379,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "function": "next",
+          "function": "take_grant",
           "category": "assertion failed"
         }
       ]

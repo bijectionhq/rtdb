@@ -144,6 +144,21 @@ impl Iterator for Batch {
     type Item = (Grant, TransactionKey);
 
     fn next(&mut self) -> Option<Self::Item> {
+        self.take_grant()
+    }
+}
+
+impl Batch {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is None <==> old(self).state().3 == 0,
+            out is None ==> *final(self) == *old(self),
+            out is Some ==> out->0 == old(self).member(0),
+            out is Some ==> final(self).state().3 + 1 == old(self).state().3,
+            out is Some ==> final(self).items() =~= old(self).items().drop_first(),
+            out is Some ==> final(self).flags() =~= old(self).flags().drop_first(),
+    ))]
+    fn take_grant(&mut self) -> Option<(Grant, TransactionKey)> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&*self); }
         if self.count == 0 { return None; }

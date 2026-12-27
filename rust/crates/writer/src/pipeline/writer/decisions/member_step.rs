@@ -174,3 +174,24 @@ pub(super) fn smaller_part(budget: u64, least: u64) -> Option<u64> {
 pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
     if rows > 1 { Some(rows / 2) } else { None }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> cached is None || cached == Some(current),
+))]
+pub(super) fn reusable_epoch(cached: Option<u64>, current: u64) -> bool {
+    match cached { None => true, Some(epoch) => epoch == current }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> assigned && inside,
+))]
+pub(super) fn provisional_fits(assigned: bool, inside: bool) -> bool {
+    assigned && inside
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> lapse is Some && at >= lapse->0,
+))]
+pub(super) fn reservation_expired(at: i64, lapse: Option<i64>) -> bool {
+    match lapse { Some(end) => at >= end, None => false }
+}

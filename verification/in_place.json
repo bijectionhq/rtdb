@@ -139375,6 +139375,7 @@
         "rtdb_writer::pipeline::seat::tenure_step::roll_waits": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
         "rtdb_writer::pipeline::seat::warm_prefix::reusable": "rust/crates/writer/src/pipeline/seat/warm_prefix.rs",
         "rtdb_writer::pipeline::sequencer::Batch::next": "rust/crates/writer/src/pipeline/sequencer.rs",
+        "rtdb_writer::pipeline::sequencer::Batch::take_grant": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::Sequencer::batch": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::Sequencer::check": "rust/crates/writer/src/pipeline/sequencer.rs",
         "rtdb_writer::pipeline::sequencer::Sequencer::grant": "rust/crates/writer/src/pipeline/sequencer.rs",
@@ -139514,6 +139515,9 @@
         "rtdb_writer::pipeline::writer::decisions::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::holds_to_horizon": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::may_consume": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::provisional_fits": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::window_check": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -139544,6 +139548,7 @@
         "rtdb_writer::pipeline::writer::leave::leave_step::remaining": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
         "rtdb_writer::pipeline::writer::park_step::next_round": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::park_step::park_room": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+        "rtdb_writer::pipeline::writer::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -144196,6 +144201,41 @@
           "file": "rust/crates/writer/src/pipeline/writer/stages/answer.rs",
           "find": "cut.database.same(self.cut.database) && self.cut.version.0 < cut.version.0",
           "replace": "cut.database.same(self.cut.database) && self.cut.version.0 <= cut.version.0"
+        },
+        "writer_refusal_action": {
+          "function": "rtdb_writer::pipeline::writer::park_step::refusal_action",
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if waits { RefusalAction::Wait }",
+          "replace": "if waits { RefusalAction::Answer }",
+          "defect": "Answer a temporary refusal before its predecessor advances."
+        },
+        "writer_batch_take_grant": {
+          "function": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
+          "file": "rust/crates/writer/src/pipeline/sequencer.rs",
+          "find": "        Some((grant, key))\n    }",
+          "replace": "        None\n    }",
+          "defect": "Consume a nonempty grant without yielding its transaction key."
+        },
+        "writer_reusable_epoch": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    match cached { None => true, Some(epoch) => epoch == current }\n}",
+          "replace": "    match cached { None => true, Some(epoch) => epoch != current }\n}",
+          "defect": "Accept the cached sample across a change of writer epoch."
+        },
+        "writer_provisional_fits": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::provisional_fits",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    assigned && inside\n}",
+          "replace": "    assigned || inside\n}",
+          "defect": "Accept a provisional grant outside its requested window."
+        },
+        "writer_reservation_expired": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "    match lapse { Some(end) => at >= end, None => false }\n}",
+          "replace": "    match lapse { Some(end) => at > end, None => false }\n}",
+          "defect": "Permit a candidate exactly at its reservation lapse."
         }
       }
     },

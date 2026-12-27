@@ -147,28 +147,26 @@ struct GroupTime {
 }
 
 impl GroupTime {
-    async fn acquire(
-        sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
-        prepared: Option<&mut Prefetched>,
-    ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
-        // A reservation is spent on this attempt, including a cache hit,
-        // a refusal of the versions or a cancellation during the ordered challenge.
-        let reservation = prepared.and_then(|reads| {
-            reads.witness.take().map(|stamp| (reads.mark.generation, stamp))
-        });
-        let seat = database.db_log.seat().ok_or_else(no_writer)?;
-        database.require_live_seat()?;
-        let stand = seat.stand();
-        if let Some(time) = sample.as_ref() {
-            if time.epoch != epoch { return Err(no_writer()); }
-            if let Some(witnessed) = time.ordered
-                && member_step::current_witness(
-                    stand.same_opening(&time.stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor())),
-                )
-            {
-                return Ok((witnessed, time.census_moment));
+    fn cached_sample(
+        sample: Option<&Self>, epoch: WriterEpoch, stand: &rtdb_log::seat::Stand, seat: &rtdb_log::segment_log::SeatedLog,
+    ) -> Result<Option<(rtdb_log::Witnessed, Timestamp)>> {
+        if !member_step::reusable_epoch(sample.map(|time| time.epoch.0), epoch.0) {
+            return Err(no_writer());
+        }
+        let cached = sample.and_then(|time| time.ordered.map(|witness| (time, witness)));
+        if let Some((time, witnessed)) = cached {
+            let coverage = stand.same_opening(&time.stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor()));
+            if member_step::current_witness(coverage) {
+                return Ok(Some((witnessed, time.census_moment)));
             }
         }
+        Ok(None)
+    }
+
+    async fn challenge(
+        database: &WriterCore, request: &GuardedWrite,
+        reservation: Option<(SpeculativeGeneration, rtdb_log::time::PreparedWitness)>,
+    ) -> Result<member_step::Challenge<rtdb_log::Witnessed>> {
         let writer = database.seat.phase.serving().ok_or_else(no_writer)?;
         let evidence = reservation.filter(|(generation, _)| {
             member_step::may_consume(
@@ -190,6 +188,25 @@ impl GroupTime {
                 member_step::Challenge::Ordered(witnessed)
             }
         };
+        Ok(challenge)
+    }
+
+    async fn acquire(
+        sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
+        prepared: Option<&mut Prefetched>,
+    ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
+        // A reservation is spent on this attempt, including a cache hit,
+        // a refusal of the versions or a cancellation during the ordered challenge.
+        let reservation = prepared.and_then(|reads| {
+            reads.witness.take().map(|stamp| (reads.mark.generation, stamp))
+        });
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        database.require_live_seat()?;
+        let stand = seat.stand();
+        if let Some(current) = Self::cached_sample(sample.as_ref(), epoch, &stand, seat)? {
+            return Ok(current);
+        }
+        let challenge = Self::challenge(database, request, reservation).await?;
         let (witnessed, ordered) = member_step::distribute(challenge);
         let census_moment = match sample.as_ref() {
             Some(time) => time.census_moment.max(witnessed.upper()),
@@ -250,6 +267,53 @@ struct GroupClock {
 }
 
 impl GroupClock {
+    fn grant_fits(
+        writer: &crate::pipeline::Speculation, request: &GuardedWrite, stream: FrameCoordinates,
+        census_moment: Timestamp, lower: Timestamp,
+    ) -> Result<bool> {
+        let window = rtdb_tx::time_window::TimeWindow::of(request);
+        let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
+            WindowCheck::Open => true,
+            WindowCheck::Judge => {
+                let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
+                member_step::provisional_fits(provisional.time.assigned().is_ok(), provisional.fit == rtdb_tx::time_window::WindowFit::Inside)
+            }
+            WindowCheck::Stamped => false,
+        };
+        let fits_horizon = fits_before && match request.retry_horizon() {
+            None => true,
+            Some(horizon) => {
+                let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
+                let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
+                holds_to_horizon(lower.0, assigned.0, horizon.0)
+                    && request.admit_key(lower, writer.pipeline.meta()).is_ok()
+            }
+        };
+        Ok(fits_horizon)
+    }
+
+    fn append_clock(
+        database: &WriterCore, request: &GuardedWrite, stream: FrameCoordinates, proposed: Timestamp,
+        max_behind_us: u64, local: i64,
+    ) -> Result<Option<MemberClock>> {
+        let append_max_behind = decisions_w32_step::signed_bound(max_behind_us);
+        let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
+        let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
+        let census_moment = Timestamp(member_step::append_floor(proposed.0, lower.0, writer.census_floor().0));
+        if Self::grant_fits(writer, request, stream, census_moment, lower)? {
+            return Ok(Some(MemberClock {
+                now: lower,
+                ceiling: None,
+                census_moment,
+                witness: MemberWitness::AppendBound {
+                    max_behind_us: append_max_behind,
+                    decided_wall_us: local,
+                },
+            }));
+        }
+        Ok(None)
+    }
+
     /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
     fn invalidate(&mut self) {
         self.time = None;
@@ -278,38 +342,8 @@ impl GroupClock {
         if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds
             && let Some(proposed) = database.db_log.seat().ok_or_else(no_writer)?.append_time(local, bounds.max_behind_us)
         {
-            let append_max_behind = decisions_w32_step::signed_bound(bounds.max_behind_us);
-            let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
-            let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
-            let census_moment = Timestamp(member_step::append_floor(proposed.0, lower.0, writer.census_floor().0));
-            let window = rtdb_tx::time_window::TimeWindow::of(request);
-            let fits_before = match window_check(window.not_before.is_some(), window.before.is_some()) {
-                WindowCheck::Open => true,
-                WindowCheck::Judge => {
-                    let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                    provisional.time.assigned().is_ok() && provisional.fit == rtdb_tx::time_window::WindowFit::Inside
-                }
-                WindowCheck::Stamped => false,
-            };
-            let fits_horizon = fits_before && match request.retry_horizon() {
-                None => true,
-                Some(horizon) => {
-                    let provisional = writer.grant_at_floor(stream, census_moment.max(lower), window)?;
-                    let assigned = provisional.time.assigned().map_err(rtdb_tx::system_time::time_refusal)?;
-                    holds_to_horizon(lower.0, assigned.0, horizon.0)
-                        && request.admit_key(lower, writer.pipeline.meta()).is_ok()
-                }
-            };
-            if fits_horizon {
-                return Ok(MemberClock {
-                    now: lower,
-                    ceiling: None,
-                    census_moment,
-                    witness: MemberWitness::AppendBound {
-                        max_behind_us: append_max_behind,
-                        decided_wall_us: local,
-                    },
-                });
+            if let Some(clock) = Self::append_clock(database, request, stream, proposed, bounds.max_behind_us, local)? {
+                return Ok(clock);
             }
         }
         let (witnessed, census) =
@@ -1388,19 +1422,9 @@ async fn resolve_reads(
     }
 }
 
-/// A held candidate is decided over the same read set as its effects, before taking its position.
-async fn order_local_candidate(
-    candidate: &UnpublishedDecision, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
-    buffers: &Arc<BufferPool>,
-) -> Result<()> {
-    if check.lapse.is_some_and(|lapse| candidate.cut().system_time >= lapse) {
-        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
-    }
-    if check.rivals.is_empty() { return Ok(()); }
-    let at = candidate.cut().basis.position();
-    let write = candidate.write();
-    let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
-    let probes = check.occupancy_probes(write.index());
+async fn retained_occupancy<'a>(
+    probes: BTreeSet<rtdb_typed::reservation::OccupancyProbe<'a>>, base: &HeadState, buffers: &Arc<BufferPool>,
+) -> Result<BTreeSet<rtdb_typed::reservation::OccupancyProbe<'a>>> {
     let mut occupied = BTreeSet::new();
     if !probes.is_empty() {
         let ranges = probes.iter().map(|probe| (probe.table.clone(), probe.range(), probe.generation))
@@ -1430,6 +1454,23 @@ async fn order_local_candidate(
             if found { occupied.insert(probe); }
         }
     }
+    Ok(occupied)
+}
+
+/// A held candidate is decided over the same read set as its effects, before taking its position.
+async fn order_local_candidate(
+    candidate: &UnpublishedDecision, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
+    buffers: &Arc<BufferPool>,
+) -> Result<()> {
+    if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
+        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+    }
+    if check.rivals.is_empty() { return Ok(()); }
+    let at = candidate.cut().basis.position();
+    let write = candidate.write();
+    let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
+    let probes = check.occupancy_probes(write.index());
+    let occupied = retained_occupancy(probes, base, buffers).await?;
     if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
         return Err(rtdb_tx_contract::reservation::reservation_deferred(until));
     }

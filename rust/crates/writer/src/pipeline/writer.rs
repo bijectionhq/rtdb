@@ -1054,8 +1054,6 @@ impl WriterHandle {
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        use super::erasure::{ProbeProgress, ProbeRound};
-
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
@@ -1076,6 +1074,15 @@ impl WriterHandle {
             .with_fence_actor(options.fence_actor.take())
             .with_append_mark(options.append.clone())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;
+        self.order_adapter_with_probes(epoch, request, grant, options, looked_up, descendant_reader).await
+    }
+
+    async fn order_adapter_with_probes(
+        &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        mut options: AdapterSubmitOptions, looked_up: Arc<OwnAnswers>,
+        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        use super::erasure::ProbeRound;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
@@ -1091,37 +1098,40 @@ impl WriterHandle {
                 ..Default::default()
             };
             let claims = self.verify_claims(&request, None).await;
-            let attempt_request = if probes.is_empty() {
-                request.clone()
-            } else {
-                request.clone().with_binding_adoption(Arc::new(probes.evidence()))
-            };
+            let attempt_request = with_probes(request.clone(), &probes);
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,
             });
             let (result, progress) = logkeeper_effects::join2(submitted, progress).await;
-            let result = match result {
-                Err(error) if Reordering::waits_on(&error) => {
-                    Box::pin(self.reorder(&mut reordering, &mut applied, error)).await?;
-                    continue;
+            if let Attempt::Answered(result) = Box::pin(self.finish_attempt(
+                result, &mut reordering, &mut applied, &looked_up, &mut probes,
+            )).await? {
+                if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
+                    decided(progress);
                 }
-                Err(error) if Reordering::looks_up(&error) => {
-                    Box::pin(self.look_up(&mut reordering, &looked_up, error)).await?;
-                    continue;
-                }
-                result => result,
-            };
-            if let Ok((receipt, _)) = &result
-                && let ProbeProgress::Retry = Box::pin(probes.after_refusal(receipt)).await?
-            {
-                reordering.probe_round()?;
-                continue;
+                return result;
             }
-            if let (Ok(progress), Some(decided)) = (progress, options.decided.take()) {
-                decided(progress);
-            }
-            return result;
         }
+    }
+
+    async fn finish_attempt<T>(
+        &self, result: Result<(Receipt, T)>, reordering: &mut Reordering, applied: &mut rtdb_log::AppliedWatch,
+        looked_up: &OwnAnswers, probes: &mut super::erasure::ProbeRound,
+    ) -> Result<Attempt<T>> {
+        use super::erasure::ProbeProgress;
+        use park_step::RefusalAction;
+        match result {
+            Err(error) => match park_step::refusal_action(Reordering::waits_on(&error), Reordering::looks_up(&error)) {
+                RefusalAction::Wait => self.reorder(reordering, applied, error).await?,
+                RefusalAction::Lookup => self.look_up(reordering, looked_up, error).await?,
+                RefusalAction::Answer => return Ok(Attempt::Answered(Err(error))),
+            },
+            Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
+                ProbeProgress::Return => return Ok(Attempt::Answered(Ok((receipt, exact)))),
+                ProbeProgress::Retry => reordering.probe_round()?,
+            },
+        }
+        Ok(Attempt::Retry)
     }
 
     /// Releases the append attempt while waiting to order `refusal`'s submission again: for the local fold to advance,
@@ -3395,6 +3405,15 @@ impl<P> Waiting<P> {
         self.held.store(0, std::sync::atomic::Ordering::SeqCst);
         self.line.drain().into_iter().map(|(_, held)| held).collect()
     }
+}
+
+fn with_probes(request: GuardedWrite, probes: &super::erasure::ProbeRound) -> GuardedWrite {
+    if probes.is_empty() { request } else { request.with_binding_adoption(Arc::new(probes.evidence())) }
+}
+
+enum Attempt<T> {
+    Retry,
+    Answered(Result<(Receipt, T)>),
 }
 
 /// One ordered submission's waits before it is ordered again: to re-judge a binding at a later predecessor, behind a

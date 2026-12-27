@@ -868,7 +868,7 @@ impl WriterHandle {
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        use crate::erasure::{ProbeProgress, ProbeRound};
+        use crate::erasure::ProbeRound;
 
         let mut reordering = super::Reordering::new(super::binding_caller_end(within, admission.grant));
         let mut probes = ProbeRound::new(descendant_reader);
@@ -881,13 +881,10 @@ impl WriterHandle {
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(),
                 looked_up: Arc::clone(&looked_up), reply,
             }).await;
-            match result {
-                Err(error) if super::Reordering::looks_up(&error) => self.look_up(&mut reordering, &looked_up, error).await?,
-                Err(error) => self.reorder(&mut reordering, &mut applied, error).await?,
-                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {
-                    ProbeProgress::Return => return Ok((receipt, exact)),
-                    ProbeProgress::Retry => reordering.probe_round()?,
-                },
+            if let super::Attempt::Answered(result) = self.finish_attempt(
+                result, &mut reordering, &mut applied, &looked_up, &mut probes,
+            ).await? {
+                return result;
             }
         }
     }
