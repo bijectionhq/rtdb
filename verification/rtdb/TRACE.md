@@ -822,7 +822,7 @@ The table says what is registered. A run record says what passed.
 | [`answer_run`](../verus/answer_run/area.json) | 3 | 5 | `rust/crates/cell/src/lifecycle/seats/restore/answer_run.rs` |
 | [`append_landing`](../verus/append_landing/area.json) | 18 | 23 | `rust/crates/log/src/segment_log/authority.rs`, `rust/crates/log/src/segment_log/landing.rs` |
 | [`append_pacing`](../verus/append_pacing/area.json) | 38 | 40 | `rust/crates/log/src/append_capacity/pacing.rs`, `rust/crates/log/src/append_capacity/samples.rs`, `rust/crates/log/src/append_capacity_step.rs` |
-| [`append_send`](../verus/append_send/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
+| [`append_send`](../verus/append_send/area.json) | 6 | 6 | `rust/crates/writer/src/pipeline/writer/append/send_step.rs` |
 | [`append_settlement`](../verus/append_settlement/area.json) | 4 | 3 | `rust/crates/log/src/seat/settlement.rs` |
 | [`apply_before_observe`](../verus/apply_before_observe/area.json) | 5 | 5 | `rust/crates/tx/src/transact/publication.rs` |
 | [`apply_push`](../verus/apply_push/area.json) | 1 | 3 | `rust/crates/plan/src/apply_push.rs` |
@@ -2233,7 +2233,7 @@ The table says what is registered. A run record says what passed.
 | [`w32_c10_steps`](../verus/w32_c10_steps/area.json) | 18 | 12 | `rust/crates/cell-custody/src/keeper_releases/keeper_releases_w32_step.rs`, `rust/crates/embedded/src/replica/replica_step.rs` |
 | [`w33_c01_steps`](../verus/w33_c01_steps/area.json) | 26 | 8 | `rust/crates/embedded/src/database/database_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`w33_c02_steps`](../verus/w33_c02_steps/area.json) | 34 | 23 | `rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs`, `rust/crates/local-log/src/log/log_w33_step.rs`, `rust/crates/typed-memory/src/memory/memory_w33_step.rs`, `rust/crates/writer/src/pipeline/bound_seed_w33_step.rs` |
-| [`w33_c03_steps`](../verus/w33_c03_steps/area.json) | 15 | 12 | `rust/crates/writer/src/pipeline/backup_w33_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs` |
+| [`w33_c03_steps`](../verus/w33_c03_steps/area.json) | 16 | 13 | `rust/crates/writer/src/pipeline/backup_w33_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs` |
 | [`w33_c04_steps`](../verus/w33_c04_steps/area.json) | 23 | 22 | `rust/crates/fold-persisted/src/obligations/derive_step.rs`, `rust/crates/typed-memory/src/memory/local_receipt/local_receipt_step.rs` |
 | [`w33_c05_steps`](../verus/w33_c05_steps/area.json) | 27 | 23 | `rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs`, `rust/crates/geometry/src/predicates/box_relation_w33_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs`, `rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs`, `rust/crates/writer/src/recovery/recovery_w33_step.rs` |
 | [`w33_c06_steps`](../verus/w33_c06_steps/area.json) | 23 | 16 | `rust/crates/local-log/src/images/images_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs`, `rust/crates/writer/src/speculation/speculation_w33_step.rs` |

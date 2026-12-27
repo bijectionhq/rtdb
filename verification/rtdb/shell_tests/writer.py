@@ -2179,7 +2179,7 @@ class WriterShellTests(ShellCase):
     def test_claimed_wal_work_starts_before_fifo_observation(self):
         law = "each claimed submit starts a cancellable WAL task before ordered observation and a lost task is unknown"
         for original, replacement in (
-            ("drop(ticket);\n        let holds = pending.holds();", "ticket.unwrap().unsent();\n        let holds = pending.holds();"),
+            ("drop(ticket);\n                self.observe_claim", "ticket.unwrap().unsent();\n                self.observe_claim"),
             ("let task = drive_claim(pending.complete());", "let task = async move { drive_claim(pending.complete()).await };"),
             ("fn drive_claim<T: Send", "async fn drive_claim<T: Send"),
             ("AbortOnDropHandle::new(rtdb_effects::task::spawn(work))", "rtdb_effects::task::spawn(work)"),
@@ -2189,8 +2189,8 @@ class WriterShellTests(ShellCase):
             ("completed.observe()", "Ok((Lsn(through), None))"),
             ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),",
              "Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),"),
-            ("Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::MayHold(error), batch),",
-             "Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::SegmentLog(error), batch),"),
+            ("send_step::TicketAction::Unknown(error) => Sending::Refused(AttemptError::MayHold(error), batch),",
+             "send_step::TicketAction::Unknown(error) => Sending::Refused(AttemptError::SegmentLog(error), batch),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 

@@ -72,3 +72,26 @@ pub(super) fn is_erasure_work(command: bool, reserved: bool) -> bool {
 pub(super) fn tells_clocks(closed: bool, bounded: bool) -> bool {
     closed || bounded
 }
+
+pub(super) enum Encoding<T> {
+    Idle(T),
+    Genesis,
+    Continuing,
+    InvalidIdle,
+    InvalidGenesis,
+}
+
+/// An idle sample takes precedence over genesis, but the combination is invalid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match idle {
+        Some(sample) => if writes == 1 && !genesis { Encoding::Idle(sample) } else { Encoding::InvalidIdle },
+        None => if !genesis { Encoding::Continuing } else if writes == 1 { Encoding::Genesis } else { Encoding::InvalidGenesis },
+    },
+))]
+pub(super) fn encoding<T>(writes: usize, idle: Option<T>, genesis: bool) -> Encoding<T> {
+    if let Some(sample) = idle {
+        return if admits_idle(writes, genesis) { Encoding::Idle(sample) } else { Encoding::InvalidIdle };
+    }
+    if !genesis { return Encoding::Continuing; }
+    if is_single(writes) { Encoding::Genesis } else { Encoding::InvalidGenesis }
+}

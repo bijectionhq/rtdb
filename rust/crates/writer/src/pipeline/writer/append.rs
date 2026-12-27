@@ -21,7 +21,7 @@ use crate::acknowledged::Frame;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
-use rtdb_unit_store::{lineage::fork_fence::GateCheck, lineage::fork_fence::FenceGate};
+use rtdb_unit_store::lineage::fork_fence::{FenceGate, GateCheck, GateTicket};
 use rtdb_value::tighter_limit::tighter_limit;
 
 impl Append {
@@ -154,6 +154,13 @@ struct Sealed {
     digest: [u8; 32],
     restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
     tail: Option<[u8; 32]>,
+}
+
+struct SealedGroup {
+    frames: Vec<Frame<Append>>,
+    records: rtdb_log::segment_log::SealedRows,
+    tail: [u8; 32],
+    restore_opening: Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>,
 }
 
 impl Sealed {
@@ -317,70 +324,116 @@ impl Authority {
         &mut self,
         writes: Vec<Append>,
     ) -> std::result::Result<Prepared, AttemptError> {
-        use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
-
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         if rtdb_buggify::buggify!("writer.append.yield_before_prepare", 80_000) {
             self.runtime.yield_now().await;
         }
         self.require_segment_start(&writes)?;
         let group_size = writes.len();
+        let (sealed, application_batch) = self.seal_writes(writes, expected).await?;
+        let SealedGroup { frames, records, tail, restore_opening } = self.admit_frames(group_size, sealed)?;
+        let append = self.group_charge(&frames, application_batch)?;
+        // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
+        // reset locally instead of re-fencing.
+        let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
+        if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
+            Box::pin(self.invite_row_expiry(row)).await;
+        }
+        let cut = acknowledged::Cut {
+            database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected, offset: self.stream.offset,
+        };
+        // Commit the provisional charge with the cursor, after the last fallible preparation.
+        self.next = next(expected).map_err(AttemptError::Local)?;
+        self.budget = budget;
+        self.erasures_past_limit.set(budget.erasures_past_limit);
+        let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
+        let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
+        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), cut, frames, tail, restore_opening })
+    }
+
+    fn group_charge(&self, frames: &[Frame<Append>], application_batch: bool) -> std::result::Result<LogAppend, AttemptError> {
+        let commands = frames.iter().any(|frame| frame.write.records_client_command());
+        if append_w33_step::is_client_work(application_batch, commands) {
+            self.client_append(frames)
+        } else {
+            Self::owed_append(frames)
+        }
+    }
+
+    async fn seal_writes(
+        &self, writes: Vec<Append>, expected: Lsn,
+    ) -> std::result::Result<(Vec<Sealed>, bool), AttemptError> {
+        let group_size = writes.len();
         let log = Arc::new(self.db_log.clone());
         let mut captures = Vec::with_capacity(group_size);
-        let mut special: Option<Box<Sealed>> = None;
         let mut application_batch = false;
-        for (offset, mut write) in writes.into_iter().enumerate() {
-            if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
-                return Err(AttemptError::Local(order_error(
-                    "The append group must follow the acknowledged prefix under the active writer epoch",
-                )));
-            }
-            if !places_version(self.stream, &write) {
-                return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
-            }
-            let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
-            let decided = write.decision.is_some();
-            let has_tx_batch = append_w33_step::carries_batch(decided, write.entry.sections.section(TxBatch::NAME).is_some());
-            let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, false)
-                && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
-            application_batch |= append_w33_step::is_application(has_tx_batch, trust_only);
-            if let Some(reporter) = &self.due_reporter
-                && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
-            {
-                let reporter = Arc::clone(reporter);
-                let db = self.db_log.database;
-                let facts = self.db_log.record_facts();
-                let (record, sections) = (&write.entry.record, write.sections());
-                Box::pin(async {
-                    rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
-                })
-                .await
-                .map_err(AttemptError::Local)?;
-            }
-            if let Some(sample) = write.idle_time.take() {
-                if !append_w33_step::admits_idle(group_size, write.genesis.is_some()) {
-                    return Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch")));
-                }
-                special = Some(Box::pin(Self::encode_idle_special(&self.db_log, self.stream, write, sample, expected)).await?);
-            } else if write.genesis.is_some() {
-                if !append_w33_step::is_single(group_size) {
-                    return Err(AttemptError::Local(order_error("Genesis occupies a singleton batch")));
-                }
-                special = Some(Box::pin(Self::encode_genesis_special(&self.db_log, self.stream, write, expected)).await?);
-            } else {
-                let capture = rtdb_tx::log_entry::capture_continuing(&log, write.at, self.stream, &write.entry)
-                    .map_err(AttemptError::Local)?;
-                captures.push((write, capture));
+        for (offset, write) in writes.into_iter().enumerate() {
+            application_batch |= self.inspect_member(offset, &write).await?;
+            if let Some(frame) = self.capture_member(&log, group_size, write, expected, &mut captures).await? {
+                return Ok((vec![*frame], application_batch));
             }
         }
         let runtime = Arc::clone(&self.runtime);
-        let sealed =
-                match special {
-                    Some(frame) => Ok(vec![*frame]),
-                    None => Box::pin(encode_group(runtime.as_ref(), captures, expected)).await,
-            };
-        let sealed = sealed.map_err(AttemptError::Local)?;
+        let sealed = Box::pin(encode_group(runtime.as_ref(), captures, expected)).await.map_err(AttemptError::Local)?;
+        Ok((sealed, application_batch))
+    }
+
+    async fn capture_member(
+        &self, log: &Arc<SegmentLog>, group_size: usize, mut write: Append, expected: Lsn, captures: &mut Vec<(Append, CapturedFrame)>,
+    ) -> std::result::Result<Option<Box<Sealed>>, AttemptError> {
+        use append_w33_step::Encoding;
+        match append_w33_step::encoding(group_size, write.idle_time.take(), write.genesis.is_some()) {
+            Encoding::InvalidIdle => Err(AttemptError::Local(order_error("An idle Beacon occupies a singleton single-log batch"))),
+            Encoding::InvalidGenesis => Err(AttemptError::Local(order_error("Genesis occupies a singleton batch"))),
+            Encoding::Idle(sample) => Box::pin(Self::encode_idle_special(&self.db_log, self.stream, write, sample, expected)).await.map(Some),
+            Encoding::Genesis => Box::pin(Self::encode_genesis_special(&self.db_log, self.stream, write, expected)).await.map(Some),
+            Encoding::Continuing => {
+                let capture = rtdb_tx::log_entry::capture_continuing(log, write.at, self.stream, &write.entry).map_err(AttemptError::Local)?;
+                captures.push((write, capture));
+                Ok(None)
+            }
+        }
+    }
+
+    fn check_member_order(&self, offset: usize, write: &Append) -> std::result::Result<(), AttemptError> {
+        if !acknowledged::admits_entry(self.next, offset, write.at, self.writer_epoch.epoch, write.entry.epoch) {
+            return Err(AttemptError::Local(order_error(
+                "The append group must follow the acknowledged prefix under the active writer epoch",
+            )));
+        }
+        if !places_version(self.stream, write) {
+            return Err(AttemptError::Local(order_error("A frame's append position does not hold the version its grant gave it")));
+        }
+        Ok(())
+    }
+
+    async fn inspect_member(&self, offset: usize, write: &Append) -> std::result::Result<bool, AttemptError> {
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        self.check_member_order(offset, write)?;
+        let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
+        let decided = write.decision.is_some();
+        let has_tx_batch = append_w33_step::carries_batch(decided, write.entry.sections.section(TxBatch::NAME).is_some());
+        let trust_only = append_w33_step::reads_trust(has_tx_batch, decided, false)
+            && rtdb_tx::transact::is_trust_only_entry(&write.entry.sections).map_err(AttemptError::Local)?;
+        if let Some(reporter) = &self.due_reporter
+            && append_w33_step::arms_index(is_deferred, has_tx_batch, matches!(write.entry.record, Record::Beacon))
+        {
+            let reporter = Arc::clone(reporter);
+            let db = self.db_log.database;
+            let facts = self.db_log.record_facts();
+            let (record, sections) = (&write.entry.record, write.sections());
+            Box::pin(async {
+                rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
+            })
+            .await
+            .map_err(AttemptError::Local)?;
+        }
+        Ok(append_w33_step::is_application(has_tx_batch, trust_only))
+    }
+
+    fn admit_frames(&self, group_size: usize, sealed: Vec<Sealed>) -> std::result::Result<SealedGroup, AttemptError> {
         let tail = sealed_tail(self.next, group_size, &sealed).map_err(AttemptError::Local)?;
         let mut frames = Vec::with_capacity(group_size);
         let mut records = rtdb_log::segment_log::SealedRows::with_capacity(group_size);
@@ -405,39 +458,22 @@ impl Authority {
         // of every earlier frame. The other writes of the group are withdrawn with it, and each may be asked again.
         let fence = frames.iter().filter_map(|frame| frame.write.decision.as_ref()?.settles_before().map(|end| end.0)).min();
         let sends = timely(lower.0, cutoff, fence);
-        if let Timely::Late = sends {
-            if frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
-                event: ReservationEvent::Ended, ..
-            }))) {
-                return Err(AttemptError::BeforeAppend(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired)));
-            }
-            return Err(AttemptError::BeforeAppend(missed_deadline()));
+        Self::require_timely(sends, &frames)?;
+        Ok(SealedGroup { frames, records, tail, restore_opening })
+    }
+
+    fn require_timely(sends: Timely, frames: &[Frame<Append>]) -> std::result::Result<(), AttemptError> {
+        let ending = matches!(sends, Timely::Late) && frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
+            event: ReservationEvent::Ended, ..
+        })));
+        match send_step::send_timing(sends, ending) {
+            send_step::SendTiming::Ready => Ok(()),
+            send_step::SendTiming::ExpiredReservation => Err(AttemptError::BeforeAppend(
+                rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired),
+            )),
+            send_step::SendTiming::MissedDeadline => Err(AttemptError::BeforeAppend(missed_deadline())),
+            send_step::SendTiming::Withdrawn => Err(AttemptError::BeforeAppend(super::submission::withdrawn())),
         }
-        if let Timely::Settled = sends {
-            return Err(AttemptError::BeforeAppend(super::submission::withdrawn()));
-        }
-        let commands = frames.iter().any(|frame| frame.write.records_client_command());
-        let append = if append_w33_step::is_client_work(application_batch, commands) {
-            self.client_append(&frames)?
-        } else {
-            Self::owed_append(&frames)?
-        };
-        // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
-        // reset locally instead of re-fencing.
-        let budget = self.budget.admit(frames.iter().map(|frame| frame.charge), append).map_err(AttemptError::BeforeAppend)?;
-        if let Some(row) = frames.iter().filter_map(|frame| frame.write.armed_expiry_micros).min() {
-            Box::pin(self.invite_row_expiry(row)).await;
-        }
-        let cut = acknowledged::Cut {
-            database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected, offset: self.stream.offset,
-        };
-        // Commit the provisional charge with the cursor, after the last fallible preparation.
-        self.next = next(expected).map_err(AttemptError::Local)?;
-        self.budget = budget;
-        self.erasures_past_limit.set(budget.erasures_past_limit);
-        let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
-        let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), cut, frames, tail, restore_opening })
     }
 
     /// Refuses a group that begins a segment which continues a sealed one, unless its first record is one that may open it.
@@ -536,26 +572,9 @@ impl Authority {
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
     /// A due renewal first drains any sends whose acknowledgements this task is holding.
     pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
-        let ticket = if let Some(gate) = &self.hold_gate {
-            let gated = match FenceGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
-                rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
-            })) {
-                Ok(gated) => gated,
-                Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
-            };
-            match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
-                Ok(GateCheck::Exempt) => None,
-                Ok(GateCheck::Admitted(ticket)) => Some(ticket),
-                Err(error) => {
-                    if let Some((issuer, stood)) = gate.long_standing().await {
-                        tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
-                            "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
-                    }
-                    return Sending::Refused(AttemptError::BeforeAppend(error), batch);
-                }
-            }
-        } else {
-            None
+        let ticket = match self.gate_ticket(&batch).await {
+            Ok(ticket) => ticket,
+            Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
         };
         let Some(seat) = self.db_log.seat() else {
             if let Some(ticket) = ticket { ticket.unsent(); }
@@ -564,54 +583,74 @@ impl Authority {
         let sending = seat.clone();
         // Read before the seat's own check. A batch sent again takes the bound of its new send.
         let mut batch = batch;
-        batch.claim_ceiling = batch.frames.iter().filter_map(|frame| frame.write.claim_end).min()
-            .map(|end| super::decisions::claim_ceiling(end, seat.log.clock_bounds()));
-        batch.witness_ceiling = seat.log.bounded_append(tighter_limit(batch.member_ceiling, batch.claim_ceiling));
-        let pending = match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, batch.witness_ceiling, self.leave.asked()).await {
-            Ok(Claim::Sent(pending)) => pending,
-            Ok(Claim::Busy) => {
+        batch.refresh_ceilings(seat);
+        let reply = self.claim_batch(&batch, kind).await;
+        match send_step::ticket_action(reply) {
+            send_step::TicketAction::Release(reason) => {
                 if let Some(ticket) = ticket { ticket.unsent(); }
-                return Sending::Busy(batch);
+                Self::unsent_batch(reason, batch)
             }
-            Err(AppendFailure::Definite(error @ SegmentLogError::WallAhead { .. })) => {
-                if let Some(ticket) = ticket { ticket.unsent(); }
+            send_step::TicketAction::Unknown(error) => Sending::Refused(AttemptError::MayHold(error), batch),
+            send_step::TicketAction::Observe(pending) => {
+                drop(ticket);
+                self.observe_claim(pending, sending, batch, kind)
+            }
+        }
+    }
+
+    async fn gate_ticket(&self, batch: &Prepared) -> Result<Option<GateTicket>> {
+        let Some(gate) = &self.hold_gate else { return Ok(None) };
+        let gated = FenceGate::classify(batch.frames.iter().map(|Frame { write, .. }| {
+            rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections, self.db_log.record_facts())
+        }))?;
+        match gate.check(&gated, |index, ancestor| batch.frames.get(index)?.write.family_mask_read.newest(ancestor.into_bytes()), batch.cut.through).await {
+            Ok(GateCheck::Exempt) => Ok(None),
+            Ok(GateCheck::Admitted(ticket)) => Ok(Some(ticket)),
+            Err(error) => {
+                if let Some((issuer, stood)) = gate.long_standing().await {
+                    tracing::warn!(database = %self.db_log.database, %issuer, seconds = stood.as_secs(), code = %error.code.name,
+                        "A retention-hold fence of an ancestor has stood for more than a minute, and a write of this fork was refused, as is every restore of it. It ends once the ancestor has a writer. If the ancestor was lost or dropped, it ends once RTDB has settled the end of the ancestor's log");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn claim_batch(
+        &self, batch: &Prepared, kind: AppendKind,
+    ) -> send_step::ClaimReply<rtdb_log::segment_log::SegmentPending, SegmentLogError> {
+        use send_step::ClaimReply;
+        match self.db_log.send_shared_until(Arc::clone(&batch.records), kind, batch.witness_ceiling, self.leave.asked()).await {
+            Ok(Claim::Sent(pending)) => ClaimReply::Sent(pending),
+            Ok(Claim::Busy) => ClaimReply::Busy,
+            Err(AppendFailure::Definite(error @ SegmentLogError::WallAhead { .. })) => ClaimReply::WallAhead(error),
+            Err(AppendFailure::Definite(error)) => ClaimReply::Definite(error),
+            Err(AppendFailure::Unknown(error)) => ClaimReply::Unknown(error),
+        }
+    }
+
+    fn unsent_batch(reason: send_step::Unsent<SegmentLogError>, batch: Prepared) -> Sending {
+        match reason {
+            send_step::Unsent::Busy => Sending::Busy(batch),
+            send_step::Unsent::Refused(error) => Sending::Refused(AttemptError::SegmentLog(error), batch),
+            send_step::Unsent::Ordered(error) => {
                 // Order an immediate refusal behind any earlier claims, just like a pending refusal.
                 let landed = async move {
                     Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) })
                 };
-                return Sending::Sent(Sent { holds: true, landed: Box::pin(landed) });
+                Sending::Sent(Sent { holds: true, landed: Box::pin(landed) })
             }
-            Err(AppendFailure::Definite(error)) => {
-                if let Some(ticket) = ticket { ticket.unsent(); }
-                return Sending::Refused(AttemptError::SegmentLog(error), batch);
-            }
-            Err(AppendFailure::Unknown(error)) => return Sending::Refused(AttemptError::MayHold(error), batch),
-        };
-        drop(ticket);
+        }
+    }
+
+    fn observe_claim(
+        &self, pending: rtdb_log::segment_log::SegmentPending, sending: rtdb_log::segment_log::SeatedLog,
+        batch: Prepared, kind: AppendKind,
+    ) -> Sending {
         let holds = pending.holds();
         let pending = match kind {
             AppendKind::Other => futures::future::Either::Left(pending),
-            AppendKind::Submits => {
-                let database = self.db_log.database;
-                let through = pending.last().0;
-                let mut cancel_guard = CancelUnknownGuard { stand: Some(pending.sending_stand()) };
-                let task = drive_claim(pending.complete());
-                futures::future::Either::Right(async move {
-                    let completed = match task.await {
-                        Ok(completed) => {
-                            cancel_guard.settle();
-                            completed
-                        }
-                        Err(error) => {
-                            drop(cancel_guard);
-                            return Err(error);
-                        }
-                    };
-                    tracing::debug!(target: "rtdb::writer::burst", %database, through,
-                        completion_to_observation_us = completed.observation_delay().as_secs_f64() * 1_000_000.0);
-                    completed.observe()
-                })
-            }
+            AppendKind::Submits => futures::future::Either::Right(Self::drive_submit(self.db_log.database, pending)),
         };
         let landed = async move {
             let observed = match pending.await {
@@ -624,6 +663,29 @@ impl Authority {
             batch.acknowledge(observed.packets, &sending)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
+    }
+
+    fn drive_submit(
+        database: uuid::Uuid, pending: rtdb_log::segment_log::SegmentPending,
+    ) -> impl std::future::Future<Output = std::result::Result<rtdb_log::segment_log::ObservedAppend, AppendFailure>> + Send + 'static {
+        let through = pending.last().0;
+        let mut cancel_guard = CancelUnknownGuard { stand: Some(pending.sending_stand()) };
+        let task = drive_claim(pending.complete());
+        async move {
+            let completed = match task.await {
+                Ok(completed) => {
+                    cancel_guard.settle();
+                    completed
+                }
+                Err(error) => {
+                    drop(cancel_guard);
+                    return Err(error);
+                }
+            };
+            tracing::debug!(target: "rtdb::writer::burst", %database, through,
+                completion_to_observation_us = completed.observation_delay().as_secs_f64() * 1_000_000.0);
+            completed.observe()
+        }
     }
 }
 
@@ -677,6 +739,12 @@ pub(in crate::pipeline) struct Prepared {
 }
 
 impl Prepared {
+    fn refresh_ceilings(&mut self, seat: &rtdb_log::segment_log::SeatedLog) {
+        self.claim_ceiling = self.frames.iter().filter_map(|frame| frame.write.claim_end).min()
+            .map(|end| super::decisions::claim_ceiling(end, seat.log.clock_bounds()));
+        self.witness_ceiling = seat.log.bounded_append(tighter_limit(self.member_ceiling, self.claim_ceiling));
+    }
+
     pub(super) fn first_version(&self) -> Option<Version> { self.frames.first().map(|frame| frame.write.version) }
 
     /// The bytes the group was admitted for. `LogBudget::admit` summed them without overflow before the group existed.

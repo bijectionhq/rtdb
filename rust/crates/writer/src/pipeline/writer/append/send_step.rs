@@ -66,3 +66,66 @@ mod tests {
         assert!(!ends_claim(5, Some(5)) && ends_claim(6, Some(5)) && !ends_claim(6, None));
     }
 }
+
+pub(super) enum SendTiming {
+    Ready,
+    ExpiredReservation,
+    MissedDeadline,
+    Withdrawn,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ready <==> sends is Goes,
+    out is ExpiredReservation <==> sends is Late && ending,
+    out is MissedDeadline <==> sends is Late && !ending,
+    out is Withdrawn <==> sends is Settled,
+))]
+pub(super) fn send_timing(sends: Timely, ending: bool) -> SendTiming {
+    match sends {
+        Timely::Goes => SendTiming::Ready,
+        Timely::Late if ending => SendTiming::ExpiredReservation,
+        Timely::Late => SendTiming::MissedDeadline,
+        Timely::Settled => SendTiming::Withdrawn,
+    }
+}
+
+pub(super) enum ClaimReply<P, E> {
+    Sent(P),
+    Busy,
+    WallAhead(E),
+    Definite(E),
+    Unknown(E),
+}
+
+pub(super) enum Unsent<E> {
+    Busy,
+    Ordered(E),
+    Refused(E),
+}
+
+pub(super) enum TicketAction<P, E> {
+    Observe(P),
+    Unknown(E),
+    Release(Unsent<E>),
+}
+
+/// A possibly held claim counts against the gate. A clock refusal waits for the earlier claims.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply {
+        ClaimReply::Sent(pending) => TicketAction::Observe(pending),
+        ClaimReply::Unknown(error) => TicketAction::Unknown(error),
+        ClaimReply::Busy => TicketAction::Release(Unsent::Busy),
+        ClaimReply::WallAhead(error) => TicketAction::Release(Unsent::Ordered(error)),
+        ClaimReply::Definite(error) => TicketAction::Release(Unsent::Refused(error)),
+    },
+))]
+pub(super) fn ticket_action<P, E>(reply: ClaimReply<P, E>) -> TicketAction<P, E> {
+    use TicketAction::{Observe, Release, Unknown};
+    match reply {
+        ClaimReply::Sent(pending) => Observe(pending),
+        ClaimReply::Busy => Release(Unsent::Busy),
+        ClaimReply::WallAhead(error) => Release(Unsent::Ordered(error)),
+        ClaimReply::Definite(error) => Release(Unsent::Refused(error)),
+        ClaimReply::Unknown(error) => Unknown(error),
+    }
+}

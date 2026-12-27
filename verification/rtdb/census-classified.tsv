@@ -43362,12 +43362,17 @@ rust/crates/writer/src/pipeline/writer.rs	write_features	shell	thin delegation a
 rust/crates/writer/src/pipeline/writer.rs	write_witness	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer/append.rs	acknowledge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	acknowledge_publication	shell	hands the sealed group and its evidence to the publication pipeline
+rust/crates/writer/src/pipeline/writer/append.rs	admit_frames	shell	Checks the sealed tail, packs frames and records in order, then runs suspension and timely admission against the latest witnessed lower bound.
 rust/crates/writer/src/pipeline/writer/append.rs	append	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/append.rs	capture_member	shell	Executes the checked encoding choice, reports invalid singleton placement or captures the continuing frame.
 rust/crates/writer/src/pipeline/writer/append.rs	charge	shell	forwards the claim, settlement and failure to the sending seat or its waiter
+rust/crates/writer/src/pipeline/writer/append.rs	check_member_order	shell	Propagates the acknowledged entry and stream version checks as local order errors.
+rust/crates/writer/src/pipeline/writer/append.rs	claim_batch	shell	Issues the bounded send and encodes the exact claim or failure in ClaimReply for ticket_action.
 rust/crates/writer/src/pipeline/writer/append.rs	client_append	shell	reads the group while is_erasure_work of the verified append_w33_step holds and names the class
 rust/crates/writer/src/pipeline/writer/append.rs	commit_group	shell	passes the call on with its own arguments; open callees: land (this file)
 rust/crates/writer/src/pipeline/writer/append.rs	commit_one	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	drive_claim	shell	forwards the claim, settlement and failure to the sending seat or its waiter
+rust/crates/writer/src/pipeline/writer/append.rs	drive_submit	shell	Starts the cancellable completion task immediately, settles its cancellation guard on completion and observes the result when polled.
 rust/crates/writer/src/pipeline/writer/append.rs	drop	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	encode_genesis_special	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	encode_group	shell	orchestrates frame encoding and checks the sealed positions and final digest
@@ -43375,6 +43380,9 @@ rust/crates/writer/src/pipeline/writer/append.rs	encode_group_parallel	shell	sea
 rust/crates/writer/src/pipeline/writer/append.rs	encode_idle_special	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	encode_one_captured	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	first_version	shell	forwards the claim, settlement and failure to the sending seat or its waiter
+rust/crates/writer/src/pipeline/writer/append.rs	gate_ticket	shell	Classifies the hold frames and checks the fence against the family reads and through position of this batch.
+rust/crates/writer/src/pipeline/writer/append.rs	group_charge	shell	Collects command presence and dispatches to client_append or owed_append using is_client_work.
+rust/crates/writer/src/pipeline/writer/append.rs	inspect_member	shell	Reads transaction and trust evidence and arms index stages according to the append_w33_step decisions.
 rust/crates/writer/src/pipeline/writer/append.rs	install	shell	Installs the replay variant, acknowledges its receipts, then checks the position and retry witness with durable_publication.
 rust/crates/writer/src/pipeline/writer/append.rs	install_rows	shell	Rebases, keeps the acknowledged rows or raises the order anomaly as anchored_rows directs.
 rust/crates/writer/src/pipeline/writer/append.rs	into_error	shell	forwards the claim, settlement and failure to the sending seat or its waiter
@@ -43385,18 +43393,25 @@ rust/crates/writer/src/pipeline/writer/append.rs	materialize_decision	shell	proj
 rust/crates/writer/src/pipeline/writer/append.rs	member_charge	shell	gives back the charge of one frame
 rust/crates/writer/src/pipeline/writer/append.rs	missed_deadline	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	new	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	observe_claim	shell	Starts submit work before ordered observation, propagates definite or uncertain outcomes and acknowledges packets against the sending seat.
 rust/crates/writer/src/pipeline/writer/append.rs	owed_append	shell	gives the families of the first record to LogAppend::owed, which decides
 rust/crates/writer/src/pipeline/writer/append.rs	poll	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/append.rs	prepare	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/append.rs	prepare_inner	shell	Seals and admits the group, reserves its budget and arms the earliest row expiry before committing the cursor and charge.
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	publish_staged_burst	shell	hands the sealed group and its evidence to the publication pipeline
 rust/crates/writer/src/pipeline/writer/append.rs	records_client_command	shell	projects the recorded command, encoded sections and acknowledgement evidence
 rust/crates/writer/src/pipeline/writer/append.rs	records_erasure	shell	projects the recorded command, encoded sections and acknowledgement evidence
+rust/crates/writer/src/pipeline/writer/append.rs	refresh_ceilings	shell	Reads the earliest object claim end and recomputes the combined member and claim bound against the sending seat.
 rust/crates/writer/src/pipeline/writer/append.rs	refresh_published	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/append.rs	require_segment_start	shell	asks SegmentStart::admits about the first record of a group that begins a segment
+rust/crates/writer/src/pipeline/writer/append.rs	require_timely	shell	Reads reservation end evidence for a late group and translates send_timing into the typed append refusal.
 rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in the log, unless the writer leaves; open callees: room (writer/src/pipeline/writer/leave.rs)
+rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
+rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Checks the gate and seat for this attempt, refreshes the send bounds and consumes the gate ticket according to ticket_action.
 rust/crates/writer/src/pipeline/writer/append.rs	settle	shell	forwards the claim, settlement and failure to the sending seat or its waiter
+rust/crates/writer/src/pipeline/writer/append.rs	unsent_batch	shell	Projects the verified unsent reason to a busy, refused or ordered clock-failure result carrying the prepared batch.
 rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis

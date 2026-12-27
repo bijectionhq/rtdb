@@ -117454,6 +117454,7 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::admits_idle": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::arms_index": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::carries_batch": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+        "rtdb_writer::pipeline::writer::append::append_w33_step::encoding": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_application": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_client_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_erasure_work": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
@@ -117461,6 +117462,8 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::tells_clocks": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::ends_claim": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "rtdb_writer::pipeline::writer::append::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "rtdb_writer::pipeline::writer::append::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
         "rtdb_writer::pipeline::writer::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
@@ -121444,6 +121447,13 @@
           "replace": "    forward\n}",
           "defect": "Let a publication lose the retry-expiry witness."
         },
+        "writer_encoding": {
+          "function": "rtdb_writer::pipeline::writer::append::append_w33_step::encoding",
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "if admits_idle(writes, genesis)",
+          "replace": "if admits_idle(writes, false)",
+          "defect": "Admit a genesis record as an idle beacon."
+        },
         "writer_erase_room_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::erase_room",
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
@@ -121795,6 +121805,13 @@
           "replace": "    match prior { Some(at) => at, None => 1 }\n}",
           "defect": "Skip the first record when the fence predates the stream."
         },
+        "writer_send_timing": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::send_timing",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "Timely::Late if ending => SendTiming::ExpiredReservation,",
+          "replace": "Timely::Late if ending => SendTiming::MissedDeadline,",
+          "defect": "Lose the typed expiry refusal on a late reservation end."
+        },
         "writer_settled_root": {
           "function": "rtdb_writer::pipeline::replay::evidence_step::settled_root",
           "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
@@ -121860,6 +121877,13 @@
           "find": "=> Work::Journal(JournalAction::Follow(span)),",
           "replace": "=> Work::Journal(JournalAction::Send(span)),",
           "defect": "Send a drop when the journal only asks to follow the key."
+        },
+        "writer_ticket_action": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::ticket_action",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "ClaimReply::Unknown(error) => Unknown(error),",
+          "replace": "ClaimReply::Unknown(error) => Release(Unsent::Refused(error)),",
+          "defect": "Release a gate ticket for a possibly held batch."
         },
         "writer_wait_for_copies_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies",

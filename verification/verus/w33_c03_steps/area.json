@@ -27,7 +27,8 @@
     "proof::backup_w33_step::bounds_asked": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
     "proof::laws::an_entry_that_is_not_read_would_change_nothing": "verification/verus/w33_c03_steps/laws.rs",
     "proof::laws::a_feed_is_judged_by_its_own_bound": "verification/verus/w33_c03_steps/laws.rs",
-    "proof::laws::a_pin_at_a_time_has_no_cursor": "verification/verus/w33_c03_steps/laws.rs"
+    "proof::laws::a_pin_at_a_time_has_no_cursor": "verification/verus/w33_c03_steps/laws.rs",
+    "proof::append_w33_step::encoding": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs"
   },
   "controls": {
     "w33_c03_append_carries_batch": {
@@ -230,6 +231,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
           "function": "bounds_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_encoding": {
+      "defect": "Admit a genesis record as an idle beacon.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "find": "if admits_idle(writes, genesis)",
+          "replace": "if admits_idle(writes, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
+          "function": "encoding",
           "category": "postcondition not satisfied"
         }
       ]

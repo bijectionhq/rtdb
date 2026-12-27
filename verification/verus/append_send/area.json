@@ -10,7 +10,9 @@
     "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::ends_claim": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::laws::a_replay_still_knows_each_key": "verification/verus/append_send/laws.rs",
-    "proof::laws::a_late_group_stays_late": "verification/verus/append_send/laws.rs"
+    "proof::laws::a_late_group_stays_late": "verification/verus/append_send/laws.rs",
+    "proof::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+    "proof::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs"
   },
   "controls": {
     "a_decision_follows_its_settling_witness": {
@@ -88,6 +90,40 @@
           "file": "verification/verus/append_send/laws.rs",
           "function": "a_late_group_stays_late",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_send_timing": {
+      "defect": "Lose the typed expiry refusal on a late reservation end.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "Timely::Late if ending => SendTiming::ExpiredReservation,",
+          "replace": "Timely::Late if ending => SendTiming::MissedDeadline,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "send_timing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_ticket_action": {
+      "defect": "Release a gate ticket for a possibly held batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "ClaimReply::Unknown(error) => Unknown(error),",
+          "replace": "ClaimReply::Unknown(error) => Release(Unsent::Refused(error)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "ticket_action",
+          "category": "postcondition not satisfied"
         }
       ]
     }
