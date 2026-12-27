@@ -61,6 +61,12 @@ CLOCKLESS = BELOW_ROOTS - set(CLOCK_READERS)
 # The one crate below the roots that may reach the runtime's `spawn` and an ambient source of identities.
 PORTS = {'rtdb-effects'}
 
+# Address values are also in core::net. A mixed import still reaches the network API.
+ADDRESS_TYPE = r'(?:IpAddr|Ipv[46]Addr|SocketAddr(?:V[46])?)\b'
+ADDRESS_ONLY = re.compile(
+    rf'\s*::\s*(?:{ADDRESS_TYPE}|\{{\s*{ADDRESS_TYPE}(?:\s*,\s*{ADDRESS_TYPE})*\s*,?\s*\}})'
+)
+
 EFFECTS = {
     # Before `runtime`, which matches the same path.
     'timer': re.compile(
@@ -144,6 +150,8 @@ def check_file(crate_name, rel_path, source_file):
     violations = []
     for m in matches(source_file.code):
         if m.lastgroup not in kinds:
+            continue
+        if m.lastgroup == 'net' and ADDRESS_ONLY.match(source_file.code, m.end()):
             continue
         region, feats = source_file.region_at(m.start())
         if is_test_region(region, feats):
@@ -327,8 +335,12 @@ def selftest():
             mutants.append((source, crate, 'src/lib.rs', source, 'random'))
     for source in ('executor.spawn(work)', 'Handle::current()'):
         mutants.append((source, 'rtdb-query', 'src/lib.rs', source, 'runtime_access'))
+    mutants.append(('mixed address and listener import', 'rtdb-domain', 'src/lib.rs',
+                    'use std::{fmt, net::{SocketAddr, TcpListener}};', 'net'))
 
     positives = [
+        ('address group', 'rtdb-domain', 'src/lib.rs', 'use std::{fmt, net::{SocketAddr, SocketAddrV6}};', cg.PROD, ()),
+        ('address value', 'rtdb-domain', 'src/lib.rs', 'fn parse(addr: std::net::IpAddr) {}', cg.PROD, ()),
         ('injected timer', 'rtdb-database', 'src/lib.rs', 'clock.sleep_until(deadline).await;', cg.PROD, ()),
         ('runtime timer port', 'rtdb-effects', 'src/lib.rs', 'tokio::time::sleep(delay).await;', cg.PROD, ()),
         (
