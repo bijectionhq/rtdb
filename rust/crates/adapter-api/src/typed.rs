@@ -27,7 +27,7 @@ pub mod planning;
 pub mod publication;
 pub mod rows;
 pub mod changes;
-pub mod duty;
+pub mod wakeup;
 pub mod fences;
 pub mod outcome;
 pub mod purge;

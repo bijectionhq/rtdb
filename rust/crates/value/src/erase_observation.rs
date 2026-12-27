@@ -1,4 +1,6 @@
-//! What a caller may conclude from the custody dependency beside an answer.
+//! What a caller may conclude from the erase dependency beside an answer.
+//!
+//! It is the newest version of the sequencer that orders the erases of a database family, as the server observed it.
 //!
 //! A page whose reader finds no version waits for no erase, so a page that says nothing and a page whose server found
 //! nothing must not read the same. The server names the position up to which it looked, and a client refuses a page
@@ -12,7 +14,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The custody dependency as an answer sends it.
+/// The erase dependency as an answer sends it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -21,7 +23,7 @@ pub enum Sent {
     Nothing,
     /// The field is there and names no form.
     Unnamed,
-    /// The newest custody version that the server observed.
+    /// The newest sequencer version that the server observed.
     Version(u64),
     /// The server looked up to this position and observed no version.
     NoneThrough(u64),

@@ -1,24 +1,24 @@
-//! R63 custody duties over ordinary `rtdb.data.v1` rows and row deadlines.
+//! Durable wakeups (R63) over ordinary `rtdb.data.v1` rows and row deadlines.
 
-#[path = "duty_step.rs"]
+#[path = "wakeup_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod duty_step;
-use duty_step as step;
+mod wakeup_step;
+use wakeup_step as step;
 
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_typed::{duty::{self, DutyAddress}, model::Row};
+use rtdb_typed::{wakeup::{self, WakeupAddress}, model::Row};
 use tonic::Status;
 
 use super::{guard_to_wire, invalid, proto, rows, table_to_wire};
 
 fn missing(reason: step::Missing) -> Status {
     invalid(match reason {
-        step::Missing::Enrollment => "a duty requires valid erasure units and due time",
-        step::Missing::Address => "a fired duty requires a row address",
-        step::Missing::WakeKey => "a fired duty requires a custody wake key",
-        step::Missing::ObservedWake => "a duty completion requires its observed wake row",
+        step::Missing::Enrollment => "a wakeup requires valid erasure units and due time",
+        step::Missing::Address => "a fired wakeup requires a row address",
+        step::Missing::WakeKey => "a fired wakeup requires the key of a wake row",
+        step::Missing::ObservedWake => "a wakeup completion requires its observed wake row",
     })
 }
 
@@ -29,7 +29,7 @@ pub struct Enrollment {
     pub mutations: [proto::Mutation; 3],
 }
 
-pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>, at_micros: i64) -> Result<Enrollment, Status> {
+pub fn enroll(address: &WakeupAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>, at_micros: i64) -> Result<Enrollment, Status> {
     use proto::mutation::Op;
 
     let enrollment = step::enrollment(address.enrollment(payload, units, at_micros)).map_err(missing)?;
@@ -48,22 +48,22 @@ pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>,
         edit: Some(proto::row_deadline_edit::Edit::SetAtMicros(due)),
     })), bound_debits: Vec::new() };
     let mutations = [put(0), put(1), deadline];
-    let arrow_ipc = rows::encode(&duty::definition(address.table().clone()), &enrollment.rows, None)?;
+    let arrow_ipc = rows::encode(&wakeup::definition(address.table().clone()), &enrollment.rows, None)?;
     Ok(Enrollment { guard: guard_to_wire(&enrollment.guard)?, rows: proto::TableRows { table, arrow_ipc }, mutations })
 }
 
-/// Decode the address of an already admitted fired event. The event's `scope` supplies the custody database.
-pub fn fired_address(event: &proto::RowDueEvent) -> Result<DutyAddress, Status> {
+/// Decode the address of an already admitted fired event. The event's `scope` names the database that holds it.
+pub fn fired_address(event: &proto::RowDueEvent) -> Result<WakeupAddress, Status> {
     let address = step::fired(event.address.as_ref()).map_err(missing)?;
     let table = super::table(address.table.as_ref())?;
-    step::wake_key(DutyAddress::from_deadline(table, &address.row_key, &address.purpose)).map_err(missing)
+    step::wake_key(WakeupAddress::from_deadline(table, &address.row_key, &address.purpose)).map_err(missing)
 }
 
-/// Append the returned guard and both deletes to the submit that records the duty's durable effects at custody.
-/// `wake` and `since` come from the same admitted duty read.
+/// Append the returned guard and both deletes to the submit that records the wakeup's durable effects in its database.
+/// `wake` and `since` come from the same admitted wakeup read.
 /// The deletes depend on the unit-free wake alone and name no unit: a closed payload unit would refuse the completion,
-/// and the duty would stay armed for good.
-pub fn complete(address: &DutyAddress, wake: &Row, since: u64) -> Result<(proto::Guard, [proto::Mutation; 2]), Status> {
+/// and the wakeup would stay armed for good.
+pub fn complete(address: &WakeupAddress, wake: &Row, since: u64) -> Result<(proto::Guard, [proto::Mutation; 2]), Status> {
     let guard = address.completion_guard(wake, since);
     let guard = step::observed(guard).map_err(missing)?;
     let mutations = address.row_ids().map(|id| proto::Mutation {
@@ -87,8 +87,8 @@ mod tests {
 
     #[test]
     fn a_completion_deletes_both_rows_and_names_no_unit_a_closure_could_refuse() {
-        let table = TableName { schema: "app".into(), name: "duties".into() };
-        let address = DutyAddress::new(table, b"tenant".to_vec(), Uuid::from_u128(7)).unwrap();
+        let table = TableName { schema: "app".into(), name: "wakeups".into() };
+        let address = WakeupAddress::new(table, b"tenant".to_vec(), Uuid::from_u128(7)).unwrap();
         let enrollment = address.enrollment(b"work".to_vec(), BTreeSet::from([b"subject".to_vec()]), 1_000).unwrap();
         let (_, mutations) = complete(&address, &enrollment.rows[0], 3).unwrap();
         let deletes = mutations.map(|mutation| match mutation.op {

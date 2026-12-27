@@ -3434,7 +3434,7 @@ rule AReactionCursorRearmsForUncoveredWork {
 
 value FiredIndexEntry {
     -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose and timer id, a digest of its row and event under a key of the database.
-    -- A duty's database and row key name its member and place (R63).
+    -- A wakeup's database and row key name its member and place (R63).
     -- Firing and discovery verify the slot for that row and purpose against the database head.
     -- A fire that discovers a changed database head during publication keeps the invitation for retry.
     -- A source member's terminal seal cannot end a different member's armed or fired slot.

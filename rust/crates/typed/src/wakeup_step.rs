@@ -1,4 +1,4 @@
-//! The two rows of a duty by their ids, and what an enrollment and a completion ask.
+//! The two rows of a wakeup by their ids, and what an enrollment and a completion ask.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -7,7 +7,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Which of the two rows of a duty a row is.
+/// Which of the two rows of a wakeup a row is.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -28,7 +28,7 @@ pub(crate) open spec fn kind_number(kind: Kind) -> u8 {
     }
 }
 
-/// The id of a row: its kind, and then the identity of its duty.
+/// The id of a row: its kind, and then the identity of its wakeup.
 pub(crate) open spec fn row_of(kind: Kind, id: Seq<u8>) -> Seq<u8> { seq![kind_number(kind)] + id }
 
 pub(crate) open spec fn wakes(row: Seq<u8>) -> bool { row.len() == 17 && row[0] == kind_number(Kind::Wake) }
@@ -41,7 +41,7 @@ pub(crate) fn sized(length: usize, most: usize) -> bool {
     0 < length && length <= most
 }
 
-/// Whether a duty has an address: a place that fits a key, and an identity of its own.
+/// Whether a wakeup has an address: a place that fits a key, and an identity of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (0 < place <= most && !nil)))]
 pub(crate) fn is_address(place: usize, most: usize, nil: bool) -> bool {
     sized(place, most) && !nil
@@ -55,7 +55,7 @@ pub(crate) fn number_of(kind: Kind) -> u8 {
     }
 }
 
-/// The id of the row `kind` of the duty `id`.
+/// The id of the row `kind` of the wakeup `id`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == row_of(kind, id@)))]
 pub(crate) fn row_id(kind: Kind, id: &[u8; 16]) -> Vec<u8> {
     let mut row = Vec::with_capacity(17);
@@ -84,13 +84,13 @@ pub(crate) fn row_id(kind: Kind, id: &[u8; 16]) -> Vec<u8> {
     row
 }
 
-/// Whether a row id is one of a wake, and so has the identity of its duty behind its first byte.
+/// Whether a row id is one of a wake, and so has the identity of its wakeup behind its first byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> wakes(row@)))]
 pub(crate) fn is_wake(row: &[u8]) -> bool {
     row.len() == 17 && row[0] == 0
 }
 
-/// Whether a duty may be enrolled: with units that are allowed in number and in size, and at a time that a deadline may have.
+/// Whether a wakeup may be enrolled: with units that are allowed in number and in size, and at a time that a deadline may have.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (0 < units <= most && all_sized && timed)))]
 pub(crate) fn enrolls(units: usize, most: usize, all_sized: bool, timed: bool) -> bool {
     sized(units, most) && all_sized && timed
@@ -105,7 +105,7 @@ pub(crate) fn has_no_payload(null: Option<bool>) -> bool {
     }
 }
 
-/// Whether a completion may be guarded by a row: it is the wake of this very duty, as an enrollment wrote it.
+/// Whether a completion may be guarded by a row: it is the wake of this very wakeup, as an enrollment wrote it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (own_wake && null != Some(false))))]
 pub(crate) fn completes(own_wake: bool, null: Option<bool>) -> bool {
     own_wake && has_no_payload(null)

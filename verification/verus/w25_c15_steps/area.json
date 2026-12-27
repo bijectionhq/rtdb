@@ -6,7 +6,7 @@
     "rust/crates/index/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
     "rust/crates/writer/src/parked_floor.rs",
-    "rust/crates/adapter-api/src/typed/duty.rs"
+    "rust/crates/adapter-api/src/typed/wakeup.rs"
   ],
   "flags": [
     "--edition",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::duty_step::require": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::enrollment": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::fired": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::wake_key": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::observed": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::put_row": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::deadline": "rust/crates/adapter-api/src/typed/duty_step.rs",
-    "proof::duty_step::delete_target": "rust/crates/adapter-api/src/typed/duty_step.rs",
+    "proof::wakeup_step::require": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::enrollment": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::fired": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::wake_key": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::observed": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::put_row": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::deadline": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
+    "proof::wakeup_step::delete_target": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
     "proof::reads_step::suspension": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::forks": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
     "proof::reads_step::loss_holds": "rust/crates/cell/src/lifecycle/desk/reads_step.rs",
@@ -143,137 +143,137 @@
       }],
       "expect": [{"file": "rust/crates/value/src/claim/limits.rs", "function": "footprint_fits", "category": "postcondition not satisfied"}]
     },
-    "w25_c15_duty_require": {
+    "w25_c15_wakeup_require": {
       "defect": "Collapses all missing inputs to the address refusal.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    match value { None => Err(reason),",
           "replace": "    match value { None => Err(Missing::Address),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "require",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_enrollment": {
+    "w25_c15_wakeup_enrollment": {
       "defect": "Reports Address for a missing Enrollment input.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    require(value, Missing::Enrollment)",
           "replace": "    require(value, Missing::Address)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "enrollment",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_fired": {
+    "w25_c15_wakeup_fired": {
       "defect": "Reports WakeKey for a missing Address input.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    require(value, Missing::Address)",
           "replace": "    require(value, Missing::WakeKey)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "fired",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_wake_key": {
+    "w25_c15_wakeup_wake_key": {
       "defect": "Reports Address for a missing WakeKey input.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    require(value, Missing::WakeKey)",
           "replace": "    require(value, Missing::Address)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "wake_key",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_observed": {
+    "w25_c15_wakeup_observed": {
       "defect": "Reports Enrollment for a missing ObservedWake input.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    require(value, Missing::ObservedWake)",
           "replace": "    require(value, Missing::Enrollment)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "observed",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_put_row": {
+    "w25_c15_wakeup_put_row": {
       "defect": "Drops the Arrow row selector.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    Some(index)",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "put_row",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_deadline": {
+    "w25_c15_wakeup_deadline": {
       "defect": "Arms every wake at the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    (key, purpose, at_micros)",
           "replace": "    (key, purpose, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "deadline",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w25_c15_duty_delete_target": {
+    "w25_c15_wakeup_delete_target": {
       "defect": "Drops the row identity from a completion.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "find": "    Some((id, place))",
           "replace": "    None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/typed/duty_step.rs",
+          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
           "function": "delete_target",
           "category": "postcondition not satisfied"
         }

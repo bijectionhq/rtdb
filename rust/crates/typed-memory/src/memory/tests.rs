@@ -7844,16 +7844,16 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
 }
 
 #[test]
-fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
-    use rtdb_typed::duty::{self, DutyAddress};
+fn a_wakeup_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
+    use rtdb_typed::wakeup::{self, WakeupAddress};
     use rtdb_history::row_deadline::RowRange;
 
     for fire_before_erase in [false, true] {
-        let table = TableName::new("app", "duties").unwrap();
-        let address = DutyAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
+        let table = TableName::new("app", "wakeups").unwrap();
+        let address = WakeupAddress::new(table.clone(), b"custody".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
         let unit = b"unit/source".to_vec();
         let mut family = MemoryDatabase::create([1; 16], [9; 32]);
-        apply(&mut family, 1, vec![definition(), Mutation::Define(duty::definition(table.clone()))]);
+        apply(&mut family, 1, vec![definition(), Mutation::Define(wakeup::definition(table.clone()))]);
         let birth = family.cut().basis.position();
         let mut source = family.fork([2; 16], birth, [8; 32], ForkShare::Branch(None)).unwrap();
         let mut custody = family.fork([3; 16], birth, [7; 32], ForkShare::Branch(None)).unwrap();
@@ -7875,9 +7875,9 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         let query = address.query();
         let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(8), None)).unwrap();
         let before = read(&custody, Some(enrolled));
-        let Answer::Rows { rows, .. } = &before.result.answers[0].answer else { panic!("expected duty rows"); };
+        let Answer::Rows { rows, .. } = &before.result.answers[0].answer else { panic!("expected wakeup rows"); };
         assert_eq!(rows.len(), 2);
-        assert!(rows.iter().any(|(row, _)| row.columns.get(duty::PAYLOAD) == Some(&Value::Binary(b"private work".to_vec()))));
+        assert!(rows.iter().any(|(row, _)| row.columns.get(wakeup::PAYLOAD) == Some(&Value::Binary(b"private work".to_vec()))));
 
         source.seal().unwrap();
         let table_ref = table.table_ref();
@@ -7898,7 +7898,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         custody.fire_due_deadlines(Timestamp(7)).unwrap();
         let pending = custody.fired_deadlines(range(), None, 1).unwrap();
         assert_eq!(pending[0].slot.armed.event_id, event_id);
-        assert_eq!(DutyAddress::from_deadline(table.clone(), &pending[0].row.row_key, &pending[0].role), Some(address.clone()));
+        assert_eq!(WakeupAddress::from_deadline(table.clone(), &pending[0].row.row_key, &pending[0].role), Some(address.clone()));
         let mut finish = Submit { retry_key: perpetual_key(8), guards: vec![address.completion_guard(&rows[0].0, enrolled).unwrap()],
             ops: address.row_ids().into_iter().map(|id| Mutation::Delete { table: table.clone(), place: address.place().to_vec(), id, units: Default::default() }).collect(), ..request };
         let Evidence::Applied { cancelled, .. } = custody.submit(&finish, [4; 32], &visibility, Timestamp(8)).unwrap()

@@ -97,8 +97,8 @@ rust/crates/adapter-api/src/typed/changes.rs	rust/crates/adapter-api	kernel+test
 rust/crates/adapter-api/src/typed/changes/changes_step.rs	rust/crates/adapter-api	kernel	22	18	1	0	0	0	0	0	0	3	19	0	w17_c08_steps
 rust/crates/adapter-api/src/typed/changes/keyed.rs	rust/crates/adapter-api	kernel+test	28	0	0	0	0	0	0	23	5	0	0	0	-
 rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs	rust/crates/adapter-api	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w18_c09_steps
-rust/crates/adapter-api/src/typed/duty.rs	rust/crates/adapter-api	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
-rust/crates/adapter-api/src/typed/duty_step.rs	rust/crates/adapter-api	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c15_steps
+rust/crates/adapter-api/src/typed/wakeup.rs	rust/crates/adapter-api	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
+rust/crates/adapter-api/src/typed/wakeup_step.rs	rust/crates/adapter-api	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c15_steps
 rust/crates/adapter-api/src/typed/encode.rs	rust/crates/adapter-api	kernel+test	31	0	0	1	0	0	0	29	1	0	0	0	-
 rust/crates/adapter-api/src/typed/encode/encode_step.rs	rust/crates/adapter-api	kernel	6	4	0	0	0	0	0	0	0	2	4	0	w19_c09_steps
 rust/crates/adapter-api/src/typed/epochs.rs	rust/crates/adapter-api	kernel+test	13	0	0	0	0	0	0	8	5	0	0	0	-
@@ -4588,8 +4588,8 @@ rust/crates/typed/src/count_contributors/row_step.rs	rust/crates/typed	kernel	8	
 rust/crates/typed/src/count_contributors/value_bytes.rs	rust/crates/typed	kernel+test	11	5	5	0	0	0	0	0	1	0	10	0	value_bytes
 rust/crates/typed/src/count_contributors_step.rs	rust/crates/typed	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w20_c15_steps
 rust/crates/typed/src/digest_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c11_steps
-rust/crates/typed/src/duty.rs	rust/crates/typed	kernel	10	0	0	2	0	0	0	8	0	0	0	0	-
-rust/crates/typed/src/duty_step.rs	rust/crates/typed	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c07_steps
+rust/crates/typed/src/wakeup.rs	rust/crates/typed	kernel	10	0	0	2	0	0	0	8	0	0	0	0	-
+rust/crates/typed/src/wakeup_step.rs	rust/crates/typed	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c07_steps
 rust/crates/typed/src/erase.rs	rust/crates/typed	kernel+test	19	0	0	0	0	8	0	5	6	0	0	0	-
 rust/crates/typed/src/erase/binding.rs	rust/crates/typed	kernel+test	58	0	0	9	0	3	0	32	12	2	0	0	-
 rust/crates/typed/src/erase/binding/binding_step.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c06_steps
@@ -5103,7 +5103,7 @@ rust/crates/value/src/coord/line.rs	rust/crates/value	kernel	6	6	0	0	0	0	0	0	0	0
 rust/crates/value/src/coord/terminal.rs	rust/crates/value	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cut_line
 rust/crates/value/src/cosine_range.rs	rust/crates/value	kernel+test	3	1	0	0	0	1	0	0	1	0	1	0	cosine_range
 rust/crates/value/src/counter.rs	rust/crates/value	kernel+test	9	7	0	0	0	0	0	0	2	0	7	0	counter;numbers;work_counts
-rust/crates/value/src/custody_observation.rs	rust/crates/value	kernel	5	3	0	0	0	0	0	0	0	2	3	0	analytical_admission;erase_evidence;w20_c01_steps
+rust/crates/value/src/erase_observation.rs	rust/crates/value	kernel	5	3	0	0	0	0	0	0	0	2	3	0	analytical_admission;erase_evidence;w20_c01_steps
 rust/crates/value/src/cut_selection.rs	rust/crates/value	kernel+test	12	0	6	0	0	0	0	0	4	2	6	0	-
 rust/crates/value/src/cut_tick.rs	rust/crates/value	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	cut_tick;interval_cut
 rust/crates/value/src/day_carry.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	interval_cut

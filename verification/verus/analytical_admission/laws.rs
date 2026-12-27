@@ -1,5 +1,5 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
-use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency};
+use crate::{erase_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
@@ -108,7 +108,7 @@ fn selected_observation(
     let selection = select_cut(database, request, position, requested, timed);
     if let Selection::Exact(at) = selection {
         let evidence = page_evidence(certificate, at, sent);
-        let agrees = crate::custody_observation::agrees(sent, footprint);
+        let agrees = crate::erase_observation::agrees(sent, footprint);
         if let Evidence::Observed(version) = evidence {
             assert(certificate != Some(false));
             assert(agrees ==> footprint == sent);
@@ -130,7 +130,7 @@ fn one_witnessed_page<T>(
     let evidence = page_evidence(opening, position, sent);
     let agrees = match footprint {
         None => true,
-        Some(stated) => crate::custody_observation::agrees(sent, stated),
+        Some(stated) => crate::erase_observation::agrees(sent, stated),
     };
     let result = crate::reply_step::answer(witnessed, rows);
     if single && agrees {

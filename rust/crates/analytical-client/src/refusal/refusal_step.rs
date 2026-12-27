@@ -5,7 +5,7 @@
 use vstd::{prelude::*, utf8::encode_utf8};
 
 use rtdb_value::{error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, lex};
-use rtdb_value::custody_observation::{Sent, observed};
+use rtdb_value::erase_observation::{Sent, observed};
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -2,7 +2,7 @@
 
 use crate::{
     bucket_ledger_step, column_type::{EndWidth, KeyWidth}, column_type_step,
-    custody_observation::{Sent, covers},
+    erase_observation::{Sent, covers},
     edep_opening_step::{self, Observed}, edep_step, ended_step::{self, EndFacts}, reads_step::{self, Trace},
 };
 use vstd::prelude::*;
@@ -27,7 +27,7 @@ fn what_a_server_states_opens_at_its_cut(dependency: Option<u64>, cut: u64) {
         Observed::NoneThrough(looked) => Sent::NoneThrough(looked),
     };
     assert(sent == sent_as(stated));
-    let answer = crate::custody_observation::observed(sent, cut);
+    let answer = crate::erase_observation::observed(sent, cut);
     assert(answer == Ok(dependency));
 }
 
@@ -48,7 +48,7 @@ fn owner_progress_at_its_cut(id: u32, through: u64, observation: Sent, page_vers
     match edep_opening_step::owner_progress(Some((Some(id), through, observation))) {
         Ok(Some((cut, evidence))) => {
             assert(cut == through && evidence == observation);
-            let opened = crate::custody_observation::observed(evidence, cut);
+            let opened = crate::erase_observation::observed(evidence, cut);
             assert((opened is Ok) == covers(observation, through));
             if let Ok(version) = opened {
                 let page = edep_step::seen(Some(page_version));

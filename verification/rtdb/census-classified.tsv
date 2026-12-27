@@ -661,10 +661,10 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	member_wake	shell	wakes_whole
 rust/crates/adapter-api/src/typed/changes/keyed.rs	reaction_firing	shell	compares the purpose; ReactionFiring::new decides
 rust/crates/adapter-api/src/typed/changes/keyed.rs	reaction_lane_lookup_to_wire	shell	passes the lane and the key on
 rust/crates/adapter-api/src/typed/changes/keyed.rs	short_receipt	shell	gives the refusal
-rust/crates/adapter-api/src/typed/duty.rs	complete	shell	encodes both unit-free row deletes under the observed wake guard
-rust/crates/adapter-api/src/typed/duty.rs	enroll	shell	encodes the two Arrow rows and arms their deadline under the enrollment guard
-rust/crates/adapter-api/src/typed/duty.rs	fired_address	shell	decodes the fired table and wake key and maps missing inputs to status
-rust/crates/adapter-api/src/typed/duty.rs	missing	shell	renders the selected custody rejection as an invalid request status
+rust/crates/adapter-api/src/typed/wakeup.rs	complete	shell	encodes both unit-free row deletes under the observed wake guard
+rust/crates/adapter-api/src/typed/wakeup.rs	enroll	shell	encodes the two Arrow rows and arms their deadline under the enrollment guard
+rust/crates/adapter-api/src/typed/wakeup.rs	fired_address	shell	decodes the fired table and wake key and maps missing inputs to status
+rust/crates/adapter-api/src/typed/wakeup.rs	missing	shell	renders the selected custody rejection as an invalid request status
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
 rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	continuation decides; words the refusal
@@ -2064,6 +2064,7 @@ rust/crates/adapter-server/src/ingress/family.rs	requires_family_hits	shell	hand
 rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the incoming header and writes the checked witness only when witness_headers selected reporting
 rust/crates/adapter-server/src/ingress/family.rs	told_failure	shell	maps the answer of failure to unsupported or to the status as it came
 rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
+rust/crates/adapter-server/src/ingress/pool_router.rs	candidates	shell	takes the first ranked members of the router up to the limit
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/change_feed.rs	admit_keyed	shell	returns the unindexed refusal for a port without a keyed implementation
 rust/crates/adapter-server/src/protocol/change_feed.rs	answers	shell	projects each protobuf outcome to the matching Event before requires_release judges the frame
@@ -35930,14 +35931,14 @@ rust/crates/typed/src/count_contributors/row.rs	vector	shell	reads the counted f
 rust/crates/typed/src/count_contributors/row.rs	write	shell	writes the identity, units and interval before columns and occurrence
 rust/crates/typed/src/count_contributors/row.rs	write_columns	shell	counts and writes the same selected columns
 rust/crates/typed/src/count_contributors/row.rs	write_occurrence	shell	writes presence flags and optional provenance
-rust/crates/typed/src/duty.rs	completion_guard	shell	compares the wake with the address; duty_step::completes decides (R63)
-rust/crates/typed/src/duty.rs	definition	shell	states the one fixed table definition of a duty (R63)
-rust/crates/typed/src/duty.rs	enrollment	shell	duty_step::enrolls decides; then the guard, both rows and the deadline of one submit (R63)
-rust/crates/typed/src/duty.rs	from_deadline	shell	compares the purpose; split_key and duty_step::is_wake read the key; then new
-rust/crates/typed/src/duty.rs	new	shell	duty_step::is_address decides
-rust/crates/typed/src/duty.rs	predicate	shell	names the rows with the given ids in the place of the duty
-rust/crates/typed/src/duty.rs	query	shell	asks for the two rows of the duty at one cut
-rust/crates/typed/src/duty.rs	row_ids	shell	duty_step::row_id writes the id of each of the two kinds
+rust/crates/typed/src/wakeup.rs	completion_guard	shell	compares the wake with the address; wakeup_step::completes decides (R63)
+rust/crates/typed/src/wakeup.rs	definition	shell	states the one fixed table definition of a duty (R63)
+rust/crates/typed/src/wakeup.rs	enrollment	shell	wakeup_step::enrolls decides; then the guard, both rows and the deadline of one submit (R63)
+rust/crates/typed/src/wakeup.rs	from_deadline	shell	compares the purpose; split_key and wakeup_step::is_wake read the key; then new
+rust/crates/typed/src/wakeup.rs	new	shell	wakeup_step::is_address decides
+rust/crates/typed/src/wakeup.rs	predicate	shell	names the rows with the given ids in the place of the duty
+rust/crates/typed/src/wakeup.rs	query	shell	asks for the two rows of the duty at one cut
+rust/crates/typed/src/wakeup.rs	row_ids	shell	wakeup_step::row_id writes the id of each of the two kinds
 rust/crates/typed/src/erase.rs	check_units	shell	collect the borrowed units for open_in_ledger and translate its closed and unread failures under erased-units
 rust/crates/typed/src/erase.rs	decode_held_image	shell	image_key bounds the keys; every other form than the exact encoding of an admitted row is refused.
 rust/crates/typed/src/erase.rs	held_attachments	shell	Adds the unit of the hold to the source_attachments of the image.
@@ -40516,7 +40517,7 @@ rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names 
 rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs and analytical-client/build.rs, with held-loss Debug guarded by held-copy-subject-erase
 rust/crates/wire/data.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/wire/data.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
-rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to custody_observation::agrees
+rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
 rust/crates/wire/data.rs	fmt	shell	prints kind and versions without exposing a hold identifier
 rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
 rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order

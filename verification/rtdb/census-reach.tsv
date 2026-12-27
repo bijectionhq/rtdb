@@ -368,7 +368,6 @@ rust/crates/typed/src/algebra	rust/crates/typed	kernel	reachable	typed reads and
 rust/crates/typed/src/bound	rust/crates/typed	kernel	reachable	typed reads and submits	6	1629	1206	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/changes	rust/crates/typed	kernel	reachable	typed reads and submits	6	1410	1094	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/count_contributors	rust/crates/typed	kernel	reachable	typed reads and submits	4	979	830	100	0	adapter-server data service; Bijection crates/store links it
-rust/crates/typed/src/duty	rust/crates/typed	kernel	reachable	typed reads and submits	1	129	104	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/erase	rust/crates/typed	kernel	reachable	typed reads and submits	3	922	752	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/errors	rust/crates/typed	kernel	reachable	typed reads and submits	1	41	33	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/expiry	rust/crates/typed	kernel	reachable	typed reads and submits	1	47	35	100	0	adapter-server data service; Bijection crates/store links it
@@ -403,6 +402,7 @@ rust/crates/typed/src/submit	rust/crates/typed	kernel	reachable	typed reads and 
 rust/crates/typed/src/summary_witness	rust/crates/typed	kernel	reachable	typed reads and submits	1	210	181	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/temporal_join	rust/crates/typed	kernel	reachable	typed reads and submits	1	288	226	94	12	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/text	rust/crates/typed	kernel	reachable	typed reads and submits	1	634	536	99	5	adapter-server data service; Bijection crates/store links it
+rust/crates/typed/src/wakeup	rust/crates/typed	kernel	reachable	typed reads and submits	1	129	104	100	0	adapter-server data service; Bijection crates/store links it
 rust/crates/typed/src/workspace	rust/crates/typed	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-server data service; Bijection crates/store links it
 rust/crates/unit-store/	rust/crates/unit-store	kernel	reachable	writer, recovery, reads and background jobs	32	6949	5522	93	222	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/value/	rust/crates/value	kernel	reachable	writer, recovery, reads and background jobs	84	15795	12739	89	147	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it

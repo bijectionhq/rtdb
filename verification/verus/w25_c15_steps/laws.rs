@@ -1,6 +1,6 @@
 //! Consequences of composing the production decisions.
 
-use crate::{duty_step, errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
+use crate::{wakeup_step, errors_step, lex, limits, parked_floor_step, range, reads_step, zone_map_step};
 use vstd::prelude::*;
 
 verus! {
@@ -92,15 +92,15 @@ proof fn reaction_lookup_never_names_a_fired_root(slots: u64)
 
 proof fn both_enrollment_rows_have_distinct_selectors()
     ensures
-        duty_step::row(0) != duty_step::row(1),
-        duty_step::required(duty_step::row(0), duty_step::Missing::Enrollment) == Ok(0u32),
-        duty_step::required(duty_step::row(1), duty_step::Missing::Enrollment) == Ok(1u32),
+        wakeup_step::row(0) != wakeup_step::row(1),
+        wakeup_step::required(wakeup_step::row(0), wakeup_step::Missing::Enrollment) == Ok(0u32),
+        wakeup_step::required(wakeup_step::row(1), wakeup_step::Missing::Enrollment) == Ok(1u32),
 {
 }
 
 proof fn missing_address_and_bad_wake_key_stay_distinct()
-    ensures duty_step::required::<u64>(None, duty_step::Missing::Address)
-        != duty_step::required::<u64>(None, duty_step::Missing::WakeKey),
+    ensures wakeup_step::required::<u64>(None, wakeup_step::Missing::Address)
+        != wakeup_step::required::<u64>(None, wakeup_step::Missing::WakeKey),
 {
 }
 

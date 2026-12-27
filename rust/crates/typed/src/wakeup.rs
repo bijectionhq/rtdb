@@ -1,8 +1,10 @@
-//! A durable duty stored as two ordinary rows of one placed custody table.
+//! A durable wakeup: one row with a deadline and one row with an erasable payload, in one placed table.
+//!
+//! What a wakeup is for and what a handler does with it are the caller's. RTDB stores the two rows and fires the deadline.
 
-#[path = "duty_step.rs"]
+#[path = "wakeup_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod duty_step;
+mod wakeup_step;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,7 +12,7 @@ use rtdb_history::row_deadline::{Edit, valid_time};
 use rtdb_value::place::{row_key, split_key};
 use uuid::Uuid;
 
-use duty_step::Kind;
+use wakeup_step::Kind;
 
 use crate::{
     filter::{Column, Filter, Predicate, ValidSelect},
@@ -19,10 +21,10 @@ use crate::{
     submit::{Guard, Key, RowDeadlineAddress, RowDeadlineEdit},
 };
 
-pub const PURPOSE: &str = "duty";
+pub const PURPOSE: &str = "wakeup";
 pub const PAYLOAD: &str = "payload";
 
-/// A dedicated duty table at the custody member, declared before any duty is enrolled.
+/// A table of wakeups alone, declared before any wakeup is enrolled.
 pub fn definition(table: TableName) -> TableDef {
     TableDef {
         table,
@@ -35,9 +37,9 @@ pub fn definition(table: TableName) -> TableDef {
     }
 }
 
-/// The place and independently allocated opaque identity are both properties of custody.
+/// The place and the opaque identity, both chosen by the caller.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DutyAddress {
+pub struct WakeupAddress {
     table: TableName,
     place: Vec<u8>,
     id: Uuid,
@@ -49,16 +51,16 @@ pub struct Enrollment {
     pub deadline: RowDeadlineEdit,
 }
 
-impl DutyAddress {
+impl WakeupAddress {
     pub fn new(table: TableName, place: Vec<u8>, id: Uuid) -> Option<Self> {
-        duty_step::is_address(place.len(), MAX_KEY_BYTES, id.is_nil()).then_some(Self { table, place, id })
+        wakeup_step::is_address(place.len(), MAX_KEY_BYTES, id.is_nil()).then_some(Self { table, place, id })
     }
 
-    /// Recover the duty's address from an R7 fired wake within the caller's custody member.
+    /// Recover the wakeup's address from a fired deadline of the database that the caller read.
     pub fn from_deadline(table: TableName, key: &[u8], purpose: &str) -> Option<Self> {
         if purpose != PURPOSE { return None; }
         let (place, id) = split_key(key)?;
-        if !duty_step::is_wake(id) { return None; }
+        if !wakeup_step::is_wake(id) { return None; }
         Self::new(table, place.to_vec(), Uuid::from_slice(id.get(1..)?).ok()?)
     }
 
@@ -67,7 +69,7 @@ impl DutyAddress {
 
     /// Wake first, protected payload second.
     pub fn row_ids(&self) -> [Vec<u8>; 2] {
-        [Kind::Wake, Kind::Payload].map(|kind| duty_step::row_id(kind, self.id.as_bytes()))
+        [Kind::Wake, Kind::Payload].map(|kind| wakeup_step::row_id(kind, self.id.as_bytes()))
     }
 
     fn predicate(&self, ids: impl IntoIterator<Item = Vec<u8>>) -> Predicate {
@@ -80,10 +82,10 @@ impl DutyAddress {
         }
     }
 
-    /// Apply both puts and the arm in one guarded submit at custody.
+    /// Apply both puts and the arm in one guarded submit.
     pub fn enrollment(&self, payload: Vec<u8>, units: BTreeSet<Vec<u8>>, at_micros: i64) -> Option<Enrollment> {
-        let all_sized = units.iter().all(|unit| duty_step::sized(unit.len(), MAX_KEY_BYTES));
-        if !duty_step::enrolls(units.len(), MAX_ROW_UNITS, all_sized, valid_time(at_micros)) { return None; }
+        let all_sized = units.iter().all(|unit| wakeup_step::sized(unit.len(), MAX_KEY_BYTES));
+        if !wakeup_step::enrolls(units.len(), MAX_ROW_UNITS, all_sized, valid_time(at_micros)) { return None; }
         let [wake, body] = self.row_ids();
         let row = |id, units, columns| Row {
             id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: None, columns,
@@ -119,7 +121,7 @@ impl DutyAddress {
     pub fn completion_guard(&self, wake: &Row, since: u64) -> Option<Guard> {
         let [id, _] = self.row_ids();
         let null = wake.columns.get(PAYLOAD).map(|payload| matches!(payload, Value::Null));
-        duty_step::completes(wake.place == self.place && wake.id == id && wake.units.is_empty(), null)
+        wakeup_step::completes(wake.place == self.place && wake.id == id && wake.units.is_empty(), null)
             .then(|| Guard::Unchanged { predicate: self.predicate([id]), since })
     }
 }

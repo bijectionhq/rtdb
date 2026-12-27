@@ -1361,28 +1361,28 @@ The reservation binds the replacement roots to the mask append's position and co
 The slot root retains the original event of each arming ended by an irreversible mask in a separate key range.
 Rewind carries those entries forward with the root and excludes the named armings, including after a row with the same key is recreated.
 
-### Owner-scoped duties (R63)
+### Durable wakeups (R63)
 
-A duty lives at the survivor's custody place in a database member that remains admitted when the source member closes.
+A wakeup lives at a place that its caller chooses, in a database member that remains admitted when the source member closes.
 The caller supplies the custody member, the opaque place and a fresh opaque UUID that contains no source data.
 The two ids are the raw UUID prefixed by `0x00` for the wake and `0x01` for the payload.
-`rtdb_typed::duty` declares a table keyed by logical place and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `duty`, all in one selected arm.
-`rtdb_adapter_api::typed::duty` encodes that enrollment for `Data.Submit` and decodes the wake address from `RowDueEvent`.
+`rtdb_typed::wakeup` declares a table keyed by logical place and constructs a guarded enrollment with two ordinary puts and one `RowDeadlineEdit` with purpose `wakeup`, all in one selected arm.
+`rtdb_adapter_api::typed::wakeup` encodes that enrollment for `Data.Submit` and decodes the wake address from `RowDueEvent`.
 The payload is an opaque `Binary` column named `payload` and carries a nonempty set of the applicable source erasure units.
 The wake has no body, erasure units or row expiry, and the slot belongs only to it.
 An erase admitted through the custody member's family closure masks every payload version carrying the erased unit, even on a read of an earlier retained cut, and queues the ordinary physical purge.
-A row-scoped erase clears its selected source rows; the family unit erase covers copies in the duty table.
+A row-scoped erase clears its selected source rows; the family unit erase covers copies in the wakeup table.
 A collector may therefore get a live wake and no payload row.
 A read refused by family admission must be retried before treating the payload as absent.
-If the payload is outside the source's erase family, the source's erase has no authority there and the placement is unsuitable for protected duty data.
+If the payload is outside the source's erase family, the source's erase has no authority there and the placement is unsuitable for protected wakeup data.
 
-`Cell.FiredDeadlines` selects the duty table, purpose `duty`, and the prefix of the two-byte big-endian place length, the place bytes and `0x00`.
+`Cell.FiredDeadlines` selects the wakeup table, purpose `wakeup`, and the prefix of the two-byte big-endian place length, the place bytes and `0x00`.
 The event's scope supplies the custody database, and its address supplies the exact place and id used to read both rows.
 After reading the wake, a collector adds the returned unchanged guard and deletes both rows in the submit recording its durable effects.
 The wake delete consumes the fired slot in that append, and the guard rejects another completion based on the same wake image.
 Any durable effect that depends on the protected payload also uses the read's answer guard.
-Each enrollment has a fresh id and one schedule, and completion takes place in the database that owns the duty.
-Selective forks from a custody member can exclude the duty table to keep a copied member from inheriting the custody rows.
+Each enrollment has a fresh id and one schedule, and completion takes place in the database that owns the wakeup.
+Selective forks from a custody member can exclude the wakeup table to keep a copied member from inheriting the custody rows.
 
 The custody database's deadline root holds the slot addressed by table and wake key.
 `DueTarget` records the arming owner, including `Unsharded` when home owned every place.

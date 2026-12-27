@@ -16,8 +16,8 @@ mod zone_map_step;
 mod errors_step;
 #[path = "../../../rust/crates/writer/src/parked_floor_step.rs"]
 mod parked_floor_step;
-#[path = "../../../rust/crates/adapter-api/src/typed/duty_step.rs"]
-mod duty_step;
+#[path = "../../../rust/crates/adapter-api/src/typed/wakeup_step.rs"]
+mod wakeup_step;
 
 mod laws;
 

@@ -289,7 +289,7 @@
     },
     "footprint_compares_page_with_itself": {
       "defect": "A different observation on the returned rows is hidden by the page observation.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"Some(stated) => crate::custody_observation::agrees(sent, stated),","replace":"Some(_) => crate::custody_observation::agrees(sent, sent),"}],
+      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"Some(stated) => crate::erase_observation::agrees(sent, stated),","replace":"Some(_) => crate::erase_observation::agrees(sent, sent),"}],
       "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"one_witnessed_page","category":"assertion failed"}]
     },
     "page_omits_witness_check": {

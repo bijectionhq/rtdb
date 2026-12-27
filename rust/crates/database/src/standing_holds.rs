@@ -1,9 +1,9 @@
 //! What stands in the database of a pending erase now and can hold its purge.
 //!
-//! A client learns from it at its first question that somebody has to act: the handler of a reaction, or whoever declared a
-//! census entry. The erase job establishes later what really holds the erase, once every kept root reflects it. So a hold
-//! named here may be gone by then, and one that this look does not find can hold the erase all the same: a wake that only an
-//! older checkpoint of the reactions keeps, a root, an upload, a key lease, a log frame, and everything of another member of
+//! A client learns from it at its first question that somebody has to act: the handler of an enrolled wake, or whoever
+//! declared a census entry. The erase job establishes later what really holds the erase, once every kept root reflects it. So a hold
+//! named here may be gone by then, and one that this look does not find can hold the erase all the same: a wake that
+//! only an older checkpoint of the enrollments keeps, a root, an upload, a key lease, a log frame, and everything of another member of
 //! the family.
 
 use std::collections::BTreeSet;

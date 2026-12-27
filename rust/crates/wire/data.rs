@@ -17,7 +17,7 @@ impl Cut {
 }
 
 pub(crate) mod custody {
-    use rtdb_value::custody_observation::{Sent, agrees};
+    use rtdb_value::erase_observation::{Sent, agrees};
     use super::{EdepEvidence, edep_evidence};
 
     pub(crate) fn sent(evidence: Option<&EdepEvidence>) -> Sent {

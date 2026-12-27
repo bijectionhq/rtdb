@@ -5410,11 +5410,11 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
+    def test_a_wakeup_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"
-        placement = "a custody duty's rows use its placed key and have no lifetime (R63)"
-        separation = "only the duty wake owns the deadline and only the payload carries units and bytes (R63)"
-        completion = "a duty completion guards the observed wake at its read cut (R63)"
+        placement = "a wakeup's rows use its placed key and have no lifetime (R63)"
+        separation = "only the wake owns the deadline and only the payload carries units and bytes (R63)"
+        completion = "a wakeup completion guards the observed wake at its read cut (R63)"
         for law, original, mutants in (
             (placement, "place_by: Some(PlaceBy::place()),", ("place_by: None,",)),
             (placement, "id, place: self.place.clone(), units, valid: ValidTime::ALWAYS, expires: None, columns,",
@@ -5425,11 +5425,11 @@ class TransactionShellTests(ShellCase):
             (separation, "row(body, units, BTreeMap::from", ("row(body, BTreeSet::new(), BTreeMap::from",)),
             (completion, "Guard::Unchanged { predicate: self.predicate([id]), since }",
              ("Guard::Absent { predicate: self.predicate([id]) }",)),
-            ("a duty enrollment arms in the same submission arm as both puts (R63)",
+            ("a wakeup enrollment arms in the same submission arm as both puts (R63)",
              "[put(0), put(1), deadline]", ("[put(0), put(1)]", "[put(0), deadline]")),
-            ("a duty completion deletes both rows under the observed wake guard (R63)",
+            ("a wakeup completion deletes both rows under the observed wake guard (R63)",
              "let mutations = address.row_ids().map(", ("let mutations = [id].map(",)),
-            ("a duty completion deletes both rows under the observed wake guard (R63)",
+            ("a wakeup completion deletes both rows under the observed wake guard (R63)",
              "units: Vec::new(),", ("units: wake.units.iter().cloned().map(Bytes::from).collect(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

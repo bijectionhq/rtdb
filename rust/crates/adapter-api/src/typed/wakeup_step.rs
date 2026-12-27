@@ -1,4 +1,4 @@
-//! Custody row selections, deadline binding and refusal of missing duty inputs.
+//! Row selections, deadline binding and refusal of missing wakeup inputs.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
