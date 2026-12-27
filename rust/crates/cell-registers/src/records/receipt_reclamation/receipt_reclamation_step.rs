@@ -31,6 +31,10 @@ pub(super) struct Cycle {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) open spec fn raises_watermark_rule(held: Option<i64>, through: i64) -> bool {
+    held is None || (held matches Some(at) && at < through)
+}
+
 /// The letter is a decimal digit.
 pub(super) open spec fn digit(letter: u8) -> bool { 48 <= letter <= 57 }
 
@@ -165,7 +169,7 @@ pub(super) fn is_idle(widened: bool, swept: bool) -> bool { !widened && swept }
 
 /// Publishing an equal watermark would needlessly require a live leadership check and a write.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> held is None || (held matches Some(at) && at < through),
+    ensures out == raises_watermark_rule(held, through),
 ))]
 pub(super) fn raises_watermark(held: Option<i64>, through: i64) -> bool {
     match held {

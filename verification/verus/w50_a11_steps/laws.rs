@@ -1,17 +1,21 @@
 //! Interactions between the authority, inventory and standing decisions.
 
+use crate::births_step::may_bind_rule;
+use crate::receipt_reclamation_step::raises_watermark_rule;
+use crate::restore_w50_step::owner_evidence_rule;
 use crate::standing_w50_step::{blocks_end_rule, retire_replaced_rule, selects_rule};
+use crate::terminal_evidence_cutover_w50_step::expiry_floor_rule;
 use vstd::prelude::*;
 
 verus! {
 
 proof fn publication_never_reopens_a_receipt(current: Option<i64>, through: i64, issued: i64)
     requires
-        advances_rule(current, through),
+        raises_watermark_rule(current, through),
         issued <= expiry_floor_rule(current),
     ensures
         issued <= expiry_floor_rule(Some(through)),
-        !advances_rule(Some(through), expiry_floor_rule(current)),
+        !raises_watermark_rule(Some(through), expiry_floor_rule(current)),
 {
     match current {
         None => {},
@@ -19,10 +23,10 @@ proof fn publication_never_reopens_a_receipt(current: Option<i64>, through: i64,
     }
 }
 
-proof fn authority_is_specific_to_the_order(feed: bool, member: bool, suspension: bool, caller: bool)
+proof fn authority_is_specific_to_the_order(valid: bool, feed: bool, member: bool, suspension: bool, caller: bool)
     ensures
-        (may_route_rule(feed, member) && owner_evidence_rule(suspension, caller) == Some(true))
-            <==> (feed && member && suspension && caller),
+        (may_bind_rule(valid, feed, member) && owner_evidence_rule(suspension, caller) == Some(true))
+            <==> (valid && feed && member && suspension && caller),
 {
 }
 

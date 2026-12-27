@@ -1,5 +1,8 @@
 //! Evidence retained by a completed restore.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_w50_step;
+
 use super::*;
 use rtdb_history::disposal::{Custody, Evidence, Operation};
 use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
@@ -63,13 +66,6 @@ impl RestoreStatement {
         refused_for_good(matches!(self.basis, RestoreBasis::Suspension { .. }), refusal)
     }
 
-    fn custody_evidence(&self, sender: &SuspensionParty) -> Evidence {
-        match &self.basis {
-            RestoreBasis::Suspension { .. } => Evidence::Suspension { by_owner: matches!(sender, SuspensionParty::Caller { .. }) },
-            RestoreBasis::Standalone { .. } => Evidence::TargetOnly,
-        }
-    }
-
     fn restore_error(&self, refusal: Refusal, current: &ServingScope, standing: &Standing, last_commit: Version) -> Anomaly {
         let id = current.r#ref.database_id;
         match (refusal, standing) {
@@ -96,7 +92,13 @@ impl RestoreStatement {
         &self, custody: Custody, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
     ) -> Result<AdmittedRestore> {
         let id = current.r#ref.database_id;
-        let evidence = self.custody_evidence(sender);
+        let evidence = match restore_w50_step::owner_evidence(
+            matches!(self.basis, RestoreBasis::Suspension { .. }),
+            matches!(sender, SuspensionParty::Caller { .. }),
+        ) {
+            Some(by_owner) => Evidence::Suspension { by_owner },
+            None => Evidence::TargetOnly,
+        };
         if !custody.admits(Operation::Restore, evidence) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_STATEMENT,
                 format!("{id} is a managed database, which only its owner restores, under a suspension")));
@@ -108,23 +110,27 @@ impl RestoreStatement {
             },
             RestoreBasis::Standalone { last_commit } => Ground::Operator { last_commit: *last_commit },
         };
-        let stand = match standing {
-            Standing::Live { service: Service::Serving { .. }, .. } => Stand::Serving { last_commit: last_commit.0 },
-            Standing::Live { service: Service::Suspended { identity, fence, relied_on, .. }, .. } => {
-                Stand::Suspended {
-                    database: identity.database_id.as_u128(),
-                    standing: Frozen {
-                        epoch: identity.writer_epoch, retry_key: &identity.retry_key,
-                        position: fence.cut_version.0, time_micros: fence.time_micros,
-                    },
-                    began_by: identity.began_by.judged(),
-                    relied_on: *relied_on,
-                }
-            }
-            Standing::Live { .. } | Standing::Ended(_) => Stand::Changing,
-        };
+        let stand = restore_standing(standing, last_commit);
         admit_restore(self.restored.0.as_u128(), id.0.as_u128(), ground, stand)
             .map_err(|refusal| self.restore_error(refusal, current, standing, last_commit))
+    }
+}
+
+fn restore_standing(standing: &Standing, last_commit: Version) -> Stand<'_> {
+    match standing {
+        Standing::Live { service: Service::Serving { .. }, .. } => Stand::Serving { last_commit: last_commit.0 },
+        Standing::Live { service: Service::Suspended { identity, fence, relied_on, .. }, .. } => {
+            Stand::Suspended {
+                database: identity.database_id.as_u128(),
+                standing: Frozen {
+                    epoch: identity.writer_epoch, retry_key: &identity.retry_key,
+                    position: fence.cut_version.0, time_micros: fence.time_micros,
+                },
+                began_by: identity.began_by.judged(),
+                relied_on: *relied_on,
+            }
+        }
+        Standing::Live { .. } | Standing::Ended(_) => Stand::Changing,
     }
 }
 

@@ -1,3 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod terminal_evidence_cutover_w50_step;
+
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, Pool, Register, RegisterKey, Result, damaged::{StartRuling, start_over, told_apart}};
 use super::replace_step::{Probe, inspect_key, legacy_evidence, legacy_terminal};
 
@@ -34,8 +37,8 @@ impl ControlRecords {
     /// Blocks lifecycle activation while an unexpired terminal receipt lacks its End version. Answers the receipts that do not
     /// decode, for the operator: the order of such a receipt gets no answer, and every other database is served.
     pub async fn require_versioned_terminal_receipts(&self, pool: &Pool) -> Result<Vec<DamagedReceipt>> {
-        let expired_through = self.receipt_watermarks().read(&self.receipt_watermark_key(pool)?).await?
-            .map_or(i64::MIN, |watermark| watermark.value);
+        let watermark = self.receipt_watermarks().read(&self.receipt_watermark_key(pool)?).await?;
+        let expired_through = terminal_evidence_cutover_w50_step::expiry_floor(watermark.map(|row| row.value));
         let receipts = self.store.family::<serde_json::Value>(ControlFamily::Receipt.declaration());
         let prefix = receipts.prefix(pool.as_str(), &[])?;
         let mut damaged = Vec::new();

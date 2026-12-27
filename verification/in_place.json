@@ -122478,6 +122478,7 @@
         "rtdb_cell_registers::records::replace_step::legacy_terminal": "rust/crates/cell-registers/src/records/replace_step.rs",
         "rtdb_cell_registers::records::replace_step::may_follow": "rust/crates/cell-registers/src/records/replace_step.rs",
         "rtdb_cell_registers::records::replace_step::parking": "rust/crates/cell-registers/src/records/replace_step.rs",
+        "rtdb_cell_registers::records::restore::restore_w50_step::owner_evidence": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
         "rtdb_cell_registers::records::restore_step::AdmittedRestore::covers": "rust/crates/cell-registers/src/records/restore_step.rs",
         "rtdb_cell_registers::records::restore_step::AdmittedRestore::database": "rust/crates/cell-registers/src/records/restore_step.rs",
         "rtdb_cell_registers::records::restore_step::AdmittedRestore::ends_suspension": "rust/crates/cell-registers/src/records/restore_step.rs",
@@ -122548,6 +122549,7 @@
         "rtdb_cell_registers::records::sweep_step::is_swept": "rust/crates/cell-registers/src/records/sweep_step.rs",
         "rtdb_cell_registers::records::sweep_step::next_tenure": "rust/crates/cell-registers/src/records/sweep_step.rs",
         "rtdb_cell_registers::records::sweep_step::sweeps_again": "rust/crates/cell-registers/src/records/sweep_step.rs",
+        "rtdb_cell_registers::records::terminal_evidence_cutover::terminal_evidence_cutover_w50_step::expiry_floor": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
         "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::complete_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
         "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::distinct_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
         "rtdb_cell_registers::records::terminal_principal_revocations::revocations_step::identified_row": "rust/crates/cell-registers/src/records/revocations_step.rs",
@@ -124734,6 +124736,18 @@
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
+        },
+        "w50-a11-owner-evidence": {
+          "function": "rtdb_cell_registers::records::restore::restore_w50_step::owner_evidence",
+          "file": "rust/crates/cell-registers/src/records/restore/restore_w50_step.rs",
+          "find": "    if suspension { Some(caller) } else { None }\n}",
+          "replace": "    if suspension { Some(true) } else { None }\n}"
+        },
+        "w50-a11-expiry-floor": {
+          "function": "rtdb_cell_registers::records::terminal_evidence_cutover::terminal_evidence_cutover_w50_step::expiry_floor",
+          "file": "rust/crates/cell-registers/src/records/terminal_evidence_cutover/terminal_evidence_cutover_w50_step.rs",
+          "find": "    match watermark { None => i64::MIN, Some(through) => through }\n}",
+          "replace": "    match watermark { None => 0, Some(through) => through }\n}"
         }
       },
       "areas_only": [

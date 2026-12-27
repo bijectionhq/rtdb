@@ -5145,12 +5145,12 @@ rust/crates/cell-registers/src/records/receipts.rs	new	shell	encodes the princip
 rust/crates/cell-registers/src/records/receipts.rs	of_reservation	shell	parse_hex_bytes requires canonical spelling and same_fork_stamp checks the decoded issue time against the reservation
 rust/crates/cell-registers/src/records/receipts.rs	receipt_key	shell	copies the timestamp and principal and hex encodes all 32 bytes of the key
 rust/crates/cell-registers/src/records/receipts.rs	wire_bytes	shell	places the original big-endian timestamp and nonce in adjacent fixed-width fields
-rust/crates/cell-registers/src/records/restore.rs	admit	shell	Projects the named and observed heads for custody.admits and admit_restore, then renders their refusals.
-rust/crates/cell-registers/src/records/restore.rs	custody_evidence	shell	Translates the basis and sender into the evidence consumed by custody.admits.
+rust/crates/cell-registers/src/records/restore.rs	admit	shell	Maps owner_evidence to custody.admits and passes the named ground and observed standing to admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	later_commit	shell	Builds the typed head-moved refusal and remedy for a commit mismatch selected by admit_restore.
 rust/crates/cell-registers/src/records/restore.rs	marker_lsn	shell	Delegates the source checkpoint successor to segment_log::next and converts the LSN.
 rust/crates/cell-registers/src/records/restore.rs	refused_for_good	shell	Projects whether the order names a suspension and passes the refusal to restore_step::refused_for_good.
 rust/crates/cell-registers/src/records/restore.rs	restore_error	shell	Renders the selected restore refusal with the current suspension, commit, or held scope.
+rust/crates/cell-registers/src/records/restore.rs	restore_standing	shell	Projects the serving commit or the suspension identity, original fence, beginner and reliance for admit_restore.
 rust/crates/cell-registers/src/records/routes.rs	append_route_page	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-registers/src/records/routes.rs	armed_timer	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-registers/src/records/routes.rs	attach_in_pool	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
@@ -5292,7 +5292,7 @@ rust/crates/cell-registers/src/records/store_admission.rs	settle_store_admission
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	inspect_receipt	shell	Feeds the parsed time to inspect_key, reads only on Read, and carries out start_over for the decoded terminal version or read error.
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	receipt_stamp	shell	Strips the register prefix and parses the leading issue time, forwarding missing or malformed input to inspect_key as None.
 rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_evidence	shell	scans each evidence page and raises the format refusal on the first legacy_evidence key
-rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_receipts	shell	Walks the receipt inventory at the stored expiry watermark, collecting damage reported by inspect_receipt.
+rust/crates/cell-registers/src/records/terminal_evidence_cutover.rs	require_versioned_terminal_receipts	shell	Walks the inventory at expiry_floor of the observed watermark and collects damage reported by inspect_receipt.
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	accept	shell	seeing decides; keeps the observation under the lock of its cell
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	cell	shell	finds or makes the one held observation of a cell
 rust/crates/cell-registers/src/records/terminal_principal_revocations.rs	claim	shell	passes one use of the current observation to order

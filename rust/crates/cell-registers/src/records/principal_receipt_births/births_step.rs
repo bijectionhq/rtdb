@@ -17,6 +17,10 @@ pub(crate) enum BirthTurn {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(super) open spec fn may_bind_rule(valid: bool, same_feed: bool, member: bool) -> bool {
+    valid && member && same_feed
+}
+
 /// The value of one hexadecimal digit, in either case.
 pub open spec fn digit_of(byte: u8) -> Option<u8> {
     if 48 <= byte <= 57 {
@@ -202,7 +206,7 @@ pub(super) fn tries_again(attempt: usize, budget: usize) -> bool {
 }
 
 /// Check the birth and its audience before looking up the current route.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> valid && same_feed && member))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_bind_rule(valid, same_feed, member)))]
 pub(super) fn may_bind(valid: bool, same_feed: bool, member: bool) -> bool {
     valid && same_feed && member
 }
