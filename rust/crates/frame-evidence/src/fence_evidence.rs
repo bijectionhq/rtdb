@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_evidence_w29_step;
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, EvidenceVerifier, LogId, Lsn};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DurablePoint, EvidenceVerifier};
 
 use crate::{certificate::Invalid, unborn::UnbornFenceReceipt};
 use fence_evidence_w29_step as step;
@@ -219,15 +219,12 @@ pub struct FencedCheckpoint(Checkpoint);
 impl FencedCheckpoint {
     pub fn bind(claim: FenceClaim, writer_epoch: u64, bytes: &[u8]) -> Result<Self, Invalid> {
         let checkpoint = Checkpoint::decode(bytes).ok_or(Invalid::Malformed)?;
-        if checkpoint.bytes() != bytes
-            || claim.writer_epoch == 0
-            || writer_epoch != claim.writer_epoch
-            || checkpoint.log_ref.log != LogId(u128::from_be_bytes(claim.database))
-            || checkpoint.genesis().log_ref != checkpoint.log_ref
-            || checkpoint.through != Lsn(claim.through)
-            || checkpoint.chain != claim.chain
-            || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })
-        {
+        if !step::checkpoint_matches(
+            (claim.writer_epoch, u128::from_be_bytes(claim.database), claim.through),
+            (writer_epoch, checkpoint.log_ref.log.0, checkpoint.through.0),
+            checkpoint.bytes() == bytes, matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }),
+            checkpoint.genesis().log_ref == checkpoint.log_ref, checkpoint.chain == claim.chain,
+        ) {
             return Err(Invalid::Seal);
         }
         Ok(Self(checkpoint))
@@ -236,9 +233,7 @@ impl FencedCheckpoint {
     /// Whether a parked head that states `opaque_root_digest` and carries `proof` ([`durable_point_bytes`]) stands on this
     /// very fence. Bytes that are no such proof bind nothing, and neither does a checkpoint without a root.
     pub fn binds_head(&self, opaque_root_digest: &[u8], proof: &[u8]) -> bool {
-        self.0.has_root()
-            && opaque_root_digest == self.0.opaque_root_digest.as_slice()
-            && proof == durable_point_bytes(&DurablePoint::Checkpoint(Box::new(self.0.clone())))
+        step::head_matches(self.0.has_root(), opaque_root_digest, &self.0.opaque_root_digest, proof, || self.0.bytes())
     }
 
     pub fn into_checkpoint(self) -> Checkpoint {
@@ -250,8 +245,8 @@ impl FencedCheckpoint {
 /// and the canonical bytes of the checkpoint.
 pub fn durable_point_bytes(point: &DurablePoint) -> Vec<u8> {
     match point {
-        DurablePoint::Empty => vec![0],
-        DurablePoint::Checkpoint(checkpoint) => [&[1][..], &checkpoint.bytes()].concat(),
+        DurablePoint::Empty => step::point_bytes(None),
+        DurablePoint::Checkpoint(checkpoint) => step::point_bytes(Some(&checkpoint.bytes())),
     }
 }
 
@@ -285,7 +280,7 @@ impl VerifiedFence {
 mod tests {
     use super::*;
     use logkeeper_contract::{
-        ClusterId, ED25519, FeedKey, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogRef, Member, NO_ROOT, NodeId,
+        ClusterId, ED25519, FeedKey, FenceCertificate, GroupId, IdentitySignature, KeeperId, LOG_FORMAT, LogId, LogRef, Lsn, Member, NO_ROOT, NodeId,
         OwnerGroup, Predecessor, ScopeId, SegmentGenesis, Signer, StoreIncarnation, Zone,
     };
     use rtdb_domain::placement::{PoolId, Scope};
@@ -322,6 +317,32 @@ mod tests {
     }
 
     fn proof_of(checkpoint: Checkpoint) -> Vec<u8> { durable_point_bytes(&DurablePoint::Checkpoint(Box::new(checkpoint))) }
+
+    #[test]
+    fn durable_points_use_distinct_tags_and_the_complete_checkpoint() {
+        assert_eq!(durable_point_bytes(&DurablePoint::Empty), [0]);
+        let checkpoint = parked(9);
+        let mut bytes = vec![1];
+        bytes.extend(checkpoint.bytes());
+        assert_eq!(proof_of(checkpoint), bytes);
+    }
+
+    #[test]
+    fn a_fence_requires_the_claimed_cut_and_a_live_writer_epoch() {
+        let checkpoint = parked(9);
+        let bytes = checkpoint.bytes();
+        let claim = FenceClaim { database: 7u128.to_be_bytes(), writer_epoch: 2, through: 9, chain: checkpoint.chain };
+        assert!(FencedCheckpoint::bind(claim, 2, &bytes).is_ok());
+        for (claim, epoch) in [
+            (claim, 1),
+            (FenceClaim { writer_epoch: 0, ..claim }, 0),
+            (FenceClaim { database: 8u128.to_be_bytes(), ..claim }, 2),
+            (FenceClaim { through: 8, ..claim }, 2),
+            (FenceClaim { chain: [5; 32], ..claim }, 2),
+        ] {
+            assert!(matches!(FencedCheckpoint::bind(claim, epoch, &bytes), Err(Invalid::Seal)));
+        }
+    }
 
     #[test]
     fn a_fence_binds_the_head_that_carries_its_own_checkpoint_and_root() {

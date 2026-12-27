@@ -55859,9 +55859,12 @@
         "rtdb_frame_evidence::decision_log::decision_log_w35_step::positions_to": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_w35_step::sequence_after": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
         "rtdb_frame_evidence::decision_log::decision_log_w35_step::shows_tip": "rust/crates/frame-evidence/src/decision_log_w35_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::checkpoint_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
         "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::head_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
         "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::names_fork": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
         "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+        "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::point_bytes": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
         "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
         "rtdb_frame_evidence::frame_header::commitment::birth_matches_database": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
         "rtdb_frame_evidence::frame_header::commitment::certified_segment_fits": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
@@ -56159,11 +56162,23 @@
           "find": "Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(",
           "replace": "Anomaly::from_code(crate::errors::INVALID_BIRTH, format!("
         },
+        "bare_fence_binds_head": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::head_matches",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "if !has_root || digest != root",
+          "replace": "if digest != root"
+        },
         "bytes_at_another_place_are_found": {
           "function": "rtdb_frame_evidence::audit::placed::contains_at",
           "file": "rust/crates/frame-evidence/src/audit/placed.rs",
           "find": "haystack[start + at] != needle[at]",
           "replace": "haystack[at] != needle[at]"
+        },
+        "checkpoint_tagged_empty": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::point_bytes",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "out.push(1);",
+          "replace": "out.push(0);"
         },
         "decision_kind_a_submit_stands_behind_another": {
           "function": "rtdb_frame_evidence::frame_header::decision_kind::DecisionKind::stands_at",
@@ -56183,6 +56198,12 @@
           "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
           "find": "fn place(&self) -> LocalPlace { self.place }",
           "replace": "fn place(&self) -> LocalPlace { LocalPlace::Opening }"
+        },
+        "fence_accepts_zero_epoch": {
+          "function": "rtdb_frame_evidence::fence_evidence::fence_evidence_w29_step::checkpoint_matches",
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "claimed.0 != 0 && claimed.0 == observed.0",
+          "replace": "claimed.0 == observed.0"
         },
         "half_a_commitment_is_found": {
           "function": "rtdb_frame_evidence::audit::placed::contains_at",

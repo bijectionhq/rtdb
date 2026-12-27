@@ -40,7 +40,10 @@
     "proof::laws::the_cut_stands_and_the_record_does_not": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::a_resolution_and_an_order_name_one_fork": "verification/verus/w29_c06_steps/laws.rs",
     "proof::laws::a_seal_has_one_kind": "verification/verus/w29_c06_steps/laws.rs",
-    "proof::laws::a_departure_needs_evidence": "verification/verus/w29_c06_steps/laws.rs"
+    "proof::laws::a_departure_needs_evidence": "verification/verus/w29_c06_steps/laws.rs",
+    "proof::fence_evidence_w29_step::checkpoint_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::point_bytes": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::head_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs"
   },
   "controls": {
     "w29_c06_coverage_recovery": {
@@ -362,6 +365,57 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_changes_w29_step.rs",
           "function": "undone_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_accepts_zero_epoch": {
+      "defect": "A zero writer epoch binds a sealed checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "claimed.0 != 0 && claimed.0 == observed.0",
+          "replace": "claimed.0 == observed.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "function": "checkpoint_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_tagged_empty": {
+      "defect": "A checkpoint is tagged as an empty log.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "out.push(1);",
+          "replace": "out.push(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "function": "point_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_fence_binds_head": {
+      "defect": "A bare fence binds a head with the sentinel digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "find": "if !has_root || digest != root",
+          "replace": "if digest != root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+          "function": "head_matches",
           "category": "postcondition not satisfied"
         }
       ]

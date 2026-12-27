@@ -18391,8 +18391,11 @@ rust/crates/frame-evidence/src/decision_log.rs	proposed_tip	shell	sequence_after
 rust/crates/frame-evidence/src/decision_log.rs	signed_commitment	shell	compares the commitment of the last record with that of its opening
 rust/crates/frame-evidence/src/fence_evidence.rs	admit	shell	dispatches on the fence that a discard brings
 rust/crates/frame-evidence/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
+rust/crates/frame-evidence/src/fence_evidence.rs	bind	shell	Decodes the Logkeeper checkpoint, projects its coordinates into checkpoint_matches and maps the refusal.
+rust/crates/frame-evidence/src/fence_evidence.rs	binds_head	shell	Passes the root and a lazy checkpoint encoder to head_matches.
 rust/crates/frame-evidence/src/fence_evidence.rs	cell	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
 rust/crates/frame-evidence/src/fence_evidence.rs	digests	shell	hashes the fields of an order in their fixed sequence
+rust/crates/frame-evidence/src/fence_evidence.rs	durable_point_bytes	shell	Projects the Logkeeper variant into point_bytes with the canonical checkpoint when present.
 rust/crates/frame-evidence/src/fence_evidence.rs	ended_birth	shell	projects the birth that a fence tells
 rust/crates/frame-evidence/src/fence_evidence.rs	names_fork	shell	compares two identities; fence_evidence_w29_step::names_fork decides
 rust/crates/frame-evidence/src/fence_evidence.rs	require_claim	shell	compares a claim; fence_evidence_w29_step::claim_answers decides

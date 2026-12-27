@@ -39,3 +39,62 @@ pub(crate) fn claim_answers(own_key: bool, own_source: bool, own_feed: Option<bo
         None => false,
     }
 }
+
+/// The caller supplies the writer epoch independently of the checkpoint.
+/// The two triples give the epoch, database and last position in the same order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> canonical && sealed && same_genesis_log && same_chain && claimed.0 != 0 && claimed == observed,
+))]
+pub(crate) fn checkpoint_matches(
+    claimed: (u64, u128, u64), observed: (u64, u128, u64),
+    canonical: bool, sealed: bool, same_genesis_log: bool, same_chain: bool,
+) -> bool {
+    canonical && sealed && same_genesis_log && same_chain
+        && claimed.0 != 0 && claimed.0 == observed.0 && claimed.1 == observed.1 && claimed.2 == observed.2
+}
+
+/// A checkpoint is tagged even when its byte string is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match checkpoint {
+        None => seq![0u8],
+        Some(bytes) => seq![1u8] + bytes@,
+    },
+))]
+pub(crate) fn point_bytes(checkpoint: Option<&[u8]>) -> Vec<u8> {
+    let mut out = Vec::new();
+    match checkpoint {
+        None => out.push(0),
+        Some(bytes) => {
+            out.push(1);
+            out.extend_from_slice(bytes);
+        }
+    }
+    out
+}
+
+/// Only a matching, present root warrants serializing the fence.
+/// The proof must be the entire tagged checkpoint, including the leading one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires checkpoint.requires(()),
+    ensures
+        if has_root && digest@ == root@ {
+            exists|bytes: Vec<u8>| #[trigger] checkpoint.ensures((), bytes) && (out <==> supplied@ == seq![1u8] + bytes@)
+        } else {
+            !out
+        },
+))]
+pub(crate) fn head_matches(
+    has_root: bool, digest: &[u8], root: &[u8], supplied: &[u8], checkpoint: impl FnOnce() -> Vec<u8>,
+) -> bool {
+    if !has_root || digest != root { return false; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(digest@ =~= root@); }
+    let bytes = checkpoint();
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(checkpoint.ensures((), bytes)); }
+    let expected = point_bytes(Some(bytes.as_slice()));
+    let same = supplied == expected.as_slice();
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(supplied@ =~= expected@); } }
+    same
+}
