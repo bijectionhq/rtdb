@@ -1141,6 +1141,261 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "discard_output_cap": {
+      "defect": "Removes the cap on a noncomponent page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "if component { None } else { cap }\n}",
+          "replace": "None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "output_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seek_hidden_data": {
+      "defect": "Considers a scalar seek even when the data is hidden.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "scalar && !membership && visible",
+          "replace": "scalar && !membership"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "considers_seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "load_families_on_index": {
+      "defect": "Requests families despite indexed input.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "!indexed && (!unit || spatial)",
+          "replace": "!unit || spatial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "needs_families",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_named_families": {
+      "defect": "Skips places requested by family unless all places are requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "every || families != 0",
+          "replace": "every"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "opens_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_place_restriction": {
+      "defect": "Treats a place-restricted scan as a whole table read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "!indexed && !seek && every_place",
+          "replace": "!indexed && !seek"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "whole_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "index_without_seek": {
+      "defect": "Uses indexed input without a seek on an unstaged read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "!staged && seek",
+          "replace": "!staged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "indexed_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_empty_section": {
+      "defect": "Reports an ordered section with no entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "entries > 0 && ordered",
+          "replace": "ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "reports_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "miss_exact_work_limit": {
+      "defect": "Continues an incomplete aggregate when the work limit is reached exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "!complete && examined == limit",
+          "replace": "!complete && examined > limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "aggregate_stops",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_unordered_rows": {
+      "defect": "Takes a group from an ungrouped nonempty input.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "rows != 0 && grouped",
+          "replace": "rows != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "takes_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_overfilled_batch": {
+      "defect": "Treats an overfull batch as having room because it differs from the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "held < limit",
+          "replace": "held != limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "batch_has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_visible_replay": {
+      "defect": "Returns an empty replay for a visible recorded page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "recorded && hidden",
+          "replace": "recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "empty_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_empty_place_set": {
+      "defect": "Loads routers when no places were selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "all_rows && places > 0 && !exact",
+          "replace": "all_rows && !exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "loads_routers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sample_staged_text": {
+      "defect": "Samples staged text on a non-temporal scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "all_rows && !staged && !temporal",
+          "replace": "all_rows && !temporal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "samples_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_wrong_place": {
+      "defect": "Accepts the expected identifier at the wrong place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "!same_id || !same_place",
+          "replace": "!same_id"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "wrong_posting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_absent_carry": {
+      "defect": "Requests carry data for grouped reads even when absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "find": "groups && carries",
+          "replace": "groups"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/page_policy.rs",
+          "function": "reads_group_carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
