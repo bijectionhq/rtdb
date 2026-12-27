@@ -6,6 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, io};
 use bincode::Options;
 use rtdb_history::archive::Digest;
 use rtdb_typed::replication::custody::{Inventory, Obligation, Phase, RegistrationId, Rejection};
+use rtdb_typed::replication::custody::{Coverage, ExternalBirth, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -13,9 +14,13 @@ mod derivation_w34_step;
 use derivation_w34_step::{self as step, Answer, Arrival, Rebind, Resolve, Stage};
 use crate::checkpoint::PublicationJournal;
 
-const INDEX: &[u8; 8] = b"RTDBIDX5";
+const INDEX: &[u8; 8] = b"RTDBIDX6";
 const INDEX_LIMIT: u64 = 8 << 20;
 const MAX_ROUTES: usize = 4096;
+
+/// Bound the cleanup debt of each operation independently of the object
+/// format. Reserve a full list for every route before admitting that route.
+pub const MAX_STAGED_OBJECTS: usize = 16;
 
 fn codec() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().with_limit(INDEX_LIMIT).reject_trailing_bytes()
@@ -46,9 +51,9 @@ impl Destination {
     }
 
     /// The caller authenticates the permanent birth and exact observed revision.
-    pub fn external(birth: Digest, revision: u64, head: Digest) -> Self {
+    pub fn external(birth: ExternalBirth, revision: u64, head: Digest) -> Self {
         Self {
-            id: Sha256::new_with_prefix(b"rtdb/external/v1").chain_update(birth).finalize().into(),
+            id: Sha256::new_with_prefix(b"rtdb/external/v1").chain_update(birth.0).finalize().into(),
             generation: revision, head, populated: revision != 0,
         }
     }
@@ -160,7 +165,7 @@ impl Cleanup {
     pub fn resume_creation(&self) -> bool { self.may_resume }
 
     pub fn selected(
-        birth: Digest, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
+        birth: ExternalBirth, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
     ) -> Result<Option<Digest>, Rejection> {
         let prior = Destination::external(birth, entry.generation, entry.head);
         admitted(prior, id, entry)?;
@@ -172,7 +177,7 @@ impl Cleanup {
     }
 
     pub fn of(
-        birth: Digest, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
+        birth: ExternalBirth, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
     ) -> Result<Option<Self>, Rejection> {
         if Self::selected(birth, id, entry, selected)?.is_some() { return Ok(None); }
         let (operation, successor) = match entry.phase {
@@ -192,7 +197,7 @@ impl Cleanup {
     /// Maintenance alternates even on failed work. The foreground always
     /// uses of() to prevent a new publication overtaking unresolved debt.
     pub fn next(
-        birth: Digest, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
+        birth: ExternalBirth, id: RegistrationId, entry: &Obligation, selected: Option<Digest>,
     ) -> Result<Option<Self>, Rejection> {
         Ok(Self::of(birth, id, entry, selected)?.filter(|_| !live_turn(entry)))
     }
@@ -206,19 +211,19 @@ fn live_turn(entry: &Obligation) -> bool {
 pub struct State(Inventory);
 
 impl State {
-    pub fn new(database: [u8; 16], writer: Digest, incarnation: [u8; 16], coverage: Digest) -> Self {
-        Self(Inventory { database, writer, incarnation, coverage, attempts: 0, entries: BTreeMap::new(), after: None })
+    pub fn new(source: SourceIdentity, coverage: Coverage) -> Self {
+        Self(Inventory { source, coverage, attempts: 0, entries: BTreeMap::new(), after: None })
     }
 
-    pub fn matches(&self, database: [u8; 16], writer: Digest, incarnation: [u8; 16]) -> bool {
-        self.0.database == database && self.0.writer == writer && self.0.incarnation == incarnation
+    pub fn matches(&self, source: SourceIdentity) -> bool {
+        self.0.source == source
     }
 
     pub fn entries(&self) -> &BTreeMap<RegistrationId, Obligation> { &self.0.entries }
     pub fn into_entries(self) -> BTreeMap<RegistrationId, Obligation> { self.0.entries }
-    pub fn coverage(&self) -> Digest { self.0.coverage }
+    pub fn coverage(&self) -> Coverage { self.0.coverage }
 
-    pub fn cover(&mut self, coverage: Digest) {
+    pub fn cover(&mut self, coverage: Coverage) {
         if self.0.coverage != coverage {
             for entry in self.0.entries.values_mut() {
                 entry.reconciled_at = step::kept_visit(matches!(entry.phase, Phase::Retired { .. }), entry.reconciled_at);
@@ -259,7 +264,7 @@ impl State {
     }
 
     pub fn bind(
-        &mut self, target: Destination, locator: Digest, route: Vec<u8>, moved_from: Option<Digest>,
+        &mut self, target: Destination, locator: Locator, route: Vec<u8>, moved_from: Option<Locator>,
     ) -> Result<bool, Rejection> {
         if !step::route_fits(route.len()) || is_taken(&self.0, target.id, locator) {
             return Err(Rejection::ChangedSelection);
@@ -322,7 +327,7 @@ impl State {
         let was_empty = !prior.populated;
         index.attempts = index.attempts.checked_add(1).ok_or(Rejection::BudgetExhausted)?;
         let mut digest = Sha256::new_with_prefix(b"rtdb/derivation/publication/v3")
-            .chain_update(index.database).chain_update(index.writer).chain_update(index.incarnation)
+            .chain_update(index.source.database).chain_update(index.source.writer).chain_update(index.source.incarnation)
             .chain_update(prior.id).chain_update(index.attempts.to_be_bytes())
             .chain_update(prior.generation.to_be_bytes()).chain_update(prior.head)
             .chain_update(successor).chain_update([u8::from(objects.is_some())]);
@@ -382,7 +387,7 @@ impl State {
         queue(&self.0, pending_only)
     }
 
-    pub fn next_pending(&self, coverage: Digest) -> Option<(RegistrationId, Obligation)> {
+    pub fn next_pending(&self, coverage: Coverage) -> Option<(RegistrationId, Obligation)> {
         use std::ops::Bound::{Excluded, Unbounded};
         let held = &self.0;
         let changed = held.coverage != coverage;
@@ -396,7 +401,7 @@ impl State {
         })
     }
 
-    pub fn status(&self, coverage: Digest) -> (usize, Option<Rejection>) {
+    pub fn status(&self, coverage: Coverage) -> (usize, Option<Rejection>) {
         let mut pending = 0;
         let mut outstanding = None;
         for entry in self.entries().values().filter(|e| owes(e, coverage != self.coverage())) {
@@ -414,7 +419,14 @@ impl State {
         let entry = self.0.entries.get_mut(&id).ok_or(Rejection::WrongBirth)?;
         if matches!(entry.phase, Phase::Retired { .. }) { return Err(Rejection::UnexpectedHead); }
         let cleanup_turn = entry.requires_cleanup(entry.generation) && !live_turn(entry);
-        let answer = visit.and_then(|visit| recorded(id, entry, visit, at));
+        let answer = visit.and_then(|visit| {
+            if matches!(visit.result, Outcome::Live | Outcome::Retired(_))
+                && !matches!(self.0.coverage, Coverage::Observed { position, .. } if position == at)
+            {
+                return Err(Rejection::AuthorityUnavailable);
+            }
+            recorded(id, entry, visit, at)
+        });
         if let Err(reason) = answer {
             if cleanup_turn { entry.cleanup_rejection = Some(reason); }
             else {
@@ -429,7 +441,8 @@ impl State {
 }
 
 fn valid_objects(objects: &[Digest]) -> bool {
-    objects.len() <= 2 && (objects.len() != 2 || objects[0] != objects[1])
+    let mut seen = BTreeSet::new();
+    objects.len() <= MAX_STAGED_OBJECTS && objects.iter().all(|id| seen.insert(id))
 }
 
 fn abandon(entry: &mut Obligation, prior: Destination, operation: Digest) -> Result<(), Rejection> {
@@ -527,13 +540,13 @@ fn settle(entry: &mut Obligation, target: Destination) {
 
 /// Where a registration puts its destination, and the place that it leaves.
 struct Place {
-    locator: [u8; 32],
+    locator: Locator,
     route: Vec<u8>,
-    moved_from: Option<[u8; 32]>,
+    moved_from: Option<Locator>,
 }
 
 /// Whether another destination has `locator`.
-fn is_taken(index: &Inventory, target: RegistrationId, locator: [u8; 32]) -> bool {
+fn is_taken(index: &Inventory, target: RegistrationId, locator: Locator) -> bool {
     index.entries.iter().any(|(id, entry)| *id != target && entry.locator == locator)
 }
 
@@ -579,7 +592,12 @@ fn enrolled(index: &mut Inventory, target: Destination, place: Place) -> Result<
 /// record a full cursor and a receipt, and advance the queue.
 fn reserved(index: &Inventory) -> Result<(), Rejection> {
     let used = codec().serialized_size(index).map_err(|_| Rejection::BudgetExhausted)?;
-    let reserve: u64 = index.entries.values().map(|entry| step::entry_reserve(entry.progress.len())).sum();
+    let reserve: u64 = index.entries.values().map(|entry| {
+        // Digests are fixed width and the vector length is already encoded.
+        // Selection or cleanup returns all these slots to the same route.
+        let unfilled = MAX_STAGED_OBJECTS.saturating_sub(entry.staged.len());
+        step::entry_reserve(entry.progress.len()) + (unfilled * std::mem::size_of::<Digest>()) as u64
+    }).sum();
     if step::leaves_room(used, reserve, INDEX_LIMIT) { Ok(()) } else { Err(Rejection::BudgetExhausted) }
 }
 
@@ -608,13 +626,40 @@ mod tests {
     }
 
     #[test]
+    fn staged_inventory_owns_every_object_in_order_and_refuses_excess_atomically() {
+        let prior = Destination::external(ExternalBirth([4; 32]), 0, [0; 32]);
+        let mut state = State::new(
+            SourceIdentity { database: [1; 16], writer: [2; 32], incarnation: [3; 16] },
+            Coverage::Observed { position: 9, closure_revision: [0; 32] },
+        );
+        state.bind(prior, Locator([9; 32]), vec![1], None).unwrap();
+        let objects: Vec<Digest> = (1..=MAX_STAGED_OBJECTS).map(|id| [id as u8; 32]).collect();
+        let mut excess = objects.clone();
+        excess.push([99; 32]);
+        let before = state.encode().unwrap();
+        assert!(state.stage(prior, [20; 32], excess).is_err());
+        assert!(state.stage(prior, [20; 32], vec![[1; 32], [2; 32], [1; 32]]).is_err());
+        assert_eq!(state.encode().unwrap(), before);
+        let mut reversed = state.clone();
+        let op = state.stage(prior, [20; 32], objects.clone()).unwrap();
+        assert_ne!(op, reversed.stage(prior, [20; 32], objects.iter().rev().copied().collect()).unwrap());
+        let mut state = reopened(&state);
+        state.abandon(prior, op).unwrap();
+        let mut state = reopened(&state);
+        assert_eq!(state.entries()[&prior.id()].staged, objects);
+        state.cleaned(prior, op).unwrap();
+        assert!(reopened(&state).entries()[&prior.id()].staged.is_empty());
+    }
+
+    #[test]
     fn same_bytes_after_cleanup_never_reuse_the_authority_of_the_first_attempt() {
-        let birth = [4; 32];
+        let birth = ExternalBirth([4; 32]);
         let prior = Destination::external(birth, 0, [0; 32]);
         let id = prior.id();
         let next = Destination::external(birth, 1, [5; 32]);
-        let mut state = State::new([1; 16], [2; 32], [3; 16], [0; 32]);
-        state.bind(prior, [9; 32], vec![1], None).unwrap();
+        let source = SourceIdentity { database: [1; 16], writer: [2; 32], incarnation: [3; 16] };
+        let mut state = State::new(source, Coverage::Unobserved);
+        state.bind(prior, Locator([9; 32]), vec![1], None).unwrap();
         let first = state.stage(prior, next.head(), vec![next.head()]).unwrap();
         assert!(state.stage(prior, next.head(), vec![next.head()]).is_err());
         assert!(state.prepare(prior, next.head()).is_err());
@@ -630,11 +675,16 @@ mod tests {
         let entry = &state.entries()[&id];
         assert!(Cleanup::of(birth, id, entry, None).unwrap().unwrap().resume_creation());
         assert_eq!(Cleanup::selected(birth, id, entry, Some(next.head())).unwrap(), Some(second));
-        assert!(Cleanup::of([8; 32], id, entry, None).is_err());
+        assert!(Cleanup::of(ExternalBirth([8; 32]), id, entry, None).is_err());
         assert!(Cleanup::of(birth, id, entry, Some(next.head())).unwrap().is_none());
-        assert!(state.bind(next, [9; 32], vec![1], None).is_err());
+        assert!(state.bind(next, Locator([9; 32]), vec![1], None).is_err());
         assert!(state.resolve_staged(next, first).is_err());
         assert!(state.resolve_staged(prior, second).is_err());
+        assert!(!state.matches(SourceIdentity { writer: [9; 32], ..source }));
+        assert!(!state.matches(SourceIdentity { incarnation: [9; 16], ..source }));
+        assert_eq!(state.record(id, Ok(next.live().selected(second)), 9), Err(Rejection::AuthorityUnavailable));
+        state.cover(Coverage::Observed { position: 9, closure_revision: [0; 32] });
+        assert_eq!(state.record(id, Ok(next.live().selected(second)), 8), Err(Rejection::AuthorityUnavailable));
         assert!(state.record(id, Ok(next.live().selected(first)), 9).is_err());
         assert!(state.record(id, Ok(next.live()), 9).is_err());
         state.record(id, Ok(next.live().selected(second)), 9).unwrap();
@@ -645,12 +695,12 @@ mod tests {
 
     #[test]
     fn a_stalled_cleanup_and_a_failed_destruction_each_keep_their_own_debt() {
-        let birth = [1; 32];
+        let birth = ExternalBirth([1; 32]);
         let empty = Destination::external(birth, 0, [0; 32]);
         let head = Destination::external(birth, 1, [7; 32]);
         let id = head.id();
-        let mut state = State::new([2; 16], [3; 32], [4; 16], [5; 32]);
-        state.bind(empty, [6; 32], vec![1], None).unwrap();
+        let mut state = State::new(SourceIdentity { database: [2; 16], writer: [3; 32], incarnation: [4; 16] }, Coverage::Observed { position: 9, closure_revision: [5; 32] });
+        state.bind(empty, Locator([6; 32]), vec![1], None).unwrap();
         let first = state.stage(empty, head.head(), vec![]).unwrap();
         state.prepare_staged(empty, head.head(), first).unwrap();
         state.resolve_staged(head, first).unwrap();
@@ -670,12 +720,13 @@ mod tests {
         assert_eq!(entry.rejection, Some(Rejection::DestructionPending));
         assert_eq!(entry.cleanup_rejection, Some(Rejection::ProviderUnavailable));
         assert!(Cleanup::next(birth, id, entry, Some(head.head())).unwrap().is_none());
+        state.cover(Coverage::Observed { position: 11, closure_revision: [5; 32] });
         state.record(id, Ok(head.live()), 11).unwrap();
         assert_eq!(state.status(state.coverage()), (1, Some(Rejection::ProviderUnavailable)));
         assert!(state.record(id, Ok(head.retired([9; 32])), 11).is_err());
         state.cleaned(head, op).unwrap();
         assert_eq!(state.status(state.coverage()), (0, None));
-        state.cover([6; 32]);
+        state.cover(Coverage::Observed { position: 11, closure_revision: [6; 32] });
         assert_eq!(state.status(state.coverage()), (1, None));
     }
 }

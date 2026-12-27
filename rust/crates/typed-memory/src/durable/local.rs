@@ -493,6 +493,16 @@ impl LocalDatabase {
         Ok((self.database().cut(), guard))
     }
 
+    /// Lend the live source and its immutable birth under one answer guard.
+    /// A nested source read borrows the same guard instead of locking again.
+    pub fn observe_source<R>(&self, read: impl FnOnce(&dyn super::transitions::Source) -> R) -> io::Result<R> {
+        let _guard = self.answer_guard()?;
+        Ok(match self.keeper_incarnation() {
+            Some(birth) => super::transitions::with_installation(self.database(), birth, read),
+            None => super::transitions::with_member(self.database(), read),
+        })
+    }
+
     /// A snapshot reports only its own memory. Use [`Self::erase_status`] for file removal.
     /// Detached snapshots permit all native read APIs without exposing the live writer.
     /// Answers recorded on this copy belong to it alone. Use [`Self::read`] for

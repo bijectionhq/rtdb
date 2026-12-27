@@ -235,8 +235,28 @@ pub struct Captured {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostedCapture {
+    pub writer: Digest,
+    pub incarnation: [u8; 16],
     pub closure_revision: Digest,
     pub capture: Captured,
+}
+
+impl HostedCapture {
+    /// A signed cut and the paired image must describe the same birth.
+    /// A replacement verdict can refer to an unrelated predecessor.
+    pub fn check(&self, request: &Request) -> Result<(), Refusal> {
+        self.capture.check(request)?;
+        let prior = match (request, &self.capture.observation) {
+            (Request::Baseline { .. }, Observation::Baseline { tip, .. }) => tip,
+            (Request::Resume { .. }, Observation::Resumed(Continuation::Replaced)) => return Ok(()),
+            (Request::Resume { prior, .. } | Request::Reconcile { prior }, _) => prior,
+            _ => return Err(Refusal::Corrupt),
+        };
+        if prior.writer != self.writer || prior.incarnation != Some(self.incarnation) {
+            return Err(Refusal::SourceChanged);
+        }
+        Ok(())
+    }
 }
 
 /// One non-renewable admission across all pages of a hosted publication.
@@ -598,8 +618,12 @@ mod tests {
         recovered.check(&request).unwrap();
         assert_eq!(recovered.head.basis.position(), 16);
         let admission = Admission::default();
-        let held = HostedCapture { closure_revision: [7; 32], capture: sample(vec![turn(11), turn(12)]) };
+        let held = HostedCapture { writer: [1; 32], incarnation: [2; 16], closure_revision: [7; 32], capture: sample(vec![turn(11), turn(12)]) };
         let mut held = from_wire::<HostedCapture>(&encode(&held).unwrap()).unwrap();
+        held.check(&request).unwrap();
+        held.incarnation = [9; 16];
+        assert_eq!(held.check(&request), Err(Refusal::SourceChanged));
+        held.incarnation = [2; 16];
         admission.admit(&held).unwrap();
         admission.admit(&held).unwrap();
         held.closure_revision = [8; 32];

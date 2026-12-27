@@ -20,6 +20,12 @@ impl Index {
 
     pub fn revision(&self) -> Digest { self.revision }
 
+    /// Append-only within a source birth. This counts the exact selection
+    /// without materializing another set at the end of a multi-page census.
+    pub fn affected_count(&self, dependencies: &BTreeSet<Digest>) -> usize {
+        dependencies.iter().filter(|id| (self.contains)(id)).count()
+    }
+
     pub fn affected(&self, dependencies: &BTreeSet<Digest>) -> BTreeSet<Digest> {
         dependencies.iter().filter(|id| (self.contains)(id)).copied().collect()
     }

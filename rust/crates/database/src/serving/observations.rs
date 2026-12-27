@@ -177,6 +177,7 @@ impl HostedDatabase {
                         stamp.update(through.to_be_bytes());
                     }
                     Ok(HostedCapture {
+                        writer, incarnation,
                         closure_revision: stamp.finalize().into(),
                         capture: Captured { head: head.cut(), observation },
                     })

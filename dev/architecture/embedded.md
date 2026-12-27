@@ -70,6 +70,37 @@ Local keeper stores and RTDB's image directory both require full sync on Apple p
 
 ## Composition and admission
 
+The type parameter of `EmbeddedDatabase` selects which authority the host owns.
+The default `Standalone` mode uses signed log time.
+[`Registered` and `Linked`](../../rust/crates/embedded/src/registered.rs) bind an installation clock for physical retirement and share the journal owners in typed memory.
+The selected mode is fixed at opening.
+
+| Mode | Opening | Publication and observation |
+| --- | --- | --- |
+| Standalone | `open_local` or `open_memory` | One signed decision log, guarded `observe_source` |
+| Registered | `open_registered` with explicit `Create`, `Open` or `Settle` | A group of decisions with opaque host metadata, guarded `observe_source` |
+| Linked | `create_linked`, `open_linked` or `open_linked_and_settle` | One registered roster, all member changes and evidence edits, guarded `observe_member` |
+
+A registered checkpoint has the RTDB-owned `RTDBREG1` envelope.
+The host supplies the database identity, wrapping key, initial token key, metadata codec and a projection implementing `Recovery`.
+RTDB loads that projection and replays its opaque bytes with each installed transition.
+Only a successful replay returns the writer and projection together.
+The host must keep its projection schema version inside its own bytes.
+Use a fresh directory after changing the checkpoint format.
+
+For a group, call `begin_group` once and `begin_reply` per request.
+Use `submit_projected` or `register` to change the database and attach the host contribution to the same decision.
+Call `settle_turn` and `defer` before the next request.
+Only the matching completion from `end_group` can release each deferred value.
+On failure discard each deferred reply against the failure to obtain only that turn's physical outcomes.
+A live source is unavailable during a group or while the writer owes a clock decision.
+A linked host projects the entire roster and opaque evidence before `publish`, then reacquires a generation guard before delivering replies.
+
+[`run_inline`](../../rust/crates/embedded/src/inline.rs) executes passive memory observations and family scans on the current thread, including inside Tokio.
+These operations can cooperatively yield without waiting on I/O.
+RTDB limits them to 4096 polls per operation and reports `Suspended` if no answer is ready.
+The bound neither grants extra query work nor permits waiting for an external event while holding a writer.
+
 The composition crate joins the typed writer to the [local keeper](https://github.com/bijectionhq/logkeeper/blob/main/docs/endgame/LOCAL.md).
 Use the same database identity, logical judge and recovery fold on local disk and on a simulated disk.
 The composition owns the host calls for opening, waiting for barriers, settling uncertain appends, checkpointing and retirement.
@@ -85,7 +116,7 @@ A rotation freezes the bound with the snapshot and refuses a larger host encodin
 An installed session returns the held checkpoint expectation from `finish_rotation` or no expectation for an abandoned encoding.
 `RotationError` distinguishes a capacity refusal, a failed publication, a failed removal receipt and failed delivery.
 Receipt and delivery failures preserve the held checkpoint. Recovery can separately report a failed receipt repair.
-Pass `uncertain()`'s expectation to `Installation::recover_and_settle`. Its callback runs after replay and host admission, before repair can write a new receipt.
+Pass `uncertain()`'s expectation to `RegisteredOpening::Settle`. Its callback runs after replay and host admission, before repair can write a new receipt.
 The callback reports physical settlement even if opening subsequently fails. It grants no right to serve a logical answer.
 A record in the log is the 40-byte stamp of its decision, which is the resulting position and digest, and the sealed entry.
 Logkeeper authenticates each record and its position, so RTDB adds no checksum, length or sequence of its own.

@@ -399,32 +399,92 @@ theorem finite_debt_clears (d : Debt) (trace : List (Bool × Bool))
   rw [(debt_accounting d trace).1, (debt_accounting d trace).2]
   exact ⟨Nat.sub_eq_zero_of_le live, Nat.sub_eq_zero_of_le cleanup⟩
 
-/-- One successful conditional write installs a held claim. Only a
-confirmed delivery retains the old epoch. A change or an independently
-fenced uncertain operation increments it. Overflow is refused in Rust. -/
-inductive RegisterState where
-  | idle (epoch : Nat)
-  | held (epoch attempt : Nat)
+/-- Opaque commitments stand for exact identities. A provider must
+authenticate the receipt and fence, compare the exact register tag and
+never reuse it, even on a transition back to identical idle bytes. -/
+structure Ticket where
+  birth : Nat
+  epoch : Nat
+  attempt : Nat
+  authority : Nat
+  request : Nat
+  operation : Nat
   deriving DecidableEq
 
-def acquireClaim (expected attempt : Nat) (state : RegisterState) : Option RegisterState :=
-  if state = .idle expected then some (.held expected attempt) else none
+inductive Activity where
+  | mutation
+  | capture (op : Attempt)
+  | delivery (op : Attempt) (observed : Basis)
+  deriving DecidableEq
 
-def finishClaim (epoch attempt : Nat) (confirmedDelivery : Bool)
-    (state : RegisterState) : Option RegisterState :=
-  if state = .held epoch attempt then
-    some (.idle (if confirmedDelivery then epoch else epoch + 1))
+inductive RegisterState where
+  | idle (birth epoch : Nat)
+  | held (ticket : Ticket) (activity : Activity)
+  deriving DecidableEq
+
+/-- Only capture and mutation can acquire an idle register. A release
+must first persist the exact observation under the original ticket. -/
+def acquireClaim (t : Ticket) (target : Option Attempt) (state : RegisterState) : Option RegisterState :=
+  if state = .idle t.birth t.epoch then
+    some (.held t (match target with | none => .mutation | some op => .capture op))
   else none
 
-theorem held_excludes_writer (epoch attempt expected other : Nat) :
-    acquireClaim expected other (.held epoch attempt) = none := by simp [acquireClaim]
+def recordObservation (t : Ticket) (op : Attempt) (basis : Basis)
+    (state : RegisterState) : Option RegisterState :=
+  if state = .held t (.capture op) ∧ basis.grant = t.epoch ∧ basis.owner = op.owner then
+    some (.held t (.delivery op basis))
+  else none
 
-theorem stale_settlement_refused (epoch attempt other : Nat) (different : other ≠ attempt)
-    (known : Bool) : finishClaim epoch other known (.held epoch attempt) = none := by
-  simp [finishClaim, Ne.symm different]
+inductive Resolution where
+  | excluded
+  | applied
+  | selected (op : Attempt)
+  deriving DecidableEq
 
-theorem fencing_invalidates_grant (epoch attempt next : Nat) :
-    (finishClaim epoch attempt false (.held epoch attempt)).bind (acquireClaim epoch next) = none := by
-  simp [finishClaim, acquireClaim]
+def consistent : Activity → Resolution → Bool
+  | _, .excluded => true
+  | .mutation, .applied => true
+  | .delivery op _, .selected seen => decide (op = seen)
+  | _, _ => false
+
+/-- The verifier authenticates an independent fence and receipt for the
+entire ticket, activity and result. A clock tick grants no authority. -/
+def settleClaim (verify : Ticket → Activity → Resolution → Bool)
+    (t : Ticket) (activity : Activity) (result : Resolution)
+    (state : RegisterState) : Option RegisterState :=
+  if state = .held t activity ∧ consistent activity result = true ∧ verify t activity result = true then
+    some (.idle t.birth (t.epoch + 1))
+  else none
+
+theorem held_excludes_writer (t other : Ticket) (activity : Activity) (target : Option Attempt) :
+    acquireClaim other target (.held t activity) = none := by simp [acquireClaim]
+
+theorem stale_settlement_refused (verify : Ticket → Activity → Resolution → Bool)
+    (t other : Ticket) (activity held : Activity) (result : Resolution) (different : other ≠ t) :
+    settleClaim verify other activity result (.held t held) = none := by
+  simp [settleClaim, Ne.symm different]
+
+theorem capture_cannot_settle_selected (verify : Ticket → Activity → Resolution → Bool)
+    (t : Ticket) (op seen : Attempt) (state : RegisterState) :
+    settleClaim verify t (.capture op) (.selected seen) state = none := by
+  simp [settleClaim, consistent]
+
+theorem selected_requires_exact_attempt (verify : Ticket → Activity → Resolution → Bool)
+    (t : Ticket) (op seen : Attempt) (basis : Basis) (state : RegisterState) (different : op ≠ seen) :
+    settleClaim verify t (.delivery op basis) (.selected seen) state = none := by
+  simp [settleClaim, consistent, different]
+
+theorem fencing_invalidates_grant (verify : Ticket → Activity → Resolution → Bool)
+    (t next : Ticket) (activity : Activity) (result : Resolution) (state : RegisterState)
+    (target : Option Attempt) (old : next.epoch = t.epoch) :
+    (settleClaim verify t activity result state).bind (acquireClaim next target) = none := by
+  unfold settleClaim
+  split <;> simp [acquireClaim, old]
+
+/-- Reserved slots are independent of provider format. Serializing an
+additional fixed-width digest consumes exactly its own reservation. -/
+theorem staging_capacity (used : Nat) (fits : used ≤ 16) :
+    used * 32 + (16 - used) * 32 = 512 := by
+  rw [← Nat.add_mul, Nat.add_sub_of_le fits]
 
 end RTDB.Recovery.Derivation

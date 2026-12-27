@@ -78,15 +78,16 @@ pub(super) fn snapshot_bytes(format: &[u8; 8], database: &MemoryDatabase, sequen
     encode(format, database.cut().basis.database_id(), checkpoint_step::standalone_key(), sequence, &[], &image)
 }
 
+/// RTDB chooses the storage envelope. A host versions only its opaque bytes.
+const REGISTERED: &[u8; 8] = b"RTDBREG1";
+
 /// A single registered database with an opaque host projection.
 pub struct Installation {
     journal: Box<dyn Journal>,
     id: [u8; 16],
-    format: [u8; 8],
 }
 
 pub struct Destination {
-    format: [u8; 8],
     key: [u8; 32],
     answers: Arc<()>,
 }
@@ -100,20 +101,20 @@ pub type InstalledSession = DurableSession<KeeperMedium, Destination>;
 
 impl Installation {
     pub fn create(
-        dir: impl JournalDirectory, format: &[u8; 8], id: [u8; 16], wrapping: [u8; 32], host_key: [u8; 32], host: &[u8],
+        dir: impl JournalDirectory, id: [u8; 16], wrapping: [u8; 32], host_key: [u8; 32], host: &[u8],
     ) -> io::Result<Self> {
         let mut root = MemoryDatabase::create(id, host_key);
         root.publication = crate::memory::family::Publication::from_image(Some(WriterImage::first_epoch()));
         let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        let bytes = encode(format, id, host_key, 0, host, &image)?;
+        let bytes = encode(REGISTERED, id, host_key, 0, host, &image)?;
         let journal = dir.create(Kind::Installation, id, wrapping, &bytes)?;
         require!(journal.root() == (0, bytes.as_slice()) && journal.end() == 0, "wrong initial checkpoint");
-        Ok(Self { journal, id, format: *format })
+        Ok(Self { journal, id })
     }
 
-    pub fn open(dir: impl JournalDirectory, format: &[u8; 8], id: [u8; 16], wrapping: [u8; 32]) -> io::Result<Self> {
+    pub fn open(dir: impl JournalDirectory, id: [u8; 16], wrapping: [u8; 32]) -> io::Result<Self> {
         let journal = dir.open(Kind::Installation, id, wrapping)?;
-        Ok(Self { journal, id, format: *format })
+        Ok(Self { journal, id })
     }
 
     pub fn recover<T: Recovery>(
@@ -145,12 +146,12 @@ impl Installation {
         now: impl FnOnce() -> Timestamp, before_repair: impl FnOnce(&dyn Journal) -> io::Result<()>,
     ) -> Result<(InstalledSession, T), T::Error>
     where T::Error: From<RotationError> {
-        let Self { journal, id, format } = self;
+        let Self { journal, id } = self;
         let Restored { sequence, database, host_key, metadata } =
-            Restored::read(&format, journal.root().1, Opening::Installation)?;
+            Restored::read(REGISTERED, journal.root().1, Opening::Installation)?;
         require!(database.cut().basis.database_id() == id, "installation identity mismatch");
         let mut target = load(&database, host_key, metadata)?;
-        let destination = Destination { format, key: host_key, answers: Arc::new(()) };
+        let destination = Destination { key: host_key, answers: Arc::new(()) };
         let writer = local::restore(journal, sequence, database, destination, &mut target, now, before_repair)?;
         let _delivery = writer.answer_guard()?;
         Ok((writer, target))
@@ -244,7 +245,6 @@ pub struct Rotation {
     identity: Arc<()>,
     cut: TimedCut,
     sequence: u64,
-    format: [u8; 8],
     key: [u8; 32],
     snapshot: MemoryDatabase,
     host_limit: usize,
@@ -260,7 +260,7 @@ impl Rotation {
         require!(self.encoded.is_none(), "checkpoint already encoded");
         require!(host.len() <= self.host_limit, "checkpoint projection exceeded the admitted host bound");
         let image = self.snapshot.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        self.encoded = Some(encode(&self.format, self.cut.basis.database_id(), self.key, self.sequence, host, &image)?);
+        self.encoded = Some(encode(REGISTERED, self.cut.basis.database_id(), self.key, self.sequence, host, &image)?);
         Ok(())
     }
 }
@@ -338,6 +338,7 @@ impl DurableSession<KeeperMedium, Destination> {
     /// Observe the installed database under the same generation used for
     /// serving. A detached memory snapshot cannot supply this authority.
     pub fn observe_source<R>(&self, read: impl FnOnce(&dyn super::transitions::Source) -> R) -> io::Result<R> {
+        require!(self.committed(), "cannot observe a provisional installation");
         let _guard = self.answer_guard()?;
         Ok(super::transitions::with_installation(self.database(), self.log.file.0.incarnation(), read))
     }
@@ -390,7 +391,7 @@ impl DurableSession<KeeperMedium, Destination> {
         let identity = Arc::new(());
         self.rotation = Some(Arc::clone(&identity));
         Ok(Rotation {
-            format: self.destination.format, key: self.destination.key, identity, cut, sequence: self.sequence(), snapshot, encoded: None,
+            key: self.destination.key, identity, cut, sequence: self.sequence(), snapshot, encoded: None,
             host_limit: self.checkpoint_host_bytes,
             eligible: self.checkpointable_erases().collect(),
         })
@@ -448,7 +449,7 @@ mod tests {
         use rtdb_value::lapse::WitnessedLower;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_embedded::Directory::new(&path);
-        let installation = Installation::create(dir(), b"MIRROR01", [1; 16], [2; 32], [3; 32], &[])?;
+        let installation = Installation::create(dir(), [1; 16], [2; 32], [3; 32], &[])?;
         let (mut writer, ()) = installation.recover::<()>(|_, _, _| Ok(()), || Timestamp(1))?;
         writer.witness(WitnessedLower::from_persisted_widened(Timestamp(17)))?;
         writer.flush()?;
@@ -461,7 +462,7 @@ mod tests {
         drop(writer);
 
         let mut report = None;
-        let (writer, ()) = Installation::open(dir(), b"MIRROR01", [1; 16], [2; 32])?
+        let (writer, ()) = Installation::open(dir(), [1; 16], [2; 32])?
             .recover_and_settle::<()>(|_, _, _| Ok(()), || Timestamp(20), expected, |outcome| report = Some(outcome))?;
         assert_eq!(report, Some(Settlement::Held(Held(expected))));
         assert_eq!(writer.sequence(), 2);

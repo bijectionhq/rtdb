@@ -6,6 +6,10 @@
 -- A delivery claim excludes mutations from before capture through handoff. Only a completed delivery preserves the epoch.
 -- A pending change blocks delivery through its exact settlement. An uncertain holder never times out.
 -- Recovery after independent fencing and settlement changes the epoch even for an interrupted delivery.
+-- A pending capture names the admitted authority, destination, operation, predecessor and optional successor.
+-- Before handoff the same attempt selects the observed writer, birth, timed cut and closure revision.
+-- Settlement requires the exact held claim plus independently authenticated fencing and disposition records.
+-- A selected outcome must match the destination and operation and every committed version.
 -- Archive planning determines the exact object bytes and digest without publishing to the provider.
 -- A rejected object write leaves the previously selected archive index unchanged.
 -- The native receipt census retains the clock and commitment of comparable applied decisions after collection and omits expired or redacted answers.
@@ -2012,6 +2016,10 @@ invariant AlignedBirth {
 -- The preceding database, birth, ancestry, selection, schema, position, system time and unit closures must agree.
 -- A restart preserves the sealed log incarnation through every checkpoint. A new birth draws its own incarnation.
 -- A custody owner may sample later closures after collection only under the same durable birth.
+-- Derivation custody separates the source database, writer and incarnation from the destination birth, locator and signing authority.
+-- An unobserved reservation cannot acknowledge erasures.
+-- Observation coverage carries position and closure revision even for a stationary database.
+-- A swept prefix survives unrelated closure changes only if the exact affected population still agrees.
 -- A lost predecessor refuses continuation. A step with no released edit still occupies its position.
 -- The local writer generation covers handoff. Signing, custody and publication remain with the host.
 -- A hosted disclosure requires an active writer and a grant held through copy-out, including stationary ledger changes.

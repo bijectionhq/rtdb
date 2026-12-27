@@ -18,6 +18,12 @@
 -- Reopening a family completes missing dates only for a selected undated checkpoint after retiring all predecessor files and synchronizing the directory.
 -- An isolated snapshot reports memory settlement only.
 -- A cached local read checks the live writer before delivery.
+-- The registered opening selects RTDB's checkpoint envelope and admits the opaque host projection before serving.
+-- Every grouped reply, including a refusal or retry, needs the exact group completion covering its required prefix.
+-- A registered writer lends no source while a group or uncommitted clock could expose provisional state.
+-- A standalone or linked source loan holds its original publication generation through the synchronous callback.
+-- Registered and linked modes retain the opening clock for removal observations after each durable barrier.
+-- Inline memory operations may yield cooperatively for at most 4096 polls. An unfinished operation returns no answer.
 -- An installed session holds the shared keeper generation guard through copy-out, including for groups with no new decisions.
 -- A queued answer carries its opening's erase epoch across the wait and rechecks it under that guard on delivery.
 -- Publishing a checkpoint that retires eligible erases invalidates all earlier undelivered answers.
@@ -168,6 +174,8 @@
 -- A locator is exclusive until a move, cancellation or release.
 -- A move requires the former locator and identical birth with no outstanding preparation.
 -- A staged publication registers absent objects before the first put under exclusive destination custody.
+-- Each admitted route reserves space for sixteen distinct fixed-width identities in operation order.
+-- The destination format can impose a smaller bound. Invalid lists consume no attempt.
 -- A stopped predecessor owes cleanup under the exact abandoned operation until all private staging is gone.
 -- Every fresh publication consumes a durable attempt ordinal, including a retry of the same proposal after cleanup.
 -- Staging cannot be prepared by the atomic journal path or replaced by another attempt at the same predecessor.

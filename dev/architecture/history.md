@@ -8,7 +8,13 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 
 The [publication state](../../rust/crates/history/src/archive/publication.rs) belongs to one installation family and one permanent birth.
 Every participant must address the same private conditional register.
-The host enters a delivery before sampling the writer, keeping the exact winning tag through the complete synchronous consumer call.
+The host enters a capture before sampling the writer.
+The claim names the request, writer epoch, authority, destination, operation and committed versions.
+The host replaces that exact claim with its observed writer, birth, timed cut and closure revision before any destination effect.
+It retains the replacement tag through the synchronous transfer.
+A dynamically planned successor must be persisted in destination custody before selection.
+Settlement consumes the original attempt plus authenticated evidence from the fencing authority and the effect owner.
+A receipt naming another transfer or a different committed successor cannot free the family.
 Changes include linked erasures, grant rotation and ordinary commits.
 They take the same register before dispatch and invalidate older grants on completion.
 An interrupted claim remains recorded until the prior holder is independently fenced and its exact operation is settled.

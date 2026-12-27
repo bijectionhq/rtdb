@@ -9,6 +9,29 @@ use custody_step::{self as step, Stage};
 
 pub type RegistrationId = [u8; 32];
 
+/// Stable identity of the database whose observation authorizes a visit.
+/// A keeper for a destination or its signing key cannot supply this value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SourceIdentity {
+    pub database: [u8; 16],
+    pub writer: [u8; 32],
+    pub incarnation: [u8; 16],
+}
+
+/// Observations can be made after a reservation has been persisted.
+/// An unobserved reservation confers no source acknowledgment.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Coverage {
+    Unobserved,
+    Observed { position: u64, closure_revision: [u8; 32] },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct Locator(pub [u8; 32]);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ExternalBirth(pub [u8; 32]);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
     Bound,
@@ -27,7 +50,7 @@ pub struct Obligation {
     pub rejection: Option<Rejection>,
     pub cleanup_rejection: Option<Rejection>,
     pub live_turn: bool,
-    pub locator: [u8; 32],
+    pub locator: Locator,
     pub route: Vec<u8>,
     pub generation: u64,
     pub head: [u8; 32],
@@ -125,10 +148,8 @@ impl Obligation {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Inventory {
-    pub database: [u8; 16],
-    pub writer: [u8; 32],
-    pub incarnation: [u8; 16],
-    pub coverage: [u8; 32],
+    pub source: SourceIdentity,
+    pub coverage: Coverage,
     /// Advances across cleanup, release and cancellation, including identical retries.
     pub attempts: u64,
     pub entries: BTreeMap<RegistrationId, Obligation>,

@@ -13,6 +13,8 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 
 ## Private transition observations
 
+The hosted payload includes the writer and incarnation for every response, including a closure lookup.
+The caller checks them against the returned baseline or requested predecessor, except when the source reports a replacement.
 The signed hosted payload pairs the capture with the erasure admission fingerprint, writer identity and retirement frontiers of that same protected read.
 An admission remembers the timed head and revision together and refuses later pages on any mismatch, even with no local commit.
 The standard delivery guard protects the transport only.

@@ -95,6 +95,8 @@ pub enum Refusal {
     /// Retired erasure pages are being looked up. Retry this same
     /// selection without advancing or discarding its predecessor.
     ClosurePending,
+    /// Reconcile the exact transfer before retrying. It may have left custody.
+    PublicationUnknown,
     InvalidHistory,
     OutsideArchive,
     Corrupt,

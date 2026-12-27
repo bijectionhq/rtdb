@@ -2,6 +2,8 @@
 -- A projection retains the erasure units of all delivered images, including removed rows. Only an intersecting closure invalidates that population.
 -- Transition observation is private to the custody owner.
 -- The signed wire image binds one head and closure revision, including transferred and retired ledger coverage.
+-- Every hosted answer carries the source writer and birth, even for reconciliation with no emitted images.
+-- Except for a replacement verdict, its paired tip must name that same source.
 -- A grant cannot combine captures after either component changes.
 -- Pending erasure lookups refuse with ErasureBehind, grant no release and say nothing about collection.
 -- Exceeding a transition capture or wire budget reports resource exhaustion. Malformed requests stay invalid.

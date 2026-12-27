@@ -1,8 +1,10 @@
 //! RTDB inside one process, over Logkeeper's local log.
 //!
-//! [`EmbeddedDatabase`] is the composition that a host opens: one typed database, its decision log, its clock and its budget.
-//! [`Directory`] gives the same log to a passive writer whose host composes the rest, and the opaque journal to a family or a
-//! registered installation. Nothing here decides what a submission means. That is the judge of `rtdb-typed-memory`.
+//! [`EmbeddedDatabase`] combines an opening, its writer and its clock.
+//! [`Standalone`] uses the signed decision log. [`Registered`] binds one
+//! host projection to a group-capable writer. [`Linked`] publishes a whole
+//! family and its projection under one directory barrier. Each uses the
+//! existing typed judge and recovery fold in `rtdb-typed-memory`.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(
@@ -17,9 +19,11 @@ pub mod capability;
 mod client;
 mod database;
 mod images;
+mod inline;
 mod journal;
 mod log;
 mod record;
+mod registered;
 pub mod replica;
 pub mod sim_fs;
 #[cfg(feature = "sim")]
@@ -29,7 +33,9 @@ mod site;
 use std::{io, path::{Path, PathBuf}};
 
 pub use client::ClockReading;
-pub use database::{Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent};
+pub use database::{Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, Standalone, SubmitError, WhenAbsent};
+pub use inline::{Suspended, run_inline};
+pub use registered::{Linked, Registered, RegisteredOpening};
 pub use journal::{Disk, SimFile, Simulated};
 pub use logkeeper::NodePorts;
 #[cfg(feature = "sim")]

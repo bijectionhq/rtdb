@@ -607,7 +607,10 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         writer_step::session_stopped(self.log.stopped(), self.rotation.as_ref().map(Arc::strong_count))
     }
     pub fn stop(&mut self) { self.log.stop(); }
-    pub fn idle(&self) -> bool { self.rotation.is_none() && self.log.between_turns(&self.pending) }
+    /// A concurrent detached checkpoint can preserve observation authority.
+    /// A provisional group or unsent clock never does.
+    pub(super) fn committed(&self) -> bool { self.log.between_turns(&self.pending) }
+    pub fn idle(&self) -> bool { self.rotation.is_none() && self.committed() }
     pub fn copying(&self) -> bool { self.rotation.is_some() }
     /// A stopped writer refuses admission before the caller runs a turn.
     /// No arbitrary answer can pass as a refusal after a failed barrier.

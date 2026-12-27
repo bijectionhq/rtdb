@@ -352,7 +352,7 @@ Its serving surface speaks lower-band types: typed adapter submit options are `r
 
 The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
 `rtdb-database` uses Trust's `AnswerRelease`, the authority each answer page its delivery handoffs and connection egress accept consumes.
-`rtdb-embedded` is the [embedded composition](embedded.md): it opens the passive typed writer over `logkeeper-local`, and owns the log's client, clock, checkpoint images and session.
+`rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `logkeeper-local` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It may use `rtdb-typed-memory`, Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `bijection-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.

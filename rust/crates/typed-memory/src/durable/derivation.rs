@@ -9,6 +9,7 @@ use rtdb_derivation::{
 };
 pub use rtdb_derivation::lifecycle::Destination;
 pub use rtdb_typed::replication::custody::{Obligation, Phase, RegistrationId, Rejection};
+use rtdb_typed::replication::custody::{Coverage, Locator, SourceIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::{CommitError, Expectation, decisions::AttachmentJournal, transitions::Source};
@@ -116,9 +117,10 @@ impl Registry {
         let database = cut.basis.database_id();
         let incarnation = source.incarnation().ok_or_else(invalid)?;
         let at = cut.basis.position();
-        let coverage = coverage(at, revision);
-        if self.held()?.is_some_and(|held| !held.matches(database, writer, incarnation)) { return Err(invalid()); }
-        Ok((State::new(database, writer, incarnation, coverage), at, guard))
+        let coverage = Coverage::Observed { position: at, closure_revision: revision };
+        let identity = SourceIdentity { database, writer, incarnation };
+        if self.held()?.is_some_and(|held| !held.matches(identity)) { return Err(invalid()); }
+        Ok((State::new(identity, coverage), at, guard))
     }
 
     fn admitted(&self, source: &dyn Source) -> io::Result<(State, u64, Option<super::AnswerGuard>)> {
@@ -141,8 +143,8 @@ impl Registry {
     /// Reserve, inspect or explicitly relocate the same birth. A matching
     /// open does not write or clear an earlier acknowledgement.
     pub fn bind(
-        &mut self, source: &dyn Source, target: Destination, locator: [u8; 32],
-        route: Vec<u8>, moved_from: Option<[u8; 32]>,
+        &mut self, source: &dyn Source, target: Destination, locator: Locator,
+        route: Vec<u8>, moved_from: Option<Locator>,
     ) -> Result<(), CommitError> {
         let (mut index, _, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
         if !index.bind(target, locator, route, moved_from).map_err(rejected)? { return Ok(()); }
@@ -315,14 +317,6 @@ impl Publisher<'_> {
     }
 }
 
-/// What a source has erased by `at`. A linked erase can change this member's ledger without a local write.
-fn coverage(at: u64, revision: [u8; 32]) -> [u8; 32] {
-    let mut stamp = Sha256::new_with_prefix(b"rtdb/derivation/coverage/v1");
-    stamp.update(at.to_be_bytes());
-    stamp.update(revision);
-    stamp.finalize().into()
-}
-
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<()> {
@@ -336,7 +330,7 @@ fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<
     let mut registry = Registry::from_journal(AttachmentJournal::create(inventory(), [3; 16], [4; 32], &[])?)?;
     let mut journal = AttachmentJournal::create(destination(), [5; 16], [6; 32], &[])?;
     let before = Destination::attachment(&journal)?;
-    registry.bind(&db, before, [7; 32], vec![8], None).unwrap();
+    registry.bind(&db, before, rtdb_typed::replication::custody::Locator([7; 32]), vec![8], None).unwrap();
     journal.lose_reply_at(Position::Checkpoint(journal.through()));
     let result = registry.track(&db, &mut journal).unwrap().checkpoint(b"selected");
     assert!(matches!(result, Err(CommitError::Unknown(..))));
@@ -364,9 +358,9 @@ fn staged_objects_stay_owed_until_exact_cleanup_or_selection() -> io::Result<()>
     let dir = || Directory::new(root.join("registry"));
     let db = LocalDatabase::create(Directory::new(root.join("owner")), [1; 16], [2; 32])?;
     let mut registry = Registry::from_journal(AttachmentJournal::create(dir(), [3; 16], [4; 32], &[])?)?;
-    let prior = Destination::external([5; 32], 0, [0; 32]);
-    let selected = Destination::external([5; 32], 1, [6; 32]);
-    registry.bind(&db, prior, [7; 32], vec![8], None).unwrap();
+    let prior = Destination::external(rtdb_typed::replication::custody::ExternalBirth([5; 32]), 0, [0; 32]);
+    let selected = Destination::external(rtdb_typed::replication::custody::ExternalBirth([5; 32]), 1, [6; 32]);
+    registry.bind(&db, prior, rtdb_typed::replication::custody::Locator([7; 32]), vec![8], None).unwrap();
     let op = registry.publisher(&db).unwrap().stage(prior, [6; 32], vec![[9; 32], [6; 32]]).unwrap();
     assert!(registry.publisher(&db).unwrap().resolve(selected).is_err());
     assert!(registry.cancel_unused(&db, prior).is_err());

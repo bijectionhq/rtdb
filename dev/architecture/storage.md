@@ -1214,7 +1214,9 @@ after the last examined ID even if none were closed.
 
 For multi-object publication, persist Staging under the writer lock
 before creating any object. Record only the absent object identities
-(at most two), then prepare when all are durable. A predecessor after
+in operation order, then prepare when all are durable. Every admitted
+route reserves space for sixteen distinct 32-byte identities. A provider
+can choose a smaller limit for its own format. A predecessor after
 a stopped attempt requires durable abandonment and cleanup under the
 same operation, including any temporary selection file. Only a cleaned
 receipt permits reuse. A selected successor keeps ordinary publication
@@ -1236,7 +1238,7 @@ The live turn cannot release the destination while cleanup remains.
 An abandoned operation keeps its own refusal, and cleaning it preserves the predecessor's progress and coverage.
 Selection of a new head starts fresh live coverage.
 
-The fresh `RTDBIDX5` image admits at most 4096 routes of up to
+The fresh `RTDBIDX6` image admits at most 4096 routes of up to
 16 KiB within 8 MiB including reserved room for progress and settlement.
 
 The [simulated journal medium](../../rust/crates/embedded/src/sim_fs.rs) owns

@@ -208,11 +208,16 @@ impl CreateLog for Creating<'_> {
 
 /// One database that this process owns. Every call ends on the caller's thread, also inside a runtime.
 ///
-/// A database goes by the time that its log signs. That time never goes back. If the host's clock jumps by more than 24
+/// The default [`Standalone`] mode goes by the time that its log signs. That time never goes back. If the host's clock jumps by more than 24
 /// hours, decisions go on from the last time, and what would remove data because its time is over is held back
 /// ([`Lifetime`]). A database that was closed for longer than that looks the same, so its host confirms the clock once.
 /// An erase that somebody asked for never waits for the clock.
-pub struct EmbeddedDatabase {
+pub struct EmbeddedDatabase<M = Standalone> {
+    pub(crate) owner: M,
+}
+
+/// Signed log, client and effects for an independent database.
+pub struct Standalone {
     /// Before the client, so that the log ends first.
     local: LocalDatabase,
     client: Client,
@@ -247,7 +252,7 @@ impl EmbeddedDatabase {
             Opening::Absent => return Err(OpenError::Absent),
         };
         local.limit_image(image_limit)?;
-        Ok(Self { local, client, effects })
+        Ok(Self { owner: Standalone { local, client, effects } })
     }
 
     fn opened(
@@ -267,23 +272,30 @@ impl EmbeddedDatabase {
         Ok((local, client.ok_or_else(|| io::Error::other("the new log has no client"))?))
     }
 
+    /// Borrow the authenticated source while the log holds the generation.
+    pub fn observe_source<T>(
+        &self, read: impl FnOnce(&dyn rtdb_typed_memory::durable::transitions::Source) -> T,
+    ) -> io::Result<T> {
+        self.owner.local.observe_source(read)
+    }
+
     /// The newest cut. Asks the head register first whether this handle still has the log, like every other answer.
-    pub fn cut(&self) -> io::Result<TimedCut> { self.local.current_cut() }
+    pub fn cut(&self) -> io::Result<TimedCut> { self.owner.local.current_cut() }
 
     /// The newest cut, for an answer that is still to be delivered. No other opening gets the database while the guard lives,
     /// and no checkpoint runs.
-    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.local.guard_cut() }
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.owner.local.guard_cut() }
 
     /// A detached copy with every read of the typed engine. It shares what it can with the database.
-    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.local.snapshot() }
+    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.owner.local.snapshot() }
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
         &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
-        let now = self.client.clock()?.now;
-        self.local.read_with_options(queries, at, scope, budget, options, now, clock).await
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.read_with_options(queries, at, scope, budget, options, now, clock).await
     }
 
     /// Decides one request, and returns once the decision is durable. The same request again, also after another opening, has
@@ -300,8 +312,8 @@ impl EmbeddedDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
     ) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
-        let now = self.client.clock().map_err(SubmitError::Storage)?.now;
-        let WitnessedSubmission { outcome, held } = self.local.submit_witnessed(request, principal, visibility, now)?;
+        let now = self.owner.client.clock().map_err(SubmitError::Storage)?.now;
+        let WitnessedSubmission { outcome, held } = self.owner.local.submit_witnessed(request, principal, visibility, now)?;
         let interrupted = match &outcome {
             Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
                 if pending { self.erase_through(head.cut.through) } else { Ok(()) }
@@ -318,7 +330,7 @@ impl EmbeddedDatabase {
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
         for id in erasures {
-            let pending = self.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
+            let pending = self.owner.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
             if database_w33_step::still_owed(pending) { return Ok(true); }
         }
         Ok(false)
@@ -326,13 +338,13 @@ impl EmbeddedDatabase {
 
     /// The history up to the erase has what it erased, so that goes first.
     fn erase_through(&mut self, erase: Version) -> io::Result<()> {
-        self.local.reclaim(erase)?.map_err(io::Error::other)?;
-        if self.local.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
+        self.owner.local.reclaim(erase)?.map_err(io::Error::other)?;
+        if self.owner.local.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
-        if !self.local.checkpoint_due()? { return Ok(()); }
+        if !self.owner.local.checkpoint_due()? { return Ok(()); }
         let done = self.checkpoint();
         let busy = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::ResourceBusy);
         if database_w33_step::stops_the_call(busy) { done } else { Ok(()) }
@@ -345,20 +357,20 @@ impl EmbeddedDatabase {
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        let client = &self.client;
-        self.local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
+        let client = &self.owner.client;
+        self.owner.local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
-    pub fn checkpoint_due(&self) -> io::Result<bool> { self.local.checkpoint_due() }
+    pub fn checkpoint_due(&self) -> io::Result<bool> { self.owner.local.checkpoint_due() }
 
-    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.local.erase_status(id) }
+    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.owner.local.erase_status(id) }
 
     /// Removes one page of rows whose time is over. Call again while the next expiry is due.
     pub fn sweep(&mut self) -> io::Result<Lifetime<Result<Swept, SweepFailure>>> {
         self.compact()?;
         let mut nonce = [0; 24];
-        self.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        self.owner.effects.entropy.fill_bytes(&mut nonce).map_err(|error| io::Error::other(format!("{error:?}")))?;
         self.at_end_of_life(|local, now| local.sweep_expired(now, nonce))
     }
 
@@ -380,58 +392,58 @@ impl EmbeddedDatabase {
     fn at_end_of_life<T>(
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
-        let reading = self.client.clock()?;
+        let reading = self.owner.client.clock()?;
         if !database_w33_step::ends_lives(reading.withheld.is_some()) {
             let _delivery = self.guard_cut()?;
             return Ok(Lifetime::HeldBack(reading));
         }
-        work(&mut self.local, reading.now).map(Lifetime::Done)
+        work(&mut self.owner.local, reading.now).map(Lifetime::Done)
     }
 
     pub fn pin_feed(
         &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms,
     ) -> io::Result<Result<TimedCut, Anomaly>> {
-        let now = self.client.clock()?.now;
-        self.local.pin_feed(request, principal, terms, now)
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.pin_feed(request, principal, terms, now)
     }
 
     pub fn release_feed_pin(&mut self, client: u64, principal: &[u8]) -> io::Result<Result<(), Anomaly>> {
-        let now = self.client.clock()?.now;
-        self.local.release_feed_pin(client, principal, now)
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.release_feed_pin(client, principal, now)
     }
 
     pub fn enroll_cursor(
         &mut self, cursor: ChangeCursor, client: u64, principal: &[u8], account: Option<PinAccount>,
     ) -> io::Result<Result<CursorPin, Anomaly>> {
-        let now = self.client.clock()?.now;
-        self.local.enroll_cursor(cursor, client, principal, now, account)
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.enroll_cursor(cursor, client, principal, now, account)
     }
 
     pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor) -> io::Result<Result<(), Anomaly>> {
-        let now = self.client.clock()?.now;
-        self.local.advance_cursor_pin(pin, cursor, now)
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.advance_cursor_pin(pin, cursor, now)
     }
 
     pub fn release_cursor_pin(&mut self, pin: CursorPin) -> io::Result<Result<(), Anomaly>> {
-        let now = self.client.clock()?.now;
-        self.local.release_cursor_pin(pin, now)
+        let now = self.owner.client.clock()?.now;
+        self.owner.local.release_cursor_pin(pin, now)
     }
 
     /// The last decision that the log holds.
-    pub fn tip(&self) -> io::Result<Tip> { self.local.tip() }
+    pub fn tip(&self) -> io::Result<Tip> { self.owner.local.tip() }
 
     /// The newest signed frame that shows that a version was committed, with its place. `rtdb_history::certificate::single_log`
     /// checks it without its body.
-    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.local.witness() }
+    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.owner.local.witness() }
 
     /// The decision that stopped this handle, if nobody knows its outcome.
-    pub fn unsettled(&self) -> Option<Claim> { self.local.unsettled() }
+    pub fn unsettled(&self) -> Option<Claim> { self.owner.local.unsettled() }
 
     /// What became of a decision whose outcome was unknown to an earlier handle.
-    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.local.settle(claim) }
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.owner.local.settle(claim) }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
-        let reading = self.client.clock()?;
+        let reading = self.owner.client.clock()?;
         let _delivery = self.guard_cut()?;
         Ok(reading)
     }
@@ -440,6 +452,6 @@ impl EmbeddedDatabase {
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
     pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let _delivery = self.guard_cut()?;
-        Ok(self.client.confirm_clock(about))
+        Ok(self.owner.client.confirm_clock(about))
     }
 }
