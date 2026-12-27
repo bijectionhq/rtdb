@@ -644,6 +644,11 @@ run "member_head_access_uses_the_cell_storage_domain" {
     values = { arn = "arn:aws:iam::123456789012:role/rtdb.cell-a.control" }
   }
   variables {
+    keepers = merge(var.keepers, { metrics = {
+      workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
+      image_repository_name = "prometheus"
+      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    } })
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
@@ -701,6 +706,23 @@ run "member_head_access_uses_the_cell_storage_domain" {
   assert {
     condition     = output.role_patterns.members["node"] == "arn:aws:iam::*:role/rtdb.${var.cell}.m-$${aws:PrincipalAccount}-*.node" && length(output.role_patterns.members) == 3
     error_message = "A policy outside the module can name the member pools' roles without knowing how RTDB names them."
+  }
+  assert {
+    condition = jsondecode(output.member_metrics_policy).Statement == [{
+      Sid       = "SendMemberPoolMetrics"
+      Effect    = "Allow"
+      Principal = { AWS = "*" }
+      Action    = "aps:RemoteWrite"
+      Resource  = var.keepers.metrics.workspace_arn
+      Condition = {
+        ArnLike                    = { "aws:PrincipalArn" = [for role in ["follower", "node", "worker"] : "arn:aws:iam::*:role/rtdb.${var.cell}.${local.pool_tag}.${role}"] }
+        StringEquals               = { "aws:PrincipalOrgID" = "o-abcdefghij" }
+        StringNotEquals            = { "aws:PrincipalAccount" = "123456789012" }
+        StringLike                 = { "aws:PrincipalTag/rtdb_pool" = "m-$${aws:PrincipalAccount}-*" }
+        "ForAnyValue:StringEquals" = { "aws:PrincipalOrgPaths" = var.cell_accounts.organization_path }
+      }
+    }]
+    error_message = "The metrics workspace admits every member pool's process roles, each only as a pool of its own account in the cell's OU."
   }
   assert {
     condition = (
@@ -908,8 +930,16 @@ run "the_cell_composes_logkeeper_by_zone" {
     error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
   }
   assert {
-    condition     = length(output.role_patterns.members) == 0 && alltrue([for path in values(output.alert_rules) : fileexists(path)])
-    error_message = "A cell without member accounts names no member role, and its alert rule files exist."
+    condition     = length(output.role_patterns.members) == 0
+    error_message = "A cell without member accounts names no member role."
+  }
+  assert {
+    condition = (
+      output.alert_rules.rtdb == file("../../../monitoring/rtdb-alerts.yml") &&
+      output.alert_rules.logkeeper == file("../../../monitoring/logkeeper-alerts.yml") &&
+      alltrue([for rules in values(output.alert_rules) : length(yamldecode(rules).groups) > 0])
+    )
+    error_message = "The cell publishes the text of this revision's alert rules."
   }
   assert {
     condition = (
@@ -936,6 +966,10 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
       strcontains(output.pool_contract.metrics.remote_write_url, "/workspaces/ws-11111111/api/v1/remote_write")
     )
     error_message = "The pools send to the keepers' workspace."
+  }
+  assert {
+    condition     = output.member_metrics_policy == null
+    error_message = "A cell without member accounts opens its metrics workspace to no other account."
   }
 }
 

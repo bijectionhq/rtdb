@@ -150,11 +150,21 @@ output "role_patterns" {
   }
 }
 
+output "member_metrics_policy" {
+  description = <<-EOT
+    The resource policy that the workspace of `keepers.metrics` needs, as JSON for the `policy_document` of an
+    `aws_prometheus_resource_policy`: it lets the node, worker and follower roles of the member accounts' pools write
+    samples, each only as a pool of its own account. Null without `cell_accounts` or `keepers.metrics`. A caller that
+    creates the workspace in the same apply decides a `count` from its own inputs, because the ARN is unknown until then.
+  EOT
+  value       = local.member_metrics_policy
+}
+
 output "alert_rules" {
-  description = "The files of the Prometheus alert rules of this RTDB revision, for the workspace that takes `keepers.metrics`: `rtdb` for its processes and `logkeeper` for the keepers. The paths are below the module's own checkout."
+  description = "The Prometheus alert rules of this RTDB revision, for the workspace that takes `keepers.metrics`: `rtdb` for its processes and `logkeeper` for the keepers. Each is the YAML text that the `data` of an `aws_prometheus_rule_group_namespace` takes."
   value = {
-    rtdb      = "${path.module}/../../../monitoring/rtdb-alerts.yml"
-    logkeeper = "${path.module}/../../../monitoring/logkeeper-alerts.yml"
+    rtdb      = file("${path.module}/../../../monitoring/rtdb-alerts.yml")
+    logkeeper = file("${path.module}/../../../monitoring/logkeeper-alerts.yml")
   }
 }
 

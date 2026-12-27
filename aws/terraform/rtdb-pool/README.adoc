@@ -122,11 +122,11 @@ RTDB never waits for it: a failed export is counted in `rtdb.metrics.otlp.errors
 The agent may use 512 MiB, and at most about a thirtieth of a busy node's CPU.
 * The agent is `/usr/local/bin/rtdb-metrics-agent` in the RTDB image, and both containers name that image. ECS does not start a task whose image it cannot pull, even for a container that is not essential, so an image of its own could keep a node from starting.
 * An RTDB image from before the agent has no such file: the container then ends at once, RTDB runs, and the workspace gets no series.
-* A member account also needs the workspace's resource policy to admit `aps:RemoteWrite` from its task roles.
+* A member account also needs the workspace's resource policy to admit `aps:RemoteWrite` from its task roles. The cell's `member_metrics_policy` output is that policy.
 * An engine secret must state no `modules`, because the launcher adds that section.
 * The agent stops with the first `SIGTERM`, so what a node counts while it drains is in CloudWatch and in its log only.
 
-Load link:../../../monitoring/rtdb-alerts.yml[RTDB's rules] in the workspace.
+Load the cell's `alert_rules` output in the workspace.
 
 [[followers]]
 === Read followers scale on their pool's read demand

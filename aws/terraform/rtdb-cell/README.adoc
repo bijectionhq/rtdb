@@ -84,7 +84,8 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
 | `role_patterns` | ARN patterns of the pool task roles for policies outside this module: `node` for every pool's node role, and `members` by process role for the member accounts' pools.
-| `alert_rules` | Paths of the `rtdb` and `logkeeper` alert rule files of this revision.
+| `member_metrics_policy` | The resource policy that admits the member accounts' pools to the workspace of `keepers.metrics`, as JSON, or null without `cell_accounts` or `keepers.metrics` (<<_keeper_metrics>>).
+| `alert_rules` | The `rtdb` and `logkeeper` alert rules of this revision, as YAML text.
 | `keepers` | The keepers' serving VPC, zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
 | `security_groups` | The Cell-owned node, worker, follower and ingress groups in the serving VPC, and the control group in the home VPC.
@@ -489,7 +490,27 @@ The control replicas have the same agent, so what only a control process finds i
 Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
 Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
 This module creates no workspace, loads no rule and configures no alert destination.
-Load the rules of link:../../../monitoring/README.adoc#_keeper_metrics[the monitoring guide] in the workspace and give its alert manager a destination.
+The root that owns the workspace does this from the module's outputs, and copies neither a rule nor a role name:
+
+[source,hcl]
+----
+resource "aws_prometheus_rule_group_namespace" "rtdb" {
+  for_each     = module.rtdb_cell.alert_rules
+  name         = each.key
+  workspace_id = aws_prometheus_workspace.cell.id
+  data         = each.value
+}
+
+# Only for a cell with `cell_accounts`.
+resource "aws_prometheus_resource_policy" "members" {
+  workspace_id    = aws_prometheus_workspace.cell.id
+  policy_document = module.rtdb_cell.member_metrics_policy
+}
+----
+
+A workspace has one resource policy.
+If yours admits other senders too, add the `Statement` of `jsondecode(module.rtdb_cell.member_metrics_policy)` to it.
+Give the workspace's alert manager a destination, as link:../../../monitoring/README.adoc#_keeper_metrics[the monitoring guide] says.
 
 == Registers
 

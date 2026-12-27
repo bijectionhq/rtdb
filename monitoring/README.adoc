@@ -34,7 +34,7 @@ Each keeper host then runs a Prometheus agent that scrapes its keeper as `job="l
 With `keepers.metrics` unset, which is the default, no keeper metric leaves its host.
 
 Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
-Terraform does neither.
+The cell module does neither, but its `alert_rules` output is the text of both files.
 Use one workspace per cell, because the keeper rules count zones without regard to the cell.
 The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
 

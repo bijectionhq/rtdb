@@ -188,6 +188,22 @@ locals {
       "ForAnyValue:StringEquals" = { "aws:PrincipalOrgPaths" = var.cell_accounts.organization_path }
     }
   }
+  # The resource policy of the workspace of `keepers.metrics`. Each member role may write there by its own account's
+  # policy (rtdb-pool iam.tf, `metrics`), and a workspace of another account has to admit it as well.
+  member_metrics_policy = var.cell_accounts == null || var.keepers.metrics == null ? null : jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "SendMemberPoolMetrics"
+      Effect    = "Allow"
+      Principal = { AWS = "*" }
+      Action    = "aps:RemoteWrite"
+      Resource  = var.keepers.metrics.workspace_arn
+      # The members' conditions differ only in the role name.
+      Condition = merge(local.member_conditions.node, {
+        ArnLike = { "aws:PrincipalArn" = [for conditions in values(local.member_conditions) : conditions.ArnLike["aws:PrincipalArn"]] }
+      })
+    }]
+  })
 }
 
 resource "aws_ram_resource_share" "members" {
