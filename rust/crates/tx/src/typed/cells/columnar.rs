@@ -34,7 +34,7 @@ fn plain_value(cell: ArrowCell<'_>) -> Option<ArrowCell<'_>> {
     step::non_null(cell.array.is_null(cell.row), cell)
 }
 
-pub fn event_visibility_label<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
+pub fn event_scope_label<'a>(event: &EventRef<'a>, name: &str) -> Option<&'a [u8]> {
     let cell = plain_value(cell(event, name)?)?;
     let bytes = match cell.field.data_type() {
         DataType::FixedSizeBinary(_) => cell.array.as_any().downcast_ref::<FixedSizeBinaryArray>()?.value(cell.row),

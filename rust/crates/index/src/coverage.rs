@@ -587,7 +587,7 @@ mod tests {
         overlay.has_unindexed_live_tail_or_overlay = true;
         assert!(!plan_index_coverage(&index, &overlay).is_index_only());
 
-        // 4. Unindexed visibility label column
+        // 4. Unindexed scope label column
         let mut vis = base_request(CoverageQueryShape::Exists);
         vis.requires_unindexed_visibility = true;
         assert!(!plan_index_coverage(&index, &vis).is_index_only());

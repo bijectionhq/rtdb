@@ -50757,8 +50757,8 @@
         "rtdb_format::zone_map::lattice::read_tags": "rust/crates/format/src/zone_map/lattice.rs",
         "rtdb_format::zone_map::lattice::write_lattice": "rust/crates/format/src/zone_map/lattice.rs",
         "rtdb_format::zone_map::lattice::write_tags": "rust/crates/format/src/zone_map/lattice.rs",
-        "rtdb_format::zone_map::question::LabelDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
-        "rtdb_format::zone_map::question::LabelDomain::same": "rust/crates/format/src/zone_map/question.rs",
+        "rtdb_format::zone_map::question::ScopeDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
+        "rtdb_format::zone_map::question::ScopeDomain::same": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ValidTimeRange::around": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ValidTimeRange::half_open": "rust/crates/format/src/zone_map/question.rs",
         "rtdb_format::zone_map::question::ZoneMapQuery::for_history_resolution": "rust/crates/format/src/zone_map/question.rs",
@@ -104275,8 +104275,8 @@
         "rtdb_tx::transact::candidate_step::scoped_table_definition_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::side_index_action": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::side_index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
-        "rtdb_tx::transact::candidate_step::single_label_action": "rust/crates/tx/src/transact/candidate_step.rs",
-        "rtdb_tx::transact::candidate_step::single_label_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::single_scope_action": "rust/crates/tx/src/transact/candidate_step.rs",
+        "rtdb_tx::transact::candidate_step::single_scope_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::table_name_parts_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::tighten_valid_floor": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::ttl_allowed": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -104785,17 +104785,17 @@
           "find": "    raw_len >= 1 && raw_len <= 16 && unique_len == raw_len\n}",
           "replace": "    raw_len >= 1 && unique_len == raw_len\n}"
         },
-        "candidate_step_single_label_action_breaks_postcondition": {
-          "function": "rtdb_tx::transact::candidate_step::single_label_action",
+        "candidate_step_single_scope_action_breaks_postcondition": {
+          "function": "rtdb_tx::transact::candidate_step::single_scope_action",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    } else if affected_labels_len > 1 {\n        SingleLabelAction::RefuseMixedLabels\n    } else {",
-          "replace": "    } else if affected_labels_len > 1 {\n        SingleLabelAction::Admit\n    } else {"
+          "find": "    } else if affected_labels_len > 1 {\n        SingleScopeAction::RefuseMixedScopes\n    } else {",
+          "replace": "    } else if affected_labels_len > 1 {\n        SingleScopeAction::Admit\n    } else {"
         },
-        "candidate_step_single_label_exceeded_breaks_postcondition": {
-          "function": "rtdb_tx::transact::candidate_step::single_label_exceeded",
+        "candidate_step_single_scope_exceeded_breaks_postcondition": {
+          "function": "rtdb_tx::transact::candidate_step::single_scope_exceeded",
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    single_label && affected_len > 1\n}",
-          "replace": "    single_label && affected_len >= 1\n}"
+          "find": "    single_scope && affected_len > 1\n}",
+          "replace": "    single_scope && affected_len >= 1\n}"
         },
         "candidate_step_table_name_parts_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::table_name_parts_valid",
@@ -109371,7 +109371,7 @@
         "rtdb_typed::algebra::evidence::AdmittedPlan::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/evidence.rs",
         "rtdb_typed::algebra::evidence::AdmittedPlan::can_use_retained_pages": "rust/crates/typed/src/algebra/evidence.rs",
         "rtdb_typed::algebra::evidence::AdmittedPlan::check_delivery": "rust/crates/typed/src/algebra/evidence.rs",
-        "rtdb_typed::algebra::evidence::AdmittedPlan::check_governed_maintained_structure": "rust/crates/typed/src/algebra/evidence.rs",
+        "rtdb_typed::algebra::evidence::AdmittedPlan::check_scoped_maintained_structure": "rust/crates/typed/src/algebra/evidence.rs",
         "rtdb_typed::algebra::evidence::AdmittedPlan::check_source": "rust/crates/typed/src/algebra/evidence.rs",
         "rtdb_typed::algebra::evidence::AdmittedPlan::eligible": "rust/crates/typed/src/algebra/evidence.rs",
         "rtdb_typed::algebra::evidence::AdmittedPlan::maintained_scope": "rust/crates/typed/src/algebra/evidence.rs",
@@ -109421,7 +109421,7 @@
         "rtdb_typed::algebra::properties::Properties::can_use_ordered_seek": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Properties::can_use_retained_pages": "rust/crates/typed/src/algebra/properties.rs",
-        "rtdb_typed::algebra::properties::Properties::check_governed_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
+        "rtdb_typed::algebra::properties::Properties::check_scoped_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::Properties::satisfies": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::ValidTime::join": "rust/crates/typed/src/algebra/properties.rs",
         "rtdb_typed::algebra::properties::ValidTime::requires_clock_invalidation": "rust/crates/typed/src/algebra/properties.rs",
@@ -112369,10 +112369,10 @@
           "replace": "        Placement::Schema { after_placed_write: true } => Some(Lane::Home),\n        Placement::Row { placed: true } => Some(Lane::Span),\n        Placement::Erase => Some(Lane::Terminal),\n        Placement::Home"
         },
         "a_plan_that_may_be_kept_is_refused": {
-          "function": "rtdb_typed::algebra::evidence::AdmittedPlan::check_governed_maintained_structure",
+          "function": "rtdb_typed::algebra::evidence::AdmittedPlan::check_scoped_maintained_structure",
           "file": "rust/crates/typed/src/algebra/evidence.rs",
-          "find": "out is Ok == governable(self.holds())",
-          "replace": "out is Err == governable(self.holds())"
+          "find": "out is Ok == scopable(self.holds())",
+          "replace": "out is Err == scopable(self.holds())"
         },
         "a_point_creates_a_unit_of_another_cell": {
           "function": "rtdb_typed::erase::binding::verdict::BindingPoint::decide",

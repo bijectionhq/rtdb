@@ -50,7 +50,7 @@ impl Partition {
         Self { read, share: PartitionShare::Whole, pin: PartitionPin::Whole }
     }
 
-    /// A lease observation cannot retarget the filtered read or its visibility labels.
+    /// A lease observation cannot retarget the filtered read or its scope labels.
     pub fn pinned(mut self, pin: PartitionPin) -> Self {
         self.pin = pin;
         self

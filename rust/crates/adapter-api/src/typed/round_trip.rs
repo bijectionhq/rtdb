@@ -772,7 +772,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         (Answer::EmptyRange { first_occupied: Some(rtdb_value::coord::Version(2)) }, None),
         (Answer::FirstExpiry(FirstExpiry::At(-5)), Some(footprint.clone())),
         (Answer::FirstExpiry(FirstExpiry::Absent), Some(footprint.clone())),
-        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None }), Some(footprint.clone())),
+        (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None }), Some(footprint.clone())),
         (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None }), Some(footprint.clone())),
         (Answer::FirstExpiry(FirstExpiry::Unknown { reason: ExpiryUnknown::Examined, not_before: Some(5) }), Some(footprint.clone())),
         (

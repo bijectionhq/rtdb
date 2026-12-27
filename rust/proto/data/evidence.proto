@@ -388,7 +388,7 @@ message QueryWork {
   // ranking, when the answer is approximate and for unranked queries.
   enum ExactFallback {
     EXACT_FALLBACK_UNSPECIFIED = 0;
-    READER_LABELS = 1;
+    READER_SCOPE = 1;
     NO_ACTIVE_ROUTER = 2;
   }
   ExactFallback exact_fallback = 16;

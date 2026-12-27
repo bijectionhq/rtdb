@@ -1,7 +1,7 @@
 //! Compact, erasure-safe per-section place/label bitset and valid-time zone maps for index pruning.
 //!
 //! Uses the same domain-separated salted 64-bit label hashing (`rtdb/zone-map-label/v1\0`) as
-//! `rtdb-format`'s `PageZoneMap` so one reader clearance mask prunes both data pages and index sections.
+//! `rtdb-format`'s `PageZoneMap` so one reader scope mask prunes both data pages and index sections.
 
 #[path = "zone_map_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -53,14 +53,14 @@ impl SectionZoneMap {
         })
     }
 
-    /// Returns `true` iff this section may contain entries matching `clearance_mask` and `valid_window`.
+    /// Returns `true` iff this section may contain entries matching `scope_mask` and `valid_window`.
     ///
     /// Guarantees zero false negatives.
-    pub fn may_match(&self, clearance_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
+    pub fn may_match(&self, scope_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
         if step::bypass_allowed(self.is_empty) && rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
             return true;
         }
-        self.may_count(clearance_mask, valid_window.map(|window| step::interval(window.from, window.to)))
+        self.may_count(scope_mask, valid_window.map(|window| step::interval(window.from, window.to)))
     }
 }
 

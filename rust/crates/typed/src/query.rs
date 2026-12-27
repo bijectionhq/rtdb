@@ -342,7 +342,7 @@ pub enum FirstExpiry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExpiryUnknown {
     /// The reader's labels restrict the table, whether or not they hide a row.
-    ReaderLabels,
+    ReaderScope,
     /// The selection holds more places than one read seeks.
     Places,
     /// The index holds more entries before the answer than one read resolves.

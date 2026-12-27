@@ -688,7 +688,7 @@ fn derive_put_image(
     if event.header().op != EventOp::Put { return Ok(None); }
     let image = columnar_image(defined, event)?;
     if epoch_eligible {
-        let label = visibility.and_then(|vis| cells::event_visibility_label(event, &vis.column))
+        let label = visibility.and_then(|vis| cells::event_scope_label(event, &vis.column))
             .map(|label| snapshot.lineage_keys().text_statistics_label(label));
         labels.insert(image.version, label);
     }

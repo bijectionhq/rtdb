@@ -1,5 +1,5 @@
 //! Page metadata tests for a scan's comparisons between a column and a constant, after the reference's metadata selector,
-//! together with visibility-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
+//! together with scope-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
 //! A test that returns false proves that no row of the page satisfies the scan predicates or visibility scope.
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

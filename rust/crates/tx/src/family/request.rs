@@ -382,7 +382,7 @@ fn structure_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
         Declaration::GroupedConstraint { name, rule } => Kind::GroupedConstraint(GroupedConstraint {
             name: Some(name.clone()), rule: Some(grouped_count(rule)),
         }),
-        Declaration::Drop | Declaration::Visibility(_) | Declaration::SingleLabelPerTx | Declaration::Erasable
+        Declaration::Drop | Declaration::Visibility(_) | Declaration::SingleScopePerTx | Declaration::Erasable
             | Declaration::History(_) | Declaration::DropIndex(_) | Declaration::Place(_) => return None,
     })
 }
@@ -393,7 +393,7 @@ fn policy_kind(change: &Declaration) -> Option<proto::declaration::Kind> {
     Some(match change {
         Declaration::Drop => Kind::Drop(proto::Empty {}),
         Declaration::Visibility(visibility) => Kind::Visibility(visibility.column.clone()),
-        Declaration::SingleLabelPerTx => Kind::SingleLabelPerTx(proto::Empty {}),
+        Declaration::SingleScopePerTx => Kind::SingleScopePerTx(proto::Empty {}),
         Declaration::Erasable => Kind::Erasable(proto::Empty {}),
         Declaration::History(access) => Kind::History(history_access(*access)),
         Declaration::DropIndex(name) => Kind::DropIndex(name.clone()),
@@ -460,7 +460,7 @@ fn structure_of(kind: proto::declaration::Kind) -> Result<ControlFlow<Declaratio
             range: constraint.range.map(|range| count_range_of(Some(range))).transpose()?,
         },
         Kind::GroupedConstraint(constraint) => grouped_constraint_of(constraint)?,
-        policy @ (Kind::Drop(_) | Kind::Visibility(_) | Kind::SingleLabelPerTx(_) | Kind::Erasable(_)
+        policy @ (Kind::Drop(_) | Kind::Visibility(_) | Kind::SingleScopePerTx(_) | Kind::Erasable(_)
             | Kind::History(_) | Kind::DropIndex(_) | Kind::Place(_)) => return Ok(ControlFlow::Continue(policy)),
     }))
 }
@@ -471,7 +471,7 @@ fn policy_of(kind: proto::declaration::Kind) -> Result<Option<Declaration>> {
     Ok(Some(match kind {
         Kind::Drop(_) => Declaration::Drop,
         Kind::Visibility(column) => Declaration::Visibility(Visibility { column }),
-        Kind::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
+        Kind::SingleScopePerTx(_) => Declaration::SingleScopePerTx,
         Kind::Erasable(_) => Declaration::Erasable,
         Kind::History(access) => Declaration::History(history_access_of(access)?),
         Kind::DropIndex(name) => Declaration::DropIndex(name),

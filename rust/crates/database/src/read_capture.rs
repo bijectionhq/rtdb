@@ -612,7 +612,7 @@ pub fn require_erasure_digest(actual: Option<[u8; 32]>, expected: [u8; 32]) -> R
 ///
 /// Holds no writer tenure and no Logkeeper write seat. Executes cut-pinned reads directly
 /// from shared sealed object storage (`UnitStore` + `rtdb-read-tiers`) under an isolated
-/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit IFC [`rtdb_value::labels::ReaderScope`],
+/// analytical [`rtdb_budget::memory::MemoryBudget`], explicit [`rtdb_value::labels::ReaderScope`],
 /// and pinned live erasure mask digest.
 #[derive(Clone)]
 pub struct StatelessAnalyticalReader {
@@ -665,7 +665,7 @@ impl StatelessAnalyticalReader {
     pub fn reader_scope_digest(&self) -> [u8; 32] { self.reader_scope.read_fingerprint() }
     pub fn erase_mask_digest(&self) -> [u8; 32] { self.erase_mask_digest }
 
-    /// Narrows this reader's IFC `ReaderScope` to `requested`, failing closed with
+    /// Narrows this reader's `ReaderScope` to `requested`, failing closed with
     /// `ForbiddenKind::OutOfScope` if any requested label is not covered by the admitted scope.
     pub fn with_narrowed_reader_scope(mut self, requested: &BTreeSet<Vec<u8>>) -> Result<Self> {
         self.reader_scope = self.reader_scope.narrow_to_read_labels(requested)?;
@@ -688,7 +688,7 @@ impl StatelessAnalyticalReader {
         self.storage.analytical_budget(&self.memory)
     }
 
-    /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and IFC scope.
+    /// Reads point histories under this reader's pinned cut, isolated analytical memory budget, and scope.
     pub async fn point_histories(
         &self,
         entities: impl IntoIterator<Item = (TableRef, rtdb_value::id::Iid)>,
@@ -834,7 +834,7 @@ mod tests {
         let mismatch = reader.require_erasure_digest(head_before_erase.erasure_fingerprint()).unwrap_err();
         assert_eq!(mismatch.code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
 
-        // IFC ReaderScope + live erasure mask hide the closed unit as a delete for scoped readers.
+        // ReaderScope + live erasure mask hide the closed unit as a delete for scoped readers.
         let histories = reader.point_histories([(table.clone(), iid)]).await?;
         let events = histories.point(&table, iid)?;
         assert_eq!(events.len(), 1);

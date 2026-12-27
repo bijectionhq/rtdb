@@ -345,7 +345,7 @@ impl Service {
         {
             return Err(placement_changed());
         }
-        // Defense in depth: guarantee the opened storage reader's IFC scope is strictly narrowed
+        // Defense in depth: guarantee the opened storage reader's scope is strictly narrowed
         // even if a custom StatelessAnalyticalPort did not pre-narrow before open_at_cut.
         if let Some(requested) = member_scope {
             opened.reader = opened.reader.with_narrowed_reader_scope(requested).map_err(status)?;

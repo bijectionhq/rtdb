@@ -829,7 +829,7 @@ mod tests {
             RankedMaintenance::WakeOnlyWitness { calibrated: false },
         );
         assert_eq!(
-            check(RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels), true),
+            check(RankedPlanKind::VectorExactFallback(ExactFallback::ReaderScope), true),
             RankedMaintenance::WakeOnlyWitness { calibrated: false },
         );
         assert_eq!(

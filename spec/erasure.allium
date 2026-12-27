@@ -1875,7 +1875,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- No unavailable or refusing member is skipped.
 -- Each remote page carries the target's answer cutoff, which bounds delivery.
 
--- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.
+-- Each hit carries the unit, the authenticated logical member ID, and the exact place and scope label of the admitted binding row.
 -- The binding table is governed by _place, so the exact label equals the full member place even on a family selector.
 -- An inherited binding reports the member being read.
 -- A relay reply must echo the admitted member even on an empty page, and every hit must belong to that member and to the selected routes.

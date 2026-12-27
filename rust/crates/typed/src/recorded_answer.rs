@@ -528,7 +528,7 @@ impl RecordedAnswer {
         for (version, (row, _)) in self.admitted_data_rows(source, defined, budget).await? {
             if recorded_answer_step::live_min_row_contributes(
                 predicate.valid.admits(&row.valid), row.live_at(cut.system_time.0), predicate.matches(&row),
-                access.admits(visibility.and_then(|c| row.visibility_label(c))), minimum.contributes(row.columns.get(column)),
+                access.admits(visibility.and_then(|c| row.scope_label(c))), minimum.contributes(row.columns.get(column)),
             ) {
                 erasure.add_version(&table, version, &row.units, budget)?;
             }
@@ -762,7 +762,7 @@ impl RecordedAnswer {
     ) -> Result<bool> {
         let rows = rows.filter(|row| recorded_answer_step::agrees_row_visible(
             self.query.reads_expiry(), row.live_at(time.0),
-            access.admits(visibility.and_then(|column| row.visibility_label(column))),
+            access.admits(visibility.and_then(|column| row.scope_label(column))),
         ));
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
@@ -912,7 +912,7 @@ impl RecordedAnswer {
         summary: &mut WideSummary,
     ) -> Result<()> {
         let mut entries = Vec::new();
-        for row in rows.filter(|row| basis.counts(row) && access.admits(visibility.and_then(|column| row.visibility_label(column)))) {
+        for row in rows.filter(|row| basis.counts(row) && access.admits(visibility.and_then(|column| row.scope_label(column)))) {
             let range = crate::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };

@@ -482,7 +482,7 @@ pub struct ColumnDef {
 }
 
 impl ColumnDef {
-    /// An ordered key for this column can carry the version's stored visibility label.
+    /// An ordered key for this column can carry the version's stored scope label.
     pub fn has_stored_label_key(&self) -> bool {
         model_step::column_has_stored_label_key(
             matches!(self.ty, ColumnType::Binary | ColumnType::Id),
@@ -1131,7 +1131,7 @@ impl Row {
     }
 
     /// The logical label of this row under a checked visibility declaration.
-    pub fn visibility_label(&self, column: &str) -> Option<&[u8]> {
+    pub fn scope_label(&self, column: &str) -> Option<&[u8]> {
         if column == PLACE { return Some(&self.place); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),

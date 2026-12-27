@@ -288,7 +288,7 @@ impl Node {
 
     /// Admits a cut-pinned read-only analytical statement over a [`rtdb_database::read_capture::StatelessAnalyticalReader`]
     /// with full statement settings (timezone, `SNAPSHOT_TIME`, `default_valid_time`, `scan_iid_range`), binding its
-    /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit IFC `ReaderScope`. `delivery` judges
+    /// isolated analytical `MemoryBudget`, isolated `DatabaseFiles`, and explicit `ReaderScope`. `delivery` judges
     /// every batch before it leaves, and `principal` is the one that the read was opened for.
     #[allow(clippy::too_many_arguments)]
     pub async fn admit_analytical_statement(

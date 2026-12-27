@@ -807,7 +807,7 @@ entity TypedRead {
     -- Index-only plans never activate when a residual predicate references a non-indexed column, when any projected or filtered index column uses a lossy encoding, when staged edits, unindexed live overlays, fork ancestry, erasure units, or unresolved bitemporal overlaps can shadow an index entry, or when visibility requires a column absent from the index.
     -- Covering and late-materialized reads preserve the exact read footprint and answer guard witnesses of the equivalent base-table scan.
     -- For a label-scoped read, the ordered prefix must pin the stored visibility column to admitted nonempty labels before scanning.
-    -- A virtual backfill is not a stored visibility label.
+    -- A virtual backfill is not a stored scope label.
     -- A count adds signed block summaries at the cut when its predicate is fully described by the selected key ranges.
     -- Covered aggregates restrict the section scan to the selected prefixes and comparison bounds before evaluating residual predicates.
     -- A covered predicate and aggregate evaluate once per prefix fixing every remaining input, weighted by its count of live valid slices.
@@ -878,7 +878,7 @@ entity TypedRead {
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.
     -- A text or fused page reports text_scores_may_be_sampled when published statistics may score it: the table has no valid time, the reader sees every row of the places that the read opens, and the read stages no edit.
     -- The definition, the reader's scope and the request decide that report, and no row does, so its value tells nothing of rows that the reader cannot see.
-    -- A page whose table has visibility labels or expiry does not report whether a sample served it, because expired and erased rows decide that.
+    -- A page whose table has scope labels or expiry does not report whether a sample served it, because expired and erased rows decide that.
     -- An unswept expiration in an admitted partition requires exact statistics at that cut.
     -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- Rank the admitted corpus at this cut before omitting any text hydration.
@@ -963,7 +963,7 @@ entity TypedRead {
     -- An isolated page with a caller-supplied position establishes no such coverage of the earlier pages.
     -- A unit selection, whose rows can lie at any place, replays its whole selection on every page under the same ordering and count rules.
     -- The capability is typed.count-contributor-cursor, and a client of the earlier offset form finds it absent and refuses instead of reading one page as the whole count.
-    -- The projection exposes place, visibility label, erasure unit references and explicitly selected declared fields, including application authority or release metadata.
+    -- The projection exposes place, scope label, erasure unit references and explicitly selected declared fields, including application authority or release metadata.
     -- Only a committed contributor can supply a source database, position, version identity and effective valid slice for strict occurrence reuse.
     -- The held answer stores dependency and recipe digests and ranges, and the admitted read reconstructs projected metadata.
     -- A lapsed handle, mismatched selection or intersecting erase refuses as InvalidReadWitness.
@@ -1222,7 +1222,7 @@ entity TypedRead {
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
-    -- A total group that fixes the stored visibility label is summarized directly when admitted and is empty when refused by scope.
+    -- A total group that fixes the stored scope label is summarized directly when admitted and is empty when refused by scope.
     -- A total requires a committed view.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.
@@ -1390,13 +1390,13 @@ entity SealedSnapshotRead {
 -- Every query context uses the reader or decision scope supplied by its admission, including detached contexts and empty-partition delivery.
 -- A held wire read's database identifier equals the session admission's identifier before the catalog opens.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
--- Partition scans may prune persisted pages before decompression using leaf column summaries and `RTDBDIR3` zone maps for query visibility labels, place predicates, and erasure units.
+-- Partition scans may prune persisted pages before decompression using leaf column summaries and `RTDBDIR3` zone maps for query scope labels, place predicates, and erasure units.
 -- A directory with up to 128 distinct salted label identities intersects each page mask with the query mask in one bitwise operation.
 -- Larger directories compare the full sorted salted identities without truncation.
 -- Mixed label sources cannot exclude a page.
 -- A page summary that names no erasure unit but states that its rows have one contradicts itself, and the page is read.
 -- Summary agreement does not prove coverage or grant visibility, and a match still requires the current winner check before ordering and paging.
--- Visibility labels and places remain opaque bytes in distinct domains, and a page summary never grants row access.
+-- Scope labels and places remain opaque bytes in distinct domains, and a page summary never grants row access.
 -- That pruning never skips a page lacking the needed summary, never skips pages for transaction decision visibility or unrestricted redaction checks, and retains any newer dependent page that can shadow, trim, or erase a visible version.
 -- A page is written only where its valid-time and system-time bounds, read back as a reader reads them, enclose the times of all its rows.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
@@ -3123,7 +3123,7 @@ entity ReadWithEpoch {
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller `AnswerRelease` on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.
--- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit IFC `ReaderScope` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
+-- It holds no writer tenure and no Logkeeper write seat, enforces the caller's explicit `ReaderScope` and live lineage erasure mask on every read, refuses erasure-mask advancement with `rtdb/erased-since-basis`, and refuses every write or mutation with a typed refusal anomaly.
 -- Uniform 128-bit `IidRange` partitioning divides `[Iid::MIN, Iid::MAX]` into N exact disjoint contiguous slices whose union equals the full keyspace, pushes `iid_range` into `PartitionRead::confined` (intersected with any shard share) for row-independent stored base-table scans to prune disjoint files and pages at scan time, and falls back to deterministic batch slicing for non-base plans with zero duplication or loss.
 -- An optional statement default valid-time instant (`default_valid_time`, supplied by Flight SQL `x-rtdb-valid-at`) or mutually exclusive half-open valid-time range (`default_valid_time_range`, supplied by Flight SQL `x-rtdb-valid-from` / `x-rtdb-valid-to`) pins `TemporalFilter::Default` scans without overriding explicit `FOR VALID_TIME` clauses or the query's `CURRENT_TIMESTAMP` clock.
 -- Optional request-scoped member-scope narrowing (`x-rtdb-member-scope`) intersects fail-closed with the caller's admitted `ReaderScope` before opening `StatelessAnalyticalReader` or `QueryAdmission`, refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).

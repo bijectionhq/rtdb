@@ -273,7 +273,7 @@
       ]
     },
     "w7_model_label_key_ignores_backfill": {
-      "defect": "Allows non-null backfilled column as stored visibility label key.",
+      "defect": "Allows non-null backfilled column as stored scope label key.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/model/model_step.rs",

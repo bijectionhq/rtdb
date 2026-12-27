@@ -444,7 +444,7 @@ A typed put is judged on the label of the row that it writes and of each live ve
 A typed definition, a prepared index and a typed drop need a caller that may write every label (`Written::EveryRow`), whether or not the table declares one, as native declarations do.
 An edit of a row deadline is judged on the versions that a delete of its row would end (`AtCommit::require_ended_writes`).
 A typed write of a row in a table without a visibility declaration asks for no label, while a native write under a label scope is refused there.
-Readable support is closed by construction: a typed row's storage key is `(place, id)` (`Predicate::pinned_keys`, `rtdb_value::place::row_key`), its `_place` label is its place (`Row::visibility_label`), and `TableDef::evolution` refuses a change of placement.
+Readable support is closed by construction: a typed row's storage key is `(place, id)` (`Predicate::pinned_keys`, `rtdb_value::place::row_key`), its `_place` label is its place (`Row::scope_label`), and `TableDef::evolution` refuses a change of placement.
 Within cleared support a guard selects candidates by place, pinned id and time.
 It checks each candidate's visibility before applying the residual filter, so a refusal may reveal existence at an authorized written key without disclosing whether hidden contents match.
 Clearance reads only the request, the scope and the catalog: the uncleared refusal carries no row-derived context and its work is proportional to the request.

@@ -143,7 +143,7 @@ pub enum Declaration {
     GroupedConstraint { name: String, rule: GroupedCount },
     Drop,
     Visibility { column: String },
-    SingleLabelPerTx,
+    SingleScopePerTx,
     Erasable,
     History(HistoryAccess),
 }

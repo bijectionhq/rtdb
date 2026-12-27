@@ -243,8 +243,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/compiled.rs",
-          "find": "LabelClauseMask::Overflow(Stems::of(labels))",
-          "replace": "LabelClauseMask::Overflow(Stems::new())"
+          "find": "ScopeClauseMask::Overflow(Stems::of(labels))",
+          "replace": "ScopeClauseMask::Overflow(Stems::new())"
         }
       ],
       "expect": [
@@ -374,7 +374,7 @@
         }
       ]
     },
-    "places_are_tested_as_visibility_labels": {
+    "places_are_tested_as_scope_labels": {
       "defect": "The labels of a read are applied to pages with labels of the other kind.",
       "mutate": [
         {

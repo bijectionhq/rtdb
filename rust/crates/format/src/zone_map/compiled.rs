@@ -34,7 +34,7 @@ use {
 use super::{
     entry::PageZoneMap,
     lattice::CompiledLabelLattice,
-    question::{LabelDomain, ValidTimeRange, ZoneMapQuery},
+    question::{ScopeDomain, ValidTimeRange, ZoneMapQuery},
 };
 use crate::{
     label_slots::{Dictionary, Slots, Stems, WIDTH},
@@ -46,17 +46,17 @@ use crate::{
 /// The labels of a question as a directory names them. The slots are those of the dictionary beside them.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum LabelClauseMask {
+pub(super) enum ScopeClauseMask {
     Compact { stems: Arc<Dictionary>, slots: Slots },
     Overflow(Stems),
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct CompiledClearance {
-    pub(super) domain: LabelDomain,
+pub(super) struct CompiledScope {
+    pub(super) domain: ScopeDomain,
     pub(super) bloom: u64,
-    pub(super) clause: Option<LabelClauseMask>,
+    pub(super) clause: Option<ScopeClauseMask>,
 }
 
 /// Directory-scoped compiled [`ZoneMapQuery`] for page pruning across every page
@@ -65,7 +65,7 @@ pub(super) struct CompiledClearance {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CompiledZoneMapQuery {
     pub(super) salt: [u8; 32],
-    pub(super) clearance: Option<CompiledClearance>,
+    pub(super) scope: Option<CompiledScope>,
     pub(super) valid_range: Option<ValidTimeRange>,
     pub(super) erasure_epoch: Option<u64>,
     /// The slots of closed units, for summaries that give each unit a slot.
@@ -145,26 +145,26 @@ pub(super) open spec fn page_lists(lattice: CompiledLabelLattice, page: int, tag
     }
 }
 
-pub(super) open spec fn clause_well(clause: LabelClauseMask) -> bool {
+pub(super) open spec fn clause_well(clause: ScopeClauseMask) -> bool {
     match clause {
-        LabelClauseMask::Compact { stems, .. } => (*stems).well(),
-        LabelClauseMask::Overflow(labels) => labels.well(),
+        ScopeClauseMask::Compact { stems, .. } => (*stems).well(),
+        ScopeClauseMask::Overflow(labels) => labels.well(),
     }
 }
 
 /// The clause asks for `tag`, unless no page of the directory has it.
-pub(super) open spec fn stands_for(clause: LabelClauseMask, tag: Seq<u8>) -> bool {
+pub(super) open spec fn stands_for(clause: ScopeClauseMask, tag: Seq<u8>) -> bool {
     match clause {
-        LabelClauseMask::Compact { stems, slots } =>
+        ScopeClauseMask::Compact { stems, slots } =>
             holds((*stems).list(), tag) ==> has_slot((*stems).list(), slots.all(), tag),
-        LabelClauseMask::Overflow(labels) => holds(labels.list(), tag),
+        ScopeClauseMask::Overflow(labels) => holds(labels.list(), tag),
     }
 }
 
 /// The slots of the clause are those of the directory.
-pub(super) open spec fn one_dictionary(lattice: CompiledLabelLattice, clause: LabelClauseMask) -> bool {
+pub(super) open spec fn one_dictionary(lattice: CompiledLabelLattice, clause: ScopeClauseMask) -> bool {
     match (lattice, clause) {
-        (CompiledLabelLattice::Compact { stems, .. }, LabelClauseMask::Compact { stems: dictionary, .. }) =>
+        (CompiledLabelLattice::Compact { stems, .. }, ScopeClauseMask::Compact { stems: dictionary, .. }) =>
             (*stems).list() == (*dictionary).list(),
         _ => true,
     }
@@ -172,14 +172,14 @@ pub(super) open spec fn one_dictionary(lattice: CompiledLabelLattice, clause: La
 
 /// The question was compiled for the directory with these labels.
 pub(super) open spec fn meant_for(query: CompiledZoneMapQuery, lattice: CompiledLabelLattice) -> bool {
-    query.clearance matches Some(held) ==> (held.clause matches Some(clause) ==> one_dictionary(lattice, clause))
+    query.scope matches Some(held) ==> (held.clause matches Some(clause) ==> one_dictionary(lattice, clause))
 }
 
-pub(super) open spec fn clearance_well(query: CompiledZoneMapQuery) -> bool {
-    query.clearance matches Some(held) ==> (held.clause matches Some(clause) ==> clause_well(clause))
+pub(super) open spec fn scope_well(query: CompiledZoneMapQuery) -> bool {
+    query.scope matches Some(held) ==> (held.clause matches Some(clause) ==> clause_well(clause))
 }
 
-pub(super) open spec fn cleared(held: CompiledClearance, tag: Seq<u8>) -> bool {
+pub(super) open spec fn cleared(held: CompiledScope, tag: Seq<u8>) -> bool {
     marked(held.bloom, tag) && match held.clause { Some(clause) => stands_for(clause, tag), None => true }
 }
 
@@ -197,7 +197,7 @@ pub(super) open spec fn compiled_for(
     &&& compiled.closed_slots is None
     &&& forall|k: int| 0 <= k < compiled.closed_unit_tags@.len()
             ==> names_a_closed(query, names, #[trigger] compiled.closed_unit_tags@[k])
-    &&& match (compiled.clearance, query.labels) {
+    &&& match (compiled.scope, query.labels) {
         (Some(held), Some((domain, labels))) => held.domain == domain
             && forall|label: Seq<u8>| #[trigger] lists(labels@, label) ==> cleared(held, stem(label)),
         (Some(_), None) => false,
@@ -387,7 +387,7 @@ impl CompiledLabelLattice {
             clause_well(out), one_dictionary(*self, out),
             forall|tag: Seq<u8>| #[trigger] holds(labels@, tag) ==> stands_for(out, tag),
     ))]
-    fn compile(&self, labels: &[Tag]) -> LabelClauseMask {
+    fn compile(&self, labels: &[Tag]) -> ScopeClauseMask {
         match self {
             Self::Compact { stems, .. } => {
                 let slots = stems.slots(labels);
@@ -400,9 +400,9 @@ impl CompiledLabelLattice {
                         assert(slot(slots.all(), k));
                     }
                 }
-                LabelClauseMask::Compact { stems: Arc::clone(stems), slots }
+                ScopeClauseMask::Compact { stems: Arc::clone(stems), slots }
             }
-            Self::Overflow(_) => LabelClauseMask::Overflow(Stems::of(labels)),
+            Self::Overflow(_) => ScopeClauseMask::Overflow(Stems::of(labels)),
         }
     }
 
@@ -412,9 +412,9 @@ impl CompiledLabelLattice {
         requires well_laid(*self), clause_well(*clause), same ==> one_dictionary(*self, *clause),
         ensures !out ==> forall|tag: Seq<u8>| #[trigger] stands_for(*clause, tag) ==> !page_lists(*self, page as int, tag),
     ))]
-    fn intersects(&self, page: usize, clause: &LabelClauseMask, same: bool) -> bool {
+    fn intersects(&self, page: usize, clause: &ScopeClauseMask, same: bool) -> bool {
         match (self, clause) {
-            (Self::Compact { stems: _stems, pages }, LabelClauseMask::Compact { slots, .. }) => {
+            (Self::Compact { stems: _stems, pages }, ScopeClauseMask::Compact { slots, .. }) => {
                 if !same || page >= pages.len() { return true; }
                 let met = pages[page].meets(*slots);
                 #[cfg(verus_keep_ghost)]
@@ -433,7 +433,7 @@ impl CompiledLabelLattice {
                 }
                 met
             }
-            (Self::Overflow(pages), LabelClauseMask::Overflow(labels)) => {
+            (Self::Overflow(pages), ScopeClauseMask::Overflow(labels)) => {
                 if page >= pages.len() { return true; }
                 let met = pages[page].meets(labels);
                 #[cfg(verus_keep_ghost)]
@@ -544,7 +544,7 @@ fn names_one(tags: &[UnitTag], tag: &UnitTag) -> bool {
         forall|unit: &Tag| #[trigger] call_requires(unit_tag, (unit,)),
         lattice matches Some(lattice) ==> well_laid(*lattice),
     ensures
-        clearance_well(out), out.salt == salt,
+        scope_well(out), out.salt == salt,
         lattice matches Some(lattice) ==> meant_for(out, *lattice),
         forall|names: Names<Seq<u8>>, by: spec_fn(Seq<u8>) -> Seq<u8>| #[trigger] hashes_as(stem, unit_tag, names, by)
             ==> compiled_for(out, *query, names, by),
@@ -552,7 +552,7 @@ fn names_one(tags: &[UnitTag], tag: &UnitTag) -> bool {
 pub(super) fn compiled<L: Fn(&[u8]) -> Tag, U: Fn(&Tag) -> UnitTag>(
     query: &ZoneMapQuery, lattice: Option<&CompiledLabelLattice>, salt: [u8; 32], stem: L, unit_tag: U, closed_unit_bloom: u64,
 ) -> CompiledZoneMapQuery {
-    let clearance = match &query.labels {
+    let scope = match &query.labels {
         None => None,
         Some((domain, labels)) => {
             let mut tags: Vec<Tag> = Vec::with_capacity(labels.len());
@@ -575,7 +575,7 @@ pub(super) fn compiled<L: Fn(&[u8]) -> Tag, U: Fn(&Tag) -> UnitTag>(
             }
             let bloom = marks_of(tags.as_slice());
             let clause = match lattice { Some(index) => Some(index.compile(tags.as_slice())), None => None };
-            let held = CompiledClearance { domain: *domain, bloom, clause };
+            let held = CompiledScope { domain: *domain, bloom, clause };
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|names: Names<Seq<u8>>, by: spec_fn(Seq<u8>) -> Seq<u8>, label: Seq<u8>|
@@ -608,7 +608,7 @@ pub(super) fn compiled<L: Fn(&[u8]) -> Tag, U: Fn(&Tag) -> UnitTag>(
         }
     }
     let out = CompiledZoneMapQuery {
-        salt, clearance, valid_range: query.valid_range, erasure_epoch: query.erasure_epoch, closed_slots: None,
+        salt, scope, valid_range: query.valid_range, erasure_epoch: query.erasure_epoch, closed_slots: None,
         closed_unit_bloom, closed_unit_tags,
     };
     #[cfg(verus_keep_ghost)]
@@ -640,14 +640,14 @@ impl CompiledZoneMapQuery {
     /// of `index`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
-            clearance_well(*self),
+            scope_well(*self),
             index matches Some((lattice, _)) ==> well_laid(*lattice) && (same ==> meant_for(*self, *lattice)),
         ensures
-            out ==> (self.clearance matches Some(held) && speaks_of(held.domain, page.flags & 64u8 != 0)
+            out ==> (self.scope matches Some(held) && speaks_of(held.domain, page.flags & 64u8 != 0)
                 && forall|tag: Seq<u8>| #[trigger] cleared(held, tag) ==> !has_label(*page, index, tag)),
     ))]
     fn misses(&self, page: &PageZoneMap, index: Option<(&CompiledLabelLattice, usize)>, same: bool) -> bool {
-        let held = match &self.clearance { Some(held) => held, None => return false };
+        let held = match &self.scope { Some(held) => held, None => return false };
         if !held.domain.matches_flags(page.flags) { return false; }
         match (index, &held.clause) {
             (Some((lattice, at)), Some(clause)) => !lattice.intersects(at, clause, same),
@@ -672,7 +672,7 @@ impl CompiledZoneMapQuery {
     /// that the question was compiled for that directory.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires
-            clearance_well(*self),
+            scope_well(*self),
             index matches Some((lattice, _)) ==> well_laid(*lattice) && (same ==> meant_for(*self, *lattice)),
         ensures
             forall|case: Case| #[trigger] at_hand(*self, *page, index, case)
@@ -719,13 +719,13 @@ impl CompiledZoneMapQuery {
                             assert(unit == digests[at]@);
                             assert(holds(digests, unit));
                         }
-                        if out is SkipLabelClearance {
+                        if out is SkipOutOfScope {
                             let label = row.label->0;
                             assert(rows[i].label == Some((case.stem)(label)));
                             assert(has_label(*page, index, (case.stem)(label)));
                             if keeps(case.query, places, row) {
                                 assert(lists((case.query.labels->0).1@, label));
-                                assert(cleared(self.clearance->0, (case.stem)(label)));
+                                assert(cleared(self.scope->0, (case.stem)(label)));
                             }
                         }
                     }
@@ -762,7 +762,7 @@ impl IndexedZoneMaps {
     /// Whether a read passes over the page numbered `page`. `same` tells that the question was compiled for this
     /// directory. A question for another salt, and a page that the directory does not have, pass over nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires well_laid(self.lattice), clearance_well(*query), same ==> meant_for(*query, self.lattice),
+        requires well_laid(self.lattice), scope_well(*query), same ==> meant_for(*query, self.lattice),
         ensures
             out is MayMatch || (query.salt@ == self.maps.zone_map_salt@ && page < self.maps.pages@.len()
                 && forall|case: Case|

@@ -315,7 +315,7 @@
       ]
     },
     "w21_c11_columnar_visible_label": {
-      "defect": "Accepts an empty visibility label.",
+      "defect": "Accepts an empty scope label.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/cells/columnar_step.rs",

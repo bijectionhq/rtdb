@@ -960,7 +960,7 @@ impl RegistryReplay {
                 }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
                 let keys = rows.filter(|row| row.place == membership.place
                     && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
-                    && access.admits(visibility.and_then(|column| row.visibility_label(column))))
+                    && access.admits(visibility.and_then(|column| row.scope_label(column))))
                     .filter_map(|row| index::ordered_row_key(columns, row));
                 let Some(entry) = vacant else {
                     return Ok(keys.filter_map(|key| membership.member(&key)).collect());
@@ -2264,7 +2264,7 @@ pub fn unknown_table(table: &TableName) -> Anomaly {
 
 /// The first expiry of a table the reader's labels restrict, which is the same whatever the table holds.
 fn restricted_expiry(predicate: &Predicate) -> (Answer<AdapterRow>, Option<ReadFootprint>) {
-    let answer = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None };
+    let answer = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None };
     (Answer::FirstExpiry(answer), Some(ReadFootprint::from(predicate)))
 }
 
@@ -4255,7 +4255,7 @@ fn ordered_seeks<'q, S: SectionSource>(
 pub(crate) fn admitted_staged_rows<'row, 'scope>(
     staged: &'row crate::query::Staged, time: Timestamp, access: RowAccess<'scope>, visibility: Option<&'scope str>,
 ) -> impl Iterator<Item = &'row Row> + use<'row, 'scope> {
-    staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column))))
+    staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.scope_label(column))))
 }
 
 pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(

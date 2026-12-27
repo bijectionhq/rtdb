@@ -1543,7 +1543,7 @@ fn first_expiry_tells_a_restricted_reader_nothing_about_the_rows() {
     def.expires = true;
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
     let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..Default::default() });
-    let restricted = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderLabels, not_before: None };
+    let restricted = FirstExpiry::Unknown { reason: ExpiryUnknown::ReaderScope, not_before: None };
     let own = first_expiry_query(&[b"one"], &[], 3, None);
     let wider = [first_expiry_query(&[b"one", b"two"], &[], 3, None), first_expiry_query(&[], &[b"one"], 3, None)];
     let before = db.head;
@@ -6437,7 +6437,7 @@ fn a_sparse_label_nearest_read_falls_back_to_exact_ranking_with_hidden_rows_unob
     let pages = scoped_vector_pages(&db, query(), at, &scope);
     use rtdb_typed::{query::VectorRoute, read::ExactFallback};
     assert_eq!(pages.len(), 2);
-    assert!(pages.iter().all(|(_, served)| served.route == VectorRoute::Fallback(ExactFallback::ReaderLabels)));
+    assert!(pages.iter().all(|(_, served)| served.route == VectorRoute::Fallback(ExactFallback::ReaderScope)));
     let unrestricted = scoped_vector_pages(&db, query(), at, &ReaderScope::Unrestricted);
     assert_eq!(unrestricted[0].1.route, VectorRoute::Fallback(ExactFallback::NoActiveRouter));
     let ids: Vec<_> = pages.iter().flat_map(|(rows, _)| rows.iter().map(|(id, _)| id[0])).collect();
@@ -6540,7 +6540,7 @@ fn an_approximate_request_answered_exactly_names_its_own_reason() {
         let (places, labels) = (world(rtdb_typed::model::PLACE, hidden), world("label", hidden));
         assert_eq!(reason(&places, approximate(), &ReaderScope::Unrestricted), Some(read::ExactFallback::NoActiveRouter));
         assert_eq!(reason(&places, approximate(), &scoped), Some(read::ExactFallback::NoActiveRouter));
-        assert_eq!(reason(&labels, approximate(), &scoped), Some(read::ExactFallback::ReaderLabels));
+        assert_eq!(reason(&labels, approximate(), &scoped), Some(read::ExactFallback::ReaderScope));
         assert_eq!(reason(&labels, exact.clone(), &scoped), None);
     }
 }

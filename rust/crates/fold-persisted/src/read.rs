@@ -218,7 +218,7 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 }
 
 /// The published text statistics of `place` under `key` at the cut `(at, system_time)` that `head` holds, summed over the
-/// visibility labels `access` admits (SHARD-v2 ix-stats, R36): the one function a single database's read and a pinned
+/// scope labels `access` admits (SHARD-v2 ix-stats, R36): the one function a single database's read and a pinned
 /// cut's owner both sum through, so an owner's partitions are admitted by the same code at any N. `None` where the head
 /// holds no statistics for the place at that cut (a masked ancestor, a different visibility declaration, a validity or
 /// expiry boundary due at the read's `clock`, or a reader the table hides it from), and the reader falls back to the exact

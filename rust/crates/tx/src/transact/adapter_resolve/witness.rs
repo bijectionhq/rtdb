@@ -688,7 +688,7 @@ fn witness_part_at(
                 ClockRows::Nothing => Vec::new(),
             };
             for (version, row) in rows {
-                if access.admits(label.and_then(|column| row.visibility_label(column))) {
+                if access.admits(label.and_then(|column| row.scope_label(column))) {
                     rtdb_typed::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
                 }
             }
@@ -708,7 +708,7 @@ fn witness_part_at(
         // The rows of the head: one put since the read can end before every row that the read saw.
         let mut rows = expiring_rows(view, defined, admitted_places, None, at.system_time)?;
         rows.retain(|(_, row)| predicate.valid.admits(&row.valid)
-            && access.admits(label.and_then(|column| row.visibility_label(column))));
+            && access.admits(label.and_then(|column| row.scope_label(column))));
         rows.sort_by_key(|(_, row)| row.expires);
         // One matcher asks for the rows in the order of their ends, so it also finds when several of them together leave
         // the bounds.

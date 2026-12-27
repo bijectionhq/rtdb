@@ -111,7 +111,7 @@ theorem batch_posts_each (edits : List (Edit Table)) (e : Edit Table) (member : 
   ⟨e.post, List.mem_map.mpr ⟨e, member, rfl⟩, rfl⟩
 
 /-- One guard, including its original basis. Row denotes the complete decoded
-image including identity, visibility label, payload and both endpoints.
+image including identity, scope label, payload and both endpoints.
 Only a previously emitted slice can be reused as a before-image. -/
 inductive Summary {Row : Type} (since : Nat) :
     List (Nat × Row) → List (Nat × Row) → Prop where

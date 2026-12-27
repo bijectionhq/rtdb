@@ -78,7 +78,7 @@ pub enum RankedPlanKind {
     Text,
     /// Explicitly exact vector ranking (`Nearness::Exact` or `recall == 1.0`).
     VectorExact,
-    /// Approximate request answered exactly by fallback (`ReaderLabels` or `NoActiveRouter`).
+    /// Approximate request answered exactly by fallback (`ReaderScope` or `NoActiveRouter`).
     VectorExactFallback(ExactFallback),
     /// Approximate vector ranking served via learned router cells (`exact == false`).
     VectorApproximate,
@@ -197,7 +197,7 @@ pub(super) fn check_window(limit: usize, lookahead: usize) -> Result<(), RefillR
 /// - Approximate vector plans (`VectorApproximate`) and fused plans with any approximate
 ///   vector component ALWAYS return `RecomputeOnly { approximate: true, calibrated: true }`,
 ///   never `MaintainedTopK`.
-/// - `VectorExactFallback(ExactFallback::ReaderLabels)` stays `WakeOnlyWitness { calibrated: false }`
+/// - `VectorExactFallback(ExactFallback::ReaderScope)` stays `WakeOnlyWitness { calibrated: false }`
 ///   because per-row label visibility prevents raw-feed silent maintenance and no router can serve it.
 /// - `VectorExactFallback(ExactFallback::NoActiveRouter)` and fused plans with any router-dependent
 ///   vector leg stay `WakeOnlyWitness { calibrated: true }` because a future router activation changes
@@ -224,7 +224,7 @@ pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMainten
             if has_approximate_vector { return recomputed; }
             if has_router_dependent_vector { return RankedMaintenance::WakeOnlyWitness { calibrated: true }; }
         }
-        RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels) => {
+        RankedPlanKind::VectorExactFallback(ExactFallback::ReaderScope) => {
             return RankedMaintenance::WakeOnlyWitness { calibrated: false };
         }
         RankedPlanKind::VectorExactFallback(ExactFallback::NoActiveRouter) => {

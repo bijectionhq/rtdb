@@ -1,7 +1,7 @@
 //! Exact row-local vector top-k incremental maintenance over fixed cosine normalization.
 //!
 //! Only explicitly exact vector reads (`Nearness::Exact` or `recall == 1.0`, no learned router)
-//! are eligible. Approximate vector reads and `NoActiveRouter` / `ReaderLabels` fallbacks never
+//! are eligible. Approximate vector reads and `NoActiveRouter` / `ReaderScope` fallbacks never
 //! enter this operator.
 //!
 //! Guarantees:

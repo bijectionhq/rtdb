@@ -415,7 +415,7 @@ message Declare {
     Constraint constraint = 5;
     google.protobuf.Empty drop = 6;
     Visibility visibility = 7;
-    google.protobuf.Empty single_label_per_tx = 8;
+    google.protobuf.Empty single_scope_per_tx = 8;
     // Lets rtdb.adapter.v1.erase name the table. A table that does not declare it refuses that erase NotErasable.
     google.protobuf.Empty erasable = 9;
     // Declares whether the table admits archive history reads; undeclared tables default to Current.

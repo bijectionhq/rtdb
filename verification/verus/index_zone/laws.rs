@@ -8,9 +8,9 @@ pub(crate) open spec fn zoned(entry: (Option<u64>, Option<(i64, i64)>)) -> Zoned
 // LAW INDEX-ZONE-1. A read passes over a section by its zone map only where no entry of the section counts for it. The map
 // is the fold of `with` over the entries, as `SectionZoneMap::from_entries` folds it.
 pub(crate) fn a_skipped_section_holds_nothing(
-    entries: &[(Option<u64>, Option<(i64, i64)>)], clearance: Option<u64>, window: Option<(i64, i64)>,
+    entries: &[(Option<u64>, Option<(i64, i64)>)], scope: Option<u64>, window: Option<(i64, i64)>,
 ) -> (out: bool)
-    ensures !out ==> forall|i: int| 0 <= i < entries@.len() ==> !counts(zoned(#[trigger] entries@[i]), clearance, window),
+    ensures !out ==> forall|i: int| 0 <= i < entries@.len() ==> !counts(zoned(#[trigger] entries@[i]), scope, window),
 {
     let mut map = SectionZoneMap::empty();
     let mut i = 0;
@@ -28,7 +28,7 @@ pub(crate) fn a_skipped_section_holds_nothing(
         map = next;
         i += 1;
     }
-    map.may_count(clearance, window)
+    map.may_count(scope, window)
 }
 
 }

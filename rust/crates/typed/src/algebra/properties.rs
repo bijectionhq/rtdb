@@ -113,17 +113,17 @@ pub open spec fn retainable(held: Properties) -> bool {
 /// The answer is also the same for every reader.
 pub open spec fn maintainable(held: Properties) -> bool { retainable(held) && !held.disclosure.per_row_admitted }
 
-pub open spec fn governable(held: Properties) -> bool {
+pub open spec fn scopable(held: Properties) -> bool {
     &&& exact(held.approximation)
     &&& held.disclosure.clear_fields_only
     &&& !(held.continuation is Forbidden)
     &&& !(held.valid_time is Interval)
 }
 
-pub open spec fn obligations(held: Properties) -> GovernedMaintenanceObligations {
+pub open spec fn obligations(held: Properties) -> ScopedMaintenanceObligations {
     let pointed = held.valid_time is FixedInstant || held.valid_time is MovingPresent;
-    GovernedMaintenanceObligations {
-        requires_governed_evidence: held.disclosure.per_row_admitted || erasable(held) || timed(held) || pointed,
+    ScopedMaintenanceObligations {
+        requires_scoped_evidence: held.disclosure.per_row_admitted || erasable(held) || timed(held) || pointed,
         requires_unit_exclusion: erasable(held),
         requires_time_boundary: timed(held),
         requires_valid_time_mode: pointed,
@@ -153,10 +153,10 @@ pub open spec fn rankable(held: Properties) -> bool {
     }
 }
 
-/// A governed view that asks for no evidence is one that every reader may share. So the structural check never leaves out
+/// A scoped view that asks for no evidence is one that every reader may share. So the structural check never leaves out
 /// a reader, an erasure or a clock that the answer depends on.
 pub proof fn a_view_without_evidence_is_plain(held: Properties)
-    requires governable(held), !obligations(held).requires_governed_evidence,
+    requires scopable(held), !obligations(held).requires_scoped_evidence,
     ensures maintainable(held),
 {
 }
@@ -288,7 +288,7 @@ impl ValidTime {
     }
 }
 
-/// Visibility, column clearance, custody, and live-present expiry properties.
+/// Row scope, column scope, custody, and live-present expiry properties.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -309,7 +309,7 @@ pub struct Disclosure {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Disclosure {
-    /// Combine two inputs conservatively without escalating clearance or dropping custody/expiry.
+    /// Combine two inputs conservatively without widening a scope or dropping custody/expiry.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.per_row_admitted == (self.per_row_admitted || other.per_row_admitted),
@@ -762,22 +762,22 @@ impl Properties {
         Ok(())
     }
 
-    /// Pure structural eligibility check for a governed host-maintained incremental
+    /// Pure structural eligibility check for a scoped caller-maintained incremental
     /// relational view over protected, erasable (under F12-2 unit exclusion),
     /// row-level expiring (under RG-129), or point valid-time (`FixedInstant` /
     /// `MovingPresent`) inputs.
     ///
-    /// Returns the database invariants ([`GovernedMaintenanceObligations`]) that
+    /// Returns the database invariants ([`ScopedMaintenanceObligations`]) that
     /// live bound admission evidence must satisfy at actual lookup; never licenses
     /// delivery on its own.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Ok == governable(*self),
+            out is Ok == scopable(*self),
             out matches Ok(owed) ==> owed == obligations(*self),
     ))]
-    pub const fn check_governed_maintained_structure(
+    pub const fn check_scoped_maintained_structure(
         &self,
-    ) -> Result<GovernedMaintenanceObligations, FastPathRefusal> {
+    ) -> Result<ScopedMaintenanceObligations, FastPathRefusal> {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
         }
@@ -797,12 +797,12 @@ impl Properties {
             || matches!(self.valid_time, ValidTime::MovingPresent);
         let requires_valid_time_mode =
             matches!(self.valid_time, ValidTime::FixedInstant | ValidTime::MovingPresent);
-        let requires_governed_evidence = self.disclosure.per_row_admitted
+        let requires_scoped_evidence = self.disclosure.per_row_admitted
             || requires_unit_exclusion
             || requires_time_boundary
             || requires_valid_time_mode;
-        Ok(GovernedMaintenanceObligations {
-            requires_governed_evidence,
+        Ok(ScopedMaintenanceObligations {
+            requires_scoped_evidence,
             requires_unit_exclusion,
             requires_time_boundary,
             requires_valid_time_mode,
@@ -956,11 +956,11 @@ impl FastPathRefusal {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct GovernedMaintenanceObligations {
-    /// True iff any participating table requires governed maintenance beyond
+pub struct ScopedMaintenanceObligations {
+    /// True iff any participating table requires scoped maintenance beyond
     /// plain public atemporal tables (per-row admitted, erasable, expiring, or
     /// point valid-time).
-    pub requires_governed_evidence: bool,
+    pub requires_scoped_evidence: bool,
     /// True iff F12-2 unit exclusion (`unit_free`) must be proven live.
     pub requires_unit_exclusion: bool,
     /// True iff RG-129 expiry or `MovingPresent` clock boundaries must be proven live.

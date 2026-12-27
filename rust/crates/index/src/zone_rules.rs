@@ -31,8 +31,8 @@ pub ghost struct Zoned {
 }
 
 /// The entry can count for a reader with these bits, in this window.
-pub open spec fn counts(entry: Zoned, clearance: Option<u64>, window: Option<(i64, i64)>) -> bool {
-    &&& match (clearance, entry.place) {
+pub open spec fn counts(entry: Zoned, scope: Option<u64>, window: Option<(i64, i64)>) -> bool {
+    &&& match (scope, entry.place) {
         (Some(mask), Some(bit)) => mask & bit != 0,
         _ => true,
     }
@@ -111,14 +111,14 @@ impl SectionZoneMap {
     /// Whether an entry of the section can count for a reader with these bits, in the half-open window. Where this says no,
     /// none does.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures forall|entry: Zoned| self.holds(entry) && #[trigger] counts(entry, clearance, window) ==> out,
+        ensures forall|entry: Zoned| self.holds(entry) && #[trigger] counts(entry, scope, window) ==> out,
     ))]
-    pub fn may_count(self, clearance: Option<u64>, window: Option<(i64, i64)>) -> bool {
+    pub fn may_count(self, scope: Option<u64>, window: Option<(i64, i64)>) -> bool {
         if self.is_empty { return false; }
         if let Some((from, to)) = window {
             if from >= to || self.min_valid_from >= to || from >= self.max_valid_to { return false; }
         }
-        if let Some(mask) = clearance {
+        if let Some(mask) = scope {
             let bits = self.place_bloom_or_bitset;
             #[cfg(verus_keep_ghost)]
             proof! {

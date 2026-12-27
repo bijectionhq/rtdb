@@ -63,7 +63,7 @@ impl<'a> UnitWrite<'a> {
         if !step::place_allowed(column == PLACE, || may(Some(self.place))) { return false; }
         let allows = |edit: Edit, writable: &dyn Fn(Option<&[u8]>) -> bool| {
             let held: Vec<Standing> = stored.iter().map(|row| Standing {
-                valid: row.valid, live: row.live_at(time.0), writable: writable(row.visibility_label(column)),
+                valid: row.valid, live: row.live_at(time.0), writable: writable(row.scope_label(column)),
             }).collect();
             may_edit(edit, &held)
         };
@@ -82,7 +82,7 @@ impl<'a> UnitWrite<'a> {
                 let ended = or_always(Instant::retract_interval(from, to, time));
                 allows(Edit::OverLive(ended), &|label| step::retract_allowed(visibility.require(true, label).is_ok(), || may(label)))
             }
-            Change::Add => may(label(column == PLACE, self.place, standing().and_then(|row| row.visibility_label(column)))),
+            Change::Add => may(label(column == PLACE, self.place, standing().and_then(|row| row.scope_label(column)))),
         }
     }
 }

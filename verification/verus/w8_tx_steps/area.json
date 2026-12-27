@@ -57,8 +57,8 @@
     "proof::candidate_step::grouped_constraint_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::visibility_declare_action": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::drop_index_removed": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::candidate_step::single_label_action": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::candidate_step::single_label_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
+    "proof::candidate_step::single_scope_action": "rust/crates/tx/src/transact/candidate_step.rs",
+    "proof::candidate_step::single_scope_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::scoped_labels_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::scoped_table_definition_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::local_version_visible": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -851,36 +851,36 @@
         }
       ]
     },
-    "candidate_step_single_label_action_breaks_postcondition": {
-      "defect": "SingleLabelPerTx admits multiple affected labels.",
+    "candidate_step_single_scope_action_breaks_postcondition": {
+      "defect": "SingleScopePerTx admits multiple affected labels.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    } else if affected_labels_len > 1 {\n        SingleLabelAction::RefuseMixedLabels\n    } else {",
-          "replace": "    } else if affected_labels_len > 1 {\n        SingleLabelAction::Admit\n    } else {"
+          "find": "    } else if affected_labels_len > 1 {\n        SingleScopeAction::RefuseMixedScopes\n    } else {",
+          "replace": "    } else if affected_labels_len > 1 {\n        SingleScopeAction::Admit\n    } else {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "function": "single_label_action",
+          "function": "single_scope_action",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "candidate_step_single_label_exceeded_breaks_postcondition": {
+    "candidate_step_single_scope_exceeded_breaks_postcondition": {
       "defect": "Single-label check triggers on a single affected label.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    single_label && affected_len > 1\n}",
-          "replace": "    single_label && affected_len >= 1\n}"
+          "find": "    single_scope && affected_len > 1\n}",
+          "replace": "    single_scope && affected_len >= 1\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "function": "single_label_exceeded",
+          "function": "single_scope_exceeded",
           "category": "postcondition not satisfied"
         }
       ]

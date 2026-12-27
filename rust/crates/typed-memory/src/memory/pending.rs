@@ -290,6 +290,6 @@ impl MemoryDatabase {
         let Some(image) = event.read_row(&table.def) else { return false };
         let visibility = table.visibility.as_ref();
         step::label_admitted(visibility.is_some(), matches!(reader, ReaderScope::Scoped { .. })) && image.live_at(now.0)
-            && reader.for_table(visibility.is_some()).admits(visibility.and_then(|label| image.visibility_label(&label.column)))
+            && reader.for_table(visibility.is_some()).admits(visibility.and_then(|label| image.scope_label(&label.column)))
     }
 }

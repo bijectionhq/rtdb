@@ -32,7 +32,7 @@ mod cells_step;
 mod columnar;
 mod common;
 
-pub use columnar::{event_binary, event_expiry, event_visibility_label, event_written_basis};
+pub use columnar::{event_binary, event_expiry, event_scope_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
 
 use cells_step::ColumnSource;

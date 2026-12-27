@@ -1,7 +1,7 @@
 //! Stateless read-only cut-bound analytical partitioning (Passive Objects).
 //!
 //! Each parallel Flight SQL endpoint receives a disjoint [`PartitionSliceSpec`] pinned to the
-//! same cut, IFC reader scope, and erasure mask digest. Its scan reads the identities of the slice, so the slices
+//! same cut, reader scope, and erasure mask digest. Its scan reads the identities of the slice, so the slices
 //! together read each row once.
 
 use rtdb_value::{
@@ -26,7 +26,7 @@ pub struct AnalyticalStatementSettings {
     pub scan_iid_range: Option<IidRange>,
 }
 
-/// Admitted identity, IFC reader scope, and per-page answer release for a pool database opened
+/// Admitted identity, reader scope, and per-page answer release for a pool database opened
 /// on a disaggregated stateless analytical reader node.
 pub struct StatelessDatabaseGrant {
     pub database_id: rtdb_value::coord::DatabaseId,
@@ -52,7 +52,7 @@ pub struct OpenedStatelessRead {
 #[async_trait::async_trait]
 pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
     /// Authorizes `principal` to read `database` in this pool, returning its current birth
-    /// `DatabaseId`, effective IFC `ReaderScope`, and a fresh `AnswerRelease`.
+    /// `DatabaseId`, effective `ReaderScope`, and a fresh `AnswerRelease`.
     async fn admit_database(
         &self,
         database: &str,
@@ -62,7 +62,7 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
 
     /// Authorizes `principal` and opens a cut-pinned [`StatelessAnalyticalReader`] and [`HeldRead`]
     /// for `database` at `cut` (or at the latest coalesced head when `cut` is `None`), optionally
-    /// narrowing the admitted IFC `ReaderScope` to `member_scope` fail-closed before opening storage.
+    /// narrowing the admitted `ReaderScope` to `member_scope` fail-closed before opening storage.
     async fn open_read(
         &self,
         database: &str,

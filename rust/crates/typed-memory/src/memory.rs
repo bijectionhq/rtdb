@@ -827,7 +827,7 @@ impl Table {
 
     /// Whether a reader with `access` to the table reads `row`.
     fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
-        access.admits(self.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
+        access.admits(self.visibility.as_ref().and_then(|label| row.scope_label(&label.column)))
     }
 
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
@@ -897,7 +897,7 @@ impl<'a> WitnessCase<'a> {
                 timed: self.predicate.valid.admits(&row.valid), grows: self.predicate.grows(),
             };
             // A row that the reader may not see ends no answer: the end would tell of that row.
-            let read = access.admits(label.and_then(|label| row.visibility_label(&label.column)));
+            let read = access.admits(label.and_then(|label| row.scope_label(&label.column)));
             woken::Image { at, asked: touches(&footprint.parts_at(&row.place), asked), read }
         }).collect();
         first_woken(&images, self.since).is_some()
@@ -924,7 +924,7 @@ impl<'a> WitnessCase<'a> {
             .and_then(|table| table.event_by_version(&signed.version))
             .and_then(Event::row)
             .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
-                && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
+                && access.admits(label.and_then(|label| row.scope_label(&label.column))))
     }
 }
 
@@ -1051,7 +1051,7 @@ impl ErasedAddresses {
     fn record<'e>(&mut self, table: &TableName, key: &[u8], visibility: &Option<Visibility>, removed: impl Iterator<Item = &'e Event>) {
         for event in removed {
             self.by_table.entry(table.clone()).or_default().push((key.to_vec(), event.valid));
-            let label = visibility.as_ref().and_then(|label| event.row()?.visibility_label(&label.column));
+            let label = visibility.as_ref().and_then(|label| event.row()?.scope_label(&label.column));
             if let Some(label) = label { self.labels.entry(table.clone()).or_default().insert(label.to_vec()); }
         }
     }
@@ -2100,7 +2100,7 @@ impl MemoryDatabase {
         let access = scope.for_table(visibility.is_some());
         let origin = if access == RowAccess::All { PutOrigin::Again } else { PutOrigin::Unstated };
         held.surviving(events, |event| event.erased(erased)).into_iter()
-            .filter(|row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column))))
+            .filter(|row| access.admits(visibility.and_then(|label| row.scope_label(&label.column))))
             .filter_map(|row| {
                 let put = RowChange {
                     table: table.clone(), place: place.clone(), id: id.clone(), before: Vec::new(), action: ChangeAction::Put(row),
@@ -3101,7 +3101,7 @@ impl StoredChange {
     }
 
     fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
-        access.admits(self.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
+        access.admits(self.visibility.as_ref().and_then(|label| row.scope_label(&label.column)))
     }
 
     /// Whether the label of the rows is their place, and the reader reads this one.

@@ -21,8 +21,8 @@ pub enum ZoneMapDecision {
     MayMatch,
     /// Page is empty.
     SkipEmpty,
-    /// Page has zero intersection with the reader's IFC clearance bitset.
-    SkipLabelClearance,
+    /// Page has zero intersection with the reader's scope bitset.
+    SkipOutOfScope,
     /// Page's `[min_valid_from, max_valid_to)` bounds do not intersect the requested valid-time window.
     SkipValidTime,
     /// Every row on the page belongs to closed/erased units or was erased before the query epoch.
@@ -137,7 +137,7 @@ pub open spec fn out_of_epoch(page: PageFacts, asked: Asked) -> bool {
         out is SkipValidTime <==> !page.empty && out_of_window(*page, *asked),
         out is SkipAllErased ==> !page.empty && (out_of_epoch(*page, *asked) || (page.bound && (all_closed(*page, *asked)
             || (page.common matches Some(tag) && call_ensures(closes, (&tag,), true))))),
-        out is SkipLabelClearance ==> !page.empty && page.labelled && call_ensures(misses, (), true),
+        out is SkipOutOfScope ==> !page.empty && page.labelled && call_ensures(misses, (), true),
         out is MayMatch ==> !out_of_epoch(*page, *asked) && !(page.bound && all_closed(*page, *asked)),
 ))]
 pub fn decide<C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(page: &PageFacts, asked: &Asked, closes: C, misses: M) -> ZoneMapDecision {
@@ -156,6 +156,6 @@ pub fn decide<C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(page: &PageFacts, asked:
             if closes(&tag) { return ZoneMapDecision::SkipAllErased; }
         }
     }
-    if page.labelled && misses() { return ZoneMapDecision::SkipLabelClearance; }
+    if page.labelled && misses() { return ZoneMapDecision::SkipOutOfScope; }
     ZoneMapDecision::MayMatch
 }

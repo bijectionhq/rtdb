@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Compact, erasure-safe per-page IFC label-bitset, erasure-unit, and bitemporal valid-time zone maps.
+//! Compact, erasure-safe per-page label-bitset, erasure-unit, and bitemporal valid-time zone maps.
 //!
 //! Zone maps live strictly inside the sealed, erasure-puncturable [`crate::page_directory::PageDirectory`]
 //! and derive all label and erasure-unit bits from a per-run salt destroyed upon cryptographic erasure.
@@ -34,7 +34,7 @@ pub use crate::zone_skip::ZoneMapDecision;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod compiled;
 pub use compiled::{CompiledZoneMapQuery, IndexedPage, IndexedZoneMaps, PageDirectoryZoneMaps};
-use compiled::{CompiledClearance, LabelClauseMask};
+use compiled::{CompiledScope, ScopeClauseMask};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry;
@@ -47,7 +47,7 @@ use lattice::{read_lattice, write_lattice};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod question;
-pub use question::{LabelDomain, ValidTimeRange, ZoneMapQuery};
+pub use question::{ScopeDomain, ValidTimeRange, ZoneMapQuery};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summaries;
 use summaries::read_summaries;
@@ -172,8 +172,8 @@ impl<'a> ClosedUnitsFilter<'a> {
 /// Composite pruning filter evaluated in O(1) against a [`PageZoneMap`] before fetching or decoding a page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ZoneMapFilter<'a> {
-    /// Reader's 64-bit clearance bitset (`None` = unrestricted reader).
-    pub clearance_mask: Option<u64>,
+    /// Reader's 64-bit scope bitset (`None` = unrestricted reader).
+    pub scope_mask: Option<u64>,
     /// Optional half-open valid-time query window `[from, to)`.
     pub valid_range: Option<ValidTimeRange>,
     /// Closed erasure-unit / epoch filter.
@@ -183,14 +183,14 @@ pub struct ZoneMapFilter<'a> {
 impl<'a> ZoneMapFilter<'a> {
     pub const fn unrestricted() -> Self {
         Self {
-            clearance_mask: None,
+            scope_mask: None,
             valid_range: None,
             closed_units: ClosedUnitsFilter::empty(),
         }
     }
 
-    pub const fn with_clearance(mut self, mask: u64) -> Self {
-        self.clearance_mask = Some(mask);
+    pub const fn with_scope_mask(mut self, mask: u64) -> Self {
+        self.scope_mask = Some(mask);
         self
     }
 
@@ -211,15 +211,15 @@ impl ZoneMapQuery {
     }
 
     pub fn with_places(self, places: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        self.with_labels(LabelDomain::Place, places)
+        self.with_labels(ScopeDomain::Place, places)
     }
 
-    pub fn with_visibility_labels(self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        self.with_labels(LabelDomain::VisibilityLabel, labels)
+    pub fn with_column_scopes(self, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        self.with_labels(ScopeDomain::ScopeColumn, labels)
     }
 
     /// The labels ascend, so that a [`ZoneMapQuery::union`] has each of them once.
-    pub fn with_labels(mut self, domain: LabelDomain, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
+    pub fn with_labels(mut self, domain: ScopeDomain, labels: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let labels: BTreeSet<Vec<u8>> = labels.into_iter().collect();
         self.labels = Some((domain, labels.into_iter().collect()));
         self
@@ -270,7 +270,7 @@ impl CompiledZoneMapQuery {
     /// Whether the labels alone decide on this page. A read then leaves out its own test of the page's visibility, which can
     /// only make it open more pages.
     pub fn covers_labels(&self, zm: &PageZoneMap) -> bool {
-        let (has_clause, domain_matches) = match self.clearance.as_ref() {
+        let (has_clause, domain_matches) = match self.scope.as_ref() {
             Some(c) => (c.clause.is_some(), c.domain.matches_flags(zm.flags)),
             None => (false, false),
         };
@@ -284,8 +284,8 @@ impl CompiledZoneMapQuery {
 
     /// The slots of this question are those of `lattice` only where both share the dictionary itself.
     fn shares_slots(&self, lattice: &CompiledLabelLattice) -> bool {
-        let (both_compact, same_stems) = match (lattice, self.clearance.as_ref().and_then(|clearance| clearance.clause.as_ref())) {
-            (CompiledLabelLattice::Compact { stems, .. }, Some(LabelClauseMask::Compact { stems: dictionary, .. })) =>
+        let (both_compact, same_stems) = match (lattice, self.scope.as_ref().and_then(|scope| scope.clause.as_ref())) {
+            (CompiledLabelLattice::Compact { stems, .. }, Some(ScopeClauseMask::Compact { stems: dictionary, .. })) =>
                 (true, Arc::ptr_eq(stems, dictionary)),
             _ => (false, false),
         };
@@ -407,7 +407,7 @@ impl PageZoneMap {
         });
         CompiledZoneMapQuery {
             salt: zone_map_salt.copied().unwrap_or_default(),
-            clearance: filter.clearance_mask.map(|bloom| CompiledClearance { domain: LabelDomain::Any, bloom, clause: None }),
+            scope: filter.scope_mask.map(|bloom| CompiledScope { domain: ScopeDomain::Any, bloom, clause: None }),
             valid_range: filter.valid_range,
             erasure_epoch: closed.erasure_epoch,
             closed_slots: closed.exact_closed_unit_bitset,
@@ -439,7 +439,7 @@ impl PageZoneMap {
 pub fn may_match_zone_map(
     zone_map: Option<&PageZoneMap>,
     zone_map_salt: Option<&[u8; 32]>,
-    clearance_mask: Option<u64>,
+    scope_mask: Option<u64>,
     valid_range: Option<ValidTimeRange>,
     closed_units: &ClosedUnitsFilter<'_>,
 ) -> bool {
@@ -447,7 +447,7 @@ pub fn may_match_zone_map(
         return true;
     };
     let filter = ZoneMapFilter {
-        clearance_mask,
+        scope_mask,
         valid_range,
         closed_units: *closed_units,
     };
@@ -721,7 +721,7 @@ mod tests {
             for _ in 0..24 {
                 let clauses: Vec<Vec<_>> = (0..3).map(|_| labels.iter().filter(|_| next() >> 61 == 0).cloned().collect()).collect();
                 let queries: Vec<_> = clauses.iter().map(|clause| {
-                    indexed.compile(&ZoneMapQuery::unrestricted().with_visibility_labels(clause.clone()))
+                    indexed.compile(&ZoneMapQuery::unrestricted().with_column_scopes(clause.clone()))
                 }).collect();
                 for (i, page) in pages.iter().enumerate() {
                     let actual: Vec<_> = queries.iter().map(|q| indexed.evaluate(i, q).may_match()).collect();
@@ -753,7 +753,7 @@ mod tests {
         builder.observe_event(&event, Some("label"));
         builder.observe_event(&event, Some("_id"));
         let index = IndexedZoneMaps::from_indexed(salt, vec![builder.finish_indexed()]).unwrap();
-        let query = index.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([]));
+        let query = index.compile(&ZoneMapQuery::unrestricted().with_column_scopes([]));
         assert!(!query.covers_labels(&index.maps.pages[0]));
         assert!(index.evaluate(0, &query).may_match());
     }
@@ -769,7 +769,7 @@ mod tests {
         assert!(IndexedZoneMaps::from_indexed([8; 32], vec![page(b"a")]).is_err());
         let first = IndexedZoneMaps::from_indexed(salt, vec![page(b"a")]).unwrap();
         let other = IndexedZoneMaps::from_indexed(salt, vec![page(b"b")]).unwrap();
-        let query = first.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([b"b".to_vec()]));
+        let query = first.compile(&ZoneMapQuery::unrestricted().with_column_scopes([b"b".to_vec()]));
         assert!(!first.evaluate(0, &query).may_match());
         assert!(other.evaluate(0, &query).may_match());
     }
@@ -784,7 +784,7 @@ mod tests {
         builder.observe_event(&put_event(2, (0, 10), None, &[]), Some("label"));
         let maps = IndexedZoneMaps::from_indexed(salt, vec![labeled, builder.finish_indexed()]).unwrap();
         let places = maps.compile(&ZoneMapQuery::unrestricted().with_places([]));
-        let labels = maps.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([]));
+        let labels = maps.compile(&ZoneMapQuery::unrestricted().with_column_scopes([]));
         assert!(maps.evaluate(0, &places).may_match());
         assert!(!maps.evaluate(0, &labels).may_match());
         assert!(maps.evaluate(1, &labels).may_match());
@@ -889,10 +889,10 @@ mod tests {
         ];
         let zm = PageZoneMap::from_stored_events(&events, &salt, Some("label"));
 
-        // Matching clearance + overlapping valid range -> MayMatch
+        // Matching scope + overlapping valid range -> MayMatch
         let secret_mask = label_bit(&salt, b"secret");
         let matching_filter = ZoneMapFilter::unrestricted()
-            .with_clearance(secret_mask)
+            .with_scope_mask(secret_mask)
             .with_valid_range(ValidTimeRange::half_open(1999, 2001).unwrap());
         assert_eq!(zm.evaluate(Some(&salt), &matching_filter), ZoneMapDecision::MayMatch);
 
@@ -904,9 +904,9 @@ mod tests {
             .with_valid_range(ValidTimeRange::half_open(2500, 3000).unwrap());
         assert_eq!(zm.evaluate(Some(&salt), &after), ZoneMapDecision::SkipValidTime);
 
-        // Zero clearance -> SkipLabelClearance
-        let empty_clearance = ZoneMapFilter::unrestricted().with_clearance(0);
-        assert_eq!(zm.evaluate(Some(&salt), &empty_clearance), ZoneMapDecision::SkipLabelClearance);
+        // Zero scope -> SkipOutOfScope
+        let empty_scope = ZoneMapFilter::unrestricted().with_scope_mask(0);
+        assert_eq!(zm.evaluate(Some(&salt), &empty_scope), ZoneMapDecision::SkipOutOfScope);
 
         // Closed common unit -> SkipAllErased
         let closed_slice = [unit_closed];
@@ -979,7 +979,7 @@ mod tests {
     fn a_union_keeps_what_either_question_keeps() {
         let range = |from, to| ValidTimeRange::half_open(from, to).unwrap();
         let question = |labels: &[&[u8]], range, epoch, closed: &[u8]| ZoneMapQuery::unrestricted()
-            .with_visibility_labels(labels.iter().map(|label| label.to_vec())).with_valid_range(range)
+            .with_column_scopes(labels.iter().map(|label| label.to_vec())).with_valid_range(range)
             .with_erasure_epoch(epoch).with_closed_units(closed.iter().map(|unit| [*unit; 32]).collect());
         let mine = question(&[b"c", b"a"], range(10, 20), 7, &[3, 1, 2]);
         let theirs = question(&[b"b", b"c"], range(30, 40), 5, &[2, 3, 9]);
@@ -1023,12 +1023,12 @@ mod tests {
             let q_end = q_start + (next() % 1_500) as i64 + 1;
             let q_range = ValidTimeRange::half_open(q_start, q_end).unwrap();
 
-            let clearance_count = (next() % 4) as usize;
-            let mut clearance_labels = BTreeSet::new();
-            for _ in 0..clearance_count {
-                clearance_labels.insert(label_pool[(next() % label_pool.len() as u64) as usize].clone());
+            let scope_count = (next() % 4) as usize;
+            let mut scope_labels = BTreeSet::new();
+            for _ in 0..scope_count {
+                scope_labels.insert(label_pool[(next() % label_pool.len() as u64) as usize].clone());
             }
-            let c_mask = label_mask(&salt, &clearance_labels);
+            let c_mask = label_mask(&salt, &scope_labels);
 
             let closed_count = (next() % 3) as usize;
             let mut closed_digests = Vec::new();
@@ -1038,18 +1038,18 @@ mod tests {
             }
 
             let filter = ZoneMapFilter::unrestricted()
-                .with_clearance(c_mask)
+                .with_scope_mask(c_mask)
                 .with_valid_range(q_range)
                 .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_digests));
 
-            // Ground truth: does ANY event in `events` satisfy valid range, clearance, AND not closed?
+            // Ground truth: does ANY event in `events` satisfy valid range, scope, AND not closed?
             let ground_truth_matches = events.iter().any(|ev| {
                 let valid_ok = ev.valid_time.lower().0 < q_range.to && q_range.from < ev.valid_time.upper().0;
                 let StoredOperation::Put(cells) = &ev.operation else {
                     return valid_ok;
                 };
                 let label_ok = match cells.get("label") {
-                    Some(Value::Binary(b)) => clearance_labels.contains(b),
+                    Some(Value::Binary(b)) => scope_labels.contains(b),
                     _ => true,
                 };
                 let closed = match cells.get("_units") {
@@ -1100,22 +1100,22 @@ mod tests {
 
         // Place query skips non-matching place on a place-indexed page.
         let other_place = ZoneMapQuery::unrestricted().with_places([b"place-b".to_vec()]);
-        assert_eq!(other_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipLabelClearance);
+        assert_eq!(other_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipOutOfScope);
         let same_place = ZoneMapQuery::unrestricted().with_places([b"place-a".to_vec()]);
         assert_eq!(same_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
-        // Visibility-label query conservatively admits a place-indexed page (zero false negatives).
-        let vis_query = ZoneMapQuery::unrestricted().with_visibility_labels([b"secret".to_vec()]);
+        // Scope-label query conservatively admits a place-indexed page (zero false negatives).
+        let vis_query = ZoneMapQuery::unrestricted().with_column_scopes([b"secret".to_vec()]);
         assert_eq!(vis_query.evaluate_page(&zm_place, &salt), ZoneMapDecision::MayMatch);
 
-        // Conversely, a place query conservatively admits a visibility-label-indexed page.
+        // Conversely, a place query conservatively admits a scope-label-indexed page.
         let zm_vis = PageZoneMap::from_stored_events(&[put_event(1, (100, 200), Some(b"secret"), &[])], &salt, Some("label"));
         assert_eq!(zm_vis.flags & FLAG_PLACE_LABELS, 0);
         assert_eq!(other_place.evaluate_page(&zm_vis, &salt), ZoneMapDecision::MayMatch);
-        let other_vis = ZoneMapQuery::unrestricted().with_visibility_labels([b"public".to_vec()]);
-        assert_eq!(other_vis.evaluate_page(&zm_vis, &salt), ZoneMapDecision::SkipLabelClearance);
+        let other_vis = ZoneMapQuery::unrestricted().with_column_scopes([b"public".to_vec()]);
+        assert_eq!(other_vis.evaluate_page(&zm_vis, &salt), ZoneMapDecision::SkipOutOfScope);
 
-        // History resolution keeps the place, and drops the valid range, visibility labels and closed units.
+        // History resolution keeps the place, and drops the valid range, scope labels and closed units.
         let hist_vis = other_vis
             .clone()
             .with_erasure_epoch(7)
@@ -1134,7 +1134,7 @@ mod tests {
         // One reader of a table that names no bound leaves nothing to prune by.
         assert!(other_place.union(&ZoneMapQuery::unrestricted()).is_unrestricted());
         assert!(ZoneMapQuery::unrestricted().union(&other_place).is_unrestricted());
-        assert_eq!(hist_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipLabelClearance);
+        assert_eq!(hist_place.evaluate_page(&zm_place, &salt), ZoneMapDecision::SkipOutOfScope);
 
         // Erase event widens valid-time bounds to all valid time so narrow windows never skip it.
         let erase_event = StoredEvent {

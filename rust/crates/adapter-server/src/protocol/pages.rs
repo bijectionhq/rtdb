@@ -894,7 +894,7 @@ fn fallback_to_wire(fallback: Option<rtdb_typed::read::ExactFallback>) -> proto:
 
     match fallback {
         None => Wire::Unspecified,
-        Some(ExactFallback::ReaderLabels) => Wire::ReaderLabels,
+        Some(ExactFallback::ReaderScope) => Wire::ReaderScope,
         Some(ExactFallback::NoActiveRouter) => Wire::NoActiveRouter,
     }
 }

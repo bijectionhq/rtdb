@@ -352,7 +352,7 @@ impl ZoneMapPruningStats {
                 self.pages_skipped = self.pages_skipped.saturating_add(1);
                 self.pages_skipped_empty = self.pages_skipped_empty.saturating_add(1);
             }
-            ZoneMapDecision::SkipLabelClearance => {
+            ZoneMapDecision::SkipOutOfScope => {
                 self.pages_skipped = self.pages_skipped.saturating_add(1);
                 self.pages_skipped_label = self.pages_skipped_label.saturating_add(1);
             }
@@ -3011,14 +3011,14 @@ pub(in crate::persisted) mod zone_map_tests {
         let trie_v3 = build_trie(10, true).await;
         let trie_v1 = build_trie(20, false).await;
 
-        // 1. Unreadable clearance (zero intersection) skips all 4 pages with 0 decodes!
+        // 1. Unreadable scope (zero intersection) skips all 4 pages with 0 decodes!
         let mut stats = ZoneMapPruningStats::default();
         let mut seen = Vec::new();
         trie_events_in_with_zone_map(
             &storage, &memory, &cancel, &slug, &trie_v3,
             super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
             None,
-            &ZoneMapFilter::unrestricted().with_clearance(0),
+            &ZoneMapFilter::unrestricted().with_scope_mask(0),
             Some(&mut stats),
             |ev| { seen.push(ev.iid); Ok(()) },
         ).await.unwrap();
@@ -3028,15 +3028,15 @@ pub(in crate::persisted) mod zone_map_tests {
         assert_eq!(stats.pages_skipped_label, 4);
         assert_eq!(stats.pages_decoded, 0);
 
-        // 2. Single-label clearance hits only matching page(s) and decodes zero unrelated pages.
+        // 2. Single-label scope hits only matching page(s) and decodes zero unrelated pages.
         let mut stats = ZoneMapPruningStats::default();
         let mut seen = Vec::new();
-        let clearance_b = label_bit(&zm_salt, b"tenant-b");
+        let scope_b = label_bit(&zm_salt, b"tenant-b");
         trie_events_in_with_zone_map(
             &storage, &memory, &cancel, &slug, &trie_v3,
             super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
             None,
-            &ZoneMapFilter::unrestricted().with_clearance(clearance_b),
+            &ZoneMapFilter::unrestricted().with_scope_mask(scope_b),
             Some(&mut stats),
             |ev| { seen.push(ev.iid); Ok(()) },
         ).await.unwrap();
@@ -3083,7 +3083,7 @@ pub(in crate::persisted) mod zone_map_tests {
             &storage, &memory, &cancel, &slug, &trie_v1,
             super::super::read_set::EventSelection::Span(Iid::MIN, Iid::MAX),
             None,
-            &ZoneMapFilter::unrestricted().with_clearance(0).with_valid_range(ValidTimeRange::half_open(0, 1).unwrap()),
+            &ZoneMapFilter::unrestricted().with_scope_mask(0).with_valid_range(ValidTimeRange::half_open(0, 1).unwrap()),
             Some(&mut stats),
             |ev| { seen.push(ev.iid); Ok(()) },
         ).await.unwrap();
@@ -3133,7 +3133,7 @@ pub(in crate::persisted) mod zone_map_tests {
                 .collect();
 
             let filter = ZoneMapFilter::unrestricted()
-                .with_clearance(c_mask)
+                .with_scope_mask(c_mask)
                 .with_valid_range(q_range)
                 .with_closed_units(ClosedUnitsFilter::empty().with_digests(&closed_u));
 

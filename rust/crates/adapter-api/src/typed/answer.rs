@@ -329,7 +329,7 @@ fn first_expiry_to_wire(first: FirstExpiry) -> proto::answer::FirstExpiry {
         FirstExpiry::Absent => Horizon::Absent(proto::Empty {}),
         FirstExpiry::Unknown { reason, not_before } => {
             let reason = match reason {
-                ExpiryUnknown::ReaderLabels => Reason::ReaderLabels,
+                ExpiryUnknown::ReaderScope => Reason::ReaderScope,
                 ExpiryUnknown::Places => Reason::Places,
                 ExpiryUnknown::Examined => Reason::Examined,
             };
@@ -347,7 +347,7 @@ fn first_expiry_from_wire(wire: &proto::answer::FirstExpiry) -> Result<FirstExpi
         Horizon::Absent(_) => FirstExpiry::Absent,
         Horizon::Unknown(unknown) => FirstExpiry::Unknown {
             reason: match Reason::try_from(unknown.reason) {
-                Ok(Reason::ReaderLabels) => ExpiryUnknown::ReaderLabels,
+                Ok(Reason::ReaderScope) => ExpiryUnknown::ReaderScope,
                 Ok(Reason::Places) => ExpiryUnknown::Places,
                 Ok(Reason::Examined) => ExpiryUnknown::Examined,
                 Ok(Reason::Unspecified) | Err(_) => return Err(invalid("an unknown first expiry states no known reason")),
@@ -906,7 +906,7 @@ fn vector_route(served: &proto::VectorServed) -> Result<VectorRoute, Status> {
 
     match Route::try_from(served.route) {
         Ok(Route::Flat) => Ok(VectorRoute::Flat),
-        Ok(Route::ReaderLabels) => Ok(VectorRoute::Fallback(ExactFallback::ReaderLabels)),
+        Ok(Route::ReaderScope) => Ok(VectorRoute::Fallback(ExactFallback::ReaderScope)),
         Ok(Route::NoActiveRouter) => Ok(VectorRoute::Fallback(ExactFallback::NoActiveRouter)),
         Ok(Route::Router) => Ok(VectorRoute::Router),
         Ok(Route::Unknown) => Ok(VectorRoute::Unknown),
@@ -1053,7 +1053,7 @@ mod tests {
         let mut served = wire.served.unwrap();
         use proto::vector_served::Route;
         assert_eq!(served.route, Route::Flat as i32);
-        for route in [0, -1, Route::Unknown as i32, Route::Router as i32, Route::ReaderLabels as i32] {
+        for route in [0, -1, Route::Unknown as i32, Route::Router as i32, Route::ReaderScope as i32] {
             served.route = route;
             assert!(vector_served(Some(&served)).is_err());
         }

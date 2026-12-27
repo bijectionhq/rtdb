@@ -25,8 +25,8 @@ pub use evidence::{
 };
 pub use properties::{
     Approximation, Basis, Bounds, CompositionRefusal, Continuation, CursorBinding, Dependency, Disclosure, FastPathRefusal,
-    GovernedMaintenanceObligations, Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties,
-    RankOrder, Requirements, ValidTime,
+    Identity, Maintenance, Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties, RankOrder, Requirements,
+    ScopedMaintenanceObligations, ValidTime,
 };
 
 const fn rows_of(multiplicity: Multiplicity) -> Rows {
@@ -565,8 +565,7 @@ pub struct OrderLimitSpec {
 
 impl RequestedApproximation {
     /// Canonical exact-vs-approximate classification for vector ranking inputs.
-    /// Unifies `exact || recall >= 1.0` across kernel algebra, host ranked watch classification,
-    /// and RTDB planning.
+    /// The one reading of `exact || recall >= 1.0`, for planning here and for a caller that classifies its own queries.
     pub fn for_vector(exact: bool, recall: Option<f64>) -> Self {
         if algebra_step::wants_exact(exact, recall.is_some_and(|target| target >= 1.0)) {
             Self::ExactOnly
@@ -578,19 +577,19 @@ impl RequestedApproximation {
 
 impl FallbackReason {
     /// True iff this reason depends solely on declared schema, query shape, or
-    /// frame policy — never on underlying row statistics, cache residency, or
+    /// the caller's scope — never on underlying row statistics, cache residency, or
     /// cross-reader runtime state.
     pub const fn is_policy_only(self) -> bool {
         matches!(
             self,
             Self::StagedWrites
-                | Self::GovernanceExcluded
+                | Self::ScopeExcluded
                 | Self::ShapeIneligible
-                | Self::ReaderLabels
+                | Self::ReaderScope
         )
     }
 
-    /// Canonical closed snake_case wire code aligned with `bijection-query-explanation/v1`.
+    /// Canonical closed snake_case wire code.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::CacheMiss => "cache_miss",
@@ -601,7 +600,7 @@ impl FallbackReason {
             Self::ClockInvalidated => "clock_invalidated",
             Self::ErasureInvalidated => "erasure_invalidated",
             Self::NoActiveRouter => "no_active_router",
-            Self::ReaderLabels => "reader_labels",
+            Self::ReaderScope => "reader_scope",
             Self::LookaheadExhausted => "lookahead_exhausted",
             Self::Rebaselined => "rebaselined",
             Self::CorpusStatsDrifted => "corpus_stats_drifted",
@@ -609,7 +608,7 @@ impl FallbackReason {
             Self::RouterCalibrated => "router_calibrated",
             Self::FusedRankShift => "fused_rank_shift",
             Self::PartnerMutation => "partner_mutation",
-            Self::GovernanceExcluded => "governance_excluded",
+            Self::ScopeExcluded => "scope_excluded",
             Self::ShapeIneligible => "shape_ineligible",
             Self::StagedWrites => "staged_writes",
             Self::BudgetExceeded => "budget_exceeded",
@@ -645,11 +644,11 @@ impl AttemptedFastPath {
 }
 
 impl ExecutionSource {
-    /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
+    /// Canonical closed wire token.
     pub const fn wire_str(&self) -> &'static str {
         match self {
             Self::Fresh => "fresh",
-            Self::MaintainedDeltaHit(_) | Self::MaintainedGovernedDeltaHit(_) => "maintained_delta",
+            Self::MaintainedDeltaHit(_) | Self::MaintainedScopedDeltaHit(_) => "maintained_delta",
             Self::MaintainedRankedHit(_) => "maintained_ranked",
             Self::RetainedPageHit => "retained_hit",
             Self::OrderedSeekPage => "resumable_seek",
@@ -671,7 +670,7 @@ impl ExecutionSource {
             | Self::Restarted { reason } => Some(*reason),
             Self::Fresh
             | Self::MaintainedDeltaHit(_)
-            | Self::MaintainedGovernedDeltaHit(_)
+            | Self::MaintainedScopedDeltaHit(_)
             | Self::MaintainedRankedHit(_)
             | Self::RetainedPageHit
             | Self::OrderedSeekPage
@@ -681,7 +680,7 @@ impl ExecutionSource {
 }
 
 impl AchievedMaintenance {
-    /// Canonical closed wire token aligned with `bijection-query-explanation/v1`.
+    /// Canonical closed wire token.
     pub const fn wire_str(&self) -> &'static str {
         match self {
             Self::NotMaintained => "not_maintained",
@@ -1031,7 +1030,7 @@ mod tests {
         // ExactFallback is exact, never approximate.
         let exact_fb = Properties::ranked(
             RankOrder::VectorDistance,
-            Approximation::ExactFallback(ExactFallback::ReaderLabels),
+            Approximation::ExactFallback(ExactFallback::ReaderScope),
             Disclosure::PUBLIC,
             true,
             Some(32),
@@ -1039,7 +1038,7 @@ mod tests {
         .unwrap();
         assert!(exact_fb.approximation.is_exact());
         assert!(!exact_fb.approximation.is_recall_bounded());
-        assert_eq!(exact_fb.approximation.exact_fallback(), Some(ExactFallback::ReaderLabels));
+        assert_eq!(exact_fb.approximation.exact_fallback(), Some(ExactFallback::ReaderScope));
         assert_eq!(exact_fb.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
 
         // Approximate vector refuses paged continuation.
@@ -1258,7 +1257,7 @@ mod tests {
             Err(CompositionRefusal::ApproximateNotAllowed)
         );
 
-        // RecallBoundedAllowed admitted -> runtime fallback to ExactFallback(ReaderLabels) succeeds
+        // RecallBoundedAllowed admitted -> runtime fallback to ExactFallback(ReaderScope) succeeds
         // and records exact_by_fallback rather than recall-bounded approximation.
         let admitted = AdmittedPlan::admit(
             RequestedProperties {
@@ -1276,7 +1275,7 @@ mod tests {
             &admitted,
             ExecutionOutcome {
                 source: ExecutionSource::Fresh,
-                approximation: Approximation::ExactFallback(ExactFallback::ReaderLabels),
+                approximation: Approximation::ExactFallback(ExactFallback::ReaderScope),
                 continuation: Continuation::None,
                 maintenance: AchievedMaintenance::NotMaintained,
                 complete: true,
@@ -1287,7 +1286,7 @@ mod tests {
         assert!(delivered.actual_approximation.is_exact());
         assert_eq!(
             delivered.actual_approximation.exact_fallback(),
-            Some(ExactFallback::ReaderLabels)
+            Some(ExactFallback::ReaderScope)
         );
 
         // Serving a continuation over a recall-bounded result is refused.
@@ -1369,7 +1368,7 @@ mod tests {
             compose_union_all(&[series, present], false, Some(64)).unwrap(),
         ] {
             assert_eq!(answer.valid_time, ValidTime::Interval { closed: false });
-            assert_eq!(answer.check_governed_maintained_structure(), Err(FastPathRefusal::TemporalAxisNotAtemporal));
+            assert_eq!(answer.check_scoped_maintained_structure(), Err(FastPathRefusal::TemporalAxisNotAtemporal));
             assert!(answer.dependency.clock_bound, "the answer still moves with the present");
         }
     }
@@ -1410,7 +1409,7 @@ mod tests {
     }
 
     #[test]
-    fn governed_maintained_admission_separates_structure_binds_scope_and_rejects_adverse_cases() {
+    fn scoped_maintained_admission_separates_structure_binds_scope_and_rejects_adverse_cases() {
         let governed_scan = Properties::index_scan(
             vec!["k".into()],
             false,
@@ -1451,8 +1450,8 @@ mod tests {
 
         // Plain maintained path stays refused; pure structural check yields exact obligations.
         assert!(unbound.can_use_maintained_answers().is_err());
-        let obligations = unbound.check_governed_maintained_structure().unwrap();
-        assert!(obligations.requires_governed_evidence);
+        let obligations = unbound.check_scoped_maintained_structure().unwrap();
+        assert!(obligations.requires_scoped_evidence);
         assert!(obligations.requires_unit_exclusion);
         assert!(obligations.requires_time_boundary);
         assert!(obligations.requires_valid_time_mode);
@@ -1463,7 +1462,7 @@ mod tests {
 
         let scope_a = MaintainedScopeBinding::new([0xAA; 32], 5, [0x11; 32]).unwrap();
         let epochs = [0xEE; 32];
-        let base_check = test_live_check(MaintainedKind::GovernedDelta, scope_a, epochs);
+        let base_check = test_live_check(MaintainedKind::ScopedDelta, scope_a, epochs);
 
         // Unbound plan refuses live admission.
         assert_eq!(unbound.validate_maintained_admission(&base_check), Err(FastPathRefusal::ScopeUnbound));
@@ -1473,7 +1472,7 @@ mod tests {
         // without echoing request cut into the view's identity (`F12-19` #1).
         let admitted_a = unbound.clone().bind_maintained_scope(scope_a);
         let evidence_a = admitted_a.validate_maintained_admission(&base_check).unwrap();
-        assert_eq!(evidence_a.kind(), MaintainedKind::GovernedDelta);
+        assert_eq!(evidence_a.kind(), MaintainedKind::ScopedDelta);
         assert_eq!(evidence_a.scope(), scope_a);
         assert_eq!(evidence_a.valid_until_micros(), Some(5_000_000));
         assert!(evidence_a.satisfies_group_properties(admitted_a.eligible()));
@@ -1499,7 +1498,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(delivered.execution_source, ExecutionSource::MaintainedGovernedDeltaHit(evidence_a));
+        assert_eq!(delivered.execution_source, ExecutionSource::MaintainedScopedDeltaHit(evidence_a));
 
         // Adverse 1: Same read digest, changed authorization -> cannot reuse evidence_a.
         let scope_other_auth = MaintainedScopeBinding::new([0xAA; 32], 5, [0x22; 32]).unwrap();
@@ -1605,7 +1604,7 @@ mod tests {
             Some(64),
         );
         assert_eq!(
-            interval_scan.check_governed_maintained_structure(),
+            interval_scan.check_scoped_maintained_structure(),
             Err(FastPathRefusal::TemporalAxisNotAtemporal)
         );
     }
@@ -1884,9 +1883,9 @@ mod tests {
 
         // Adverse 4: FallbackReason disclosure partitioning keeps data/cache reasons non-policy-only.
         assert!(FallbackReason::StagedWrites.is_policy_only());
-        assert!(FallbackReason::GovernanceExcluded.is_policy_only());
+        assert!(FallbackReason::ScopeExcluded.is_policy_only());
         assert!(FallbackReason::ShapeIneligible.is_policy_only());
-        assert!(FallbackReason::ReaderLabels.is_policy_only());
+        assert!(FallbackReason::ReaderScope.is_policy_only());
         assert!(!FallbackReason::Evicted.is_policy_only());
         assert!(!FallbackReason::CorpusStatsDrifted.is_policy_only());
         assert!(!FallbackReason::BudgetExceeded.is_policy_only());

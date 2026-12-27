@@ -25,7 +25,7 @@
     "proof::properties::Properties::satisfies": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_retained_pages": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_maintained_answers": "rust/crates/typed/src/algebra/properties.rs",
-    "proof::properties::Properties::check_governed_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
+    "proof::properties::Properties::check_scoped_maintained_structure": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_existence_access": "rust/crates/typed/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/properties.rs",
@@ -60,7 +60,7 @@
     "proof::evidence::AdmittedPlan::refine_eligible": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::can_use_retained_pages": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::can_use_maintained_answers": "rust/crates/typed/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::check_governed_maintained_structure": "rust/crates/typed/src/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_scoped_maintained_structure": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::can_use_ordered_seek": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::can_use_ranked_top_k_maintenance": "rust/crates/typed/src/algebra/evidence.rs",
     "proof::evidence::AdmittedPlan::owes_time_bound": "rust/crates/typed/src/algebra/evidence.rs",
@@ -131,7 +131,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "function": "check_governed_maintained_structure",
+          "function": "check_scoped_maintained_structure",
           "category": "postcondition not satisfied"
         }
       ]
@@ -148,7 +148,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/algebra/properties.rs",
-          "function": "check_governed_maintained_structure",
+          "function": "check_scoped_maintained_structure",
           "category": "postcondition not satisfied"
         }
       ]
@@ -443,12 +443,12 @@
       ]
     },
     "maintainedkind_same_as_confuses_plaindelta": {
-      "defect": "`same_as` answers `matches!(other, Self::GovernedDelta)` where it must answer `matches!(other, Self::PlainDelta)` for `Self::PlainDelta`.",
+      "defect": "`same_as` answers `matches!(other, Self::ScopedDelta)` where it must answer `matches!(other, Self::PlainDelta)` for `Self::PlainDelta`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
           "find": "Self::PlainDelta => matches!(other, Self::PlainDelta),",
-          "replace": "Self::PlainDelta => matches!(other, Self::GovernedDelta),"
+          "replace": "Self::PlainDelta => matches!(other, Self::ScopedDelta),"
         }
       ],
       "expect": [
@@ -579,12 +579,12 @@
       ]
     },
     "maintainedadmissionevidence_execution_source_confuses_maintainedkind_plaindelta": {
-      "defect": "`execution_source` answers `ExecutionSource::MaintainedGovernedDeltaHit(self)` where it must answer `ExecutionSource::MaintainedDeltaHit(self)` for `MaintainedKind::PlainDelta`.",
+      "defect": "`execution_source` answers `ExecutionSource::MaintainedScopedDeltaHit(self)` where it must answer `ExecutionSource::MaintainedDeltaHit(self)` for `MaintainedKind::PlainDelta`.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
           "find": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),",
-          "replace": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),"
+          "replace": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedScopedDeltaHit(self),"
         }
       ],
       "expect": [

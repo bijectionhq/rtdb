@@ -170,7 +170,7 @@ So the head has to say that an index is not counted yet, and that is a stored fo
 
 ## The stored form
 
-A text index has sums for each place and visibility label: the number of documents, their length, and for each term the number of documents that have it.
+A text index has sums for each place and scope label: the number of documents, their length, and for each term the number of documents that have it.
 From these it publishes the samples that a ranked search uses. The sums stay in the head.
 The counts of each single row (`Sources` in `rtdb-text-epochs`) leave it. They have three uses today, and each has another source:
 
@@ -205,7 +205,7 @@ The second stores what the row says already. The third is the only one that neve
 
 ### What stays in the head
 
-On the branch `prep/text-counts` the head keeps a sum for each different term, about 110 bytes in memory and 60 in the root. Each place and each visibility label has its own, because the digest of a term is keyed by its place.
+On the branch `prep/text-counts` the head keeps a sum for each different term, about 110 bytes in memory and 60 in the root. Each place and each scope label has its own, because the digest of a term is keyed by its place.
 So the head grows with the vocabulary of each place, and not with the rows or their versions.
 A rewrite that leaves the text, the label and the times of a row as they are changes no sum, and the head keeps its size.
 A row with an expiry or a later boundary of valid time also takes one entry of about 100 bytes until the boundary has passed.

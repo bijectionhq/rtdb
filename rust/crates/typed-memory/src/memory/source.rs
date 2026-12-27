@@ -66,7 +66,7 @@ impl<'a> MemorySections<'a> {
             return None;
         }
         let row = event.read_row(&table.def).expect("a put has a row");
-        access.admits(visibility.and_then(|label| row.visibility_label(&label.column))).then_some(row)
+        access.admits(visibility.and_then(|label| row.scope_label(&label.column))).then_some(row)
     }
 
     fn has_wholesale_change(&self, name: &TableName, after: u64, latest: u64) -> bool {

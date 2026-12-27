@@ -11,7 +11,7 @@ mod read {
     verus! {
     /// Why a ranking that allowed approximation was answered exactly, as `read/work.rs` names it.
     #[derive(Clone, Copy)]
-    pub enum ExactFallback { ReaderLabels, NoActiveRouter }
+    pub enum ExactFallback { ReaderScope, NoActiveRouter }
     }
 }
 

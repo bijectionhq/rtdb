@@ -104,8 +104,8 @@
       "mutate": [
         {
           "file": "verification/verus/index_zone/laws.rs",
-          "find": "    map.may_count(clearance, window)\n",
-          "replace": "    map.may_count(clearance, window) && entries.len() > 1\n"
+          "find": "    map.may_count(scope, window)\n",
+          "replace": "    map.may_count(scope, window) && entries.len() > 1\n"
         }
       ],
       "expect": [

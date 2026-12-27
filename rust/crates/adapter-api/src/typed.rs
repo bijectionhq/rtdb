@@ -936,7 +936,7 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
     let route = match served.route {
         VectorRoute::Unknown => Route::Unknown,
         VectorRoute::Flat => Route::Flat,
-        VectorRoute::Fallback(ExactFallback::ReaderLabels) => Route::ReaderLabels,
+        VectorRoute::Fallback(ExactFallback::ReaderScope) => Route::ReaderScope,
         VectorRoute::Fallback(ExactFallback::NoActiveRouter) => Route::NoActiveRouter,
         VectorRoute::Router => Route::Router,
     };

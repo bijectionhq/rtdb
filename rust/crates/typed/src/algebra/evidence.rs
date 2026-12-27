@@ -12,11 +12,11 @@
 use vstd::prelude::*;
 
 use super::properties::{
-    Approximation, CompositionRefusal, Continuation, FastPathRefusal, GovernedMaintenanceObligations, Maintenance,
-    Multiplicity, Properties, ValidTime,
+    Approximation, CompositionRefusal, Continuation, FastPathRefusal, Maintenance, Multiplicity, Properties,
+    ScopedMaintenanceObligations, ValidTime,
 };
 #[cfg(verus_keep_ghost)]
-use super::properties::{governable, maintainable, obligations, rankable, retainable, seekable};
+use super::properties::{maintainable, obligations, rankable, retainable, scopable, seekable};
 
 /// Approximation tolerance explicitly requested by the caller or logical plan.
 #[derive(Clone, Copy)]
@@ -59,9 +59,9 @@ pub struct RequestedProperties {
 pub enum MaintainedKind {
     /// Plain public atemporal relational delta view (`can_use_maintained_answers`).
     PlainDelta,
-    /// Governed relational delta view over protected, erasable, expiring,
-    /// or point valid-time tables (`check_governed_maintained_structure`).
-    GovernedDelta,
+    /// Relational delta view over tables with scoped, erasable or expiring rows,
+    /// or point valid-time tables (`check_scoped_maintained_structure`).
+    ScopedDelta,
     /// Bounded ranked top-k maintained view (`can_use_ranked_top_k_maintenance`).
     RankedTopK,
 }
@@ -72,19 +72,17 @@ impl MaintainedKind {
     const fn same_as(self, other: Self) -> bool {
         match self {
             Self::PlainDelta => matches!(other, Self::PlainDelta),
-            Self::GovernedDelta => matches!(other, Self::GovernedDelta),
+            Self::ScopedDelta => matches!(other, Self::ScopedDelta),
             Self::RankedTopK => matches!(other, Self::RankedTopK),
         }
     }
 }
 
 /// Opaque cryptographic binding of one admitted read execution scope:
-/// canonical read identity, cut position, and host-computed authorization/epoch
-/// digest covering reader, commit, world, purpose, grants, clearances, active
-/// program, structural epochs, admitted places, erasure dependency, and
-/// valid-time mode.
+/// canonical read identity, cut position, and the caller's digest of whatever
+/// decided its scope and epochs.
 ///
-/// RTDB treats these digests opaquely (no shadow authority model in RTDB) and
+/// Only the caller knows what that digest covers. RTDB compares it as bytes and
 /// enforces exact equality across admitted plan, live lookup check, host view
 /// witness, and delivery realization so validated evidence cannot be reused
 /// for another read, cut, authority, or epoch.
@@ -113,7 +111,7 @@ pub struct MaintainedLiveCheck {
     pub expected_scope: MaintainedScopeBinding,
     /// Read identity observed directly on the candidate view (no request cut echoed).
     pub view_read_digest: [u8; 32],
-    /// Authority/labels/world/program/places/custody/temporal/epochs digest recomputed
+    /// The caller's scope and epoch digest, recomputed
     /// strictly from the candidate view's own stored metadata (no request cut echoed).
     pub view_authority_epoch_digest: [u8; 32],
     /// Digest of structural epochs observed at the frame's cut.
@@ -186,7 +184,7 @@ pub enum FallbackReason {
     ClockInvalidated,
     ErasureInvalidated,
     NoActiveRouter,
-    ReaderLabels,
+    ReaderScope,
     LookaheadExhausted,
     Rebaselined,
     CorpusStatsDrifted,
@@ -194,7 +192,7 @@ pub enum FallbackReason {
     RouterCalibrated,
     FusedRankShift,
     PartnerMutation,
-    GovernanceExcluded,
+    ScopeExcluded,
     ShapeIneligible,
     StagedWrites,
     BudgetExceeded,
@@ -209,7 +207,7 @@ pub enum FallbackReason {
 pub enum ExecutionSource {
     Fresh,
     MaintainedDeltaHit(MaintainedAdmissionEvidence),
-    MaintainedGovernedDeltaHit(MaintainedAdmissionEvidence),
+    MaintainedScopedDeltaHit(MaintainedAdmissionEvidence),
     MaintainedRankedHit(MaintainedAdmissionEvidence),
     RetainedPageHit,
     OrderedSeekPage,
@@ -284,7 +282,7 @@ pub open spec fn set(digest: [u8; 32]) -> bool { digest != ZERO_DIGEST }
 pub open spec fn allows(held: Properties, kind: MaintainedKind) -> bool {
     match kind {
         MaintainedKind::PlainDelta => maintainable(held),
-        MaintainedKind::GovernedDelta => governable(held),
+        MaintainedKind::ScopedDelta => scopable(held),
         MaintainedKind::RankedTopK => rankable(held),
     }
 }
@@ -344,8 +342,8 @@ pub open spec fn licensed(held: Properties, scope: MaintainedScopeBinding, check
 }
 
 /// The lookup shows everything that the properties of the answer ask of a view.
-pub open spec fn discharges(owed: GovernedMaintenanceObligations, scope: MaintainedScopeBinding, check: MaintainedLiveCheck) -> bool {
-    &&& owed.requires_governed_evidence ==> check.custody_matched && check.view_authority_epoch_digest == scope.authority()
+pub open spec fn discharges(owed: ScopedMaintenanceObligations, scope: MaintainedScopeBinding, check: MaintainedLiveCheck) -> bool {
+    &&& owed.requires_scoped_evidence ==> check.custody_matched && check.view_authority_epoch_digest == scope.authority()
     &&& owed.requires_unit_exclusion ==> free_of_erasures(check)
     &&& owed.requires_time_boundary ==> check.view_valid_from_floor_micros is Some && in_time(check)
     &&& owed.requires_valid_time_mode ==> check.valid_mode_matched
@@ -354,7 +352,7 @@ pub open spec fn discharges(owed: GovernedMaintenanceObligations, scope: Maintai
 /// An answer that a plain or a ranked view may serve asks nothing of the lookup.
 pub proof fn a_shared_view_owes_nothing(held: Properties)
     requires maintainable(held) || rankable(held),
-    ensures !obligations(held).requires_governed_evidence, !obligations(held).requires_time_boundary,
+    ensures !obligations(held).requires_scoped_evidence, !obligations(held).requires_time_boundary,
 {
 }
 
@@ -391,7 +389,7 @@ pub open spec fn may_serve(plan: AdmittedPlan, outcome: ExecutionOutcome) -> boo
     match outcome.source {
         ExecutionSource::RetainedPageHit => retainable(plan.holds()),
         ExecutionSource::MaintainedDeltaHit(evidence) => accepted(plan, evidence, MaintainedKind::PlainDelta),
-        ExecutionSource::MaintainedGovernedDeltaHit(evidence) => accepted(plan, evidence, MaintainedKind::GovernedDelta),
+        ExecutionSource::MaintainedScopedDeltaHit(evidence) => accepted(plan, evidence, MaintainedKind::ScopedDelta),
         ExecutionSource::MaintainedRankedHit(evidence) =>
             !(outcome.approximation is RecallBounded) && accepted(plan, evidence, MaintainedKind::RankedTopK),
         ExecutionSource::OrderedSeekPage => seekable(plan.holds()),
@@ -403,7 +401,7 @@ pub open spec fn may_serve(plan: AdmittedPlan, outcome: ExecutionOutcome) -> boo
 
 /// The maintenance that a delivery claims is that of its source.
 pub open spec fn claims_its_source(source: ExecutionSource, claim: AchievedMaintenance) -> bool {
-    &&& (claim is MaintainedDeltaHit) == (source is MaintainedDeltaHit || source is MaintainedGovernedDeltaHit)
+    &&& (claim is MaintainedDeltaHit) == (source is MaintainedDeltaHit || source is MaintainedScopedDeltaHit)
     &&& (claim is MaintainedRankedHit) == (source is MaintainedRankedHit)
     &&& (claim is SilenceCertified) == (source is SilenceCertified)
 }
@@ -525,13 +523,13 @@ impl MaintainedAdmissionEvidence {
     /// Project this validated evidence into the matching [`ExecutionSource`] variant.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.licenses() {
             MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),
-            MaintainedKind::GovernedDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),
+            MaintainedKind::ScopedDelta => ExecutionSource::MaintainedScopedDeltaHit(self),
             MaintainedKind::RankedTopK => ExecutionSource::MaintainedRankedHit(self),
         }))]
     pub const fn execution_source(self) -> ExecutionSource {
         match self.kind {
             MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),
-            MaintainedKind::GovernedDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),
+            MaintainedKind::ScopedDelta => ExecutionSource::MaintainedScopedDeltaHit(self),
             MaintainedKind::RankedTopK => ExecutionSource::MaintainedRankedHit(self),
         }
     }
@@ -542,7 +540,7 @@ impl MaintainedAdmissionEvidence {
     pub fn satisfies_group_properties(&self, props: &Properties) -> bool {
         match self.kind {
             MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_ok(),
-            MaintainedKind::GovernedDelta => props.check_governed_maintained_structure().is_ok(),
+            MaintainedKind::ScopedDelta => props.check_scoped_maintained_structure().is_ok(),
             MaintainedKind::RankedTopK => false,
         }
     }
@@ -554,7 +552,7 @@ impl ExecutionSource {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == claims_its_source(*self, maintenance)))]
     const fn is_claimed_as(&self, maintenance: AchievedMaintenance) -> bool {
         match self {
-            Self::MaintainedDeltaHit(_) | Self::MaintainedGovernedDeltaHit(_) => {
+            Self::MaintainedDeltaHit(_) | Self::MaintainedScopedDeltaHit(_) => {
                 matches!(maintenance, AchievedMaintenance::MaintainedDeltaHit)
             },
             Self::MaintainedRankedHit(_) => matches!(maintenance, AchievedMaintenance::MaintainedRankedHit),
@@ -653,13 +651,13 @@ impl AdmittedPlan {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Ok == governable(self.holds()),
+            out is Ok == scopable(self.holds()),
             out matches Ok(owed) ==> owed == obligations(self.holds()),
     ))]
-    pub const fn check_governed_maintained_structure(
+    pub const fn check_scoped_maintained_structure(
         &self,
-    ) -> Result<GovernedMaintenanceObligations, FastPathRefusal> {
-        self.eligible.check_governed_maintained_structure()
+    ) -> Result<ScopedMaintenanceObligations, FastPathRefusal> {
+        self.eligible.check_scoped_maintained_structure()
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == seekable(self.holds())))]
@@ -681,8 +679,8 @@ impl AdmittedPlan {
     fn owes_time_bound(&self, kind: MaintainedKind) -> Result<bool, FastPathRefusal> {
         match kind {
             MaintainedKind::PlainDelta => self.can_use_maintained_answers()?,
-            MaintainedKind::GovernedDelta => {
-                return Ok(self.check_governed_maintained_structure()?.requires_time_boundary);
+            MaintainedKind::ScopedDelta => {
+                return Ok(self.check_scoped_maintained_structure()?.requires_time_boundary);
             },
             MaintainedKind::RankedTopK => self.can_use_ranked_top_k_maintenance()?,
         }
@@ -798,7 +796,7 @@ impl AdmittedPlan {
         let allowed = match outcome.source {
             ExecutionSource::RetainedPageHit => self.can_use_retained_pages(),
             ExecutionSource::MaintainedDeltaHit(evidence) => self.accept(evidence, MaintainedKind::PlainDelta),
-            ExecutionSource::MaintainedGovernedDeltaHit(evidence) => self.accept(evidence, MaintainedKind::GovernedDelta),
+            ExecutionSource::MaintainedScopedDeltaHit(evidence) => self.accept(evidence, MaintainedKind::ScopedDelta),
             ExecutionSource::MaintainedRankedHit(evidence) => {
                 if outcome.approximation.is_recall_bounded() {
                     return Err(CompositionRefusal::ApproximateNotAllowed);

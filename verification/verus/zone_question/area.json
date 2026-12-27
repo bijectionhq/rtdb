@@ -17,8 +17,8 @@
     "proof::question::on_both": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ValidTimeRange::half_open": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ValidTimeRange::around": "rust/crates/format/src/zone_map/question.rs",
-    "proof::question::LabelDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
-    "proof::question::LabelDomain::same": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ScopeDomain::matches_flags": "rust/crates/format/src/zone_map/question.rs",
+    "proof::question::ScopeDomain::same": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::is_unrestricted": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::for_history_resolution": "rust/crates/format/src/zone_map/question.rs",
     "proof::question::ZoneMapQuery::union": "rust/crates/format/src/zone_map/question.rs",
@@ -77,8 +77,8 @@
         }
       ]
     },
-    "a_place_is_read_as_a_visibility_label": {
-      "defect": "The labels of places are applied to pages with visibility labels.",
+    "a_place_is_read_as_a_scope_label": {
+      "defect": "The labels of places are applied to pages with scope labels.",
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/question.rs",
@@ -95,7 +95,7 @@
       ]
     },
     "two_domains_are_one": {
-      "defect": "Places and visibility labels count as one kind of label.",
+      "defect": "Places and scope labels count as one kind of label.",
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/question.rs",
@@ -167,8 +167,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/question.rs",
-          "find": "Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, same",
-          "replace": "Some((_, places)) => Some((LabelDomain::Place, same"
+          "find": "Some((ScopeDomain::Place, places)) => Some((ScopeDomain::Place, same",
+          "replace": "Some((_, places)) => Some((ScopeDomain::Place, same"
         }
       ],
       "expect": [
@@ -180,7 +180,7 @@
       ]
     },
     "a_union_of_two_kinds_keeps_the_first": {
-      "defect": "One read asks by place and the other by visibility label, and the union keeps the first alone.",
+      "defect": "One read asks by place and the other by scope label, and the union keeps the first alone.",
       "mutate": [
         {
           "file": "rust/crates/format/src/zone_map/question.rs",

@@ -110,7 +110,7 @@ pub(crate) fn part(taking: Taking, at: Version) -> Part {
     }
 }
 
-/// What a declaration does to a table whose rows have a visibility label.
+/// What a declaration does to a table whose rows have a scope label.
 #[derive(Clone, Copy)]
 pub(crate) struct Declared {
     pub same_label: bool,

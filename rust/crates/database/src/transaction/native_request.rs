@@ -97,7 +97,7 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
         }
         wire::Declaration::Drop => tx::Declaration::Drop,
         wire::Declaration::Visibility { column } => tx::Declaration::Visibility(rtdb_value::labels::Visibility { column }),
-        wire::Declaration::SingleLabelPerTx => tx::Declaration::SingleLabelPerTx,
+        wire::Declaration::SingleScopePerTx => tx::Declaration::SingleScopePerTx,
         wire::Declaration::Erasable => tx::Declaration::Erasable,
         wire::Declaration::History(access) => tx::Declaration::History(match access {
             wire::HistoryAccess::Current => meta::HistoryAccess::Current,

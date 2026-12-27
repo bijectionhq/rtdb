@@ -598,7 +598,7 @@ rule CommitTransaction {
 -- An index claim conservatively covers the table when byte bounds cannot delimit the key.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.
--- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its visibility label.
+-- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its scope label.
 -- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
 -- RequireUnique names an ordered index tuple at one logical place in the selected arm.
 -- The tuple's key encodes its logical place and indexed values in order, as in an equality seek, before the posting's row identity and any valid-time suffix.

@@ -318,7 +318,7 @@ impl VectorServed {
 }
 
 /// Disclosure-safe baseline corpus metadata for an exact pattern-free text read on an
-/// unrestricted, non-visibility-labeled, atemporal, non-expiring, committed table.
+/// unrestricted, non-scope-labeled, atemporal, non-expiring, committed table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextServed {
     pub statistics: TextStatistics,
@@ -327,7 +327,7 @@ pub struct TextServed {
 
 /// Disclosure-safe baseline metadata emitted by native RTDB exact ranked reads
 /// (`Shape::Spatial`, exact `Shape::Vector`, exact pattern-free `Shape::Text`) when
-/// unrestricted, non-visibility-labeled, atemporal, non-expiring, committed, and
+/// unrestricted, non-scope-labeled, atemporal, non-expiring, committed, and
 /// non-membership-selected.
 ///
 /// Always `None` on approximate reads, label-scoped / visibility-column tables,

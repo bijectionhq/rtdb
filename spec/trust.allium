@@ -556,7 +556,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Every read judges a row under the declaration in force at its own cut, so a later declaration shows no row or deletion of an earlier table to anybody.
 -- The hosted engine and MemoryDatabase both answer a typed definition with a refused visibility or domain IncompatibleDefinition, with the index of the mutation and the table.
 -- A MemoryDatabase snapshot or decided submission of another format is refused by name before any of it is opened.
--- A native table can also declare that every transaction that writes it uses a single label, and a mixed one is refused rtdb/mixed-visibility-labels.
+-- A native table can also declare that every transaction that writes it uses a single scope label, and a mixed one is refused rtdb/mixed-write-scopes.
 -- No typed table has that declaration, because a native declaration names no typed table.
 -- The filter of a commit by label does not rest on it: a commit names the label of every row that it writes, ends or erases.
 -- Typed read definitions report the catalog visibility at their read cut.

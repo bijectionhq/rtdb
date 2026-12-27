@@ -1234,7 +1234,7 @@ impl MemoryDatabase {
             if !history.iter().any(|event| event.erased(units)) { continue; }
             for event in history.iter().filter(|event| event.erased(units)) {
                 addresses.insert((name.clone(), key.clone(), event.valid));
-                if let Some(label) = table.visibility.as_ref().and_then(|label| event.row()?.visibility_label(&label.column)) {
+                if let Some(label) = table.visibility.as_ref().and_then(|label| event.row()?.scope_label(&label.column)) {
                     labels.entry(name.clone()).or_default().insert(label.to_vec());
                 }
             }

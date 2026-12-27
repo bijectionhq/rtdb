@@ -205,7 +205,7 @@ fn declaration(
             Change::Constraint(constraint) => constraint_declaration(table, constraint, memory)?,
             Change::Drop(_) => Declaration::Drop,
             Change::Visibility(value) => Declaration::Visibility { column: value.column },
-            Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
+            Change::SingleScopePerTx(_) => Declaration::SingleScopePerTx,
             Change::Erasable(_) => Declaration::Erasable,
             Change::History(value) => match proto::HistoryAccess::try_from(value) {
                 Ok(proto::HistoryAccess::Current) => Declaration::History(HistoryAccess::Current),

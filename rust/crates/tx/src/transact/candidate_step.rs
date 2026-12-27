@@ -43,14 +43,14 @@ pub enum VisibilityDeclareAction {
     RefuseImmutableOrNonEmpty,
 }
 
-/// Decision for enabling `SingleLabelPerTx` on a table.
+/// Decision for enabling `SingleScopePerTx` on a table.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum SingleLabelAction {
+pub enum SingleScopeAction {
     Admit,
     RefuseNoVisibility,
-    RefuseMixedLabels,
+    RefuseMixedScopes,
 }
 
 /// Validation gate for a put to a visibility-governed table.
@@ -226,30 +226,30 @@ pub fn drop_index_removed(
     removed_primary || removed_side || removed_staged
 }
 
-/// Judges enabling `SingleLabelPerTx` on a table.
+/// Judges enabling `SingleScopePerTx` on a table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is RefuseNoVisibility <==> !has_visibility,
-        out is RefuseMixedLabels <==> (has_visibility && affected_labels_len > 1),
+        out is RefuseMixedScopes <==> (has_visibility && affected_labels_len > 1),
         out is Admit <==> (has_visibility && affected_labels_len <= 1),
 ))]
-pub fn single_label_action(has_visibility: bool, affected_labels_len: usize) -> SingleLabelAction {
+pub fn single_scope_action(has_visibility: bool, affected_labels_len: usize) -> SingleScopeAction {
     if !has_visibility {
-        SingleLabelAction::RefuseNoVisibility
+        SingleScopeAction::RefuseNoVisibility
     } else if affected_labels_len > 1 {
-        SingleLabelAction::RefuseMixedLabels
+        SingleScopeAction::RefuseMixedScopes
     } else {
-        SingleLabelAction::Admit
+        SingleScopeAction::Admit
     }
 }
 
-/// Whether `single_label_per_tx` has been violated by affecting more than one distinct label.
+/// Whether `single_scope_per_tx` has been violated by affecting more than one distinct label.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (single_label && affected_len > 1),
+        out == (single_scope && affected_len > 1),
 ))]
-pub fn single_label_exceeded(single_label: bool, affected_len: usize) -> bool {
-    single_label && affected_len > 1
+pub fn single_scope_exceeded(single_scope: bool, affected_len: usize) -> bool {
+    single_scope && affected_len > 1
 }
 
 /// Whether a writer (unrestricted or scoped) is admitted to modify the given label set.

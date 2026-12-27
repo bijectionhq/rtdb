@@ -706,7 +706,7 @@ The operator declares the exact sample range that can decide its instants, holds
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
-A label-scoped total can use those summaries directly when the group includes the stored visibility label.
+A label-scoped total can use those summaries directly when the group includes the stored scope label.
 The requested label admits the entire range or makes the group empty.
 If the group lacks the stored label, the reader admits each named version under the same visibility rule as a row read.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
@@ -1282,7 +1282,7 @@ It counts a row that has expired and is not swept yet, because no commit records
 It seeks each selected place's `expires` entries in instant order and reads the rows they name, because a renewed row keeps its earlier entry until a sweep.
 One read seeks at most 256 places and resolves at most 1,024 entries, retired ones included.
 Past either limit it answers `unknown`, with the instant before which nothing expires when it knows one.
-A reader whose labels restrict the table gets `unknown` with `READER_LABELS` whatever the table holds, unless the table is labelled by place and the scope admits every place the query names.
+A reader whose labels restrict the table gets `unknown` with `READER_SCOPE` whatever the table holds, unless the table is labelled by place and the scope admits every place the query names.
 The answer covers time alone: to extend an earlier answer, a caller also proves that no relevant commit follows its cut.
 It carries a place-wide footprint, no value witness and no recorded answer.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
@@ -2249,7 +2249,7 @@ One function builds the snapshot and what the fingerprint reads, and `ranked_ans
 
 ### Disaggregated stateless analytical readers
 
-`rtdb_database::read_capture::StatelessAnalyticalReader` is a Passive Object that pins an exact retained `Cut`, an isolated analytical `MemoryBudget`, an isolated `DatabaseFiles` view (`DatabaseFiles::isolated_for_analytics`, sharing the sealed `UnitStore` + `rtdb-read-tiers` backing store under its own `BufferPool` cache budget), an explicit IFC `ReaderScope`, and the head's live `erase_mask_digest`.
+`rtdb_database::read_capture::StatelessAnalyticalReader` is a Passive Object that pins an exact retained `Cut`, an isolated analytical `MemoryBudget`, an isolated `DatabaseFiles` view (`DatabaseFiles::isolated_for_analytics`, sharing the sealed `UnitStore` + `rtdb-read-tiers` backing store under its own `BufferPool` cache budget), an explicit `ReaderScope`, and the head's live `erase_mask_digest`.
 `rtdb_database::serving::ServingRole` seals the distinction between `ReadWrite` and `StatelessAnalytical` handles so stateless analytical readers hold no writer tenure or Logkeeper write seat and refuse writes with a typed refusal `Anomaly`.
 `rtdb_session::analytical` owns validated `IidRange` uniform keyspace partitioning, the disjoint `PartitionSliceSpec`, and the narrow `StatelessAnalyticalPort` trait that lets `StatelessAnalytical` nodes authorize and open any pool database on demand through `CutViews::open_at_basis` and `Node::admit_analytical_statement` without pre-attached writer catalogs.
 `rtdb_cell::analytical_pool` holds the Monitor Object `AnalyticalReaderDirectory` (publishing atomic `AnalyticalPoolSnapshot` endpoint views ranked by headroom-weighted rendezvous hashing and synced from live `MemberRole::AnalyticalReader` entries in `PoolView`, never from read followers), and `rtdb_cell::cut_views` holds the Passive Object `CutViews`, the node's one opener of cut views: `open_cut_view` takes a `HeadSelector` (`Latest`, `Recorded`, `Sealed`, `Ended`) and opens a read-only seat from shared storage without acquiring a writer seat or a follower replica, for analytical statements, typed reads on a reader, sealed changes, the owner feed archive, row deadline reads and dormant family members alike.

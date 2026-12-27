@@ -846,7 +846,7 @@ pub(super) fn encode_branch_table(table: &BranchTable) -> proto::BranchTableEntr
         }),
         constraints_count: Some(table.constraints.len() as u64),
         grouped_constraints_count: Some(table.grouped_constraints.len() as u64),
-        single_label_per_tx: Some(table.single_label_per_tx),
+        single_scope_per_tx: Some(table.single_scope_per_tx),
         erasable: Some(table.erasable),
         history: Some((match table.history {
             HistoryAccess::Current => proto::HistoryAccessKind::HistoryAccessCurrent,
@@ -894,7 +894,7 @@ pub(super) fn decode_branch_table(table_ref: &TableRef, table: proto::BranchTabl
             proto::branch_table_entry::VisibleBy::VisibilityColumn(column) => Some(Visibility { column }),
             proto::branch_table_entry::VisibleBy::NoneNamed(_) => None,
         },
-        single_label_per_tx: SNAPSHOT.required(table.single_label_per_tx, "a table's label rule")?,
+        single_scope_per_tx: SNAPSHOT.required(table.single_scope_per_tx, "a table's label rule")?,
         erasable: SNAPSHOT.required(table.erasable, "a table's erasable flag")?,
         history,
         domain: table.domain.map(decode_domain).transpose()?,
@@ -1562,7 +1562,7 @@ mod tests {
             })].into(),
             generation: 6,
             visibility: Some(Visibility { column: "label".into() }),
-            single_label_per_tx: true,
+            single_scope_per_tx: true,
             erasable: true,
             history: HistoryAccess::Archive,
             ..BranchTable::default()

@@ -2133,7 +2133,7 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
     assert_eq!((zms_1.pages[1].min_valid_from, zms_1.pages[1].max_valid_to), (500, 650));
 
     let only_place_b = ZoneMapQuery::unrestricted().with_places([b"place-b".to_vec()]);
-    assert_eq!(dir_place_1.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::SkipLabelClearance);
+    assert_eq!(dir_place_1.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::SkipOutOfScope);
     assert_eq!(dir_place_1.evaluate_zone_map_query(1, &only_place_b), ZoneMapDecision::MayMatch);
 
     let narrow_window = ZoneMapQuery::unrestricted().with_valid_range(ValidTimeRange::half_open(520, 580).unwrap());
@@ -2144,17 +2144,17 @@ fn compaction_emits_rtdbdir3_with_salted_zone_maps_for_places_labels_and_units()
     assert_eq!(dir_place_1.evaluate_zone_map_query(0, &closed_unit_a), ZoneMapDecision::SkipAllErased);
     assert_eq!(dir_place_1.evaluate_zone_map_query(1, &closed_unit_a), ZoneMapDecision::MayMatch);
 
-    // 2. Governed table (`label_column = Some("label")`): zone maps index IFC visibility labels.
+    // 2. Governed table (`label_column = Some("label")`): zone maps index scope labels.
     let dir_vis = run_normalize(Some("label"), Some([0x33; 32]));
     let zms_vis = dir_vis.zone_maps().expect("governed compaction emits PageZoneMaps");
     assert_eq!(zms_vis.pages.len(), 2);
     for zm in &zms_vis.pages {
         assert_eq!(zm.flags & FLAG_PLACE_LABELS, 0);
     }
-    let only_secret_a = ZoneMapQuery::unrestricted().with_visibility_labels([b"secret-a".to_vec()]);
+    let only_secret_a = ZoneMapQuery::unrestricted().with_column_scopes([b"secret-a".to_vec()]);
     assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_secret_a), ZoneMapDecision::MayMatch);
-    assert_eq!(dir_vis.evaluate_zone_map_query(1, &only_secret_a), ZoneMapDecision::SkipLabelClearance);
-    // Cross-domain place query conservatively admits visibility-label pages (zero false negatives).
+    assert_eq!(dir_vis.evaluate_zone_map_query(1, &only_secret_a), ZoneMapDecision::SkipOutOfScope);
+    // Cross-domain place query conservatively admits scope-label pages (zero false negatives).
     assert_eq!(dir_vis.evaluate_zone_map_query(0, &only_place_b), ZoneMapDecision::MayMatch);
 }
 

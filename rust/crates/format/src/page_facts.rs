@@ -29,7 +29,7 @@ use crate::zone_skip::{Names, Row, covers_row, describes};
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_HAS_ALL_ERASED_BEFORE_EPOCH: u8 = 0x01;
 /// Page contains at least one row without an explicit label/place, or a non-Put control event
-/// (`Delete`, `Erase`, `Redacted`). Clearance pruning conservatively admits such pages so there
+/// (`Delete`, `Erase`, `Redacted`). Scope pruning conservatively admits such pages so there
 /// are never false negatives on deletes, erases, or public rows.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_HAS_UNLABELED_OR_CONTROL: u8 = 0x02;
@@ -45,7 +45,7 @@ pub const FLAG_EMPTY_PAGE: u8 = 0x10;
 /// Every row on the page shares a common erasure unit committed via `single_unit_salted_tag`.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_SINGLE_UNIT_TAG: u8 = 0x20;
-/// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than an IFC visibility column.
+/// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than a declared visibility column.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FLAG_PLACE_LABELS: u8 = 0x40;
 

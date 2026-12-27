@@ -28,20 +28,20 @@ pub struct ValidTimeRange {
     pub to: i64,
 }
 
-/// Which label namespace a [`ZoneMapQuery`]'s clearance labels belong to.
+/// Which label namespace a [`ZoneMapQuery`]'s scope labels belong to.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum LabelDomain {
+pub enum ScopeDomain {
     /// Matches any page summary regardless of `FLAG_PLACE_LABELS` (used by direct callers & time-series blocks).
     Any,
     /// Matches only summaries built over `_place` (`FLAG_PLACE_LABELS` set); others conservatively match.
     Place,
-    /// Matches only summaries built over an IFC visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
-    VisibilityLabel,
+    /// Matches only summaries built over a declared visibility column (`FLAG_PLACE_LABELS` clear); others conservatively match.
+    ScopeColumn,
 }
 
-/// Salt-independent zone-map pruning query constructed from a read's place/clearance scope,
+/// Salt-independent zone-map pruning query constructed from a read's place or label scope,
 /// bitemporal valid-time window, and active closed erasure units.
 ///
 /// Materialized once per persisted directory against that directory's per-run `zone_map_salt`
@@ -49,8 +49,8 @@ pub enum LabelDomain {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ZoneMapQuery {
-    /// Optional clearance labels (`None` = unrestricted).
-    pub labels: Option<(LabelDomain, Vec<Vec<u8>>)>,
+    /// Optional scope labels (`None` = unrestricted).
+    pub labels: Option<(ScopeDomain, Vec<Vec<u8>>)>,
     /// Optional half-open valid-time query window `[from, to)`.
     pub valid_range: Option<ValidTimeRange>,
     /// Optional erasure epoch (`all_erased_before_epoch <= epoch`).
@@ -73,11 +73,11 @@ pub open spec fn lists(list: Seq<Vec<u8>>, label: Seq<u8>) -> bool {
 }
 
 /// Whether labels of `domain` say anything of a page whose labels are the rows' places, or are not.
-pub open spec fn speaks_of(domain: LabelDomain, places: bool) -> bool {
+pub open spec fn speaks_of(domain: ScopeDomain, places: bool) -> bool {
     match domain {
-        LabelDomain::Any => true,
-        LabelDomain::Place => places,
-        LabelDomain::VisibilityLabel => !places,
+        ScopeDomain::Any => true,
+        ScopeDomain::Place => places,
+        ScopeDomain::ScopeColumn => !places,
     }
 }
 
@@ -276,7 +276,7 @@ impl ValidTimeRange {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LabelDomain {
+impl ScopeDomain {
     /// Whether these labels say anything of a page with these flags.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == speaks_of(self, flags & 64u8 != 0)))]
@@ -284,7 +284,7 @@ impl LabelDomain {
         match self {
             Self::Any => true,
             Self::Place => (flags & FLAG_PLACE_LABELS) != 0,
-            Self::VisibilityLabel => (flags & FLAG_PLACE_LABELS) == 0,
+            Self::ScopeColumn => (flags & FLAG_PLACE_LABELS) == 0,
         }
     }
 
@@ -293,7 +293,7 @@ impl LabelDomain {
         match self {
             Self::Any => matches!(other, Self::Any),
             Self::Place => matches!(other, Self::Place),
-            Self::VisibilityLabel => matches!(other, Self::VisibilityLabel),
+            Self::ScopeColumn => matches!(other, Self::ScopeColumn),
         }
     }
 }
@@ -312,10 +312,10 @@ impl ZoneMapQuery {
     }
 
     /// Derives the sound pruning query for history-coverage resolution (Pass 2):
-    /// - Retains `LabelDomain::Place` (an entity's `_place` is immutable across all its versions).
+    /// - Retains `ScopeDomain::Place` (an entity's `_place` is immutable across all its versions).
     /// - Drops `valid_range`: a newer version outside the range covers no instant of it, but still ends or starts the
     ///   slice an older version shows there, and that slice is answered with its whole extent.
-    /// - Drops `LabelDomain::VisibilityLabel`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
+    /// - Drops `ScopeDomain::ScopeColumn`, `closed_unit_digests` and `erasure_epoch` so newer higher-label, unit-redacted or
     ///   erased puts still cover older puts.
     ///
     /// So it keeps every version of an entity of which this question keeps one.
@@ -326,7 +326,7 @@ impl ZoneMapQuery {
     ))]
     pub fn for_history_resolution(&self) -> Self {
         let labels = match &self.labels {
-            Some((LabelDomain::Place, places)) => Some((LabelDomain::Place, same_labels(places.as_slice()))),
+            Some((ScopeDomain::Place, places)) => Some((ScopeDomain::Place, same_labels(places.as_slice()))),
             _ => None,
         };
         Self { labels, valid_range: None, erasure_epoch: None, closed_unit_digests: Vec::new(), prune_closed_units: false }

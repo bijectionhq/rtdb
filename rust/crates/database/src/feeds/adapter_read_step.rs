@@ -125,7 +125,7 @@ pub fn empty_range_history_admitted(
         && !has_erasures
 }
 
-/// Whether a table's visibility label column is stable enough for zone-map label pruning.
+/// Whether a table's scope label column is stable enough for zone-map label pruning.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (col_matches && vis_matches && !def_changed),

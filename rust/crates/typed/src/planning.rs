@@ -1111,8 +1111,8 @@ pub fn plan_probe_access(
 }
 
 /// Summarize observed in-memory equality-probe strategy windows into a
-/// well-formed, disclosure-sanitized [`PlanReceipt`]. Bijection's kernel
-/// states its join probes with it.
+/// well-formed, disclosure-sanitized [`PlanReceipt`]. A caller that
+/// joins outside the engine states its probes with it.
 pub fn plan_join_probe_summary(
     dominant: Option<JoinStrategy>,
     run_reads: usize,
@@ -2158,7 +2158,7 @@ fn plan_group_maintained_with_evidence(
 ) -> Option<PlanChoice<GroupStrategy>> {
     let props = inputs.properties;
     if !evidence.satisfies_group_properties(props) {
-        let reason = match props.check_governed_maintained_structure() {
+        let reason = match props.check_scoped_maintained_structure() {
             Err(refusal) => RejectionReason::from_fast_path_refusal(refusal),
             Ok(_) => RejectionReason::DisallowedByDisclosure,
         };
@@ -2328,7 +2328,7 @@ fn plan_vector_rank(inputs: RankPlanInputs<'_>) -> PlanChoice<RankStrategy> {
             SelectionBasis::OnlyLegalCandidate, Some((PhysicalStrategy::RankVectorApproximate, RejectionReason::RequiresExactAnswer)),
         ),
         VectorRankVerdict::DisallowedByDisclosure => (
-            RankStrategy::VectorExact { exact_fallback: (!inputs.empty_places).then_some(ExactFallback::ReaderLabels) },
+            RankStrategy::VectorExact { exact_fallback: (!inputs.empty_places).then_some(ExactFallback::ReaderScope) },
             PhysicalStrategy::RankVectorExact, SelectionBasis::OnlyLegalCandidate,
             Some((PhysicalStrategy::RankVectorApproximate, RejectionReason::DisallowedByDisclosure)),
         ),
@@ -2726,7 +2726,7 @@ mod tests {
         });
         assert_eq!(
             scoped_rank.plan,
-            RankStrategy::VectorExact { exact_fallback: Some(ExactFallback::ReaderLabels) }
+            RankStrategy::VectorExact { exact_fallback: Some(ExactFallback::ReaderScope) }
         );
         assert_eq!(scoped_rank.receipt.chosen, PhysicalStrategy::RankVectorExact);
         assert_eq!(
@@ -3592,8 +3592,8 @@ mod tests {
         )
         .unwrap()
         .bind_maintained_scope(scope);
-        let governed_evidence = governed_plan
-            .validate_maintained_admission(&base_check(MaintainedKind::GovernedDelta))
+        let scoped_evidence = governed_plan
+            .validate_maintained_admission(&base_check(MaintainedKind::ScopedDelta))
             .unwrap();
 
         let ranked_props = Properties::ranked(
@@ -3648,7 +3648,7 @@ mod tests {
         }
 
         // Positive: governed evidence admits MaintainedDelta for governed MovingPresent plan.
-        let ok = plan_group(make_inputs(&governed_group, Some(governed_evidence)));
+        let ok = plan_group(make_inputs(&governed_group, Some(scoped_evidence)));
         assert_eq!(ok.plan, GroupStrategy::MaintainedDelta);
 
         // Adverse: plain evidence cannot license a governed MovingPresent/erasable plan.

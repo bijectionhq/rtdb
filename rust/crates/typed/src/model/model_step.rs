@@ -79,7 +79,7 @@ pub fn vector_dims_valid(dims: u16) -> bool {
     dims >= 1 && dims <= MAX_VECTOR_DIMS
 }
 
-/// Checks whether a column definition can hold a stored visibility label key.
+/// Checks whether a column definition can hold a stored scope label key.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (is_binary_or_id && backfill_is_none_or_null),
 ))]

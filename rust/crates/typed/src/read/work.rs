@@ -46,7 +46,7 @@ pub enum Executor {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ExactFallback {
     /// The reader's labels filter versions inside a place, where a router could count versions it may not see.
-    ReaderLabels,
+    ReaderScope,
     /// No router is active at any admitted place.
     NoActiveRouter,
 }
@@ -364,7 +364,7 @@ mod tests {
     #[test]
     fn a_fusion_with_different_causes_has_no_single_fallback_reason() {
         let mut left = QueryWork::empty();
-        left.exact_fallback = Some(ExactFallback::ReaderLabels);
+        left.exact_fallback = Some(ExactFallback::ReaderScope);
         let mut right = QueryWork::empty();
         right.exact_fallback = Some(ExactFallback::NoActiveRouter);
         assert_eq!(QueryWork::fused([left, right].into_iter()).exact_fallback, None);

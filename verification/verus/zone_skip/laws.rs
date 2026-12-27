@@ -53,7 +53,7 @@ pub fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bo
                         assert(question@.closed.contains(unit));
                     }
                 }
-                if out is SkipLabelClearance {
+                if out is SkipOutOfScope {
                     assert(!question@.allowed->0.contains(row.label->0));
                 }
             }

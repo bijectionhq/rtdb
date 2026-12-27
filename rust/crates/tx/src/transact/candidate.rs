@@ -2,7 +2,7 @@
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use rtdb_value::walks;
-use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleLabelAction, VisibilityDeclareAction};
+use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleScopeAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
@@ -95,7 +95,7 @@ pub(super) struct Candidate<'a> {
     declared: BTreeSet<TableRef>,
     scope: Option<&'a LabelScope>,
     affected_labels: BTreeSet<Vec<u8>>,
-    single_label: bool,
+    single_scope: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), tally::Before>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
@@ -209,7 +209,7 @@ impl<'a> Candidate<'a> {
             view, meta: if cut == view.meta().head() { view.meta().clone() } else { view.meta().advance(cut)? },
             cut, metadata: Metadata::default(), effects: Vec::new(), author: Author::Nobody, own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
-            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
+            affected_labels: BTreeSet::new(), single_scope: false, before: BTreeMap::new(), counts: BTreeMap::new(), raised: BTreeSet::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
             closing: BTreeSet::new(),
         })
@@ -812,7 +812,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// Erases `id`'s row of `table`, keyed already, once its visibility labels authorize it. The erase also removes what
+    /// Erases `id`'s row of `table`, keyed already, once its scope labels authorize it. The erase also removes what
     /// an earlier table of the name stored there, so those labels must admit it too. They do not count as mixed labels.
     fn erase_entity(&mut self, table: &TableRef, id: &EntityId, definition: &BranchTable) -> Result<()> {
         if let Some(visibility) = &definition.visibility {
@@ -901,9 +901,9 @@ impl<'a> Candidate<'a> {
     /// Counts `labels` as changed by this decision, which a table of a single label per transaction limits to one.
     fn affect_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
         self.affected_labels.extend(labels.into_iter().flatten());
-        self.single_label |= definition.single_label_per_tx;
-        if candidate_step::single_label_exceeded(self.single_label, self.affected_labels.len()) {
-            return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
+        self.single_scope |= definition.single_scope_per_tx;
+        if candidate_step::single_scope_exceeded(self.single_scope, self.affected_labels.len()) {
+            return Err(Anomaly::from_code(crate::errors::MIXED_WRITE_SCOPES, "The transaction must use a single scope label"));
         }
         Ok(())
     }
@@ -1160,13 +1160,13 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn declare_single_label(&mut self, definition: &mut BranchTable) -> Result<()> {
-        match candidate_step::single_label_action(definition.visibility.is_some(), self.affected_labels.len()) {
-            SingleLabelAction::RefuseNoVisibility => Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column")),
-            SingleLabelAction::RefuseMixedLabels => Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label")),
-            SingleLabelAction::Admit => {
-                definition.single_label_per_tx = true;
-                self.single_label = true;
+    fn declare_single_scope(&mut self, definition: &mut BranchTable) -> Result<()> {
+        match candidate_step::single_scope_action(definition.visibility.is_some(), self.affected_labels.len()) {
+            SingleScopeAction::RefuseNoVisibility => Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column")),
+            SingleScopeAction::RefuseMixedScopes => Err(Anomaly::from_code(crate::errors::MIXED_WRITE_SCOPES, "The transaction must use a single scope label")),
+            SingleScopeAction::Admit => {
+                definition.single_scope_per_tx = true;
+                self.single_scope = true;
                 Ok(())
             }
         }
@@ -1179,7 +1179,7 @@ impl<'a> Candidate<'a> {
             Declaration::Erasable => { definition.erasable = true; Ok(false) }
             Declaration::History(access) => { definition.history = *access; Ok(false) }
             Declaration::DropIndex(name) => Self::declare_drop_index(definition, name).map(|()| false),
-            Declaration::SingleLabelPerTx => self.declare_single_label(definition).map(|()| false),
+            Declaration::SingleScopePerTx => self.declare_single_scope(definition).map(|()| false),
             _ => Err(Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")),
         }
     }
@@ -1490,7 +1490,7 @@ pub(super) fn typed_storage(
 pub(super) fn dropped_storage(definition: BranchTable, position: u64) -> BranchTable {
     BranchTable {
         generation: position, dropped: true, erasable: definition.erasable,
-        visibility: definition.visibility, single_label_per_tx: definition.single_label_per_tx,
+        visibility: definition.visibility, single_scope_per_tx: definition.single_scope_per_tx,
         history: definition.history, domain: definition.domain,
         ..BranchTable::default()
     }
@@ -1512,7 +1512,7 @@ pub(super) fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
 
 
 fn invalid_label() -> Anomaly {
-    Anomaly::from_code(crate::errors::VISIBILITY_LABEL, "The declared visibility column requires a nonempty binary label")
+    Anomaly::from_code(crate::errors::SCOPE_LABEL, "The declared visibility column requires a nonempty binary label")
 }
 
 fn write_scope_error() -> Anomaly {

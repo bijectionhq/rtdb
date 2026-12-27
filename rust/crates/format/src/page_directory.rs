@@ -562,7 +562,7 @@ mod tests {
         assert!(reopened.zone_maps().is_none());
         assert!(reopened.may_match_zone_map(
             0,
-            &crate::zone_map::ZoneMapFilter::unrestricted().with_clearance(0),
+            &crate::zone_map::ZoneMapFilter::unrestricted().with_scope_mask(0),
         ));
     }
 
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(reopened_both.zone_maps(), dir_both.zone_maps());
 
         let zm_salt = reopened_both.zone_map_salt().unwrap();
-        let alpha_only = ZoneMapFilter::unrestricted().with_clearance(label_bit(zm_salt, b"alpha"));
+        let alpha_only = ZoneMapFilter::unrestricted().with_scope_mask(label_bit(zm_salt, b"alpha"));
         assert_eq!(reopened_both.evaluate_zone_map(0, &alpha_only), ZoneMapDecision::MayMatch);
         // Valid-time window only hitting page 1
         let window_p1 = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(550, 560).unwrap());

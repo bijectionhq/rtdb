@@ -209,7 +209,7 @@ Any other lost row is a defect.
 | Read | It may leave out, by intent | It never leaves out | Where the answer tells |
 | --- | --- | --- | --- |
 | Typed text | A row that the query does not match under the index's analyzer: a stop word is no term, a wildcard is tested against stems, and `simple` keeps composed and decomposed characters apart | A row that `matches_row` selects. A pattern that needs more memory than the budget refuses and drops no term | The page's cursor. `text_served.mode` names the statistics that gave the scores |
-| Typed text, by published statistics | Nothing. Scores use a sample in which each count is within 1/64 of the corpus, or within one, so a row can stand on a later page than exact statistics would give it | A row over all the pages, which share one cut and one sample | `footprint.text_scores_may_be_sampled`, which the definition, the reader's scope and the request decide. `text_served.mode` tells whether a sample was used, except where the table has visibility labels or expiry, or the read has a pattern or an indexed place set |
+| Typed text, by published statistics | Nothing. Scores use a sample in which each count is within 1/64 of the corpus, or within one, so a row can stand on a later page than exact statistics would give it | A row over all the pages, which share one cut and one sample | `footprint.text_scores_may_be_sampled`, which the definition, the reader's scope and the request decide. `text_served.mode` tells whether a sample was used, except where the table has scope labels or expiry, or the read has a pattern or an indexed place set |
 | SQL `MATCH` and `SEARCH_SCORE` | As typed text | A row that the scalar selects: the postings only nominate, and a grammar that they cannot answer reads every document | `text_statistics_footprint` of the cursor says whether the scores used exact statistics; no server protocol carries it |
 | Typed vector, exact or recall one | A row whose vector is null | Any other row. A zero vector refuses with `rtdb.vector/zero-norm` and one that is not finite with `rtdb.vector/component`. More than 65,536 candidates refuse with `VectorWork` | `exact` is true |
 | Typed vector, approximate (the default, 0.95 without a declared recall) | Up to the part of a page that the recall target leaves open, among rows at or beyond `bound`. A later page does not bring back a row that sorts before its cursor | A row nearer than `bound`. A page that cannot be certified refuses with `VectorWork`, and a router without its calibration with `VectorUncalibrated` | `exact` is false, with `mode`, `recall_target` and `bound`. `exact` is true where every cell was opened, or where the distance ceiling excludes the rest |
@@ -469,7 +469,7 @@ Place and ID identify the stored row across owners, and valid-time start disting
 The origin records the commit shared by all rows it wrote.
 Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit.
 A published text witness rechecks for an admitted posting change or an advance of a scoring axis it named.
-The R27 and R50 statistics publisher is a passive section-state transition over a place's complete signed corpus changes, with separate state for each visibility label.
+The R27 and R50 statistics publisher is a passive section-state transition over a place's complete signed corpus changes, with separate state for each scope label.
 It holds its published document count, total length and frequent-term frequencies while each corresponding live value differs by at most `max(1, floor(epoch_value / 64))`.
 The average length bounds are the lower length over the upper document count and the upper length over the positive lower document count.
 A zero denominator transition or out-of-band drift advances the affected axis at that commit.
@@ -524,7 +524,7 @@ Later and historical reads without an applicable curve can use the generation's 
 
 ## Published text statistics
 
-R27, R36 and R50 publish independent document count, total length and frequent-term epochs for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
+R27, R36 and R50 publish independent document count, total length and frequent-term epochs for each text projection, logical place and R18 scope label in the authenticated head's `TextEpochsSnapshot`.
 SQL and typed text projections share the corpus checkpoint, publisher and per-read label partition budget.
 The SQL scorer admits its captured places together under one budget and combines their statistics before scoring any candidate.
 SQL apply groups signed corpus changes and valid-time boundaries by the row's canonical place key before updating a label checkpoint.

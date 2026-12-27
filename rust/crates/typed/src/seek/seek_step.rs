@@ -34,7 +34,7 @@ pub enum SoughtRole {
     Free,
 }
 
-/// Decides how `aggregate_index` handles visibility labels when the label column is `_place`.
+/// Decides how `aggregate_index` handles scope labels when the label column is `_place`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is PassThrough <==> !(is_place_label && is_count_shape),

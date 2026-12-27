@@ -2469,7 +2469,7 @@ mod batch_tests {
         let reader = Reader::whole(snapshot, &storage, memory);
 
         let filter = ZoneMapFilter::unrestricted()
-            .with_clearance(label_bit(&zm_salt, b"team-y"))
+            .with_scope_mask(label_bit(&zm_salt, b"team-y"))
             .with_valid_range(ValidTimeRange::half_open(510, 590).unwrap());
         let mut stats = crate::persisted::page_reader::ZoneMapPruningStats::default();
         let mut iids = Vec::new();

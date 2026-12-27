@@ -465,7 +465,7 @@ message BranchTableEntry {
     string visibility_column = 9;
     EmptyType none_named = 17;
   }
-  optional bool single_label_per_tx = 10;
+  optional bool single_scope_per_tx = 10;
   optional bool erasable = 11;
   optional HistoryAccessKind history = 12;
   repeated SideIndexEntry side_indexes = 13;

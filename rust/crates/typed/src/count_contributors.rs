@@ -213,7 +213,7 @@ pub async fn page<S: SectionSource>(
     let mut exhausted = true;
     if access != RowAccess::Hidden {
         let collect = |selected: &mut Vec<Selected>, version, row: Row, origin| {
-            let readable = row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)));
+            let readable = row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.scope_label(column)));
             cursor::collect(selected, row, readable,
                 |row| query.predicate.matches(row) && (query.staged.is_empty() || !query.staged.edits(&row.key())) && past(row),
                 |row| in_fragment(row, order, lower, upper),
@@ -270,7 +270,7 @@ pub async fn page<S: SectionSource>(
     if bytes != 0 { budget.charge(bytes)?; }
     let mut contributors = Vec::with_capacity(taken);
     for (row, occurrence) in selected.into_iter().take(taken) {
-        let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
+        let label = visibility.and_then(|column| row.scope_label(column)).map(<[u8]>::to_vec);
         let columns = row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)).collect();
         contributors.push(Contributor { id: row.id, place: row.place, label, units: row.units, valid: row.valid, columns, occurrence });
     }
@@ -292,7 +292,7 @@ fn measure(
     Projected {
         id: &row.id,
         place: &row.place,
-        label: visibility.and_then(|column| row.visibility_label(column)),
+        label: visibility.and_then(|column| row.scope_label(column)),
         units: &row.units,
         valid: row.valid,
         columns: &row.columns,

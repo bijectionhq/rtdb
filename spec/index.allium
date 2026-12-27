@@ -273,7 +273,7 @@ rule ReadTotal {
     -- Signed row counts and lengths use 128-bit intermediates across retractions, prefixes, sections and owners.
     -- On final overflow of the signed 128-bit coefficient domain, Refuse returns NumericValueOutOfRange and Clamp bounds the coefficient to its nearest endpoint.
     -- The result carries each signed coefficient as 16 bytes, with scale taken from the named total's column definition at the cut.
-    -- A grouped stored visibility label can admit or exclude the whole range for a scoped total.
+    -- A grouped stored scope label can admit or exclude the whole range for a scoped total.
     -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.
     -- Complete key blocks contribute signed prefixes through the requested commit, grouped by valid slice and expiry.
     -- The direct fold applies the same cut, slice and expiry tests to both signs.
@@ -298,7 +298,7 @@ rule ReadTotal {
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
 
--- R27, R36 and R50: document count, total length and each frequent term have independent epochs for a projection, place and declared visibility label.
+-- R27, R36 and R50: document count, total length and each frequent term have independent epochs for a projection, place and declared scope label.
 -- A term is frequent at a cut when its live document frequency is at least 4096, where the minimum frequent radius is 64 postings.
 -- A rare term contributes exact document frequency from that label partition's admitted signed posting range.
 -- Rows without a readable binary label form the unlabelled partition.
@@ -372,7 +372,7 @@ rule ReadTotal {
 -- Deadline pruning retains the last recorded minimum at or below the floor and all subsequent changes.
 -- For SQL text projections the same partition timeline binds future valid-time boundaries.
 -- Reconciliation at a SQL valid-time boundary applies the signed difference to that label partition under the usual per-axis publication rules.
--- Each SQL text checkpoint uses the place key of its signed document entries and the source version's visibility label.
+-- Each SQL text checkpoint uses the place key of its signed document entries and the source version's scope label.
 -- Each published axis and live partition image records its sampling cut and owner clock.
 -- New typed place checkpoints record the signed numeric contribution history of each exact source version alongside the label images.
 -- An ordered typed write carries numeric source changes and the complete predecessor source image when bootstrapping a place.
@@ -477,7 +477,7 @@ rule RebuildSectionsAtPruning {
 }
 
 rule RankTextAtCut {
-    -- I4 and R50: with full row access, each selected place and visibility label contributes its document count, total length and frequent-term epochs.
+    -- I4 and R50: with full row access, each selected place and scope label contributes its document count, total length and frequent-term epochs.
     -- Each rare query term contributes its exact frequency from the admitted posting ranges.
     -- Reads with no applicable published epoch establish their exact corpus at the cut.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.

@@ -4,7 +4,7 @@
 //! flushes, compactions and restores. Between them it asks random guards. The answer of each guard is compared with the
 //! same predicate over a scan of the whole table, which reads every stored key and no index.
 //!
-//! What it leaves out: tables with a visibility label or a placement, guards over a registry, sealed witnesses, held copies,
+//! What it leaves out: tables with a scope label or a placement, guards over a registry, sealed witnesses, held copies,
 //! forks, and two submissions decided in one batch.
 
 use std::collections::BTreeMap;

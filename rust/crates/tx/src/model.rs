@@ -705,7 +705,7 @@ pub enum Declaration {
     GroupedConstraint { name: String, rule: GroupedCount },
     Drop,
     Visibility(Visibility),
-    SingleLabelPerTx,
+    SingleScopePerTx,
     /// Lets the adapter's erase action name the table.
     Erasable,
     /// Declares whether the table admits archive history reads (`Archive`) or only current reads (`Current`).

@@ -55,8 +55,8 @@ pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFo
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
-pub const MIXED_VISIBILITY_LABELS: Code =
-    Code::new("rtdb/mixed-visibility-labels", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MIXED_WRITE_SCOPES: Code =
+    Code::new("rtdb/mixed-write-scopes", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));
 pub const NEED_READS: Code = Code::new("rtdb.tx/need-reads", Kind::Busy(BusyKind::NeedReads));
 pub const OVERFLOW: Code = Code::new("rtdb.tx/overflow", Kind::Fault(FaultKind::Internal));
@@ -141,7 +141,7 @@ pub const VISIBILITY_COLUMN_REQUIRED: Code =
     Code::new("rtdb.tx/visibility-column-required", Kind::Incorrect(IncorrectKind::Invalid));
 pub const VISIBILITY_DECLARATION: Code =
     Code::new("rtdb/visibility-declaration", Kind::Conflict(ConflictKind::Conflict));
-pub const VISIBILITY_LABEL: Code = Code::new("rtdb/visibility-label", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCOPE_LABEL: Code = Code::new("rtdb/scope-label", Kind::Incorrect(IncorrectKind::Invalid));
 pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));
 pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(BusyKind::Busy));
 /// An erase whose granted time passed its keeper-witnessed ceiling: non-terminal, retried after the excess on a later

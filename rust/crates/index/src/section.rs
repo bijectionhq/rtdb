@@ -1141,7 +1141,7 @@ fn take_bytes<'a>(rest: &mut &'a [u8]) -> Result<&'a [u8]> {
 #[derive(Clone, Copy)]
 struct ZoneMapFilter<'a> {
     maps: &'a [crate::zone_map::SectionZoneMap],
-    clearance_mask: Option<u64>,
+    scope_mask: Option<u64>,
     valid_window: Option<ValidSlice>,
 }
 
@@ -1234,15 +1234,15 @@ impl<'a> IndexRead<'a> {
     /// Attaches per-section [`crate::zone_map::SectionZoneMap`] summaries for sound O(1) section pruning.
     ///
     /// A section is skipped only when its zone map proves zero assertions or retractions in that section
-    /// can match `clearance_mask` and `valid_window`.
+    /// can match `scope_mask` and `valid_window`.
     pub fn with_zone_maps(
         self,
         maps: &'a [crate::zone_map::SectionZoneMap],
-        clearance_mask: Option<u64>,
+        scope_mask: Option<u64>,
         valid_window: Option<ValidSlice>,
     ) -> Self {
         Self {
-            zone_filter: Some(ZoneMapFilter { maps, clearance_mask, valid_window }),
+            zone_filter: Some(ZoneMapFilter { maps, scope_mask, valid_window }),
             ..self
         }
     }
@@ -1264,7 +1264,7 @@ impl<'a> IndexRead<'a> {
             Some(filter) => filter
                 .maps
                 .get(index)
-                .is_none_or(|map| map.may_match(filter.clearance_mask, filter.valid_window)),
+                .is_none_or(|map| map.may_match(filter.scope_mask, filter.valid_window)),
             None => true,
         }
     }

@@ -108,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn a_visibility_label_keeps_every_byte_or_is_absent() {
+    fn a_scope_label_keeps_every_byte_or_is_absent() {
         assert_eq!(visible_label(&[]), None);
         assert_eq!(visible_label(&[0, 5, 0]), Some(&[0, 5, 0][..]));
     }

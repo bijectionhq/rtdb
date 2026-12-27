@@ -14,7 +14,7 @@ pub const VALID_FROM_HEADER: &str = "x-rtdb-valid-from";
 /// Optional wire header setting the exclusive upper bound of the default valid-time window `[from, to)`
 /// (signed decimal `i64` epoch microseconds). Mutually exclusive with `x-rtdb-valid-at`.
 pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
-/// Optional wire header narrowing the caller's admitted IFC `ReaderScope` to a comma-separated list of
+/// Optional wire header narrowing the caller's admitted `ReaderScope` to a comma-separated list of
 /// lowercase hex-encoded physical label bytes (fail-closed; may only narrow, never widen).
 pub const MEMBER_SCOPE_HEADER: &str = "x-rtdb-member-scope";
 

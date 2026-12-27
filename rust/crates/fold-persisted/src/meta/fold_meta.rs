@@ -163,7 +163,7 @@ pub struct BranchTable {
     pub generation: u64,
     pub dropped: bool,
     pub visibility: Option<Visibility>,
-    pub single_label_per_tx: bool,
+    pub single_scope_per_tx: bool,
     /// Declared erasable: the adapter's erase action may name the table.
     pub erasable: bool,
     /// Declared history readability of the table; defaults to [`HistoryAccess::Current`].

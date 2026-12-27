@@ -196,7 +196,7 @@ message VectorServed {
     ROUTE_UNSPECIFIED = 0;
     ROUTE_UNKNOWN = 1;
     ROUTE_FLAT = 2;
-    ROUTE_READER_LABELS = 3;
+    ROUTE_READER_SCOPE = 3;
     ROUTE_NO_ACTIVE_ROUTER = 4;
     ROUTE_ROUTER = 5;
   }
@@ -266,7 +266,7 @@ message FamilySubjectHit {
   bytes unit = 2;
   // Exact logical member place, including for a family selector.
   bytes place = 3;
-  // The binding row's admitted visibility label (sys.unit_bindings uses _place).
+  // The binding row's admitted scope label (sys.unit_bindings uses _place).
   bytes label = 4;
 }
 
@@ -287,7 +287,7 @@ message Answer {
       enum Reason {
         REASON_UNSPECIFIED = 0;
         // The reader's labels restrict the table. Stated whether or not they hide a row.
-        READER_LABELS = 1;
+        READER_SCOPE = 1;
         // The selection holds more places than one read seeks.
         PLACES = 2;
         // The expiry index holds more entries before the answer than one read resolves.

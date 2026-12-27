@@ -17761,7 +17761,7 @@ rust/crates/format/src/zone_map.rs	unrestricted	shell	thin zone-map wrapper dele
 rust/crates/format/src/zone_map.rs	value_as_label_bytes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	with_labels	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/format/src/zone_map.rs	with_places	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
-rust/crates/format/src/zone_map.rs	with_visibility_labels	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
+rust/crates/format/src/zone_map.rs	with_column_scopes	shell	thin zone-map wrapper delegating pure flag, closed-unit, observation, slot-sharing, and label-cell decisions to zone_map_step/compiled/entry/lattice/summary
 rust/crates/geometry/src/affine.rs	apply	shell	reserves by admission_steps and raw_bytes of the verified affine_step, then admits the value again
 rust/crates/geometry/src/affine.rs	each_position	shell	visits the positions of each kind of coordinates in the order of the heights
 rust/crates/geometry/src/affine.rs	map	shell	walks collections and pairs each position with its height; joined and parted of the verified affine_step order the ordinates
@@ -33238,7 +33238,7 @@ rust/crates/tx/src/transact/candidate.rs	declare_grouped_constraint	shell	thin c
 rust/crates/tx/src/transact/candidate.rs	declare_index	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_schema	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_side_index	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
-rust/crates/tx/src/transact/candidate.rs	declare_single_label	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
+rust/crates/tx/src/transact/candidate.rs	declare_single_scope	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_ttl	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declare_visibility	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
 rust/crates/tx/src/transact/candidate.rs	declaring	shell	thin candidate declaration and row-execution shell delegating pure admission and floor decisions to verified candidate_step
@@ -33919,7 +33919,7 @@ rust/crates/tx/src/typed/cells/columnar.rs	event_binary	shell	reads the binary v
 rust/crates/tx/src/typed/cells/columnar.rs	event_column_value	shell	decodes a stored cell and substitutes null only for an absent column
 rust/crates/tx/src/typed/cells/columnar.rs	event_expiry	shell	translates expiry reader refusals
 rust/crates/tx/src/typed/cells/columnar.rs	event_units	shell	Passes the physical read to units_column and requires list and binary accessors on defined units, retaining each read error
-rust/crates/tx/src/typed/cells/columnar.rs	event_visibility_label	shell	Projects plain, non-null Arrow binary bytes for visible_label to reject empty labels and keep the exact slice
+rust/crates/tx/src/typed/cells/columnar.rs	event_scope_label	shell	Projects plain, non-null Arrow binary bytes for visible_label to reject empty labels and keep the exact slice
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_basis	shell	decodes the written cut from the system column
 rust/crates/tx/src/typed/cells/columnar.rs	event_written_position	shell	projects the position of the written cut
 rust/crates/tx/src/typed/cells/columnar.rs	float64	shell	Downcasts the plain value to Float64 or widens the Float32 slot
@@ -37070,7 +37070,7 @@ rust/crates/typed/src/model.rs	validate_secondary_index	shell	thin typed-model s
 rust/crates/typed/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/model.rs	vector_options_valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed/src/model.rs	visibility_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
+rust/crates/typed/src/model.rs	scope_label	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed/src/optimizer.rs	admits_ranges	shell	ranges_after decides; keeps what is left
 rust/crates/typed/src/optimizer.rs	begin	shell	ceiling decides; sets it on the budget of the read
 rust/crates/typed/src/optimizer.rs	default	shell	opens the two fixed allowances

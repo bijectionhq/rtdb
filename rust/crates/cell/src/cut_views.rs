@@ -172,7 +172,7 @@ impl CutViews {
     /// Opens a cut view of `db_id` at its latest head and captures from it a cut-pinned [`StatelessAnalyticalReader`]
     /// and its admitted [`rtdb_database::held_read::HeldRead`] under this opener's isolated analytical
     /// [`MemoryBudget`] and `cache_bytes`, enforcing the floor in force (CV1), live family erasure masks (CV5) and the
-    /// caller's explicit IFC [`ReaderScope`]. The caller holds the view and its permit until the statement's last batch
+    /// caller's explicit [`ReaderScope`]. The caller holds the view and its permit until the statement's last batch
     /// (CV4), and judges each delivery against the erases that followed the capture.
     ///
     /// When `basis` is `Some(cut)`, reads exactly that cut, which must be at or below the view's head (CV3: refused

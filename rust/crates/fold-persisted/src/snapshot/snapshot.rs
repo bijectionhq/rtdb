@@ -533,7 +533,7 @@ impl Snapshot {
         ShownRows::at(self.visible.drops.as_deref(), table, instant)
     }
 
-    /// The declared visibility label column of `table` at this snapshot's cut, if governed.
+    /// The declared scope label column of `table` at this snapshot's cut, if governed.
     pub fn label_column(&self, table: &TableRef) -> Option<&str> {
         rtdb_value::labels::Visibility::builtin(table).map(|visibility| visibility.column.as_str())
             .or_else(|| self.visible.label_columns.get(table).map(String::as_str))

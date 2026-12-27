@@ -1144,7 +1144,7 @@ fn apply_zone_map_access_filters(
     access: RowAccess<'_>,
     cut: Cut,
 ) -> rtdb_format::zone_map::ZoneMapQuery {
-    use rtdb_format::zone_map::LabelDomain;
+    use rtdb_format::zone_map::ScopeDomain;
 
     match (visibility, access) {
         (Some(vis), RowAccess::Labels(read_labels)) => {
@@ -1154,7 +1154,7 @@ fn apply_zone_map_access_filters(
                 head.fold().meta.definition_changed_between(table, cut.basis.version(), head.cut().basis),
             );
             if stable {
-                query = query.with_labels(LabelDomain::VisibilityLabel, read_labels.iter().cloned());
+                query = query.with_labels(ScopeDomain::ScopeColumn, read_labels.iter().cloned());
             }
         }
         (_, RowAccess::All) => {
@@ -1168,7 +1168,7 @@ fn apply_zone_map_access_filters(
 }
 
 /// Constructs a sound, salt-independent [`rtdb_format::zone_map::ZoneMapQuery`] from a typed
-/// query's place restrictions, reader IFC clearance scope, valid-time window, and active closed erasure units.
+/// query's place restrictions, reader scope, valid-time window, and active closed erasure units.
 pub(crate) fn build_zone_map_query(
     head: &CapturedHead,
     table: &TableRef,
@@ -1549,7 +1549,7 @@ fn typed_put<'a>(
     defined: &'a Defined, visibility: Option<&'a Visibility>, access: RowAccess<'a>,
 ) -> impl Fn(&EventRef<'_>) -> Result<Option<TypedPut>> + Send + Sync + 'a {
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
+        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -2070,7 +2070,7 @@ fn columnar_put<'a>(
     needed_cols: &'a [bool],
 ) -> impl Fn(&EventRef<'_>) -> Result<Option<ColumnarPut>> + Send + Sync + 'a {
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
+        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -3264,7 +3264,7 @@ fn projected_typed_put<'a>(
         .map(|(col, _)| (col, defined.added.contains_key(&col.name)))
         .collect();
     move |event| {
-        if !access.admits(visibility.and_then(|held| cells::event_visibility_label(event, &held.column))) {
+        if !access.admits(visibility.and_then(|held| cells::event_scope_label(event, &held.column))) {
             return Ok(None);
         }
         let key = cells::event_binary(event, ID).ok_or_else(|| not_typed(&defined.def.table))?;
@@ -3667,7 +3667,7 @@ fn entry_visibility_admitted(
     access: RowAccess<'_>,
 ) -> bool {
     let Some(col) = indexed_vis_col else { return true; };
-    access.admits(row.visibility_label(col))
+    access.admits(row.scope_label(col))
 }
 
 fn record_partial_adapter_work(
@@ -3759,9 +3759,9 @@ async fn count_entries(
         .iter()
         .map(|s| s.zone_map(&INDEX_ZONE_MAP_SALT))
         .collect();
-    let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
-    let read = base_read.with_zone_maps(&zone_maps, clearance, valid_win);
+    let read = base_read.with_zone_maps(&zone_maps, scope_mask, valid_win);
     let executor = IndexCoverageExecutor::new(&planned.descriptor);
     let use_fast_summary = plan_page_step::sums_sections(planned.predicate_in_ranges, planned.indexed_visibility_column.is_some());
     let (count, contributors, stats) = executor.execute_count(
@@ -4077,7 +4077,7 @@ async fn eval_index_only_rows(
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
 
     let mut total_considered = 0usize;
@@ -4112,7 +4112,7 @@ async fn eval_index_only_rows(
             .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
             .collect();
         let views: Vec<_> = fronts.iter().zip(&zone_maps)
-            .map(|(front, maps)| front.held.read().with_zone_maps(maps, clearance, valid_win))
+            .map(|(front, maps)| front.held.read().with_zone_maps(maps, scope_mask, valid_win))
             .collect();
         for view in &views {
             let (considered, pruned) = view.zone_map_counts();
@@ -4387,7 +4387,7 @@ async fn eval_late_materialize_rows(
 
     let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), source.cut.system_time.0));
     let direction = if page_plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
+    let scope_mask = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let covered_cols = planned.descriptor.lossless_column_names();
     let ranges_enforce_filter = page_plan.predicate_in_ranges();
@@ -4443,7 +4443,7 @@ async fn eval_late_materialize_rows(
             .map(|front| front.held.read().sections().iter().map(|section| section.zone_map(&INDEX_ZONE_MAP_SALT)).collect())
             .collect();
         let views: Vec<_> = fronts.iter().zip(&zone_maps)
-            .map(|(front, maps)| front.held.read().with_zone_maps(maps, clearance, valid_win))
+            .map(|(front, maps)| front.held.read().with_zone_maps(maps, scope_mask, valid_win))
             .collect();
         for view in &views {
             let (considered, pruned) = view.zone_map_counts();

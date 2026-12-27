@@ -230,7 +230,7 @@ fn exact_fallback_from_wire(wire: i32) -> Result<Option<ExactFallback>, Status> 
     use proto::query_work::ExactFallback as Wire;
     match Wire::try_from(wire).map_err(|_| invalid("unknown query work exact fallback"))? {
         Wire::Unspecified => Ok(None),
-        Wire::ReaderLabels => Ok(Some(ExactFallback::ReaderLabels)),
+        Wire::ReaderScope => Ok(Some(ExactFallback::ReaderScope)),
         Wire::NoActiveRouter => Ok(Some(ExactFallback::NoActiveRouter)),
     }
 }

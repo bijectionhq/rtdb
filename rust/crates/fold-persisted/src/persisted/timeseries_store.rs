@@ -686,7 +686,7 @@ impl InstantSeriesManifest {
         let at = self.check_retained_version(at)?;
         let mut zones = ZoneMapQuery::unrestricted();
         if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
-            zones = zones.with_labels(rtdb_format::zone_map::LabelDomain::Any, labels.iter().cloned());
+            zones = zones.with_labels(rtdb_format::zone_map::ScopeDomain::Any, labels.iter().cloned());
         }
         use rtdb_typed::read::series;
         let table = query.predicate.table.table_ref();

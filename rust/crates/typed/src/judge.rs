@@ -254,7 +254,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     fn require_label(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
-        let label = column.and_then(|column| row.visibility_label(column));
+        let label = column.and_then(|column| row.scope_label(column));
         self.visibility.require(column.is_some(), label).map_err(|_| Refusal::ProtectedRowUnreadable)
     }
 
@@ -317,7 +317,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     /// The caller may write `row`, whose table is labelled by `column`.
     fn require_row_write(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
-        self.require_change(column.map_or(Written::Open, |column| Written::Row(row.visibility_label(column))))
+        self.require_change(column.map_or(Written::Open, |column| Written::Row(row.scope_label(column))))
     }
 
     /// The caller may write every live version that `put` replaces: of the `stored` versions at its key, those that overlap
@@ -345,7 +345,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     /// The caller may add to the counter at `place`. An add states no label, so a new counter has one only from its place.
     fn require_counter_write(&self, column: Option<&str>, place: &[u8], live: Option<&Row>) -> Result<(), Refusal> {
         self.require_change(column.map_or(Written::Open, |column| Written::Row(replaced::label(
-            column == crate::model::PLACE, place, live.and_then(|row| row.visibility_label(column)),
+            column == crate::model::PLACE, place, live.and_then(|row| row.scope_label(column)),
         ))))
     }
 
@@ -716,7 +716,7 @@ fn require_planned_opening<V: Predecessor>(
 ) -> Result<(), Refusal> {
     if let Some(column) = labelled {
         view.require_write_label(judge_w32_step::governing_label(
-            column == crate::model::PLACE, add.place.as_slice(), live.and_then(|row| row.visibility_label(column)),
+            column == crate::model::PLACE, add.place.as_slice(), live.and_then(|row| row.scope_label(column)),
         ))?;
     }
     if let Some(row) = live { unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?; }
@@ -1561,7 +1561,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
     match overlay.label_column(table) {
-        Some(column) if row.visibility_label(column).is_none_or(<[u8]>::is_empty) => Err(Refusal::InvalidMutation { mutation }),
+        Some(column) if row.scope_label(column).is_none_or(<[u8]>::is_empty) => Err(Refusal::InvalidMutation { mutation }),
         _ => Ok(()),
     }
 }
