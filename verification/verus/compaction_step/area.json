@@ -148,6 +148,23 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "a_source_must_increase_the_kept_count": {
+      "defect": "Claims a strict increase even for equal prefixes or a source with no kept rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "ensures kept_of_first(tallies, few) <= kept_of_first(tallies, many),",
+          "replace": "ensures kept_of_first(tallies, few) < kept_of_first(tallies, many),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/account.rs",
+          "function": "more_sources_keep_no_fewer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reclaim_beyond_the_head": {
       "defect": "The record reclaims receipts past the witnessed floor.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/publication_step.rs","find":"Some(seen) => seen >= floor","replace":"Some(seen) => seen <= floor"}],

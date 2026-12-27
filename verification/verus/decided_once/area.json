@@ -90,6 +90,40 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "a_fork_prefix_stops_before_its_cut": {
+      "defect": "Excludes the record at the cut from the prefix admitted by the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "cap.admits(times(position), position) <==> position <= cap.position,",
+          "replace": "cap.admits(times(position), position) <==> position < cap.position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "admits_its_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_discards_an_erase": {
+      "defect": "Applies the rule for an undone row to an erase, which must keep its entire interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "cap.left(false, times(position), position, lower, upper) is None,",
+          "replace": "cap.left(true, times(position), position, lower, upper) is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "function": "an_undone_row_is_left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_successor_forgets_the_one_before": {
       "defect": "a successor does not take over the bound of the head before it",
       "mutate": [
