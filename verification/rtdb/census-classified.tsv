@@ -25259,11 +25259,13 @@ rust/crates/served/src/served.rs	drop	shell	wakes the waiting task once
 rust/crates/served/src/served.rs	failed	shell	marks the attempt judged and stores what Breaks::refused answers
 rust/crates/served/src/served.rs	fence_wait	shell	Charges the keeper interval to spent only when fits_wait_budget admits the full wait.
 rust/crates/served/src/served.rs	interval	shell	asks Logkeeper for its retry interval at the rate of the cell
+rust/crates/log/src/served.rs	address	shell	Delegates the claim domain address to log_address::log_ref.
+rust/crates/log/src/served.rs	failure	shell	Translates each served claim failure into the corresponding journal, head, availability or revocation anomaly.
 rust/crates/log/src/served.rs	keep_for_reader	shell	reads the head, and keeps the claim of the segment where same_segment and needs_claim say so
 rust/crates/log/src/served.rs	lapsed	shell	asks the clock for the rest of the lease and leaves the verdict to standing_lapsed
-rust/crates/log/src/served.rs	leave_to_settler	shell	wakes the settler where left_to_settler says so
 rust/crates/log/src/served.rs	node_log	shell	hashes the names of the cell and the node, of which database_bytes makes the id
 rust/crates/served/src/served.rs	node_served_log	shell	passes the call on with its own domain
+rust/crates/log/src/served.rs	node_served_log	shell	Supplies the served-log domain separator to node_log for the given cell, pool and node.
 rust/crates/log/src/served.rs	not_served	shell	one anomaly that names the position and the frontier
 rust/crates/served/src/served.rs	only_unended	shell	asks TailEnd::of about each open tail
 rust/crates/served/src/served.rs	open	shell	waits for the turn of the log and names the open databases of the ledger; open callees: log (this file)
@@ -25279,12 +25281,11 @@ rust/crates/served/src/served.rs	replayed_head	shell	drops the writer, replays t
 rust/crates/served/src/served.rs	requeue	shell	stores the reached place where same_segment says that the walk is the same
 rust/crates/served/src/served.rs	segment	shell	reads the segment that the head of the served log names
 rust/crates/served/src/served.rs	serve	shell	keeps the claim in the own log or asks the pool, and refuses what the ledger says is above a loss
+rust/crates/log/src/served.rs	serve	shell	Calls the local journal or the pool keeper and carries the pre-request clock sample on a successful remote claim.
 rust/crates/log/src/served.rs	served_log_error	shell	gives each error of the served log its anomaly
 rust/crates/served/src/served.rs	settle	shell	owes each tail the walk or record that its end decides, and wakes the settler where owes says so
-rust/crates/log/src/served.rs	settle_owed	shell	passes the call on
 rust/crates/served/src/served.rs	settle_with	shell	walks each owed lineage and then appends what is owed
 rust/crates/served/src/served.rs	succeeded	shell	marks the attempt judged and stores what Breaks::succeeded answers
-rust/crates/log/src/served.rs	untold	shell	lists the incidents that the ledger before the replay does not hold
 rust/crates/served/src/served.rs	walk_back	shell	reads one genesis after another as far as walks_on lets it, and keeps the place it reached
 rust/crates/served/src/served.rs	with_quiet_ms	shell	stores the quiet window of the cell
 rust/crates/served/src/served/journal.rs	append	shell	asks_nothing, next_cursor and ended decide; sends one batch and awaits its verified answer
@@ -25343,6 +25344,7 @@ rust/crates/served/src/served/ledger/tail_end.rs	in_predecessor	shell	keeps its 
 rust/crates/served/src/served/ledger/tail_end.rs	judged	shell	keeps its contract in place: asks tail_end_step::covers of a recorded end and names each other end's settlement
 rust/crates/served/src/served/ledger/tail_end.rs	judged_for	shell	keeps its contract in place: judges the claim of a tail that is not settled
 rust/crates/served/src/served/ledger/tail_end.rs	recorded	shell	keeps its contract in place: writes a settlement by the callback of its kind
+rust/crates/log/src/served.rs	settle	shell	Forwards checked head evidence to the local journal when this process owns it.
 rust/crates/log/src/settled_children.rs	of	shell	settled_children_step::is_exact and verdict decide; lists the successors that each end names
 rust/crates/log/src/settled_children.rs	settles	shell	compares the database and the head with those that were judged
 rust/crates/log/src/signed_time.rs	carry	shell	appends only marks admitted by new_mark
