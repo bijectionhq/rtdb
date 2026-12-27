@@ -893,7 +893,6 @@ override_module {
   outputs = {
     keeper_groups            = { "eun1-az1" = "rtdb-test-a", "eun1-az2" = "rtdb-test-b", "eun1-az3" = "rtdb-test-c" }
     keeper_security_group_id = "sg-33333333"
-    keeper_role_arn          = "arn:aws:iam::123456789012:role/rtdb-test-keeper"
   }
 }
 
@@ -1032,10 +1031,11 @@ run "the_cell_composes_logkeeper_by_zone" {
   }
   assert {
     condition = (
-      aws_iam_role_policy.keeper_pool_bindings.role == "rtdb-test-keeper" &&
-      toset(jsondecode(aws_iam_role_policy.keeper_pool_bindings.policy).Statement[*].Sid) == toset(["FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
-      one([for grant in jsondecode(aws_iam_role_policy.keeper_pool_bindings.policy).Statement :
-      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == "${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"
+      toset(jsondecode(local.keeper_pool_bindings.policy).Statement[*].Sid) == toset(["FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      one([for grant in jsondecode(local.keeper_pool_bindings.policy).Statement :
+      grant.Resource if grant.Sid == "ReadKeeperPoolBindings"]) == ["${local.registers_arn}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"] &&
+      local.keeper_pool_bindings.prefix == "registers/rtdb/pool/" &&
+      local.keeper_pool_bindings.suffix == "/pool-create/rtdb-cell/pool-domain/domain"
     )
     error_message = "The cell gives the fleet's role the reads of its pool bindings and nothing else."
   }

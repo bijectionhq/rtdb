@@ -48,6 +48,9 @@ const fn cell_family(family: RegisterFamily) -> RegisterAccess {
     RegisterAccess { family, reach: Reach::Scope, selection: RegisterSelection::Descendants }
 }
 
+/// The names of the cell's pools.
+const POOL_NAMES: Resource = Resource::Root(Store::Registers, "registers/rtdb/pool/");
+
 /// Every pool's domain and the domain's media, which only the control role writes, once each.
 fn bindings() -> Vec<Resource> { vec![POOL_BINDING.resource(), DOMAIN_MEDIA.resource()] }
 
@@ -62,7 +65,7 @@ pub(super) fn control() -> Vec<Statement> {
         ("ReadPoolDomain", &["s3:GetObject"][..], bindings(), None),
         // The discovery of pools lists the scope of all pools at once, which no grant of a class within a pool covers.
         ("ControlPoolList", &["s3:ListBucket"][..], vec![Resource::Bucket(Store::Registers)],
-            Some(Condition::Prefixes(vec![Resource::Root(Store::Registers, "registers/rtdb/pool/")]))),
+            Some(Condition::Prefixes(vec![POOL_NAMES]))),
         ("BindPoolDomain", &["s3:PutObject"][..], bindings(), Some(Condition::CreateOnly)),
         ("ControlHeadCensusRead", &["s3:GetObject"][..], vec![Resource::AllHeadObjects], None),
         // The disposal of a database lists its evidence and deletes each object by the tag that it listed.
@@ -94,6 +97,16 @@ pub(super) fn issuer() -> Vec<Statement> {
     ].into_iter().map(|(access, read)| {
         Statement::allow(read.into(), vec!["s3:GetObject"], vec![access.resource()], None)
     }).collect()
+}
+
+/// A keeper's host lists the pools, looks for the binding of each and reads it (`keeper-fleet/keeper.sh`). It has no other right
+/// in RTDB's own registers bucket.
+pub(super) fn keeper() -> Vec<Statement> {
+    vec![
+        Statement::allow("FindKeeperPoolBindings".into(), vec!["s3:ListBucket"], vec![Resource::Bucket(Store::Registers)],
+            Some(Condition::Segments(vec![POOL_NAMES, POOL_BINDING.resource()]))),
+        Statement::allow("ReadKeeperPoolBindings".into(), vec!["s3:GetObject"], vec![POOL_BINDING.resource()], None),
+    ]
 }
 
 /// PascalCase SID stem derived from a kebab-case register family name

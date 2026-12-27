@@ -3,11 +3,6 @@ output "cluster" {
   value       = var.cluster
 }
 
-output "keeper_role_arn" {
-  description = "The keepers' instance role."
-  value       = aws_iam_role.keeper.arn
-}
-
 output "keeper_security_group_id" {
   description = "The keepers' security group (TCP 5448 from clients)."
   value       = aws_security_group.keeper.id

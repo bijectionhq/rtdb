@@ -7,11 +7,11 @@
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
 //! A cell deploys as one module that runs a pool module for each pool, so the statements split by [`Root`]: the cell
-//! module also renders the ingress and control role policies, the control role's break-glass statement and the bucket
-//! policy. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
+//! module also renders the ingress and control role policies, the control role's break-glass statement, the bucket
+//! policies and what the issuer and the keepers read. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
 //! Head reads and conditional writes are confined to the registered storage domain. They name Logkeeper's own registers
-//! bucket, which holds no RTDB register, so no keeper holds a right on RTDB's.
+//! bucket, which holds no RTDB register. In RTDB's a keeper only finds and reads the pools' domains.
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
 //! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
@@ -223,6 +223,8 @@ enum Condition {
     OutsideControl,
     /// A listing under these prefixes.
     Prefixes(Vec<Resource>),
+    /// The same, one path segment at a time: `s3:delimiter = "/"`.
+    Segments(Vec<Resource>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -463,6 +465,7 @@ fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
         sections.push(("bucket", bucket_statements()));
         sections.push(("log_bucket", log_bucket_statements()));
         sections.push(("issuer", register_access::issuer()));
+        sections.push(("keeper", register_access::keeper()));
         sections.extend([
             ("member_node", role_statements(Principal::Node)),
             ("member_worker", role_statements(Principal::Worker)),
@@ -597,12 +600,12 @@ impl Condition {
             Self::Node | Self::NodeCompareAndSet => Some(("ArnLike", Callers::Nodes)),
             Self::OutsideControl => Some(("ArnNotEquals", Callers::Control)),
             Self::CreateOnly | Self::CompareAndSwap | Self::TaggedDelete | Self::InsecureTransport | Self::Unconditional
-                | Self::Prefixes(_) => None,
+                | Self::Prefixes(_) | Self::Segments(_) => None,
         }
     }
 
     fn prefixes(&self) -> Option<&[Resource]> {
-        if let Self::Prefixes(prefixes) = self { Some(prefixes) } else { None }
+        if let Self::Prefixes(prefixes) | Self::Segments(prefixes) = self { Some(prefixes) } else { None }
     }
 
     fn request(&self) -> &'static [RequestTest] {
@@ -612,6 +615,7 @@ impl Condition {
             Self::TaggedDelete => &[("Null", &[("s3:if-match", "false")]), ("StringNotEquals", &[("s3:if-match", "*")])],
             Self::InsecureTransport => &[("Bool", &[("aws:SecureTransport", "false")])],
             Self::Unconditional => &[("Null", &[("s3:if-none-match", "true"), ("s3:if-match", "true")])],
+            Self::Segments(_) => &[("StringEquals", &[("s3:delimiter", "/")])],
             Self::Node | Self::OutsideControl | Self::Prefixes(_) => &[],
         }
     }

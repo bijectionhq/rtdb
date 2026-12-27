@@ -89,8 +89,18 @@ variable "peer_ipv6_cidrs" {
 }
 
 variable "pool_bindings" {
-  description = "Where RTDB's registers bucket `bucket` holds each pool's storage domain, `<prefix><pool><suffix>`. The caller owns that bucket and its layout and grants the keepers' role its reads."
-  type        = object({ bucket = string, prefix = string, suffix = string })
+  description = <<-EOT
+    Where RTDB's registers bucket `bucket` holds each pool's storage domain, `<prefix><pool><suffix>`, and the IAM policy
+    by which the keepers' role finds and reads those registers. The caller owns that bucket, its layout and the policy.
+  EOT
+  type        = object({ bucket = string, prefix = string, suffix = string, policy = string })
+
+  validation {
+    condition = alltrue([for statement in jsondecode(var.pool_bindings.policy).Statement :
+      statement.Effect == "Allow" && length(setsubtract(flatten([statement.Action]), ["s3:GetObject", "s3:ListBucket"])) == 0
+    ])
+    error_message = "The keepers only list and read the pools' bindings."
+  }
 }
 
 variable "instance_type" {

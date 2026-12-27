@@ -46,8 +46,8 @@ PLANTED = [
     (f"{CELL}/keeper-fleet/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
      'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Allow"', "Keeper s3:PutObject KeeperWritesAreConditional"),
     (f"{CELL}/keeper-fleet/identity.tf", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
-    (f"{CELL}/keepers.tf", 'Sid      = "ReadKeeperPoolBindings"\n        Effect   = "Allow"',
-     'Sid      = "ReadKeeperPoolBindings"\n        Effect   = "Deny"', "Keeper GetObject PoolBindings"),
+    (f"{CELL}/registers-policy.generated.json.tftpl", '"Sid": "ReadKeeperPoolBindings", "Effect": "Allow"',
+     '"Sid": "ReadKeeperPoolBindings", "Effect": "Deny"', "Keeper GetObject PoolBindings"),
     (storage_rights.TABLE, "Place::KeeperDirectories, REPLACE),", "Place::KeeperDirectories, READ),", "Keeper s3:PutObject KeeperAdvanceDirectory"),
 ]
 

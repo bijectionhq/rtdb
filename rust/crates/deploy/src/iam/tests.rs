@@ -239,7 +239,7 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
 #[test]
 fn no_role_reaches_a_register_of_rtdb_in_the_logs_bucket_or_a_head_in_its_own() {
     for (pool, name) in [(Some("p1"), "node"), (Some("p1"), "follower"), (Some("p1"), "worker"), (None, "ingress"), (None, "control"),
-        (None, "issuer"), (None, "bucket"), (None, "member_node"), (None, "member_worker"), (None, "member_follower")]
+        (None, "issuer"), (None, "keeper"), (None, "bucket"), (None, "member_node"), (None, "member_worker"), (None, "member_follower")]
     {
         let on_log = section(pool, name).into_iter().flat_map(|statement| strings(&statement["Resource"])).filter_map(|resource| {
             let log = resource.strip_prefix(LOG).map(str::to_owned);
@@ -414,6 +414,30 @@ fn the_issuer_can_only_point_read_pool_domain_records() {
 }
 
 #[test]
+fn a_keeper_finds_and_reads_every_pools_binding_and_nothing_else_of_rtdb() {
+    use rtdb_identity::issuer_records::PoolDomainRecord;
+
+    let keeper = section(None, "keeper");
+    let binding = format!("registers/{}", PoolDomainRecord::key("p1").unwrap());
+    for (prefix, delimiter, allowed) in [
+        ("registers/rtdb/pool/", Some("/"), true),
+        (binding.as_str(), Some("/"), true),
+        ("registers/rtdb/pool/", None, false),
+        ("registers/rtdb/pool/p1/", Some("/"), false),
+        ("registers/rtdb/cell/", Some("/"), false),
+    ] {
+        let request = [Some(("s3:prefix", prefix)), delimiter.map(|delimiter| ("s3:delimiter", delimiter))].into_iter().flatten().collect::<Vec<_>>();
+        assert_eq!(s3_allowed(&keeper, "s3:ListBucket", REGISTERS, &request), allowed, "{prefix} {delimiter:?}");
+    }
+    assert!(s3_allowed(&keeper, "s3:GetObject", &format!("{REGISTERS}/{binding}"), &[]));
+    assert!(!s3_allowed(&keeper, "s3:GetObject", &format!("{REGISTERS}/{binding}-other"), &[]));
+    assert!(!s3_allowed(&keeper, "s3:PutObject", &format!("{REGISTERS}/{binding}"), &[("s3:if-none-match", "*")]));
+    // `rtdb-cell/keepers.tf` splits this pattern at the pool's name to tell the hosts where the bindings are.
+    let [pattern] = <[String; 1]>::try_from(strings(&statement(&keeper, "ReadKeeperPoolBindings")["Resource"])).unwrap();
+    assert_eq!(pattern.split('*').collect::<Vec<_>>().join("p1"), format!("{REGISTERS}/{binding}"));
+}
+
+#[test]
 fn the_issuer_holds_no_list_grant_to_infer_a_records_absence() {
     let issuer = section(None, "issuer");
     assert_eq!(issuer.iter().map(|statement| statement["Sid"].as_str().unwrap()).collect::<Vec<_>>(),
@@ -517,7 +541,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "log_bucket", "member_follower", "member_node", "member_worker"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "keeper", "log_bucket", "member_follower", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));

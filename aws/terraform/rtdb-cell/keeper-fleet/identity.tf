@@ -101,8 +101,15 @@ resource "aws_iam_role_policy" "keeper" {
   })
 }
 
-# Keepers maintain their hints and the owner-feed directories of every owner group in their scopes. The cell root adds the reads of
-# its own pool bindings to this role (`rtdb-cell/keepers.tf`).
+# The reads of the pools' bindings in RTDB's own registers bucket, which the caller states. A host whose first boot is ahead of
+# this policy asks again.
+resource "aws_iam_role_policy" "keeper_pool_bindings" {
+  name   = "rtdb-pool-bindings"
+  role   = aws_iam_role.keeper.name
+  policy = var.pool_bindings.policy
+}
+
+# Keepers maintain their hints and the owner-feed directories of every owner group in their scopes.
 resource "aws_iam_role_policy" "keeper_registers" {
   name = "logkeeper-registers"
   role = aws_iam_role.keeper.name

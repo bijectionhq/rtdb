@@ -57,43 +57,15 @@ module "keepers" {
 locals {
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
   keeper_zones = sort(keys(module.keepers.keeper_groups))
-  # The register that binds a pool to its storage domain, `<prefix><pool><suffix>` in RTDB's registers bucket
-  # (`ControlFamily::PoolDomain`). `keeper.sh` lists the pools and reads each binding before it starts a keeper.
+  # What the hosts read in RTDB's own registers bucket: the register that binds a pool to its storage domain. `rtdb-deploy`
+  # renders the statements, and the pattern of the read is the register's name with a wildcard for the pool.
+  keeper_binding_pattern = split("*", trimprefix(
+    one([for statement in local.registers_policy.keeper : one(statement.Resource) if statement.Sid == "ReadKeeperPoolBindings"]), "${local.registers_arn}/",
+  ))
   keeper_pool_bindings = {
     bucket = aws_s3_bucket.registers.bucket
-    prefix = "registers/rtdb/pool/"
-    suffix = "/pool-create/rtdb-cell/pool-domain/domain"
+    prefix = local.keeper_binding_pattern[0]
+    suffix = local.keeper_binding_pattern[1]
+    policy = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy.keeper })
   }
-  # The fleet's role has no path, so its name follows the only slash of its ARN.
-  keeper_role = split("/", module.keepers.keeper_role_arn)[1]
-}
-
-# RTDB's own registers bucket, which Logkeeper's module does not know. These reads are the keepers' only right in it. A host whose first boot is ahead of this policy asks again.
-resource "aws_iam_role_policy" "keeper_pool_bindings" {
-  name = "rtdb-pool-bindings"
-  role = local.keeper_role
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "FindKeeperPoolBindings"
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = local.registers_arn
-        Condition = {
-          StringEquals = { "s3:delimiter" = "/" }
-          StringLike = { "s3:prefix" = [
-            local.keeper_pool_bindings.prefix,
-            "${local.keeper_pool_bindings.prefix}*${local.keeper_pool_bindings.suffix}",
-          ] }
-        }
-      },
-      {
-        Sid      = "ReadKeeperPoolBindings"
-        Effect   = "Allow"
-        Action   = "s3:GetObject"
-        Resource = "${local.registers_arn}/${local.keeper_pool_bindings.prefix}*${local.keeper_pool_bindings.suffix}"
-      },
-    ]
-  })
 }

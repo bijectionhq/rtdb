@@ -191,8 +191,6 @@ class Cell:
             "storage": {"domain": "main", "prefix": None}, "recovery_region": recovery, "witness_region": "eu-north-1",
             "keepers": {"metrics": None}, "allow_domain_rebind": False, "tags": {}, "recovery_partners": [], "recovery_source": None, **variables,
         }, computed(account, region, recovery))
-        # The fleet names its role, and this reader opens no child module.
-        self.module.memo["keeper_role"] = f"{variables['name']}-keeper"
         local = self.module.local
         self.contract = {
             "account": account, "home_account": account, "cell": variables["cell"], "name": variables["name"], "region": region, "domain": "main",
@@ -325,12 +323,11 @@ def world(root):
     storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
     fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
         "name": names["name"], "cluster": names["cell"], "registers_bucket_name": storage("log_registers"), "image_repository_name": "keeper", "metrics": None,
+        "pool_bindings": source.module.local("keeper_pool_bindings"),
         "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
         "key_buckets": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY, "scopes": ["main"]},
     }, computed(HOME, SERVING, RECOVERY))
     cell, keepers = role_policies(source.module), role_policies(fleet)
-    # The cell adds its own policy to the fleet's role.
-    keepers["src-keeper"] += cell["src-keeper"]
     held = {
         "keepers": keepers,
         "home": {**cell, **pool(source, HOME, "app")},

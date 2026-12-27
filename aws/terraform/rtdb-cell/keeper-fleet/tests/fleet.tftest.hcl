@@ -56,7 +56,12 @@ variables {
   image_repository_name     = "logkeeper"
   image_digest              = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   registers_bucket_name     = "rtdb-log-registers"
-  pool_bindings             = { bucket = "rtdb-registers", prefix = "registers/rtdb/pool/", suffix = "/pool-create/rtdb-cell/pool-domain/domain" }
+  pool_bindings = {
+    bucket = "rtdb-registers"
+    prefix = "registers/rtdb/pool/"
+    suffix = "/pool-create/rtdb-cell/pool-domain/domain"
+    policy = "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"ReadKeeperPoolBindings\",\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\"],\"Resource\":[\"arn:aws:s3:::rtdb-registers/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain\"]}]}"
+  }
   key_buckets               = { primary = "rtdb-log-keys", secondary = "rtdb-log-keys-replica", secondary_region = "eu-central-1", scopes = ["main"] }
   issuer = {
     url          = "https://issuer.lambda-url.eu-west-1.on.aws/"
@@ -142,6 +147,14 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
   }
 }
 
+run "the_role_takes_no_write_from_the_caller" {
+  command = plan
+  variables {
+    pool_bindings = merge(var.pool_bindings, { policy = replace(var.pool_bindings.policy, "s3:GetObject", "s3:PutObject") })
+  }
+  expect_failures = [var.pool_bindings]
+}
+
 run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
   command = apply
 
@@ -168,6 +181,8 @@ run "keeper_hints_and_directories_stay_in_the_cluster_and_its_scopes" {
       local.keeper_deployment.pool_bindings_bucket == var.pool_bindings.bucket &&
       local.keeper_deployment.pool_register_prefix == var.pool_bindings.prefix &&
       local.keeper_deployment.pool_binding_suffix == var.pool_bindings.suffix &&
+      aws_iam_role_policy.keeper_pool_bindings.role == aws_iam_role.keeper.name &&
+      aws_iam_role_policy.keeper_pool_bindings.policy == var.pool_bindings.policy &&
       length(aws_iam_role_policy.keeper_registers.policy) <= 10240
     )
     error_message = "The keeper role grants access to the cluster's hints and the directories of its scopes, and the host reads pool bindings where the caller says."

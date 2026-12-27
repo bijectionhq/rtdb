@@ -307,7 +307,7 @@ resource "aws_launch_template" "keeper" {
 # scale-in, so a smaller size terminates nothing until an operator chooses
 # which keeper goes.
 resource "aws_autoscaling_group" "keeper" {
-  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
+  depends_on                       = [aws_iam_role_policy.keeper, aws_iam_role_policy.keeper_registers, aws_iam_role_policy.keeper_pool_bindings, aws_iam_role_policy.keeper_keys, aws_iam_role_policy.keeper_metrics]
   for_each                         = local.zones
   name                             = "${var.name}-keepers-${each.key}"
   vpc_zone_identifier              = [each.value]

@@ -249,7 +249,6 @@ resource "terraform_data" "pool_prerequisites" {
     aws_s3_bucket_policy.replica,
     aws_iam_role_policy_attachment.execution,
     aws_iam_role_policy.node_execution_secrets,
-    aws_iam_role_policy.keeper_pool_bindings,
     aws_vpc_security_group_ingress_rule.peer,
     aws_vpc_security_group_ingress_rule.client,
     aws_vpc_security_group_ingress_rule.follower,
