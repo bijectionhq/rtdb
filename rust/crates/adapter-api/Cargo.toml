@@ -56,8 +56,8 @@ uuid.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true
-prost-types.workspace = true
 protoc-bin-vendored.workspace = true
+rtdb-wire-build.workspace = true
 
 [dev-dependencies]
 rtdb-adapter-api = { path = ".", features = ["grpc"] }

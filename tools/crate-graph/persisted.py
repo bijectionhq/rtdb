@@ -384,7 +384,10 @@ def proto_reserved(reserved, kind, entry):
 # per-family Schema / SchemaId extraction ----------------------------------------------------------------------------
 
 BUILD_FAMILY_RE = re.compile(r'\(\s*"([A-Z0-9_]+)"\s*,\s*"([^"]+\.proto)"\s*,\s*"([A-Za-z_]\w*)"\s*\)')
-BUILD_PROTO_INCLUDES_RE = re.compile(r'\.load_fds\([^,]+,\s*&\[(\s*"[^"]+"(?:\s*,\s*"[^"]+")*\s*,?\s*)\]\s*\)')
+# A family's include directories: its own as a literal, and those that another crate publishes as `imported("rtdb-<crate>")?`.
+BUILD_PROTO_INCLUDE = r'(?:"[^"./]+"(?:\.into\(\))?|imported\("rtdb-[^"]+"\)\?)'
+BUILD_PROTO_INCLUDES_RE = re.compile(
+    rf'\.load_fds\([^,]+,\s*&\[(\s*{BUILD_PROTO_INCLUDE}(?:\s*,\s*{BUILD_PROTO_INCLUDE})*\s*,?\s*)\]\s*\)')
 IMPL_SCHEMA_RE = re.compile(rf'\bimpl\s+(?:[A-Za-z0-9_:]+::)?Schema\s+for\s+({IDENT})\s*\{{')
 CONST_NAME_RE = re.compile(r'\bconst\s+NAME\s*:\s*&\s*\'static\s+str\s*=\s*([^;]+);')
 CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\s*((?:"(?:[^"\\]|\\.)*"|[^";])+);')
@@ -425,7 +428,8 @@ def build_schema_symbols(crate_dir):
     includes = BUILD_PROTO_INCLUDES_RE.search(text)
     if not includes:
         raise ValueError(f'{build_rs}: schema families require literal load_fds include directories')
-    include_dirs = [os.path.join(crate_dir, path) for path in re.findall(r'"([^"]+)"', includes[1])]
+    include_dirs = [os.path.join(os.path.dirname(crate_dir), name.removeprefix('rtdb-'), 'proto') if name.startswith('rtdb-')
+                    else os.path.join(crate_dir, name) for name in re.findall(r'"([^"]+)"', includes[1])]
     proto_dir = os.path.join(crate_dir, 'proto')
     names, ids = {}, {}
     for sym, rel, message in families:

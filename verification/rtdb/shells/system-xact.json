@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/proto/outcome.proto"
+        "rust/crates/fold-persisted/proto/outcome.proto"
       ],
       "require": {
         "the retired system movement keeps its number and name reserved": "message Mutation \\{\\s*reserved 11;\\s*reserved \"move_bounds\";"

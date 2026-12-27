@@ -39,6 +39,7 @@ rtdb-value = { path = "rust/crates/value" }
 rtdb-client = { path = "rust/crates/client" }
 rtdb-client-api = { path = "rust/crates/client-api" }
 rtdb-codec-derive = { path = "rust/crates/codec-derive" }
+rtdb-wire-build = { path = "rust/crates/wire-build" }
 rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }
 rtdb-format = { path = "rust/crates/format" }

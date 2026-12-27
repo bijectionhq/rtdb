@@ -21,6 +21,7 @@ fn normalize_edition_message(message: &mut DescriptorProto) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rustc-check-cfg=cfg(verus_keep_ghost)");
+    println!("cargo::metadata=proto={}/proto", std::env::var("CARGO_MANIFEST_DIR")?);
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let proto = manifest.join("proto");
     let files = [

@@ -1,7 +1,7 @@
 """purity.py: ambient-effect guard for RTDB's pure crates, and clock guard for all below the roots.
 
-Production code in PURE crates (the Foundation, Index, and Query engine bands,
-minus `rtdb-effects`) may not reach the async runtime, the file system, the
+Production code in PURE crates (the passive bands, Index, Query engine and Write resolution,
+minus `rtdb-effects` and the build-script helper `rtdb-wire-build`) may not reach the async runtime, the file system, the
 network, a thread sleep, a spawned thread, the process environment, a child
 process, or ambient randomness.
 
@@ -37,8 +37,8 @@ TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
 PURE = {
     name
     for name, band in ideal.MAP.items()
-    if band in {'Foundation', 'Index', 'Query engine'}
-} - {'rtdb-effects'}
+    if band in ideal.PASSIVE | {'Index', 'Query engine', 'Write resolution'}
+} - {'rtdb-effects', 'rtdb-wire-build'}
 
 # The crates whose results are folded, signed, answered or replayed: the pure ones, the write path, and the
 # deciding crates of the other bands.

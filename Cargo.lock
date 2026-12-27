@@ -3573,6 +3573,7 @@ dependencies = [
  "rtdb-typed-memory",
  "rtdb-value",
  "rtdb-wire",
+ "rtdb-wire-build",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6110,8 +6111,17 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-value",
+ "rtdb-wire-build",
  "serde_json",
  "tonic",
+]
+
+[[package]]
+name = "rtdb-wire-build"
+version = "0.1.0"
+dependencies = [
+ "prost-build",
+ "prost-types",
 ]
 
 [[package]]

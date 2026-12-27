@@ -33,7 +33,7 @@ macro_rules! listed {
 
 pub mod data {
     pub mod v1 {
-        include!("../../wire/data.rs");
+        include!("data_rules.rs");
 
         use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
 

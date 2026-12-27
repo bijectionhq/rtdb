@@ -1,4 +1,4 @@
-//! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `proto/outcome.proto` generates,
+//! The tx outcome/retry family's protobuf schema (Pass B §3.3, I04-05): the messages `outcome.proto` of rtdb-fold-persisted generates,
 //! and the codecs of the shared values they carry: a transaction's canonical request (`request`) and the typed-table
 //! vocabulary of an adapter submission (`typed`).
 //!

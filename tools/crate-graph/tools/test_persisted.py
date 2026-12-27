@@ -262,7 +262,7 @@ impl Schema for PreviousOp {{
     fence.write_text('syntax = "proto3";\npackage format;\nmessage Fence { uint64 id = 1; }\n')
     (alpha / 'build.rs').write_text(
         'fn main() {\n    let families = [("BATCH", "batch.proto", "Batch")];\n'
-        '    let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;\n}\n')
+        '    let descriptors = config.load_fds(&paths, &["proto".into(), imported("rtdb-tx")?, imported("rtdb-format")?])?;\n}\n')
     lib.write_text(orig_lib + '\nstruct Batch;\nimpl Schema for Batch {\n'
                    "    const NAME: &'static str = BATCH_NAME;\n    const ID: SchemaId = BATCH_ID;\n}\n")
 

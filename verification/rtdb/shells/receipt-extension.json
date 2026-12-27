@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/proto/outcome.proto"
+        "rust/crates/fold-persisted/proto/outcome.proto"
       ],
       "require": {
         "the original receipt schema reserves field five and the replay name": "message Receipt \\{[^}]*optional Outcome outcome = 4;\\s*(?://[^\\n]*\\n\\s*)?reserved 5;\\s*reserved \"replayed\";\\s*optional sint64 erasure = 6;"

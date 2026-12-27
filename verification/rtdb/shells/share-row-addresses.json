@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/proto/outcome.proto"
+        "rust/crates/fold-persisted/proto/outcome.proto"
       ],
       "require": {
         "the share's row addresses are one additive optional field (SHARD-v2 R61)": "optional\\s+OwnerSection\\s+row_addresses\\s+=\\s+11;"

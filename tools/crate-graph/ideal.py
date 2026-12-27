@@ -17,7 +17,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value',
+    'Foundation': 'arrow-ipc budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe scalar seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'client-api pg-codec wire',
     'Transport and security': 'auth identity identity-aws net outbound principal trust',
     'Storage and log': 'blob cow-tree delivery keys lineage log log-release read-tiers reclaim reclaim-ledger scratch store unit-store',
@@ -470,6 +470,27 @@ def path_inversions(packages, repo):
     return found
 
 
+CLIMBING_PATH = re.compile(r'(?:\.\./)+[^"\s;]*')
+
+
+def build_script_escapes(packages, repo):
+    """The paths in a build script that lead into the directory of another crate. A crate that needs the proto files of
+    another names it in `links`, and reads the directory which that crate publishes."""
+    crates = {Path(package['manifest_path']).parent.resolve(): name for name, package in packages.items()}
+    found = set()
+    for package in packages.values():
+        crate = Path(package['manifest_path']).parent.resolve()
+        for target in package['targets']:
+            if 'custom-build' not in target['kind']:
+                continue
+            script = Path(target['src_path'])
+            for climb in CLIMBING_PATH.findall(cg.blank(script.read_text(encoding='utf-8'), keep_strings=True)):
+                dest = (crate / climb).resolve()
+                if any(place in crates and place != crate for place in (dest, *dest.parents)):
+                    found.add(('path', script.resolve().relative_to(repo.resolve()).as_posix(), dest.relative_to(repo.resolve()).as_posix()))
+    return found
+
+
 def read_allow(path):
     allowed = {}
     for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -594,7 +615,7 @@ def resolved_metadata():
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages, meta) | quarantined_edges(packages) | custody_links(packages) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())

@@ -36,7 +36,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
     "rust/crates/catalog/src/pressure.rs",
     "rust/crates/tx/src/transact/outcome.rs",
-    "rust/crates/tx/proto/outcome.proto",
+    "rust/crates/fold-persisted/proto/outcome.proto",
     "rust/crates/tx/src/family.rs",
     "rust/crates/format/src/log_record.rs",
     "rust/crates/tx/src/transact.rs",

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+links = "rtdb-format"
 
 [package.metadata.verus]
 verify = true

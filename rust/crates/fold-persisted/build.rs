@@ -7,17 +7,15 @@ use sha2::{Digest, Sha256};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
+    println!("cargo::metadata=proto={}/proto", std::env::var("CARGO_MANIFEST_DIR")?);
     println!("cargo:rerun-if-changed=proto");
     // A transaction batch embeds rtdb-tx's transaction record (the tx outcome/retry family), so its schema identity is
-    // derived over that crate's descriptor too; rtdb-tx compiles the record's Rust type, and this crate carries its
+    // derived over that descriptor too; rtdb-tx compiles the record's Rust type, and this crate carries its
     // bytes as they were written.
-    println!("cargo:rerun-if-changed=../tx/proto");
     config.extern_path(".rtdb.tx", "crate::sections::rows::outcome");
     // A catalog publication embeds rtdb-format's trie schema (artefact records, trie metadata, run index, published
     // object identity); rtdb-format compiles its Rust types, and the family's identity is derived over its descriptor.
-    println!("cargo:rerun-if-changed=../format/proto/trie.proto");
     config.extern_path(".rtdb.format.trie", "::rtdb_format::trie::proto");
-    println!("cargo:rerun-if-changed=../catalog/proto");
     config.extern_path(".rtdb.fold.catalog", "::rtdb_catalog::proto");
     // Reserved family: rtdb.fold.FounderRevisionFloor (founder = 1, revision = 2, body_sha256 = 3).
     let families = [
@@ -79,7 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
         .map(|file| PathBuf::from("proto").join(file));
-    let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto", "../catalog/proto"])?;
+    let descriptors = config.load_fds(&paths, &["proto".into(), imported("rtdb-format")?, imported("rtdb-catalog")?])?;
     let mut schemas = String::new();
     for (symbol, path, message) in families {
         let mut files = BTreeMap::new();
@@ -99,6 +97,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     staging.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     staging.compile_protos(&["proto/staging_part.proto"], &["proto"])?;
     Ok(())
+}
+
+/// The proto directory that the crate `owner` publishes to its dependents through its `links` key.
+fn imported(owner: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let variable = format!("DEP_{}_PROTO", owner.to_uppercase().replace('-', "_"));
+    let directory = PathBuf::from(std::env::var_os(&variable).ok_or_else(|| format!("{variable} is absent"))?);
+    println!("cargo:rerun-if-changed={}", directory.display());
+    Ok(directory)
 }
 
 fn include_dependencies<'a>(

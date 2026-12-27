@@ -1,5 +1,7 @@
 //! Writes the size of every message that Prost generates, for the check that charges a message before it is decoded
-//! (`rtdb_wire::fields`). Each build script that generates wire messages includes this file.
+//! (`rtdb_wire::fields`). The build scripts of `rtdb-wire` and `rtdb-adapter-api` call it.
+
+#![forbid(unsafe_code)]
 
 use std::{collections::BTreeMap, error::Error, fmt::Write as _, path::Path};
 

@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/wire/limit.rs"
+        "rust/crates/adapter-api/src/evidence/limit.rs"
       ],
       "require": {
         "only a recognized page byte limit can identify a delivery": "pub fn admitted_bound\\(&self\\) -> Result<Bound, Malformed> \\{\\s*let kind = LimitKind::try_from\\(self\\.kind\\)\\.map_err\\(\\|_\\| Malformed::UnknownClass\\)\\?;\\s*let class = match kind \\{\\s*LimitKind::Unspecified => LimitClass::Unknown,\\s*LimitKind::PageBytes => LimitClass::PageBytes,\\s*_ => LimitClass::Other,\\s*\\};\\s*let \\(item, bytes\\) = match delivery_limit\\(class,",

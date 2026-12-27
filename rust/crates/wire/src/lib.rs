@@ -65,10 +65,6 @@ pub mod admin {
     }
 }
 
-pub mod birth {
-    include!(concat!(env!("OUT_DIR"), "/rtdb.history.rs"));
-}
-
 pub mod error_codec;
 pub mod fields;
 pub mod requirement;

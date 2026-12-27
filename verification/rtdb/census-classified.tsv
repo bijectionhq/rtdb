@@ -39884,14 +39884,14 @@ rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
 rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs
-rust/crates/wire/data.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
-rust/crates/wire/data.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
-rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
-rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
-rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
-rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
-rust/crates/wire/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
-rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
+rust/crates/adapter-api/src/data_rules.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
+rust/crates/adapter-api/src/data_rules.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
+rust/crates/adapter-api/src/data_rules.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
+rust/crates/adapter-api/src/data_rules.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
+rust/crates/adapter-api/src/data_rules.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
+rust/crates/adapter-api/src/data_rules.rs	told	shell	passes the three protobuf fields to told::cut::said
+rust/crates/adapter-api/src/evidence/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
+rust/crates/wire-build/src/lib.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	from	shell	copies tag, authority_form and position_form fields into generated Prost admission messages

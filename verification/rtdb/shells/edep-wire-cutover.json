@@ -145,7 +145,7 @@
     },
     {
       "paths": [
-        "rust/crates/wire/data.rs"
+        "rust/crates/adapter-api/src/data_rules.rs"
       ],
       "require": {
         "D5 the wire preserves absence, empty evidence, zero and the negative horizon": "match evidence\\.map\\(\\|evidence\\| evidence\\.observation\\.as_ref\\(\\)\\) \\{\\s*None => Sent::Nothing,\\s*Some\\(None\\) => Sent::Unnamed,\\s*Some\\(Some\\(edep_evidence::Observation::Base\\(version\\)\\)\\) => Sent::Version\\(\\*version\\),\\s*Some\\(Some\\(edep_evidence::Observation::NoneThrough\\(looked\\)\\)\\) => Sent::NoneThrough\\(\\*looked\\),\\s*\\}",

@@ -517,6 +517,21 @@ class Architecture(unittest.TestCase):
             {'id': 'ext:relay', 'deps': [{'pkg': 'ext:hyper', 'dep_kinds': [{'kind': None}]}]},
         ]}), {('normal', 'rtdb-ffi', 'hyper')})
 
+    def test_a_build_script_reads_no_file_of_another_crate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp).resolve()
+            packages = {}
+            for name in ('alpha', 'beta'):
+                crate = repo / 'crates' / name
+                crate.mkdir(parents=True)
+                (crate / 'build.rs').write_text('fn main() {}\n')
+                packages[name] = {'manifest_path': str(crate / 'Cargo.toml'),
+                                  'targets': [{'kind': ['custom-build'], 'src_path': str(crate / 'build.rs')}]}
+            script = repo / 'crates/alpha/build.rs'
+            self.assertEqual(ideal.build_script_escapes(packages, repo), set())
+            script.write_text('// ../beta/proto\nfn main() { println!("cargo:rerun-if-changed=../beta/proto"); read("../../proto/a.proto"); }\n')
+            self.assertEqual(ideal.build_script_escapes(packages, repo), {('path', 'crates/alpha/build.rs', 'crates/beta/proto')})
+
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp).resolve()

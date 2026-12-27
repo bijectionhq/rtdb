@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/proto/outcome.proto"
+        "rust/crates/fold-persisted/proto/outcome.proto"
       ],
       "require": {
         "shares reserve the former generation map": "message TransactionMetadata \\{[^}]*reserved 5;\\s*reserved \"generation_floors\";"

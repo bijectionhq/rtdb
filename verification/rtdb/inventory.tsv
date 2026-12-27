@@ -8341,9 +8341,9 @@ rust/crates/trust/src/trust_roots.rs	lifecycle_access	verus	keep	r-w10-system	on
 rust/crates/trust/src/trust_roots.rs	root_watch	verus	keep	r-w10-system	a root that was ended signs nothing at a node that was told [rtdb-trust]	design	active
 rust/crates/trust/src/trust_roots.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	inferred	active
 rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs	w38_c06_steps	verus	keep	r-w1-core	W38-C06: Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy, floor requests and stated answers, and the end of a minimum walk. (w38_c06_steps)	design	active
-rust/crates/tx/proto/outcome.proto	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
-rust/crates/tx/proto/outcome.proto	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-rust/crates/tx/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
+rust/crates/fold-persisted/proto/outcome.proto	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/proto/outcome.proto	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/fold-persisted/proto/outcome.proto	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/tx/src/adapter.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/tx/src/adapter/fingerprint.rs	w22_c13_steps	verus	keep	r-w1-core	W22-C13: Canonical write fields, route batches, unread incidents, submission commitments, storage paths and scoped holds. (w22_c13_steps)	inferred	active
 rust/crates/tx/src/adapter/fingerprint_step.rs	w22_c13_steps	verus	keep	r-w1-core	W22-C13: Canonical write fields, route batches, unread incidents, submission commitments, storage paths and scoped holds. (w22_c13_steps)	design	active
@@ -11609,8 +11609,8 @@ rust/crates/value/src/zone/yearly.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02:
 rust/crates/value/src/zone/yearly/yearly_step.rs	w27_c02_steps	verus	keep	r-w1-core	W27-C02: Compacted rows, yearly zone changes, access-token headers and keys, idle rounds, the served-log settler and pages of global changes. (w27_c02_steps)	design	active
 rust/crates/value/src/zone/zone_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
 rust/crates/value/src/zone/zone_w35_step.rs	w35_c01_steps	verus	keep	r-w1-core	W35-C01: Pure decisions for zone spellings, the log that a ledger record names, the units of a receipt and the record of an equivocation. (w35_c01_steps)	design	active
-rust/crates/wire/data.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
-rust/crates/wire/limit.rs	wire_rules	verus	keep	r-w11-adapter	Retain the original row and Cell coordinates alongside their page ceiling across protobuf delivery limit admission (wire_rules)	design	active
+rust/crates/adapter-api/src/data_rules.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
+rust/crates/adapter-api/src/evidence/limit.rs	wire_rules	verus	keep	r-w11-adapter	Retain the original row and Cell coordinates alongside their page ceiling across protobuf delivery limit admission (wire_rules)	design	active
 rust/crates/wire/src/admission.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions	inferred	active
 rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of admission_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/admission_rule.rs	w25_c13_steps	verus	keep	r-w1-core	W25-C13: Pure disposal evidence, ledger ancestry, trace delivery, list sharing, unit evidence and database routing decisions. (w25_c13_steps)	design	active
