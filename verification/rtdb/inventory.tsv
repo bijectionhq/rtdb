@@ -11215,6 +11215,12 @@ rust/crates/value/src/numeric_list_step.rs	w12_fcfvi_steps	verus	keep	r-w1-core	
 rust/crates/value/src/object.rs	ordered_number	verus	keep	r-w1-core	Physical object keys carry exactly the database and sequence admitted by the byte reader.	design	active
 rust/crates/value/src/object.rs	uuid_layout	verus	keep	r-w1-core	History resolution carries only the producer allocation recovered from the complete space.	design	active
 rust/crates/value/src/object.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	inferred	active
+rust/crates/value/src/object/path.rs	key_needs	verus	keep	r-w1-core	Who says that a key is no longer needed (key_needs)	design	active
+rust/crates/value/src/object/path.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/object/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active
+rust/crates/value/src/object/path.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	The evidence of a deletion names its database, its object and the earliest place of its readings (Unneeded::decide, earliest, names, follows)	design	active
+rust/crates/value/src/object/path.rs	unit_publication	verus	keep	r-w3-reclaim	An answer of the store that is no answer decides nothing, only the same bytes count as the unit, and each stored name is announced	design	active
+rust/crates/value/src/object/path.rs	unit_retirement	verus	keep	r-w3-reclaim	A name closes on fresh evidence about it, and is paid for by copy, object, a read that finds nothing and register, in this order	design	active
 rust/crates/value/src/object/physical.rs	ordered_number	verus	keep	r-w1-core	A physical key reads back exactly its database and sequence, refusing every other spelling.	design	active
 rust/crates/value/src/object_step.rs	ordered_number	verus	keep	r-w1-core	An object name starts at the exact root and has a unique slash after the database.	design	active
 rust/crates/value/src/object_step.rs	uuid_layout	verus	keep	r-w1-core	Every admitted allocation reconstructs its original default space with all UUID payload bits preserved.	design	active

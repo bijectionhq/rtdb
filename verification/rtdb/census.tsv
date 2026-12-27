@@ -366,7 +366,7 @@ rust/crates/blob/src/io_region/io_region_step.rs	rust/crates/blob	kernel	10	10	0
 rust/crates/blob/src/io_region/shared.rs	rust/crates/blob	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	shared_once
 rust/crates/blob/src/key.rs	rust/crates/blob	kernel+test	19	0	0	4	0	7	0	4	4	0	0	0	-
 rust/crates/blob/src/key/order.rs	rust/crates/blob	kernel	3	3	0	0	0	0	0	0	0	0	3	0	object_key_order
-rust/crates/blob/src/key/path.rs	rust/crates/blob	kernel	15	15	0	0	0	0	0	0	0	0	15	0	object_key_order;page_reach;unit_publication;unit_retirement
+rust/crates/blob/src/key/path.rs	rust/crates/blob	kernel	11	11	0	0	0	0	0	0	0	0	11	0	object_key_order;page_reach;unit_publication;unit_retirement
 rust/crates/blob/src/key/space.rs	rust/crates/blob	kernel	4	3	0	0	0	0	0	0	0	1	3	0	object_key_order;page_reach;unit_publication;unit_retirement
 rust/crates/blob/src/lib.rs	rust/crates/blob	test	74	0	0	0	0	0	0	0	74	0	0	0	-
 rust/crates/blob/src/memory.rs	rust/crates/blob	kernel+test	53	0	0	2	0	0	0	45	4	2	0	0	-
@@ -5191,6 +5191,7 @@ rust/crates/value/src/numeric/numeric_step.rs	rust/crates/value	kernel	12	9	0	0	
 rust/crates/value/src/numeric_list.rs	rust/crates/value	kernel+test	74	0	0	5	0	0	0	64	4	1	0	0	-
 rust/crates/value/src/numeric_list_step.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w12_fcfvi_steps
 rust/crates/value/src/object.rs	rust/crates/value	kernel+test	14	0	0	7	0	0	0	3	4	0	0	0	-
+rust/crates/value/src/object/path.rs	rust/crates/value	kernel	5	5	0	0	0	0	0	0	0	0	5	0	key_needs;object_key_order;page_reach;reclaim_kernel_step;unit_publication;unit_retirement
 rust/crates/value/src/object/physical.rs	rust/crates/value	kernel	1	1	0	0	0	0	0	0	0	0	1	0	ordered_number
 rust/crates/value/src/object_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	ordered_number;uuid_layout;w23_c06_steps
 rust/crates/value/src/order.rs	rust/crates/value	kernel+test	119	0	0	12	0	0	0	90	16	1	0	0	-

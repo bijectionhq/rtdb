@@ -44,7 +44,7 @@ pub use io_region::{
     HeldView, IoAdmission, IoRegion, ReadContext, ReadContextGuard, ReadContextSlot,
     ReadContextSource, RootReadAuthority,
 };
-pub use key::{FamilySpace, KEY_HOME_PREFIX, ObjectKey, StorageRoot};
+pub use key::{FamilySpace, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{Tag, TaggedObject};
 pub use upload::{CancelSettlement, ForkCancellation};

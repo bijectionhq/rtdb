@@ -190,7 +190,8 @@ It moves the state of a fork family between regions, it uses `KeyService` and th
 
 ## Object names and mounted spaces
 
-The [path owner](../../rust/crates/blob/src/key/path.rs) checks one byte grammar for both whole object names and single directory entries.
+The [path grammar](../../rust/crates/value/src/object/path.rs) checks both whole object names and single directory entries, and the store's [object key](../../rust/crates/blob/src/key/path.rs) is a text that passed it.
+Whoever holds only a signed name, as a recovery certificate does, judges it by the same grammar without the store.
 The grammar admits nonempty components separated by a single slash.
 Leading dots, backslashes, colons, empty components and zero bytes are excluded.
 The first component `keys` belongs to the key home.

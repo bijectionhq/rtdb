@@ -19,6 +19,9 @@ pub mod text_order;
 pub mod ordered_hex { pub use crate::fixed; }
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/address.rs"]
 mod address;
+#[path = "../../../rust/crates/value/src/object/path.rs"]
+pub mod key_path;
+pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;

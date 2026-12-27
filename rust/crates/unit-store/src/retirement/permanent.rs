@@ -3,14 +3,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_blob::key::ObjectKey;
+use rtdb_value::object::path::below;
 use crate::unit_name::KeyFamily;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::path::{child, private_root};
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-use rtdb_blob::key::{child, private_root};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::object::path::{child, private_root};
 
 pub(super) const ADMISSION: &str = "collection/object-admission";
 pub(crate) const FLOOR: &str = "collection/held-answer-floor";
@@ -26,7 +25,7 @@ verus! {
     ensures out == (child(ADMISSION.spec_bytes(), key.raw()) || child(FLOOR.spec_bytes(), key.raw())),
 ))]
 pub(super) fn protected(key: &ObjectKey) -> bool {
-    ObjectKey::below(key.as_str(), ADMISSION) || ObjectKey::below(key.as_str(), FLOOR)
+    below(key.as_str(), ADMISSION) || below(key.as_str(), FLOOR)
 }
 
 /// One decision for ordinary creation, mutation and retirement.

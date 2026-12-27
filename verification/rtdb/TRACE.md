@@ -3634,7 +3634,7 @@ The proof covers the emitted lengths. Allocator behavior and availability remain
 It excludes a top page or a census snapshot in any space, even with arbitrary caller-supplied name bytes.
 `canonical` proves that every accepted suffix re-encodes exactly, and rejects every noncanonical length or character, including a top key with its digest suffix.
 A coupled control changes both the codec and its specification to uppercase and fails the physical spelling check.
-The [object path operations](../../rust/crates/blob/src/key/path.rs) validate canonical relative byte strings and their single components.
+The [object path grammar](../../rust/crates/value/src/object/path.rs) validates canonical relative byte strings and their single components, and the [object key](../../rust/crates/blob/src/key/path.rs) holds a text that passed.
 `combine` derives canonicality of joined keys, and `after_separator` proves that stripping starts at a UTF-8 boundary.
 An exposed private first component still refuses.
 The [mounted address proof](../verus/page_reach/mounted.rs) derives path validity of every catalog child, top, census snapshot and directory from their physical spellings.

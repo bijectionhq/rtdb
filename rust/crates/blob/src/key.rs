@@ -15,9 +15,7 @@ mod path;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod space;
 pub use space::FamilySpace;
-pub use path::{KEY_HOME_PREFIX, ObjectKey};
-#[cfg(verus_keep_ghost)]
-pub use path::{child, private_root};
+pub use path::ObjectKey;
 
 impl ObjectKey {
     pub fn new(key: impl rtdb_value::error::Wording) -> Result<Self> {

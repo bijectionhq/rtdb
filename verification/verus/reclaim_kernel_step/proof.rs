@@ -9,6 +9,9 @@ use production as kernel_step;
 #[path = "../../../rust/crates/reclaim/src/reach_walk.rs"]
 mod reach_walk;
 
+#[path = "../../../rust/crates/value/src/object/path.rs"]
+pub mod key_path;
+pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;

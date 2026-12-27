@@ -417,7 +417,7 @@ impl Inventory<'_> {
             if is_hidden_inventory_name(
                 name.starts_with('.'),
                 key.is_none(),
-                name == rtdb_blob::key::KEY_HOME_PREFIX,
+                name == rtdb_value::object::path::KEY_HOME_PREFIX,
             ) {
                 continue;
             }

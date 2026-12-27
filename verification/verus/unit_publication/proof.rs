@@ -1,7 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_blob;
+extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/object/path.rs"]
+pub mod key_path;
+pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;

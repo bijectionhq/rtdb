@@ -8,6 +8,9 @@ mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
+#[path = "../../../rust/crates/value/src/object/path.rs"]
+pub mod key_path;
+pub mod object { pub use crate::key_path as path; }
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
 pub use path::ObjectKey;

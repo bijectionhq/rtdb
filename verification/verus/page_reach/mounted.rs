@@ -3,7 +3,7 @@
 //! on publication and listing. The encoder supplies the exact text.
 
 use crate::{
-    address, fixed, path::{self, ObjectKey}, permanent, readback, register, routing, FamilySpace,
+    address, fixed, key_path, path::{self, ObjectKey}, permanent, readback, register, routing, FamilySpace,
 };
 use vstd::{prelude::*, utf8};
 
@@ -95,28 +95,28 @@ fn matched(
 
 proof fn hex_component(s: Seq<u8>)
     requires s.len() > 0, forall|i: int| 0 <= i < s.len() ==> fixed::valid(#[trigger] s[i]),
-    ensures path::name(s),
+    ensures key_path::name(s),
 {
     assert(fixed::valid(s[s.len() as int - 1]));
     assert(fixed::valid(s[0]));
-    assert forall|i: int| 0 <= i < s.len() implies #[trigger] path::acceptable(s, i, true) by {
+    assert forall|i: int| 0 <= i < s.len() implies #[trigger] key_path::acceptable(s, i, true) by {
         assert(fixed::valid(s[i]));
     }
-    if path::private_root(s) { assert(s[0] == 107); }
+    if key_path::private_root(s) { assert(s[0] == 107); }
 }
 
 proof fn spelling(space: Seq<u8>, id: u64)
     requires space.len() == 32,
-    ensures path::name(address::directory(space)), path::name(address::base(space, id)),
+    ensures key_path::name(address::directory(space)), key_path::name(address::base(space, id)),
 {
     let catalog = seq![99u8, 97, 116, 97, 108, 111, 103];
     assert forall|i: int| 0 <= i < catalog.len() implies
-        #[trigger] path::acceptable(catalog, i, true) by {
+        #[trigger] key_path::acceptable(catalog, i, true) by {
         if i == 0 {} else if i == 1 {} else if i == 2 {} else if i == 3 {}
         else if i == 4 {} else if i == 5 {} else { assert(i == 6); }
     }
     assert(catalog.take(4)[0] == 99);
-    assert(path::name(catalog));
+    assert(key_path::name(catalog));
     fixed::width(space);
     hex_component(fixed::hex(space));
     fixed::spelling(id, 16);
@@ -146,7 +146,7 @@ pub(super) fn leaf(space: &[u8; 32], seq: u64) -> (out: ObjectKey)
 // The listing request ends at a component boundary in either case.
 fn flat(base: Option<&ObjectKey>, scope: ObjectKey, physical: &ObjectKey) -> (out: ObjectKey)
     requires
-        path::child(scope.raw(), physical.raw()),
+        key_path::child(scope.raw(), physical.raw()),
         physical.raw().len() <= isize::MAX,
         base matches Some(root) ==> root.raw().len() + 1 + physical.raw().len() <= isize::MAX,
     ensures out.raw() == physical.raw(),
@@ -177,7 +177,7 @@ fn flat(base: Option<&ObjectKey>, scope: ObjectKey, physical: &ObjectKey) -> (ou
 // outside the request. This decision precedes parsing the rest of the row.
 fn sibling(dir: ObjectKey, raw: &str)
     requires dir.raw().len() < isize::MAX,
-        !path::child(dir.raw(), utf8::encode_utf8(raw@)),
+        !key_path::child(dir.raw(), utf8::encode_utf8(raw@)),
 {
     let scope = dir.listing().unwrap();
     let result = ObjectKey::listed(Some(raw), None, Some(scope.as_str()));
@@ -197,11 +197,11 @@ proof fn suffix(label: Seq<u8>, opaque: Seq<u8>)
     requires
         label.len() > 0, label[0] != 107, opaque.len() == 32,
         forall|i: int| 0 <= i < label.len() ==> 48 <= #[trigger] label[i] <= 57 || 97 <= label[i] <= 122,
-    ensures path::name(label.push(45u8) + fixed::hex(opaque)),
+    ensures key_path::name(label.push(45u8) + fixed::hex(opaque)),
 {
     fixed::width(opaque);
     let bytes = label.push(45u8) + fixed::hex(opaque);
-    assert forall|i: int| 0 <= i < bytes.len() implies #[trigger] path::acceptable(bytes, i, true) by {
+    assert forall|i: int| 0 <= i < bytes.len() implies #[trigger] key_path::acceptable(bytes, i, true) by {
         if i < label.len() {
             assert(bytes[i] == label[i]);
         } else if i > label.len() {
@@ -217,7 +217,7 @@ proof fn suffix(label: Seq<u8>, opaque: Seq<u8>)
 
 fn named(space: &[u8; 32], opaque: &[u8; 32], top: Option<u64>) -> (out: ObjectKey)
     ensures
-        path::child(address::directory(space@), out.raw()),
+        key_path::child(address::directory(space@), out.raw()),
         out.raw().len() == if top.is_some() { 154nat } else { 144nat },
         out.raw() == match top {
             Some(seq) => address::base(space@, seq).push(45u8) + fixed::hex(opaque@),
@@ -266,7 +266,7 @@ fn reproject(
 ) -> (out: ObjectKey)
     requires
         dir.raw().len() == 72, dir.raw().take(8) == routing::catalog().push(47u8),
-        path::child(dir.raw(), page.raw()),
+        key_path::child(dir.raw(), page.raw()),
         FamilySpace::Register.directory(storage).len() + 29 + page.raw().len() <= isize::MAX,
         provider matches Some(root) ==> root.raw().len() + FamilySpace::Register.directory(storage).len() + 30 + page.raw().len() <= isize::MAX,
     ensures out.raw() == page.raw(),

@@ -3,6 +3,9 @@
 #[path = "object_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod object_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod path;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod physical;
 
