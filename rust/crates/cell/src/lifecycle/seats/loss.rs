@@ -187,56 +187,64 @@ impl Seats {
                 case.given_up = Some(given_up);
                 Told::Accounted(case)
             }
-            Act::Seal { over, case } => {
-                let LossCase { current, genesis, last_masking, continued, survivor, start_version, given_up, .. } = *case;
-                let segment = rtdb_log::lost_end::LostSegment::of(&genesis);
-                let ending = decide::lost(&order.evidence, continued);
-                let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
-                    predecessor: over,
-                    database: db,
-                    cut: ParkedCut {
-                        head_version: over,
-                        head_position: current.head.value.recorded().0,
-                        time_micros: current.cut.time_micros,
-                        frame_digest: current.cut.frame_digest,
-                    },
-                    order: Box::new(order.clone()),
-                    segment,
-                    start_version,
-                    survivor,
-                    given_up: given_up.clone(),
-                })?;
-                let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, ending, last_masking, envelope, None).await?;
-                match sealed {
-                    Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
-                    Err(refusal) => Told::Refused(loss_refused(db, refusal)),
-                }
-            }
+            Act::Seal { over, case } => self.seal_loss(db, order, over, *case).await?,
             Act::Release => {
                 self.release(db).await;
                 Told::Released
             }
             // The End carries Logkeeper's certificate of the fence round: it must be of the segment and the head
             // version admitted here, under the operator's names (X-4 only for those names).
-            Act::Certify(ended) => {
-                let SealedLoss { head, current, genesis, given_up } = *ended;
-                decide::certified_loss(
-                    &db.to_string(), db, &head.value, &genesis, current.head.version, &order.evidence,
-                    self.log(db).verifier.as_ref(),
-                )?;
-                if let Some(given_up) = &given_up {
-                    tracing::warn!(target: "rtdb_multi::cell", %db, ?given_up,
-                        "A declared loss gave up acknowledged records of the segment before the lost one");
-                }
-                Told::Certified(SealOutcome::Sealed {
-                    version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch.0,
-                })
-            }
+            Act::Certify(ended) => self.certify_loss(db, order, *ended)?,
             Act::Arm => {
                 self.arm_lost_collection(db).await?;
                 Told::Armed
             }
         })
+    }
+
+    async fn seal_loss(
+        &self, db: Db, order: &crate::lifecycle::acts::LossOrder, over: u64, case: LossCase,
+    ) -> Result<Told<Box<LossCase>, Box<SealedLoss>, SealOutcome, Anomaly>> {
+        let LossCase { current, genesis, last_masking, continued, survivor, start_version, given_up, .. } = case;
+        let segment = rtdb_log::lost_end::LostSegment::of(&genesis);
+        let ending = decide::lost(&order.evidence, continued);
+        let envelope = crate::lifecycle::pool_heads::encode_terminal(&crate::lifecycle::pool_heads::PreparedTerminal::Loss {
+            predecessor: over,
+            database: db,
+            cut: ParkedCut {
+                head_version: over,
+                head_position: current.head.value.recorded().0,
+                time_micros: current.cut.time_micros,
+                frame_digest: current.cut.frame_digest,
+            },
+            order: Box::new(order.clone()),
+            segment,
+            start_version,
+            survivor,
+            given_up: given_up.clone(),
+        })?;
+        let sealed = crate::lifecycle::pool_heads::seal_end(&self.log(db), db, current.head.version, ending, last_masking, envelope, None).await?;
+        Ok(match sealed {
+            Ok(head) => Told::Landed(Box::new(SealedLoss { head, current, genesis, given_up })),
+            Err(refusal) => Told::Refused(loss_refused(db, refusal)),
+        })
+    }
+
+    fn certify_loss(
+        &self, db: Db, order: &crate::lifecycle::acts::LossOrder, ended: SealedLoss,
+    ) -> Result<Told<Box<LossCase>, Box<SealedLoss>, SealOutcome, Anomaly>> {
+        let SealedLoss { head, current, genesis, given_up } = ended;
+        decide::certified_loss(
+            &db.to_string(), db, &head.value, &genesis, current.head.version, &order.evidence,
+            self.log(db).verifier.as_ref(),
+        )?;
+        if let Some(given_up) = &given_up {
+            tracing::warn!(target: "rtdb_multi::cell", %db, ?given_up,
+                "A declared loss gave up acknowledged records of the segment before the lost one");
+        }
+        Ok(Told::Certified(SealOutcome::Sealed {
+            version: head.version.0, lsn: head.value.recorded().0, writer_epoch: current.writer_epoch.0,
+        }))
     }
 
     /// What a declared loss of `db` over the `observed` head continues: `db`'s durable point ([`Self::durable`]),

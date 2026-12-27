@@ -6640,15 +6640,23 @@ rust/crates/cell/src/lifecycle/region_recovery/partner.rs	require_initial	shell	
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	round	shell	requests the keeper round for the pool policy floor
 rust/crates/cell/src/lifecycle/region_recovery/partner.rs	spent_replacement	shell	renders the spent id refusal
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	another_birth	shell	constructs Fenced for another import
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	arm_birth_deadlines	shell	arms inherited region deadlines with the replacement head before returning that head
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	bear	shell	checks image evidence and drives the replacement plan
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	birth_act	shell	dispatches the replacement plan to the corresponding storage or timer port
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	birth_error	shell	translates the unfinished plan into typed anomalies
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	check_birth	shell	passes disposal admission to may_inherit
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	create_head	shell	projects stand_head into a matching or competing birth
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	disposed	shell	reports a disposed replacement by database id
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	inherit	shell	Arms the attempt timer and checks may_inherit against the disposal read before writing the family record
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	keep_open_erases	shell	records the open erases in the masking domain
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	publish_birth	shell	checks may_inherit under the recording timer before publishing the birth root
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	published	shell	loads and decodes the birth before comparing its evidence
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	read_birth	shell	projects the published root into the read or confirm reply
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	realm	shell	names its Cell; open callees: try_from (cell/src/peer.rs)
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	record_erases	shell	records the open source erases and returns the same imported image
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	reopen	shell	reads the published root and returns its digest
 rust/crates/cell/src/lifecycle/region_recovery/root.rs	stand_head	shell	Stages inherited deadlines and passes the created or independently reopened head and root to select_head
+rust/crates/cell/src/lifecycle/region_recovery/root.rs	withdraw_birth	shell	asks collection to withdraw the late birth and acknowledges completion
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits	shell	admits_coordinator decides; open callees: admits_coordinator (this file)
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	admits_coordinator	shell	ship_step::may_ask decides; compares the peer's scope
 rust/crates/cell/src/lifecycle/region_recovery/shipping.rs	certified	shell	ship_step::pass_failed decides; splits the answers of a pass
@@ -6841,10 +6849,12 @@ rust/crates/cell/src/lifecycle/seats/fork.rs	verify_fork_log_cut	shell	thin wrap
 rust/crates/cell/src/lifecycle/seats/fork.rs	verify_fork_log_cut_at	shell	Reads the seal and the time of a cut from the log and asks cut_time_agrees about the time.
 rust/crates/cell/src/lifecycle/seats/fork.rs	write_fork_staging	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 8 <= 8)
 rust/crates/cell/src/lifecycle/seats/loss.rs	admit_loss	shell	reads the head; decide::loss and loss_step::holds_version decide
+rust/crates/cell/src/lifecycle/seats/loss.rs	certify_loss	shell	asks certified_loss to check the sealed head and projects the certified version, position and epoch
 rust/crates/cell/src/lifecycle/seats/loss.rs	declare_lost	shell	drives lose_run, which decides; open callees: lose_act (this file)
 rust/crates/cell/src/lifecycle/seats/loss.rs	give_up_replaced	shell	asks the head, the key home, the store and the members in order; loss_step::first_given_up gives the first position; open callees: refuse_stored_end (this file)
 rust/crates/cell/src/lifecycle/seats/loss.rs	hot_genesis	shell	projects the genesis of a hot head
 rust/crates/cell/src/lifecycle/seats/loss.rs	judge_loss	shell	gathers the durable point, the successor and the survivor for the case; Continued::of and Survivor::of decide; open callees: admit_loss, loss_durable (this file)
+rust/crates/cell/src/lifecycle/seats/loss.rs	lose_act	shell	executes the loss plan requests for judgement, hold, accounting, seal, release, certification and collection in plan order
 rust/crates/cell/src/lifecycle/seats/loss.rs	loss_durable	shell	drives point_run, which decides, over what the hot genesis continues; open callees: point_act (this file)
 rust/crates/cell/src/lifecycle/seats/loss.rs	loss_refused	shell	maps loss_step::seal_refusal to its anomaly
 rust/crates/cell/src/lifecycle/seats/loss.rs	loss_successor_root	shell	gathers the durable point and stores the root of the successor; loss_step::terms_stand judges its terms; open callees: loss_durable, give_up_replaced (this file)
@@ -6852,6 +6862,7 @@ rust/crates/cell/src/lifecycle/seats/loss.rs	point_act	shell	carries out one act
 rust/crates/cell/src/lifecycle/seats/loss.rs	point_refused	shell	maps how point_run failed to its anomaly; loss_step::frontier gives the position that was not reached
 rust/crates/cell/src/lifecycle/seats/loss.rs	recover_boundary	shell	runs the writerless recovery and tells the operator
 rust/crates/cell/src/lifecycle/seats/loss.rs	refuse_stored_end	shell	reads the newest stored root and refuses a loss of records that it holds
+rust/crates/cell/src/lifecycle/seats/loss.rs	seal_loss	shell	encodes the accounted loss case and projects the seal_end reply into the loss plan
 rust/crates/cell/src/lifecycle/seats/loss.rs	surviving_cut	shell	reads the shared cut from the lineage register and the birth root of the successor
 rust/crates/cell/src/lifecycle/seats/loss.rs	unflushed_loss_deadlines	shell	reads the deadline slots of the lost database and stages them for its successor
 rust/crates/cell/src/lifecycle/seats/movement.rs	adopt	shell	opens the fence of the checked source head, checks both logs by movement_w29_step::moves_between and drives adopt_run

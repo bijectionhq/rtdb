@@ -187,41 +187,59 @@ impl ImportedRoots {
 
     /// Carries out one act of `birth`. An error says nothing of whether a write landed.
     async fn birth_act(&self, birth: &ReplacementBirth<'_>, act: Act<ColdImage, Born>) -> Result<Told<ColdImage, Born, Anomaly>> {
-        let ReplacementBirth { source, replacement, binding, image, .. } = birth;
-        let storage = self.databases.opener();
+        let ReplacementBirth { replacement, binding, image, .. } = birth;
         Ok(match act {
-            Act::Look | Act::Confirm => self.published(*replacement, binding, image).await?.map_or(Told::NoRoot, Told::Root),
-            Act::Ask => if root_step::may_inherit(storage.disposal_admitted(*replacement).await?) {
-                Told::Lives
-            } else {
-                Told::Disposed
-            },
-            // This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
-            Act::Withdraw => {
-                self.databases.collection().withdraw_late_birth(*replacement).await?;
-                Told::Withdrawn
-            }
-            Act::Import => Told::Imported(storage.import_image(*replacement, image, binding, &self.realm()?).await?),
-            Act::Owe(cold) => {
-                self.keep_open_erases(*source, image).await?;
-                Told::Owed(cold)
-            }
-            // The import has no bound in time, so the root is published by an attempt of its own.
-            Act::Publish(cold) => {
-                self.recording(*replacement, async {
-                    if !root_step::may_inherit(storage.disposal_admitted(*replacement).await?) { return Err(disposed(*replacement)); }
-                    put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await
-                }).await?;
-                Told::Published(cold)
-            }
-            Act::Head(cold) => self.stand_head(*replacement, image, cold).await?.map_or(Told::Another, Told::Headed),
-            // The source is fenced before any birth, so no deadline fires on both sides.
-            Act::Arm((cold, head)) => {
-                let log = self.log.database(*replacement);
-                birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
-                Told::Armed((cold, head))
-            }
+            Act::Look | Act::Confirm => self.read_birth(birth).await?,
+            Act::Ask => self.check_birth(*replacement).await?,
+            Act::Withdraw => self.withdraw_birth(*replacement).await?,
+            Act::Import => Told::Imported(self.databases.opener().import_image(*replacement, image, binding, &self.realm()?).await?),
+            Act::Owe(cold) => self.record_erases(birth, cold).await?,
+            Act::Publish(cold) => self.publish_birth(replacement, cold).await?,
+            Act::Head(cold) => self.create_head(birth, cold).await?,
+            Act::Arm(born) => self.arm_birth_deadlines(*replacement, born).await?,
         })
+    }
+
+    async fn read_birth(&self, birth: &ReplacementBirth<'_>) -> Result<Told<ColdImage, Born, Anomaly>> {
+        Ok(self.published(birth.replacement, &birth.binding, birth.image).await?.map_or(Told::NoRoot, Told::Root))
+    }
+
+    async fn check_birth(&self, replacement: Uuid) -> Result<Told<ColdImage, Born, Anomaly>> {
+        let disposed = self.databases.opener().disposal_admitted(replacement).await?;
+        Ok(if root_step::may_inherit(disposed) { Told::Lives } else { Told::Disposed })
+    }
+
+    /// This attempt outlived the replacement that another one bore. Its timer takes the birth record back too.
+    async fn withdraw_birth(&self, replacement: Uuid) -> Result<Told<ColdImage, Born, Anomaly>> {
+        self.databases.collection().withdraw_late_birth(replacement).await?;
+        Ok(Told::Withdrawn)
+    }
+
+    async fn record_erases(&self, birth: &ReplacementBirth<'_>, cold: ColdImage) -> Result<Told<ColdImage, Born, Anomaly>> {
+        let ReplacementBirth { source, image, .. } = birth;
+        self.keep_open_erases(*source, image).await?;
+        Ok(Told::Owed(cold))
+    }
+
+    /// The import has no bound in time, so the root is published by an attempt of its own.
+    async fn publish_birth(&self, replacement: &Uuid, cold: ColdImage) -> Result<Told<ColdImage, Born, Anomaly>> {
+        let storage = self.databases.opener();
+        self.recording(*replacement, async {
+            if !root_step::may_inherit(storage.disposal_admitted(*replacement).await?) { return Err(disposed(*replacement)); }
+            put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await
+        }).await?;
+        Ok(Told::Published(cold))
+    }
+
+    async fn create_head(&self, birth: &ReplacementBirth<'_>, cold: ColdImage) -> Result<Told<ColdImage, Born, Anomaly>> {
+        Ok(self.stand_head(birth.replacement, birth.image, cold).await?.map_or(Told::Another, Told::Headed))
+    }
+
+    /// The source is fenced before any birth, so no deadline fires on both sides.
+    async fn arm_birth_deadlines(&self, replacement: Uuid, (cold, head): Born) -> Result<Told<ColdImage, Born, Anomaly>> {
+        let log = self.log.database(replacement);
+        birth_deadlines::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
+        Ok(Told::Armed((cold, head)))
     }
 }
 
