@@ -429,7 +429,7 @@ impl RankedPageOrder {
     pub fn spatial(area: &super::SpatialArea) -> Self {
         match area {
             super::SpatialArea::Within { .. } | super::SpatialArea::Intersects { .. } => Self::SpatialRegion,
-            super::SpatialArea::Near { .. } | super::SpatialArea::Knn { .. } => Self::SpatialDistance,
+            super::SpatialArea::Near { .. } | super::SpatialArea::NearGeometry { .. } | super::SpatialArea::Knn { .. } => Self::SpatialDistance,
         }
     }
 

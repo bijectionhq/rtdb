@@ -256,7 +256,7 @@ message IndexDef {
     string text = 3;
     // Cosine distance over one Vector column.
     string vector = 4;
-    // Distance and containment over one Point column.
+    // Distance and containment over one Point or Geometry column.
     string spatial = 5;
     Total total = 20;
   }
@@ -273,8 +273,8 @@ message IndexDef {
   optional string vector_model = 10;
   // Required for a vector index.
   VectorRouter vector_router = 11;
-  // Ordered scalar equality prefix following _place in a spatial index.
-  repeated string spatial_partition_fields = 12;
+  // Ordered scalar columns copied into spatial postings for predicate checks.
+  repeated string spatial_filter_fields = 12;
 }
 
 // A typed table's whole definition. An accepted definition clears its staged indexes.

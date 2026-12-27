@@ -396,7 +396,7 @@ fn format_unserved_column(table: &TableName, missing: bool, used: Use, name: &st
         Use::Shown | Use::Extreme | Use::Summed => format!("Column {name} of {table} cannot be measured that way"),
         Use::Bounded => format!("Column {name} of {table} holds no bytes"),
         Use::Nearest(len) => format!("Column {name} of {table} holds no vectors of length {len}"),
-        Use::Origin => format!("Column {name} of {table} holds no points"),
+        Use::Origin => format!("Column {name} of {table} holds no points or geometries"),
     }
 }
 

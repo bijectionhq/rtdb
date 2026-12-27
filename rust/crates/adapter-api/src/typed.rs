@@ -438,12 +438,12 @@ fn check_index_options(index: &proto::IndexDef, kind: &proto::index_def::Kind) -
     match step::index_options_consistent(
         matches!(kind, Kind::Text(_)), index.text_filter_fields.is_empty(),
         matches!(kind, Kind::Vector(_)), vector_options_empty(index),
-        matches!(kind, Kind::Spatial(_)), index.spatial_partition_fields.is_empty(),
+        matches!(kind, Kind::Spatial(_)), index.spatial_filter_fields.is_empty(),
     ) {
         step::IndexOptionsVerdict::Valid => Ok(()),
         step::IndexOptionsVerdict::RequiresText => Err(invalid("text filter fields require a text index")),
         step::IndexOptionsVerdict::RequiresVector => Err(invalid("vector options require a vector index")),
-        step::IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial partition fields require a spatial index")),
+        step::IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial filter fields require a spatial index")),
     }
 }
 
@@ -497,7 +497,7 @@ fn decode_index_def(index: &proto::IndexDef) -> Result<IndexDef, Status> {
             },
         },
         Kind::Spatial(column) => IndexKind::Spatial {
-            column: column.clone(), partition_fields: index.spatial_partition_fields.clone(),
+            column: column.clone(), filter_fields: index.spatial_filter_fields.clone(),
         },
     };
     Ok(IndexDef { name: index.name.clone(), kind })
@@ -580,7 +580,7 @@ fn encode_index_def(index: &IndexDef) -> proto::IndexDef {
             wire.vector_model = model.clone();
             wire.vector_router = proto::VectorRouter::LearnedPerPlace as i32;
         }
-        IndexKind::Spatial { partition_fields, .. } => wire.spatial_partition_fields = partition_fields.clone(),
+        IndexKind::Spatial { filter_fields, .. } => wire.spatial_filter_fields = filter_fields.clone(),
         IndexKind::Ordered { .. } | IndexKind::Total { .. } => {}
     }
     wire
@@ -1081,6 +1081,8 @@ fn decode_spatial_join_area(area: Option<&proto::query::spatial_join::Area>) -> 
     match area.ok_or_else(|| invalid("missing spatial area"))? {
         Area::Within(area) => within(area),
         Area::Near(area) => near(area),
+        Area::NearGeometry(area) if step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) => near_geometry(area),
+        Area::NearGeometry(_) => Err(invalid("spatial WKB exceeds 1 MiB")),
         Area::Intersects(intersects) if step::wkb_within_limit(intersects.wkb.len(), MAX_WKB_BYTES) => Ok(SpatialArea::Intersects {
             wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
         }),
@@ -1320,6 +1322,8 @@ fn spatial_shape(spatial: &proto::query::Spatial) -> Result<Shape, Status> {
         area: match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
             Area::Within(area) => within(area)?,
             Area::Near(area) => near(area)?,
+            Area::NearGeometry(area) if area.wkb.len() <= MAX_WKB_BYTES => near_geometry(area)?,
+            Area::NearGeometry(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
             Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
                 wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
             },
@@ -1347,6 +1351,12 @@ fn within(area: &proto::query::Within) -> Result<SpatialArea, Status> {
 fn near(area: &proto::query::Near) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Near {
         lon: said("near.lon", area.lon)?, lat: said("near.lat", area.lat)?, radius_m: said("near.radius_m", area.radius_m)?,
+    })
+}
+
+fn near_geometry(area: &proto::query::NearGeometry) -> Result<SpatialArea, Status> {
+    Ok(SpatialArea::NearGeometry {
+        wkb: area.wkb.to_vec(), radius_m: said("near_geometry.radius_m", area.radius_m)?,
     })
 }
 
@@ -1642,7 +1652,7 @@ mod tests {
                 vector_model: Some("embed/v2".into()), ..Default::default()
             }, proto::IndexDef {
                 name: "by_p".into(), kind: Some(proto::index_def::Kind::Spatial("p".into())),
-                spatial_partition_fields: vec!["region".into()], ..Default::default()
+                spatial_filter_fields: vec!["region".into()], ..Default::default()
             }],
             ..bare(&table)
         };
@@ -1657,7 +1667,7 @@ mod tests {
             assert!(definition(&invalid_wire).is_err());
         }
         let mut invalid_wire = wire;
-        invalid_wire.indexes[1].spatial_partition_fields.push("region".into());
+        invalid_wire.indexes[1].spatial_filter_fields.push("region".into());
         assert!(definition(&invalid_wire).is_err());
     }
 

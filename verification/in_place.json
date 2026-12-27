@@ -111285,7 +111285,6 @@
         "rtdb_typed::seek::seek_step::prefix_product_step": "rust/crates/typed/src/seek/seek_step.rs",
         "rtdb_typed::seek::seek_step::read_seek_score_admitted": "rust/crates/typed/src/seek/seek_step.rs",
         "rtdb_typed::seek::seek_step::sought_column_role": "rust/crates/typed/src/seek/seek_step.rs",
-        "rtdb_typed::seek::seek_step::spatial_prefixes_complete": "rust/crates/typed/src/seek/seek_step.rs",
         "rtdb_typed::seek::seek_w35_step::course": "rust/crates/typed/src/seek/seek_w35_step.rs",
         "rtdb_typed::seek::seek_w35_step::leading_fields": "rust/crates/typed/src/seek/seek_w35_step.rs",
         "rtdb_typed::seek::seek_w35_step::range_rank": "rust/crates/typed/src/seek/seek_w35_step.rs",
@@ -120878,12 +120877,6 @@
           "file": "rust/crates/typed/src/seek/seek_step.rs",
           "find": "    } else if at_pinned_pos && next_bounded {\n        SoughtRole::Window\n    } else {",
           "replace": "    } else if at_pinned_pos && next_bounded {\n        SoughtRole::Free\n    } else {"
-        },
-        "w9_seek_spatial_prefixes_partial": {
-          "function": "rtdb_typed::seek::seek_step::spatial_prefixes_complete",
-          "file": "rust/crates/typed/src/seek/seek_step.rs",
-          "find": "pub fn spatial_prefixes_complete(sets_len: usize, columns_len: usize) -> bool {\n    sets_len == columns_len\n}",
-          "replace": "pub fn spatial_prefixes_complete(sets_len: usize, columns_len: usize) -> bool {\n    sets_len <= columns_len\n}"
         },
         "w9_seek_window_count_ignores_closed": {
           "function": "rtdb_typed::seek::seek_step::ordered_window_range_count",

@@ -52,8 +52,8 @@ The external geometric implication and byte encoding remain outside that proof.
 
 ## Typed spatial seeks
 
-A typed spatial declaration indexes one `Point` or `Geometry` column; each posting key holds the place, the declared partition tuple, a leaf cell and the row id.
-A point's posting is keyed by its leaf and its payload carries the point.
+A typed spatial declaration indexes one `Point` or `Geometry` column; each posting key holds the place, a leaf cell and the row id, and its payload starts with the ordered values of any declared `filter_fields` (matching text and vector indexes).
+A point's posting is keyed by its leaf and its payload carries the point after any filter values.
 
 A `Geometry` column stores one WGS84 XY geometry of any kind as canonical WKB (`Value::Geometry`, `ColumnType::Geometry`).
 `model::canonical_geometry` admits a value only if it decodes under the large admission tier and re-encodes to the same bytes, so rings, holes and coordinates are checked by the shared admission kernel and nothing is repaired.
@@ -67,19 +67,20 @@ Update, delete and erase need nothing more: the projection derives every posting
 | --- | --- | --- | --- |
 | `Within` | A closed longitude and latitude box, with both names of the antimeridian, and a pole it reaches at every longitude | 0 | Leaf cell |
 | `Intersects` | A geometry with great elliptic edges, and every position within its optional geodesic distance | 0 | Leaf cell |
-| `Near` | Positions within a geodesic radius on the WGS84 ellipsoid | Metres | Distance |
+| `Near` | Positions within a geodesic radius of a point on the WGS84 ellipsoid | Metres | Distance |
+| `NearGeometry` | Positions within a geodesic radius of a WGS84 XY geometry's nearest part | Metres | Distance |
 | `Knn` | Every position | Metres | Distance |
 
 `rtdb_index::spatial::point_leaves` covers the area with the shared cube-face cells, within the same query-cell budget as SQL covers, and returns sorted leaf ranges.
 A box relates each cell through its padded longitude and latitude box, split at the seam; a cell holding a pole spans every longitude.
 Every other area uses the prepared geometry's own cell relation, widened by the distance and its rounding slack.
 A cover that exceeds the spatial work bound seeks every leaf; the exact residual still decides each candidate.
-`SpatialProbe` seeks those leaf ranges after each fixed partition tuple, and the section fetch spans the envelope of the cover.
+`SpatialProbe` seeks those leaf ranges at each admitted place, checks covered filter fields from each posting payload before reading the row or charging a candidate, and the section fetch spans the envelope of the cover.
 
 A region's hits rank by leaf cell, which is the order of the index.
 A page therefore starts at its continuation's cell, tests a geometry only for entries that can still enter the page, and stops at the first entry past its lookahead.
-`read::region_entries` merges the postings of every place and partition tuple of one leaf range into that order: cell, row ID, then place.
-Each seek has a fixed place and tuple, and an ancestor seek covers one physical leaf, so lifting that leaf to the range floor preserves ID order.
+`read::region_entries` merges the postings of every admitted place of one leaf range into that order: cell, row ID, then place.
+Each seek has a fixed place, and an ancestor seek covers one physical leaf, so lifting that leaf to the range floor preserves ID order.
 The least head of all runs bounds every remaining nomination, including secondary postings and staged keys that produce no rows.
 Later ranges begin at larger leaves.
 Before fetching points, `RankedWindow::beyond_page` uses that head just as it uses the first selected text posting.
@@ -134,9 +135,10 @@ A speculative read refuses a join continuation.
 
 A correlated nearest read (`Shape::NearestJoin`, same module) composes a ranked left page with a right spatial index.
 The left ranking is text, exact vector or spatial, at most 32 facts, read with every column; the caller's left projection applies to the returned facts.
-For each left fact, in rank order, the point in its `origin` column is the centre of one ordinary `Near` read of at most `per` (1 to 64) right facts within the closed radius, nearest first, ties in the index's order.
+For each left fact, in rank order, the point or geometry in its `origin` column is the centre of one ordinary `Near` or `NearGeometry` read of at most `per` (1 to 64) right facts within the closed radius, nearest first, ties in the index's order.
 The window's one-fact lookahead sets the right page's cursor exactly when another fact lies within the radius, so it is has-more evidence and never resumed.
-The origin is a point column: a geometry column could hold a line or polygon and is refused before any fact is read, so no one fact refuses a page. A null origin yields an empty right page without a cursor.
+The origin is a `Point` or `Geometry` column; non-spatial columns are refused before any fact is read.
+A null origin or an empty geometry (such as `POINT EMPTY`) yields an empty right page without a cursor.
 Every right read completes, so `Answer::Joined.resume` holds only the left ranked cursor, bound to the whole request by its generation.
 An approximate or fused left ranking is refused, since one right read per fact would drop its served evidence.
 
@@ -153,7 +155,7 @@ An adapter exposing a continuation to an untrusted caller must authenticate the 
 
 ## Remaining adapter requirements
 
-A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `Knn` or `Intersects` with XY WKB and an optional distance) and fixes every declared partition field by equality or membership.
+A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `NearGeometry`, `Knn` or `Intersects` with XY WKB and an optional distance) and may filter on any subset of declared `filter_fields` (equality, membership or covered predicates).
 A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly. A spatial join names both sides' tables, indexes and selections; a pair's right fact meets the left fact's geometry or lies within the join's distance of it.
 Postings a region drops before reading their rows spend no candidate; the section budget bounds them.
 A partitioned SQL spatial declaration still scans each owned place and filters covers after the partition values, because SQL predicate equality does not constrain its partition prefix.

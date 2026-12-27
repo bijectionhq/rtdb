@@ -403,7 +403,7 @@ fn every_index() -> TableDef {
         index("by_embedding", IndexKind::Vector {
             column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: Default::default(),
         }),
-        index("by_spot", IndexKind::Spatial { column: "spot".into(), partition_fields: Vec::new() }),
+        index("by_spot", IndexKind::Spatial { column: "spot".into(), filter_fields: Vec::new() }),
         index("kept", IndexKind::Total {
             group_by: Vec::new(), sums: vec![COUNT.into()], keeps_erased: true, overflow: Default::default(),
             on_expire: OnExpire::Drop, bound: None,

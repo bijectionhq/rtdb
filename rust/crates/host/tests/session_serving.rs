@@ -3543,7 +3543,7 @@ async fn spatial_split_survives_restore_and_takeover() {
     ]);
     def.indexes = vec![
         IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } },
-        IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "position".into(), partition_fields: vec![] } },
+        IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "position".into(), filter_fields: vec![] } },
         IndexDef { name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: vec![] } },
         IndexDef { name: "vectors".into(), kind: IndexKind::Vector {
             column: "embedding".into(), filter_fields: vec![], model: None, recall: None, router: Default::default(),
@@ -3646,7 +3646,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.columns.push(ColumnDef { name: "position".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     definition.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial {
-        column: "position".into(), partition_fields: vec!["text".into()],
+        column: "position".into(), filter_fields: vec!["text".into()],
     } });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     let point = |id: &[u8], partition, lon| {
@@ -3682,10 +3682,18 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     assert_eq!((page.work[0].rows_examined, page.work[0].rows_returned), (2, 1));
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = first.resume.clone();
-    let (page, _) = driver.adapter_read(vec![query], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     let Answer::Ranked(last) = &page.answers[0].answer else { panic!("expected a spatial page") };
     assert_eq!(last.rows[0].0.0.id, b"second");
     assert!(last.resume.is_none());
+    let unfiltered = notes_query(Shape::Spatial {
+        index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
+        project: Projection::All, limit: 3, after: None,
+    });
+    let (all, _) = driver.adapter_read(vec![unfiltered], Some(pinned), NoEvidence, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
+    let Answer::Ranked(all) = &all.answers[0].answer else { panic!("expected a spatial page") };
+    let ids: Vec<_> = all.rows.iter().map(|((row, _), _)| row.id.as_slice()).collect();
+    assert_eq!(ids, vec![b"other".as_slice(), b"first".as_slice(), b"second".as_slice()]);
 }
 
 #[tokio::test]

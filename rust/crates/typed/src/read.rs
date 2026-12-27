@@ -2964,7 +2964,7 @@ async fn spatial_answer<S: SectionSource>(
                         let mut candidates = BTreeSet::new();
                         for entry in entries.by_ref().take(128) {
                             let (leaf, id, place) = probe.leaf_order(entry, 0)?;
-                            if !probe.meets_ring(entry, leaf)? { continue; }
+                            if !probe.meets_ring(entry, &id, leaf)? { continue; }
                             let key = rtdb_value::place::row_key(&place, &id);
                             if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
                         }

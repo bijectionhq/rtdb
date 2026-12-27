@@ -220,14 +220,6 @@ pub fn read_seek_score_admitted(pinned_len: usize, next_bounded: bool) -> bool {
     pinned_len > 0 || next_bounded
 }
 
-/// Checks whether spatial partition prefixes pin every declared partition column.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (sets_len == columns_len),
-))]
-pub fn spatial_prefixes_complete(sets_len: usize, columns_len: usize) -> bool {
-    sets_len == columns_len
-}
-
 /// Computes the byte length consumed from `key` when `rest` bytes remain unread.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

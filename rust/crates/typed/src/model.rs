@@ -537,11 +537,11 @@ pub enum IndexKind {
         #[serde(default)]
         router: RouterScheme,
     },
-    /// Distance and containment over one `Point` column.
+    /// Distance and containment over one `Point` or `Geometry` column.
     Spatial {
         column: String,
         #[serde(default)]
-        partition_fields: Vec<String>,
+        filter_fields: Vec<String>,
     },
     /// An ordered projection over group fields with a count and exact fixed-scale sums.
     Total {
@@ -623,10 +623,10 @@ impl IndexDef {
         let (first, rest) = match &self.kind {
             IndexKind::Ordered { columns } => (columns.as_slice(), &[][..]),
             IndexKind::Total { group_by, sums, .. } => (group_by.as_slice(), sums.as_slice()),
-            IndexKind::Text { column, filter_fields, .. } | IndexKind::Vector { column, filter_fields, .. } =>
+            IndexKind::Text { column, filter_fields, .. }
+            | IndexKind::Vector { column, filter_fields, .. }
+            | IndexKind::Spatial { column, filter_fields } =>
                 (std::slice::from_ref(column), filter_fields.as_slice()),
-            IndexKind::Spatial { column, partition_fields } =>
-                (std::slice::from_ref(column), partition_fields.as_slice()),
         };
         first.iter().chain(rest).map(String::as_str)
     }
@@ -967,8 +967,8 @@ impl TableDef {
                 self.column_fits(column, is_utf8_type) && self.ordered_columns_fit(filter_fields),
             IndexKind::Vector { column, filter_fields, recall, model, .. } =>
                 self.validate_vector_index(column, filter_fields, *recall, model.as_deref()),
-            IndexKind::Spatial { column, partition_fields } =>
-                self.column_fits(column, is_spatial_type) && self.ordered_columns_fit(partition_fields),
+            IndexKind::Spatial { column, filter_fields } =>
+                self.column_fits(column, is_spatial_type) && self.ordered_columns_fit(filter_fields),
             _ => false,
         }
     }

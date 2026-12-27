@@ -1291,7 +1291,7 @@ impl Fixture {
                 name: "by_point".into(),
                 kind: IndexKind::Spatial {
                     column: "point".into(),
-                    partition_fields: vec![],
+                    filter_fields: vec![],
                 },
             },
         ]);

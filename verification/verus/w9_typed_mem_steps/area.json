@@ -30,7 +30,6 @@
     "proof::seek_step::ordered_page_refinement_admitted": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::ordered_page_sets_admitted": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::read_seek_score_admitted": "rust/crates/typed/src/seek/seek_step.rs",
-    "proof::seek_step::spatial_prefixes_complete": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::seek_step::consumed_prefix_len": "rust/crates/typed/src/seek/seek_step.rs",
     "proof::planning_step::choose_join_access": "rust/crates/typed/src/planning/planning_step.rs",
     "proof::planning_step::choose_probe_access": "rust/crates/typed/src/planning/planning_step.rs",
@@ -432,23 +431,6 @@
         {
           "file": "rust/crates/typed/src/seek/seek_step.rs",
           "function": "read_seek_score_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_seek_spatial_prefixes_partial": {
-      "defect": "Accepts fewer spatial partition sets than columns.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/seek/seek_step.rs",
-          "find": "pub fn spatial_prefixes_complete(sets_len: usize, columns_len: usize) -> bool {\n    sets_len == columns_len\n}",
-          "replace": "pub fn spatial_prefixes_complete(sets_len: usize, columns_len: usize) -> bool {\n    sets_len <= columns_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/seek/seek_step.rs",
-          "function": "spatial_prefixes_complete",
           "category": "postcondition not satisfied"
         }
       ]

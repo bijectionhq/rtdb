@@ -105,7 +105,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             wire.vector_recall = recall.map(|target| target.0);
             wire.vector_model = model.clone();
         }
-        IndexKind::Spatial { partition_fields, .. } => wire.spatial_partition_fields = partition_fields.clone(),
+        IndexKind::Spatial { filter_fields, .. } => wire.spatial_filter_fields = filter_fields.clone(),
         IndexKind::Ordered { .. } | IndexKind::Total { .. } => {}
     }
     wire
@@ -137,12 +137,12 @@ fn check_index_def_options(kind: &proto::typed_index_def::Kind, index: &proto::T
     let vector_opts_empty = index.vector_filter_fields.is_empty() && index.vector_recall.is_none() && index.vector_model.is_none();
     match typed_step::index_options_consistent(
         is_text, index.text_filter_fields.is_empty(), is_vector, vector_opts_empty,
-        is_spatial, index.spatial_partition_fields.is_empty(),
+        is_spatial, index.spatial_filter_fields.is_empty(),
     ) {
         IndexOptionsVerdict::Valid => Ok(()),
         IndexOptionsVerdict::RequiresText => Err(invalid("text filter fields require a text index")),
         IndexOptionsVerdict::RequiresVector => Err(invalid("vector options require a vector index")),
-        IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial partition fields require a spatial index")),
+        IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial filter fields require a spatial index")),
     }
 }
 
@@ -166,7 +166,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
             model: index.vector_model, router: RouterScheme::LearnedPerPlace,
         },
-        Kind::Spatial(column) => IndexKind::Spatial { column, partition_fields: index.spatial_partition_fields },
+        Kind::Spatial(column) => IndexKind::Spatial { column, filter_fields: index.spatial_filter_fields },
     };
     Ok(IndexDef { name: required(index.name, "an index's name")?, kind })
 }
@@ -1587,7 +1587,7 @@ mod tests {
     fn outcome_definitions_preserve_spatial_partitions_and_existing_vector_encoding() {
         let spatial = IndexDef {
             name: "by_point".into(),
-            kind: IndexKind::Spatial { column: "point".into(), partition_fields: vec!["region".into(), "type".into()] },
+            kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec!["region".into(), "type".into()] },
         };
         let encoded = index_def(&spatial).encode_to_vec();
         assert_eq!(index_def_of(proto::TypedIndexDef::decode(encoded.as_slice()).unwrap()).unwrap(), spatial);

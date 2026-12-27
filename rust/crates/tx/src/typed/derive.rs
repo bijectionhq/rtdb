@@ -2451,7 +2451,7 @@ mod tests {
                 column: "v".into(), filter_fields: vec![], recall: None, model: None,
                 router: rtdb_index::projection::RouterScheme::LearnedPerPlace,
             } },
-            IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "p".into(), partition_fields: vec![] } },
+            IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "p".into(), filter_fields: vec![] } },
         ];
         let sample = |id: &[u8], x, lon, expires| {
             let mut row = row(id, b"");

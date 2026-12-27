@@ -5161,7 +5161,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let point = |id, lon| {
@@ -5216,7 +5216,7 @@ fn a_live_distance_page_over_shapes_or_points_depends_on_no_leaf_past_its_lookah
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.columns.push(ColumnDef { name: "place".into(), ty: ty.clone(), nullable: true, backfill: None });
         def.indexes = vec![IndexDef {
-            name: "by_place".into(), kind: IndexKind::Spatial { column: "place".into(), partition_fields: Vec::new() },
+            name: "by_place".into(), kind: IndexKind::Spatial { column: "place".into(), filter_fields: Vec::new() },
         }];
         let at = |id: u8, lon: f64| {
             let Mutation::Put { table, mut row } = put(id, "place", b"unit/subject") else { unreachable!() };
@@ -5261,7 +5261,7 @@ fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_p
         def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
         def.indexes = vec![IndexDef {
             name: "by_point".into(),
-            kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+            kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
         }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         apply(&mut db, 2, vec![point(1, 1.0), point(2, 2.0), point(3, 3.0), point(4, 9.0)]);
@@ -5366,7 +5366,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
     });
     def.indexes.push(IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     });
     apply(&mut db, 1, vec![Mutation::Define(def)]);
 
@@ -5450,7 +5450,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let point = |id: u8, [lon, lat]: [f64; 2]| {
@@ -5529,7 +5529,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let point = |id: u8, place: &[u8], [lon, lat]: [f64; 2]| {
@@ -5598,7 +5598,7 @@ fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
         def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
         def.indexes = vec![IndexDef {
             name: "by_point".into(),
-            kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+            kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
         }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let points = [3, 1, 2].map(|id| {
@@ -5656,7 +5656,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_shape".into(),
-        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "shape".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     let wgs84 = GeometrySpace::wgs84_xy();
@@ -5780,7 +5780,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     def.columns.push(ColumnDef { name: "shape".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_shape".into(),
-        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "shape".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
     let wgs84 = GeometrySpace::wgs84_xy();
@@ -5963,7 +5963,7 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     def.columns.push(ColumnDef { name: "area".into(), ty: ColumnType::Geometry, nullable: true, backfill: None });
     def.indexes.push(IndexDef {
         name: "by_shape".into(),
-        kind: IndexKind::Spatial { column: "shape".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "shape".into(), filter_fields: Vec::new() },
     });
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } }]);
     let point = |lon: f64, lat: f64| Value::Point { lon: F64(lon), lat: F64(lat) };
@@ -6131,12 +6131,93 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
     let fresh = db.cut().basis.position();
     let (_, closer, _) = by_id(&pages(&db, &unrestricted, fresh, nearest(5_000.0, 2, 8)).unwrap().0, 3);
     assert_eq!(closer[0].0, 15);
-    // A geometry column, which may hold a line or polygon, is refused as an origin before any fact is read, so no
-    // one fact's shape can refuse a whole page.
+    // A non-spatial column is refused as an origin before any fact is read.
+    let mut text_origin = nearest(5_000.0, 2, 8);
+    let Shape::NearestJoin { origin, .. } = &mut text_origin.shape else { unreachable!() };
+    *origin = "body".into();
+    assert!(pages(&db, &unrestricted, fresh, text_origin).is_err());
+
+    // A geometry column works as an origin: points, POINT EMPTY (unlocated), and non-point shapes.
+    let geom_fact = |id: u8, place: &[u8], body: &str, geom: Option<rtdb_geometry::Geometry>| {
+        let Mutation::Put { table, mut row } = put(id, body, b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        if let Some(geom) = geom { row.columns.insert("area".into(), Term::Value(Value::Geometry(geom.wkb()))); }
+        Mutation::Put { table, row }
+    };
+    let space = rtdb_geometry::GeometrySpace::wgs84_xy();
+    apply(&mut db, 4, vec![
+        geom_fact(21, b"one", "fox", Some(rtdb_geometry::Geometry::new(rtdb_geometry::Kind::Point, rtdb_geometry::Coords::Point([179.99, 0.0]), space.clone()))),
+        geom_fact(22, b"one", "fox", Some(rtdb_geometry::Geometry::new(rtdb_geometry::Kind::Point, rtdb_geometry::Coords::Empty, space.clone()))),
+        geom_fact(23, b"one", "fox", Some(rtdb_geometry::Geometry::new(rtdb_geometry::Kind::LineString, rtdb_geometry::Coords::Points(vec![[10.0, 9.99], [10.0, 10.01]]), space))),
+    ]);
+    let geom_cut = db.cut().basis.position();
     let mut shaped = nearest(5_000.0, 2, 8);
     let Shape::NearestJoin { origin, .. } = &mut shaped.shape else { unreachable!() };
     *origin = "area".into();
-    assert!(pages(&db, &unrestricted, fresh, shaped).is_err());
+    let (geom_hits, _) = pages(&db, &unrestricted, geom_cut, shaped).unwrap();
+    let (_, point_near, _) = by_id(&geom_hits, 21);
+    assert_eq!(point_near.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![11]);
+    assert_eq!(by_id(&geom_hits, 22), (22, Vec::new(), false));
+    let (_, line_near, _) = by_id(&geom_hits, 23);
+    assert_eq!(line_near[0].0, 15);
+    assert!(line_near[0].1 < 1.0, "line passes directly through clinic 15: {:?}", line_near);
+}
+
+#[test]
+fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
+    use rtdb_typed::{filter::{Column, Compare, Filter}, model::F64, query::SpatialArea};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "region".into(), ty: ColumnType::Utf8, nullable: false, backfill: None });
+    def.columns.push(ColumnDef { name: "state".into(), ty: ColumnType::Utf8, nullable: false, backfill: None });
+    def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    def.indexes.push(IndexDef {
+        name: "by_point".into(),
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec!["region".into(), "state".into()] },
+    });
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let row = |id: u8, region: &str, state: &str, lon: f64| {
+        let Mutation::Put { table, mut row } = put(id, "site", b"unit/subject") else { unreachable!() };
+        row.columns.insert("region".into(), Term::Value(Value::Utf8(region.into())));
+        row.columns.insert("state".into(), Term::Value(Value::Utf8(state.into())));
+        row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![
+        row(1, "eu", "open", 0.01),
+        row(2, "eu", "closed", 0.02),
+        row(3, "us", "open", 0.03),
+        row(4, "ap", "open", 0.04),
+    ]);
+    let at = db.cut().basis.position();
+    let run = |filter: Option<Filter>| -> Vec<u8> {
+        let mut query = Query {
+            shape: Shape::Spatial {
+                index: "by_point".into(),
+                area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(50_000.0) },
+                project: Projection::All,
+                limit: 8,
+                after: None,
+            },
+            ..text()
+        };
+        query.predicate.filter = filter;
+        let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(9), None)).unwrap();
+        let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("spatial page") };
+        page.rows.iter().map(|((row, _), _)| row.id[0]).collect()
+    };
+    // Unfiltered (0 of 2 filter fields).
+    assert_eq!(run(None), vec![1, 2, 3, 4]);
+    // Single-field subset (1 of 2 filter fields).
+    assert_eq!(run(Some(Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) })), vec![1, 3, 4]);
+    // Subset with `In` (`oneOf`).
+    assert_eq!(run(Some(Filter::In { column: Column::Field("region".into()), values: vec![Value::Utf8("eu".into()), Value::Utf8("ap".into())] })), vec![1, 2, 4]);
+    // Both filter fields combined.
+    assert_eq!(run(Some(Filter::And(vec![
+        Filter::In { column: Column::Field("region".into()), values: vec![Value::Utf8("eu".into()), Value::Utf8("us".into())] },
+        Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) },
+    ]))), vec![1, 3]);
 }
 
 fn point_wkb_with_negative_zero() -> Vec<u8> {
@@ -6554,7 +6635,7 @@ fn a_place_scoped_spatial_rank_ignores_unadmitted_places_in_its_candidates_and_p
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     place_scoped_rank(Mutation::Define(def), |place, id| {
         let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
@@ -6715,7 +6796,7 @@ fn a_place_scoped_spatial_rank_never_opens_an_unadmitted_place_between_admitted_
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     between_places_rank(Mutation::Define(def), |place, id| {
         let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
@@ -13032,7 +13113,7 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
     def.columns.push(ColumnDef { name: "point".into(), ty: ColumnType::Point, nullable: true, backfill: None });
     def.indexes = vec![IndexDef {
         name: "by_point".into(),
-        kind: IndexKind::Spatial { column: "point".into(), partition_fields: Vec::new() },
+        kind: IndexKind::Spatial { column: "point".into(), filter_fields: Vec::new() },
     }];
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     for n in 0..129u8 {

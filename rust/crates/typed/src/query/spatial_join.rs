@@ -200,23 +200,46 @@ impl Query {
 
     /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one
     /// fact ahead, so its cursor is set exactly when another fact lies within the radius. None when the origin
-    /// is null. The origin is a point column, which `check_nearest` requires, so no stored fact holds a line or
-    /// polygon there and no one fact can refuse the page.
+    /// is null or an empty geometry (such as `POINT EMPTY`). A point origin uses [`SpatialArea::Near`]; a non-point
+    /// geometry origin uses [`SpatialArea::NearGeometry`], measuring geodesic distance from its nearest part.
     pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
         let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
-        let origin = origin.map(|value| match value {
-            Value::Null => Origin::Null,
-            Value::Point { lon, lat } => Origin::Point(*lon, *lat),
-            _ => Origin::Other,
-        });
-        let Some((lon, lat)) = spatial_join_step::origin_point(origin)
-            .map_err(|()| "A correlated nearest origin is a point column".to_owned())? else {
-            return Ok(None);
+        let area = match origin {
+            Some(Value::Geometry(wkb)) => {
+                let shape = rtdb_index::spatial::admitted_shape(wkb)
+                    .map_err(|refusal| format!("A geometry that a row holds cannot be read: {refusal}"))?;
+                if shape.is_empty() {
+                    let _ = spatial_join_step::origin_point::<F64>(Some(Origin::Null));
+                    return Ok(None);
+                }
+                match shape.coords {
+                    Coords::Point([lon, lat]) => {
+                        let Some((lon, lat)) = spatial_join_step::origin_point(Some(Origin::Point(F64(lon), F64(lat))))
+                            .map_err(|()| "A correlated nearest origin is a point or geometry column".to_owned())? else {
+                            return Ok(None);
+                        };
+                        SpatialArea::Near { lon, lat, radius_m: *radius_m }
+                    }
+                    _ => SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m: *radius_m },
+                }
+            }
+            other => {
+                let origin = other.map(|value| match value {
+                    Value::Null => Origin::Null,
+                    Value::Point { lon, lat } => Origin::Point(*lon, *lat),
+                    _ => Origin::Other,
+                });
+                let Some((lon, lat)) = spatial_join_step::origin_point(origin)
+                    .map_err(|()| "A correlated nearest origin is a point or geometry column".to_owned())? else {
+                    return Ok(None);
+                };
+                SpatialArea::Near { lon, lat, radius_m: *radius_m }
+            }
         };
         Ok(Some(Query {
             predicate: right.predicate.clone(),
             shape: Shape::Spatial {
-                index: right.index.clone(), area: SpatialArea::Near { lon, lat, radius_m: *radius_m },
+                index: right.index.clone(), area,
                 project: right.project.clone(), limit: *per, after: None,
             },
             staged: right.staged.clone(),
@@ -249,9 +272,8 @@ impl Query {
                 NearestFault::Cursor => "A correlated nearest cursor resumes only its left ranking".into(),
             });
         }
-        // Only a point column: a geometry column could hold a line or polygon, which has no one origin.
         super::check_names(left_def, [(super::Use::Origin, origin.as_str())])
-            .map_err(|_| format!("Table {} has no point column {origin}", left_def.table))?;
+            .map_err(|_| format!("Table {} has no point or geometry column {origin}", left_def.table))?;
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }

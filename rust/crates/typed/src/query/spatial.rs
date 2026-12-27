@@ -13,12 +13,12 @@ use rtdb_value::{
     budget::Fuel,
     coord::Version,
     error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
-    index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
+    index_key::{KeyRange, ordered_bytes, ordered_place, split_ordered_place, successor},
 };
 
 use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered, unread_cover, admitted_shape}};
 use crate::{
-    index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
+    index_projection::{CoveredFilter, projection},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
 };
 
@@ -42,12 +42,14 @@ const RING_GROWTH: f64 = 4.0;
 pub const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
 
 /// The WGS84 positions a spatial read selects. `Within` and `Intersects` are regions: their hits score zero and keep
-/// the order of the index's leaf cells. `Near` and `Knn` rank by geodesic distance in metres.
+/// the order of the index's leaf cells. `Near`, `NearGeometry` and `Knn` rank by geodesic distance in metres.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpatialArea {
     /// A closed longitude and latitude box, crossing the antimeridian where `west > east`.
     Within { west: F64, south: F64, east: F64, north: F64 },
     Near { lon: F64, lat: F64, radius_m: F64 },
+    /// Positions within `radius_m` geodesic metres of a WGS84 XY geometry, ranked by geodesic distance to its nearest part.
+    NearGeometry { wkb: Vec<u8>, radius_m: F64 },
     /// A geometry with great elliptic edges, and every position within `distance_m` of it.
     Intersects { wkb: Vec<u8>, distance_m: Option<F64> },
     Knn { lon: F64, lat: F64 },
@@ -57,38 +59,35 @@ pub enum SpatialArea {
 pub(super) struct SpatialPremise<'a> {
     column: &'a str,
     area: Area,
-    prefixes: Vec<Vec<Value>>,
-    partitions: Vec<String>,
+    filter: CoveredFilter<'a>,
     /// Whether the column stores geometries, whose shapes post their cover cells.
     shapes: bool,
 }
 
 impl<'a> SpatialPremise<'a> {
-    pub(super) fn of(def: &'a TableDef, query: &Query) -> Result<Self, String> {
+    pub(super) fn of(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
         let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
         let index = def.index(index).ok_or("No spatial projection")?;
-        let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
-        let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
-        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
-            .filter(|prefixes| prefixes.iter().all(|prefix| ordered_tuple_key(&[], prefix).is_some()))
-            .ok_or("A spatial read must fix every partition field within the prefix bound")?;
+        let IndexKind::Spatial { column, filter_fields } = &index.kind else { return Err("No spatial projection".into()) };
+        projection(def, index, &[]).ok_or("No spatial projection")?;
         let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
         let area = area.prepare()?;
-        Ok(Self { column, area, prefixes, partitions: projection.partitions, shapes })
+        let filter = CoveredFilter::new(filter_fields, query.predicate.row_filter());
+        Ok(Self { column, area, filter, shapes })
     }
 }
 
-/// A spatial read's bounded partition seeks and exact residual, shared by stored and staged rows.
-/// It seeks the leaf cells covering its area after each fixed partition tuple. A distance area seeks growing rings
-/// until its page is settled or its radius is reached. A region seeks its leaves in order from its continuation.
-/// Over a geometry column it also seeks, for each leaf range, the larger cells a stored shape posts that reach into
-/// the range from before it; the row's geometry decides each shape.
+/// A spatial read's bounded cell seeks, inline covered filter and exact residual, shared by stored and staged rows.
+/// It seeks the leaf cells covering its area at each admitted place and evaluates covered filter fields from each
+/// entry's payload before reading the row. A distance area seeks growing rings until its page is settled or its radius
+/// is reached. A region seeks its leaves in order from its continuation. Over a geometry column it also seeks, for each
+/// leaf range, the larger cells a stored shape posts that reach into the range from before it; the row's geometry
+/// decides each shape.
 pub struct SpatialProbe<'a> {
     query: &'a Query,
     column: &'a str,
     area: Area,
-    prefixes: Vec<Vec<Value>>,
-    partitions: Vec<String>,
+    filter: CoveredFilter<'a>,
     /// One turn for each inspected entry, and for each row a region read keeps under labels.
     work: Fuel,
     /// The leaves of the current ring not sought by an earlier one.
@@ -120,9 +119,9 @@ pub(crate) enum Met {
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
-        let SpatialPremise { column, area, prefixes, partitions, shapes } = SpatialPremise::of(def, query)?;
+        let SpatialPremise { column, area, filter, shapes } = SpatialPremise::of(def, query)?;
         Ok(Self {
-            query, column, area, prefixes, partitions, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
+            query, column, area, filter, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
             leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })
     }
@@ -144,20 +143,13 @@ impl<'a> SpatialProbe<'a> {
         self.leaves = if self.reach.is_some() { clip(self.area.leaves(self.reach), self.envelope) } else { every };
     }
 
-    #[allow(clippy::expect_used, reason = "`new` refuses a partition value that no ordered key holds.")]
-    fn partition_key(place: &[u8], prefix: &[Value]) -> Vec<u8> {
-        ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values")
-    }
-
     /// The current ring's posting ranges at `place`, and over a geometry column the cells reaching into each range.
     pub fn ranges<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         // Several ranges may seek the same ancestor or contain its first
         // leaf directly. Visit each physical key only once in this ring.
         let ranges = LeafRange::union(self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).collect());
-        self.prefixes.iter().flat_map(move |prefix| {
-            let prefix = Self::partition_key(place, prefix);
-            ranges.iter().map(|leaves| leaves.keys(&prefix)).collect::<Vec<_>>()
-        })
+        let prefix = ordered_place(place);
+        ranges.into_iter().map(move |leaves| leaves.keys(&prefix))
     }
 
     /// The first leaf of every larger cell that reaches into `leaves` from before it, over a geometry column. A shape
@@ -171,7 +163,7 @@ impl<'a> SpatialProbe<'a> {
     /// A region's leaf ranges in leaf order. A region seeks them all at once from its continuation's cell.
     pub fn region_leaves(&self) -> Vec<LeafRange> { self.leaves.clone() }
 
-    /// The posting ranges of one leaf range at `place`, one per partition tuple, and over a geometry column the cells
+    /// The posting ranges of one leaf range at `place`, and over a geometry column the cells
     /// reaching into it from before it, which stand at its first leaf.
     pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
         let reaching = self.reaching(leaves);
@@ -186,47 +178,54 @@ impl<'a> SpatialProbe<'a> {
             ),
             None => LeafContinuationAction::Unclipped,
         };
-        self.prefixes.iter().flat_map(move |prefix| {
-            let prefix = Self::partition_key(place, prefix);
-            reaching.iter().map(|seek| {
-                let mut range = seek.keys(&prefix);
-                // Ancestor postings stand at this same logical floor. Skip
-                // the consumed IDs there too, retaining later valid slices.
-                if let Some(at) = after {
-                    match action {
-                        LeafContinuationAction::Unclipped => {}
-                        LeafContinuationAction::KeepAtId => ordered_bytes(&at.id, &mut range.0),
-                        LeafContinuationAction::AdvanceSuccessor => {
-                            ordered_bytes(&at.id, &mut range.0);
-                            range.0 = successor(&range.0);
-                        }
+        let prefix = ordered_place(place);
+        reaching.into_iter().map(move |seek| {
+            let mut range = seek.keys(&prefix);
+            // Ancestor postings stand at this same logical floor. Skip
+            // the consumed IDs there too, retaining later valid slices.
+            if let Some(at) = after {
+                match action {
+                    LeafContinuationAction::Unclipped => {}
+                    LeafContinuationAction::KeepAtId => ordered_bytes(&at.id, &mut range.0),
+                    LeafContinuationAction::AdvanceSuccessor => {
+                        ordered_bytes(&at.id, &mut range.0);
+                        range.0 = successor(&range.0);
                     }
                 }
-                range
-            }).collect::<Vec<_>>()
+            }
+            range
         })
     }
 
     /// An entry's place in a region's leaf order while the read seeks the leaf range starting at `floor`: a cell
     /// reaching into the range from before it stands at the range's first leaf.
     pub fn leaf_order(&self, entry: &SignedEntry, floor: u64) -> ReadResult<LeafOrder> {
-        let (place, leaf, id) = split(entry, self.partitions.len())?;
+        let (place, leaf, id) = split(entry)?;
         Ok((spatial_step::effective_leaf_cell(leaf, floor), id, place))
     }
 
-    /// Whether a region read meets the row of the entry at `order` there, by the entry alone: a point at its own leaf,
-    /// a shape at the first leaf where its cover meets the read's leaves, at or after the continuation. Every other
-    /// entry is another posting of a row the read meets elsewhere, so its row is not read.
+    fn covered_payload<'p>(&self, id: &[u8], payload: &'p [u8]) -> ReadResult<Option<&'p [u8]>> {
+        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+        let (passes, rest) = self.filter.split_prefix(id, payload).ok_or_else(corrupt)?;
+        Ok(passes.then_some(rest))
+    }
+
+    /// Whether a region read meets the row of the entry at `order` there, by the entry alone: its covered filter
+    /// holds, and a point stands at its own leaf or a shape at the first leaf where its cover meets the read's leaves,
+    /// at or after the continuation. Every other entry is filtered out or another posting of a row met elsewhere, so
+    /// its row is not read.
     pub fn meets_here(&self, entry: &SignedEntry, order: &LeafOrder) -> ReadResult<bool> {
-        let (_, leaf, _) = split(entry, self.partitions.len())?;
-        let meeting = posting_meeting(entry, leaf, &self.full, &[])?;
+        let (_, leaf, _) = split(entry)?;
+        let Some(payload) = self.covered_payload(&order.1, &entry.payload)? else { return Ok(false); };
+        let meeting = posting_meeting(payload, leaf, &self.full, &[])?;
         Ok(spatial_step::region_meets_here(meeting, order.0, self.resumes(order)))
     }
 
     /// Distance order is independent of traversal order. Fetch a shape
-    /// at the first posting meeting the first ring that reaches it.
-    pub(crate) fn meets_ring(&self, entry: &SignedEntry, leaf: u64) -> ReadResult<bool> {
-        Ok(posting_meeting(entry, leaf, &self.leaves, &self.sought)?.is_some())
+    /// at the first posting meeting the first ring that reaches it whose covered filter holds.
+    pub(crate) fn meets_ring(&self, entry: &SignedEntry, id: &[u8], leaf: u64) -> ReadResult<bool> {
+        let Some(payload) = self.covered_payload(id, &entry.payload)? else { return Ok(false); };
+        Ok(posting_meeting(payload, leaf, &self.leaves, &self.sought)?.is_some())
     }
 
     /// Whether the page goes on at or behind `order`.
@@ -265,11 +264,11 @@ impl<'a> SpatialProbe<'a> {
         }
     }
 
-    /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its
+    /// The cell of a live row's index entry, where this read seeks it: its covered filter holds and its
     /// point lies in the leaves the read covers. Replay walks these entries in leaf order as the read did.
     pub fn sought_cell(&self, row: &Row) -> Option<u64> {
         let cell = self.row_cell(row)?;
-        if !self.matches_partition(row) { return None; }
+        if !self.filter.matches_row(row) { return None; }
         self.leaves.iter().any(|leaves| spatial_step::cell_in_leaf_range(cell, leaves.first, leaves.last)).then_some(cell)
     }
 
@@ -285,26 +284,18 @@ impl<'a> SpatialProbe<'a> {
         }
     }
 
-    fn matches_partition(&self, row: &Row) -> bool {
-        let tuple: Vec<Value> = self.partitions.iter()
-            .map(|field| row.columns.get(field).cloned().unwrap_or(Value::Null)).collect();
-        let Some(key) = ordered_tuple_key(&row.place, &tuple) else { return false };
-        self.prefixes.iter().any(|prefix| ordered_tuple_key(&row.place, prefix).is_some_and(|sought| sought == key))
-    }
-
     /// Where a region read meets a stored geometry in leaf order: a point's leaf, or the first leaf where a shape's
     /// cover meets the read's leaves. None for an empty geometry, or one the read cannot meet.
     fn shape_cell(&self, geometry: &Geometry) -> Option<u64> {
         shape_cell_in(geometry, &self.full)
     }
 
-    /// The posting ranges every ring can seek at `place`, one per partition tuple. Over a geometry column it starts
+    /// The posting ranges every ring can seek at `place`. Over a geometry column it starts
     /// at the first leaf of its first leaf's face, where the largest cell reaching into it starts.
     pub fn span<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         let envelope = self.envelope.map(|envelope| if self.shapes { envelope.from_face() } else { envelope });
-        envelope.into_iter().flat_map(move |envelope| self.prefixes.iter().map(move |prefix| {
-            envelope.keys(&Self::partition_key(place, prefix))
-        }))
+        let prefix = ordered_place(place);
+        envelope.into_iter().map(move |envelope| envelope.keys(&prefix))
     }
 
     /// Moves a distance read to its next ring once the current one has been sought.
@@ -473,9 +464,9 @@ fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahea
 
 /// Ancestor seeks also return unrelated smaller cells and points at
 /// the same physical key. Only the canonical posting may fetch the row.
-fn posting_meeting(entry: &SignedEntry, leaf: u64, leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
+fn posting_meeting(payload: &[u8], leaf: u64, leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-    let (body, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
+    let (body, _) = payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
     let posted = Posted::decode(body).ok_or_else(corrupt)?;
     let point = [LeafRange { first: leaf, last: leaf }];
     let cover = match &posted {
@@ -486,11 +477,10 @@ fn posting_meeting(entry: &SignedEntry, leaf: u64, leaves: &[LeafRange], prior: 
     Ok(canonical_meeting(*own, cover, leaves, prior))
 }
 
-/// An entry's place, leaf cell and row id, after `partitions` ordered partition fields.
-fn split(entry: &SignedEntry, partitions: usize) -> ReadResult<(Vec<u8>, u64, Vec<u8>)> {
+/// An entry's place, leaf cell and row id.
+fn split(entry: &SignedEntry) -> ReadResult<(Vec<u8>, u64, Vec<u8>)> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-    let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
-    for _ in 0..partitions { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
+    let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
     let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
     let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
     if !spatial_step::split_entry_id_valid(id.is_empty(), rest.is_empty()) { return Err(corrupt()); }
@@ -537,11 +527,31 @@ impl SpatialArea {
             Self::Near { lon, lat, radius_m } if point(lon.0, lat.0) && distance(*radius_m) => {
                 Area::distance([lon.0, lat.0], radius_m.0)
             }
+            Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m),
             Self::Knn { lon, lat } if point(lon.0, lat.0) => Area::distance([lon.0, lat.0], f64::INFINITY),
             Self::Intersects { wkb, distance_m } => prepare_intersects(wkb, *distance_m),
             _ => Err("Invalid spatial coordinates, distance, or WKB size".into()),
         }
     }
+}
+
+fn prepare_near_geometry(wkb: &[u8], radius_m: F64) -> Result<Area, String> {
+    if !spatial_step::prepare_intersects_valid(wkb.len(), true, distance(radius_m)) {
+        return Err("Invalid spatial coordinates, distance, or WKB size".into());
+    }
+    let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
+    let mut work = GeometryWork::default();
+    let origin = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
+        .map_err(|refusal| refusal.to_string())?;
+    if origin.is_empty() {
+        return Ok(Area::Distance { centre: None, origin: None, radius_m: radius_m.0 });
+    }
+    if let Coords::Point(position) = origin.coords {
+        return Area::distance(position, radius_m.0);
+    }
+    let origin = PreparedGeometry::new(origin, Preparation::Topology, &mut work)
+        .map_err(|refusal| refusal.to_string())?;
+    Ok(Area::Distance { centre: None, origin: Some(origin), radius_m: radius_m.0 })
 }
 
 fn prepare_intersects(wkb: &[u8], distance_m: Option<F64>) -> Result<Area, String> {
@@ -562,7 +572,7 @@ pub(super) enum Area {
     /// An empty geometry, which no position meets or approaches.
     Empty,
     Box(BoxRegion),
-    Distance { centre: [f64; 2], origin: PreparedGeometry, radius_m: f64 },
+    Distance { centre: Option<[f64; 2]>, origin: Option<PreparedGeometry>, radius_m: f64 },
     Region { region: PreparedGeometry, distance_m: Option<f64> },
 }
 
@@ -602,7 +612,7 @@ impl Area {
     fn distance(centre: [f64; 2], radius_m: f64) -> Result<Self, String> {
         let origin = PreparedGeometry::new(ground_point(centre), Preparation::Topology, &mut GeometryWork::default())
             .map_err(|refusal| refusal.to_string())?;
-        Ok(Self::Distance { centre, origin, radius_m })
+        Ok(Self::Distance { centre: Some(centre), origin: Some(origin), radius_m })
     }
 
     /// Whether every hit scores zero and ranks by its leaf cell.
@@ -628,7 +638,8 @@ impl Area {
         match self {
             Self::Empty => Vec::new(),
             Self::Box(area) => point_leaves(PointRegion::Box(*area)),
-            Self::Distance { origin, radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
+            Self::Distance { origin: Some(origin), radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
+            Self::Distance { origin: None, .. } => Vec::new(),
             Self::Region { region, distance_m: Some(distance_m) } => near(region, *distance_m),
             Self::Region { region, distance_m: None } =>
                 point_leaves(PointRegion::Near { geometry: region, reach_m: CoverPredicate::Touches.reach(0.0) }),
@@ -642,9 +653,16 @@ impl Area {
         // Negative zero names the same position as zero.
         let position = [lon + 0.0, lat + 0.0];
         let held = match self {
-            Self::Empty => false,
+            Self::Empty | Self::Distance { origin: None, .. } => false,
             Self::Box(area) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
-            Self::Distance { centre, radius_m, .. } => return score_point_distance(*centre, *radius_m, position, lookahead),
+            Self::Distance { centre: Some(centre), radius_m, .. } => return score_point_distance(*centre, *radius_m, position, lookahead),
+            Self::Distance { centre: None, origin: Some(origin), radius_m } => {
+                let measured = work.scoped(|work| {
+                    let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
+                    origin.distance(&position, work)
+                })?;
+                return judge_measured_distance(measured, *radius_m);
+            }
             Self::Region { region, distance_m: None } => region.holds(position, work)?,
             Self::Region { region, distance_m: Some(distance_m) } => work.scoped(|work| {
                 let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
@@ -668,11 +686,11 @@ impl Area {
 
     fn prepared_shape_score(&self, shape: &PreparedGeometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
         Ok(match self {
-            Self::Empty => None,
+            Self::Empty | Self::Distance { origin: None, .. } => None,
             // A shape meets a box where a position of it lies between
             // the box's meridians and parallels, sides included.
             Self::Box(area) => box_intersects(shape, *area, work)?.then_some(F64(0.0)),
-            Self::Distance { origin, radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m)?,
+            Self::Distance { origin: Some(origin), radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m)?,
             Self::Region { region, distance_m: None } => region.intersects(shape, work)?.then_some(F64(0.0)),
             Self::Region { region, distance_m: Some(distance_m) } =>
                 judge_measured_distance(region.distance(shape, work)?, *distance_m)?.map(|_| F64(0.0)),
@@ -938,5 +956,32 @@ mod tests {
         let refused = scorer.score_row(&row).unwrap_err();
         assert_eq!(refused.context.get("row-id"), Some(&serde_json::json!("0aff")));
         assert_eq!(refused.context.get("row-place"), Some(&serde_json::json!("07")));
+    }
+
+    #[test]
+    fn near_geometry_scores_points_shapes_and_treats_empty_as_unmatched() {
+        let polygon_wkb = Geometry::new(
+            GeometryKind::Polygon,
+            Coords::Lines(vec![SHELL.to_vec()]),
+            GeometrySpace::wgs84_xy(),
+        ).wkb();
+        let near_poly = SpatialArea::NearGeometry { wkb: polygon_wkb, radius_m: F64(60_000.0) }.prepare().unwrap();
+        assert!(!near_poly.is_region());
+        assert_eq!(score(&near_poly, 2.0, 12.0), Some(0.0));
+        let edge_dist = score(&near_poly, 4.5, 12.0).unwrap();
+        assert!(edge_dist > 50_000.0 && edge_dist < 60_000.0, "{edge_dist}");
+        assert_eq!(score(&near_poly, 5.0, 12.0), None);
+
+        let point_wkb = Geometry::new(GeometryKind::Point, Coords::Point([179.0, 0.0]), GeometrySpace::wgs84_xy()).wkb();
+        let near_point = SpatialArea::NearGeometry { wkb: point_wkb, radius_m: F64(250_000.0) }.prepare().unwrap();
+        assert!(!near_point.is_region());
+        let across = score(&near_point, -179.0, 0.0).unwrap();
+        assert!((across - 222_638.98).abs() < 0.01, "{across}");
+
+        let empty_point_wkb = Geometry::new(GeometryKind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
+        let near_empty = SpatialArea::NearGeometry { wkb: empty_point_wkb, radius_m: F64(1_000_000.0) }.prepare().unwrap();
+        assert!(!near_empty.is_region());
+        assert!(near_empty.leaves(None).is_empty());
+        assert_eq!(score(&near_empty, 0.0, 0.0), None);
     }
 }

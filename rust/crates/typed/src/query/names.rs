@@ -80,7 +80,7 @@ pub(crate) open spec fn served(name: (Use, Option<Held>)) -> bool {
         Use::Summed => held.kind is Int64 || held.kind is Float64,
         Use::Bounded => held.kind is Binary,
         Use::Nearest(len) => held.kind is Vector && held.dims == len,
-        Use::Origin => held.kind is Point,
+        Use::Origin => held.kind is Point || held.kind is Geometry,
     }
 }
 
@@ -115,7 +115,7 @@ fn serves(asked: Use, held: Option<Held>) -> bool {
         Use::Summed => matches!(held.kind, Kind::Int64 | Kind::Float64),
         Use::Bounded => matches!(held.kind, Kind::Binary),
         Use::Nearest(len) => matches!(held.kind, Kind::Vector) && held.dims as usize == len,
-        Use::Origin => matches!(held.kind, Kind::Point),
+        Use::Origin => matches!(held.kind, Kind::Point | Kind::Geometry),
     }
 }
 
@@ -197,7 +197,9 @@ mod tests {
             (Use::Bounded, Kind::Id, false),
             (Use::Nearest(3), Kind::Vector, true),
             (Use::Nearest(2), Kind::Vector, false),
-            (Use::Origin, Kind::Geometry, false),
+            (Use::Origin, Kind::Point, true),
+            (Use::Origin, Kind::Geometry, true),
+            (Use::Origin, Kind::Utf8, false),
         ] {
             assert_eq!(first_unserved(&vec![(asked, held(kind))]), (!fits).then_some(0), "{kind:?}");
         }

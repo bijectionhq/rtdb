@@ -133,8 +133,8 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
             let kind = Kind::Vector { column: column.clone(), dimensions: dims, encoding: VectorEncoding::Typed { model: model.clone() }, router: *router };
             (kind, filter_fields.clone(), Vec::new(), Vec::new())
         }
-        IndexKind::Spatial { column, partition_fields } =>
-            (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
+        IndexKind::Spatial { column, filter_fields } =>
+            (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, filter_fields.clone(), Vec::new(), Vec::new()),
     };
     let typed_recipe = typed_recipe(index, &filters, field);
     Some(Projection { kind, filters, partitions, sums, typed_recipe })
@@ -309,6 +309,36 @@ impl<'a> CoveredFilter<'a> {
 
     pub(crate) fn matches_row(&self, row: &Row) -> bool {
         self.terms.iter().all(|term| term.matches(row))
+    }
+
+    /// Peels the retained filter fields from the front of `payload`, returning whether the covered terms hold and the
+    /// remaining posting payload.
+    pub(crate) fn split_prefix<'p>(&self, id: &[u8], mut payload: &'p [u8]) -> Option<(bool, &'p [u8])> {
+        use std::borrow::Cow;
+        use super::filter::Column;
+        if self.fields.is_empty() {
+            if self.terms.is_empty() { return Some((true, payload)); }
+            #[allow(clippy::unreachable, reason = "`new` keeps only terms that read `id` when `fields` is empty.")]
+            let read = |column: &Column| match column {
+                Column::Id => Cow::Owned(Value::Id(id.to_vec())),
+                _ => unreachable!("a covered predicate reads only the id and indexed fields"),
+            };
+            return Some((self.terms.iter().all(|term| term.matches_columns(&read)), payload));
+        }
+        let mut values = BTreeMap::new();
+        for name in self.fields {
+            let (field, rest) = split_retained_field(payload)?;
+            values.insert(name.as_str(), typed_value(field));
+            payload = rest;
+        }
+        if self.terms.is_empty() { return Some((true, payload)); }
+        #[allow(clippy::indexing_slicing, clippy::unreachable, reason = "`new` keeps only the terms that read the id and these fields, and each field has a value above.")]
+        let read = |column: &Column| match column {
+            Column::Id => Cow::Owned(Value::Id(id.to_vec())),
+            Column::Field(name) => Cow::Borrowed(&values[name.as_str()]),
+            _ => unreachable!("a covered predicate reads only the id and indexed fields"),
+        };
+        Some((self.terms.iter().all(|term| term.matches_columns(&read)), payload))
     }
 
     pub(crate) fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {

@@ -78,12 +78,12 @@ rule SpatialCandidatesNarrowExactResolution {
 }
 
 rule TypedPointCoverSeeksEveryRankedMatch {
-    -- A typed point posting keys its leaf cell after the place and the declared partition tuple.
+    -- A typed point posting keys its leaf cell after the place, and copies declared filter fields into its payload for inline predicate checks.
     -- A typed geometry column stores one canonical WGS84 XY WKB geometry; a value that does not re-encode to its own bytes is refused, and nothing is repaired.
     -- A point geometry posts as a point; an empty geometry posts nothing and matches nothing.
     -- Any other shape posts one entry per cell of its bounded cover of the cells meeting it, keyed by the cell's first leaf, each carrying the whole cover; a cover past the work bound is the six faces.
     -- A new version replaces, and a delete or erase retracts, every cell posting of the version it supersedes.
-    -- A typed spatial read seeks, after each fixed partition tuple, the leaf ranges of a bounded cover of its area by the shared cube-face cells.
+    -- A typed spatial read seeks, at each admitted place, the leaf ranges of a bounded cover of its area by the shared cube-face cells, and evaluates any subset of its declared filter fields (equality, membership or arbitrary covered predicate) on each entry's payload before reading the row or charging a candidate.
     -- A box keeps every cell whose padded longitude and latitude box, split at the seam, meets it; a cell holding a pole spans every longitude.
     -- A geometry keeps the cells it meets or holds, and a distance the cells within its reach of the geometry, by the same cell relation the SQL cover uses.
     -- A box is closed, holds both names of the antimeridian and holds a pole it reaches at every longitude.
@@ -148,8 +148,9 @@ rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
 
 rule TypedNearestJoinListsEachRankedFactsNearestRightFacts {
     -- A correlated nearest read ranks one left page of 1 to 32 facts by text, exact vector or spatial index, with its own labels, staged edits and continuation, reading every column and returning the caller's projection.
-    -- For each left fact, in rank order, the point in its origin column is the centre of one ordinary right Near read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
-    -- The origin is a point column; a geometry column, which may hold a line or polygon, refuses the read before any fact is read. A left fact whose origin is null has an empty right page with no cursor: no location is distinct from no neighbour.
+    -- For each left fact, in rank order, the point or geometry in its origin column is the centre of one ordinary right Near or NearGeometry read at the same cut, of at most per (1 to 64) facts within the closed geodesic radius, nearest first, ties in the index's order.
+    -- The origin is a point or geometry column; a non-spatial column refuses the read before any fact is read.
+    -- A left fact whose origin is null or an empty geometry (such as POINT EMPTY) has an empty right page with no cursor: no location is distinct from no neighbour.
     -- A right page's cursor is set exactly when another fact lies within the radius; it is evidence of more, never a continuation.
     -- Every right read completes, so a page ends after its last left fact and its cursor resumes the left ranking alone, with no skip and no right position.
     -- Bind both selections, overlays, the left ranking, origin, right projection, radius, per, index identities, scope, incarnation and erase mask to the timed cut.

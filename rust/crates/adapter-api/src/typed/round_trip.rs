@@ -396,6 +396,13 @@ fn codec_round_trips_every_typed_query_shape() {
             limit: 10,
             after: Some(ranked()),
         },
+        Shape::Spatial {
+            index: "points".into(),
+            area: SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: F64(25.0) },
+            project: project.clone(),
+            limit: 10,
+            after: Some(ranked()),
+        },
         Shape::Fuse {
             components: vec![
                 FuseComponent {

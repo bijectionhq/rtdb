@@ -184,7 +184,7 @@ impl RankedSelection<'_> {
             Self::Vector(within) => (RankedPageOrder::Vector, within.map_or(2.0, |distance| distance.0)),
             Self::Spatial(area) => (RankedPageOrder::spatial(area), match area {
                 SpatialArea::Within { .. } | SpatialArea::Intersects { .. } => 0.0,
-                SpatialArea::Near { radius_m, .. } => radius_m.0,
+                SpatialArea::Near { radius_m, .. } | SpatialArea::NearGeometry { radius_m, .. } => radius_m.0,
                 SpatialArea::Knn { .. } => f64::INFINITY,
             }),
         }

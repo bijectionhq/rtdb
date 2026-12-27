@@ -966,7 +966,7 @@ message TypedIndexDef {
   repeated string vector_filter_fields = 8;
   optional double vector_recall = 9;
   optional string vector_model = 11;
-  repeated string spatial_partition_fields = 12;
+  repeated string spatial_filter_fields = 12;
 }
 
 // Field four retains the atemporal and period encodings zero and one.

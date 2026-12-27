@@ -1048,12 +1048,6 @@ fn pinned_prefixes(sets: Vec<BTreeSet<WrittenValue>>) -> Vec<Vec<Value>> {
         .collect()
 }
 
-/// A spatial read fixes the whole declared partition tuple by equality or membership.
-pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> Option<Vec<Vec<Value>>> {
-    let (sets, _) = ordered_constraints(columns, filter);
-    seek_step::spatial_prefixes_complete(sets.len(), columns.len()).then(|| pinned_prefixes(sets))
-}
-
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
 /// ([`sought_posting`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
@@ -1681,25 +1675,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_spatial_read_requires_each_declared_partition_field_in_the_prefix() {
-        let fields = ["part".into(), "rank".into()];
-        let places = Filter::In { column: Column::Field("part".into()), values: vec![Value::Binary(vec![1]), Value::Binary(vec![2])] };
-        let rank = Filter::Compare { column: Column::Field("rank".into()), op: Compare::Eq, value: Value::Int64(3) };
-        assert!(spatial_prefixes(&fields, Some(&places)).is_none());
-        assert!(spatial_prefixes(&fields, Some(&rank)).is_none());
-        assert_eq!(spatial_prefixes(&fields, Some(&Filter::And(vec![places, rank]))), Some(vec![
-            vec![Value::Binary(vec![1]), Value::Int64(3)],
-            vec![Value::Binary(vec![2]), Value::Int64(3)],
-        ]));
-        let null = Filter::IsNull(Column::Field("part".into()));
-        let one = Filter::Compare { column: Column::Field("rank".into()), op: Compare::Eq, value: Value::Int64(3) };
-        let nulls = Filter::And(vec![null.clone(), one.clone()]);
-        assert_eq!(spatial_prefixes(&fields, Some(&nulls)), Some(vec![vec![Value::Null, Value::Int64(3)]]));
-        let neither = Filter::And(vec![null, Filter::In { column: Column::Field("part".into()), values: vec![Value::Null] }, one]);
-        assert_eq!(spatial_prefixes(&fields, Some(&neither)), Some(Vec::new()), "a membership test holds on no null");
     }
 
     #[test]

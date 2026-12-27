@@ -345,6 +345,8 @@ fn area_to_wire(area: &SpatialArea) -> proto::query::spatial::Area {
             Area::Within(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
         SpatialArea::Near { lon, lat, radius_m } =>
             Area::Near(q::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
+        SpatialArea::NearGeometry { wkb, radius_m } =>
+            Area::NearGeometry(q::NearGeometry { wkb: Bytes::copy_from_slice(wkb), radius_m: Some(radius_m.0) }),
         SpatialArea::Intersects { wkb, distance_m } => Area::Intersects(q::Intersects {
             wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
         }),
@@ -358,6 +360,7 @@ fn join_area_to_wire(area: &SpatialArea) -> proto::query::spatial_join::Area {
     match area_to_wire(area) {
         Alone::Within(within) => Area::Within(within),
         Alone::Near(near) => Area::Near(near),
+        Alone::NearGeometry(near_geometry) => Area::NearGeometry(near_geometry),
         Alone::Intersects(intersects) => Area::Intersects(intersects),
         Alone::Knn(knn) => Area::Knn(knn),
     }
