@@ -5,7 +5,7 @@ use std::io;
 use bincode::Options;
 use rtdb_effects::journal::{CommitError, Expectation};
 use rtdb_history::archive::{Refusal, SourceTip};
-use rtdb_typed::replication::observation::PublicationSource;
+use rtdb_typed::replication::observation::{Captured, PublicationSource, Request};
 use crate::{archive::{codec, MAX_BYTES}, closure, lifecycle::Destination};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -24,37 +24,135 @@ pub trait PublicationJournal {
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError>;
 }
 
-/// Authority for a capture that can select a checkpoint and release an
-/// answer. An ordinary observation alone cannot authorize either effect.
-/// Keep the capture open across all four callbacks. An ambiguous write
-/// leaves the proposal outstanding for independent settlement.
+/// Evidence that the source is lending its current observation and that
+/// the caller still owns the original destination. Only the synchronous
+/// callback can borrow this permit. It cannot be made from a saved tip.
+pub struct JournalPermit<'a> {
+    prior: &'a Destination,
+}
+
+/// A destination is admitted before inspecting any private state. Only
+/// the current observation can invoke the four effect callbacks.
 pub trait JournalSource: PublicationSource {
-    /// Compare the authenticated journal against the grant even on replay,
-    /// before decoding any of its private state.
     fn authorize(&self, destination: Destination) -> Result<(), Refusal>;
-    fn prepared(&self, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal>;
-    fn selected(&self, next: Destination) -> Result<(), Refusal>;
-    fn excluded(&self, next: [u8; 32]) -> Result<(), Refusal>;
-    fn release<T, E>(&self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal>;
+    fn prepared(&self, permit: &JournalPermit<'_>, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal>;
+    fn selected(&self, permit: &JournalPermit<'_>, next: Destination) -> Result<(), Refusal>;
+    fn excluded(&self, permit: &JournalPermit<'_>, next: [u8; 32]) -> Result<(), Refusal>;
+    fn release<T, E>(&self, permit: &JournalPermit<'_>, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal>;
 }
 
-/// Admission is mandatory for every publisher. The exclusive loan keeps the
-/// selected destination fixed across intermediate asynchronous reads.
-pub fn guard_journal<'a, S: JournalSource + ?Sized>(
-    source: &'a S, journal: &'a mut dyn PublicationJournal,
-) -> Result<impl PublicationJournal + 'a, Refusal> {
-    let prior = Destination::attachment(journal).map_err(|_| Refusal::AuthorityUnavailable)?;
-    source.authorize(prior)?;
-    Ok(GuardedJournal { source, journal, prior })
-}
-
-struct GuardedJournal<'a, S: ?Sized> {
+/// The exclusive loan keeps the selected destination fixed across
+/// asynchronous reads. Between observations it allows inspection only.
+pub struct JournalLoan<'a, S: ?Sized> {
     source: &'a S,
     journal: &'a mut dyn PublicationJournal,
     prior: Destination,
 }
 
-impl<S: JournalSource + ?Sized> PublicationJournal for GuardedJournal<'_, S> {
+pub fn guard_journal<'a, S: JournalSource + ?Sized>(
+    source: &'a S, journal: &'a mut dyn PublicationJournal,
+) -> Result<JournalLoan<'a, S>, Refusal> {
+    let prior = Destination::attachment(journal).map_err(|_| Refusal::AuthorityUnavailable)?;
+    source.authorize(prior)?;
+    Ok(JournalLoan { source, journal, prior })
+}
+
+impl<S: JournalSource + ?Sized> JournalLoan<'_, S> {
+    pub fn view(&self) -> &dyn PublicationJournal { &*self.journal }
+
+    fn lend<T>(&mut self, publish: impl FnOnce(JournalWindow<'_, S>) -> T) -> Result<T, Refusal> {
+        let prior = Destination::attachment(self.journal).map_err(|_| Refusal::AuthorityUnavailable)?;
+        if prior != self.prior { return Err(Refusal::SourceChanged); }
+        self.source.authorize(prior)?;
+        Ok(publish(JournalWindow {
+            permit: JournalPermit { prior: &self.prior },
+            source: self.source, journal: self.journal, state: Selection::Reading,
+        }))
+    }
+
+    /// The callback result cannot borrow the window. A retry or a shorter
+    /// prefix must obtain a new observation before it can select or send.
+    pub async fn with_capture<T>(
+        &mut self, request: Request, publish: impl FnOnce(Captured, JournalWindow<'_, S>) -> T,
+    ) -> Result<T, Refusal> {
+        if !matches!(request, Request::Baseline { .. } | Request::Resume { .. } | Request::Reconcile { .. }) {
+            return Err(Refusal::InvalidHistory);
+        }
+        let source = self.source;
+        source.with_capture(request.clone(), |capture| {
+            capture.check(&request)?;
+            self.lend(|window| publish(capture, window))
+        }).await?
+    }
+
+    pub async fn with_observed<T>(
+        &mut self, tip: &SourceTip,
+        publish: impl FnOnce(u64, std::collections::BTreeSet<[u8; 32]>, JournalWindow<'_, S>) -> T,
+    ) -> Result<T, Refusal> {
+        let source = self.source;
+        closure::observed(source, tip, |at, closed| self.lend(|window| publish(at, closed, window))).await?
+    }
+
+    fn retire_vacant(&mut self, tombstone: &[u8]) -> Result<Expectation, CommitError> {
+        if self.prior.predecessor().is_some() { return Err(refused()); }
+        self.lend(|mut window| window.checkpoint(tombstone)).map_err(refusal)?
+    }
+
+    /// No rows, history or prior tip are needed to abandon a vacant
+    /// destination. This observation can only install its tombstone.
+    pub async fn retire_vacant_observed(&mut self, tombstone: &[u8]) -> Result<Expectation, CommitError> {
+        let source = self.source;
+        source.with_capture(Request::Standing, |capture| {
+            capture.check(&Request::Standing).map_err(refusal)?;
+            self.retire_vacant(tombstone)
+        }).await.map_err(refusal)?
+    }
+}
+
+impl<S: JournalSource + closure::Source + ?Sized> JournalLoan<'_, S> {
+    pub fn with_closures<T>(
+        &mut self, tip: &SourceTip,
+        publish: impl FnOnce(u64, std::collections::BTreeSet<[u8; 32]>, JournalWindow<'_, S>) -> T,
+    ) -> Result<T, Refusal> {
+        let source = self.source;
+        source.with_closures(tip, |at, closed| self.lend(|window| publish(at, closed, window)))?
+    }
+
+    pub fn retire_vacant_local(&mut self, tombstone: &[u8]) -> Result<Expectation, CommitError> {
+        let source = self.source;
+        source.with_standing(|| self.retire_vacant(tombstone)).map_err(refusal)?
+    }
+}
+
+enum Selection {
+    Reading,
+    Attempted,
+    Selected(Destination),
+}
+
+/// One synchronous publication opportunity. A rejected or ambiguous
+/// checkpoint cannot be followed by a disclosure or a second selection.
+pub struct JournalWindow<'a, S: ?Sized> {
+    permit: JournalPermit<'a>,
+    source: &'a S,
+    journal: &'a mut dyn PublicationJournal,
+    state: Selection,
+}
+
+impl<S: JournalSource + ?Sized> JournalWindow<'_, S> {
+    pub fn release<T, E>(self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
+        let expected = match self.state {
+            Selection::Reading => *self.permit.prior,
+            Selection::Attempted => return Err(Refusal::PublicationUnknown),
+            Selection::Selected(next) => next,
+        };
+        let observed = Destination::attachment(self.journal).map_err(|_| Refusal::AuthorityUnavailable)?;
+        if observed != expected { return Err(Refusal::SourceChanged); }
+        self.source.release(&self.permit, send)
+    }
+}
+
+impl<S: JournalSource + ?Sized> PublicationJournal for JournalWindow<'_, S> {
     fn incarnation(&self) -> [u8; 16] { self.journal.incarnation() }
     fn root(&self) -> std::io::Result<&[u8]> { self.journal.root() }
     fn generation(&self) -> u64 { self.journal.generation() }
@@ -62,11 +160,13 @@ impl<S: JournalSource + ?Sized> PublicationJournal for GuardedJournal<'_, S> {
 
     fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
         use sha2::{Digest as _, Sha256};
+        let before = std::mem::replace(&mut self.state, Selection::Attempted);
+        if !matches!(before, Selection::Reading) { return Err(refused()); }
         let prior = Destination::attachment(self.journal).map_err(CommitError::Refused)?;
-        if prior != self.prior || image.is_empty() { return Err(refused()); }
+        if prior != *self.permit.prior || image.is_empty() { return Err(refused()); }
         let generation = prior.generation().checked_add(1).ok_or_else(refused)?;
         let next = Sha256::digest(image).into();
-        self.source.authorize(prior).and_then(|()| self.source.prepared(prior.predecessor(), next))
+        self.source.authorize(prior).and_then(|()| self.source.prepared(&self.permit, prior.predecessor(), next))
             .map_err(refusal)?;
         match self.journal.checkpoint(image) {
             Ok(held) => {
@@ -79,13 +179,13 @@ impl<S: JournalSource + ?Sized> PublicationJournal for GuardedJournal<'_, S> {
                 {
                     return Err(CommitError::Unknown(held, invalid()));
                 }
-                self.source.selected(observed)
+                self.source.selected(&self.permit, observed)
                     .map_err(|why| CommitError::Unknown(held, io::Error::other(why)))?;
-                self.prior = observed;
+                self.state = Selection::Selected(observed);
                 Ok(held)
             }
             Err(error @ CommitError::Refused(_)) => {
-                self.source.excluded(next).map_err(|why| CommitError::Refused(std::io::Error::other(why)))?;
+                self.source.excluded(&self.permit, next).map_err(|why| CommitError::Refused(io::Error::other(why)))?;
                 Err(error)
             }
             Err(unknown @ CommitError::Unknown(..)) => Err(unknown),
@@ -133,17 +233,15 @@ pub fn inspect(journal: &dyn PublicationJournal) -> io::Result<Registration<'_>>
     Ok(Registration::Active { tip, image })
 }
 
-/// Call within the source's publication guard. A blind overwrite of a
-/// different population is refused, including after a lost response.
+/// Select the registration only while its writer is held.
 pub fn checkpoint(
-    owner: &(impl JournalSource + ?Sized), journal: &mut dyn PublicationJournal,
+    journal: &mut JournalWindow<'_, impl JournalSource + ?Sized>,
     predecessor: Option<&SourceTip>, tip: &SourceTip, image: &[u8],
 ) -> Result<Expectation, CommitError> {
-    let mut admitted = guard_journal(owner, journal).map_err(refusal)?;
-    checkpoint_held(&mut admitted, predecessor, tip, image)
+    checkpoint_held(journal, predecessor, tip, image)
 }
 
-pub(crate) fn checkpoint_held(
+fn checkpoint_held(
     journal: &mut dyn PublicationJournal, predecessor: Option<&SourceTip>, tip: &SourceTip, image: &[u8],
 ) -> Result<Expectation, CommitError> {
     let held = inspect(journal).map_err(CommitError::Refused)?;
@@ -210,7 +308,7 @@ pub fn retire_local(
     owner: &(impl closure::Source + JournalSource + ?Sized), journal: &mut dyn PublicationJournal, expected: &SourceTip,
 ) -> Result<Retirement, CommitError> {
     let mut admitted = guard_journal(owner, journal).map_err(refusal)?;
-    owner.with_closures(expected, |at, _| retire(&mut admitted, expected, at)).map_err(refusal)?
+    admitted.with_closures(expected, |at, _, mut window| retire(&mut window, expected, at)).map_err(refusal)?
 }
 
 /// Retire the same predecessor with a fresh authenticated observation.
@@ -218,7 +316,7 @@ pub async fn retire_observed(
     owner: &(impl JournalSource + ?Sized), journal: &mut dyn PublicationJournal, expected: &SourceTip,
 ) -> Result<Retirement, CommitError> {
     let mut admitted = guard_journal(owner, journal).map_err(refusal)?;
-    closure::observed(owner, expected, |at, _| retire(&mut admitted, expected, at)).await.map_err(refusal)?
+    admitted.with_observed(expected, |at, _, mut window| retire(&mut window, expected, at)).await.map_err(refusal)?
 }
 
 /// Call on the owner's schedule, including for views with no readers.
@@ -227,14 +325,13 @@ pub fn reconcile(
     owner: &(impl closure::Source + JournalSource + ?Sized), journal: &mut dyn PublicationJournal,
 ) -> Result<Option<Retirement>, CommitError> {
     let mut admitted = guard_journal(owner, journal).map_err(refusal)?;
-    let journal = &mut admitted;
-    let tip = match inspect(journal).map_err(CommitError::Refused)? {
+    let tip = match inspect(admitted.view()).map_err(CommitError::Refused)? {
         Registration::Empty => return Ok(None),
         Registration::Retired(evidence) => return Ok(Some(evidence)),
         Registration::Active { tip, .. } => tip,
     };
-    owner.with_closures(&tip, |at, closed| {
-        if closed.is_empty() { Ok(None) } else { retire(journal, &tip, at).map(Some) }
+    admitted.with_closures(&tip, |at, closed, mut window| {
+        if closed.is_empty() { Ok(None) } else { retire(&mut window, &tip, at).map(Some) }
     }).map_err(refusal)?
 }
 
@@ -244,14 +341,13 @@ pub async fn reconcile_observed(
     owner: &(impl JournalSource + ?Sized), journal: &mut dyn PublicationJournal,
 ) -> Result<Option<Retirement>, CommitError> {
     let mut admitted = guard_journal(owner, journal).map_err(refusal)?;
-    let journal = &mut admitted;
-    let tip = match inspect(journal).map_err(CommitError::Refused)? {
+    let tip = match inspect(admitted.view()).map_err(CommitError::Refused)? {
         Registration::Empty => return Ok(None),
         Registration::Retired(evidence) => return Ok(Some(evidence)),
         Registration::Active { tip, .. } => tip,
     };
-    closure::observed(owner, &tip, |at, closed| {
-        if closed.is_empty() { Ok(None) } else { retire(journal, &tip, at).map(Some) }
+    admitted.with_observed(&tip, |at, closed, mut window| {
+        if closed.is_empty() { Ok(None) } else { retire(&mut window, &tip, at).map(Some) }
     }).await.map_err(refusal)?
 }
 
@@ -304,14 +400,14 @@ mod tests {
             fn authorize(&self, prior: Destination) -> Result<(), Refusal> {
                 (prior == self.expected).then_some(()).ok_or(Refusal::GrantRevoked)
             }
-            fn prepared(&self, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal> {
+            fn prepared(&self, _: &JournalPermit<'_>, prior: Option<[u8; 32]>, next: [u8; 32]) -> Result<(), Refusal> {
                 assert_eq!(prior, None);
                 assert_eq!(next, <[u8; 32]>::from(Sha256::digest(b"image")));
                 self.admitted.then_some(()).ok_or(Refusal::GrantRevoked)
             }
-            fn selected(&self, _: Destination) -> Result<(), Refusal> { Err(Refusal::GrantRevoked) }
-            fn excluded(&self, _: [u8; 32]) -> Result<(), Refusal> { Err(Refusal::InvalidHistory) }
-            fn release<T, E>(&self, _: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
+            fn selected(&self, _: &JournalPermit<'_>, _: Destination) -> Result<(), Refusal> { Err(Refusal::GrantRevoked) }
+            fn excluded(&self, _: &JournalPermit<'_>, _: [u8; 32]) -> Result<(), Refusal> { Err(Refusal::InvalidHistory) }
+            fn release<T, E>(&self, _: &JournalPermit<'_>, _: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
                 Err(Refusal::GrantRevoked)
             }
         }
@@ -325,10 +421,18 @@ mod tests {
             assert_eq!(other.root().unwrap(), journal.root().unwrap());
             assert!(matches!(guard_journal(&before, other), Err(Refusal::GrantRevoked)));
         }
-        assert!(matches!(guard_journal(&before, &mut journal).unwrap().checkpoint(b"image"), Err(CommitError::Refused(_))));
+        fn attempt(source: &Window, journal: &mut Image) -> Result<Expectation, CommitError> {
+            guard_journal(source, journal).unwrap().lend(|mut window| {
+                let result = window.checkpoint(b"image");
+                assert!(window.checkpoint(b"second").is_err());
+                assert!(matches!(window.release(|| Ok::<_, ()>(())), Err(Refusal::PublicationUnknown)));
+                result
+            }).unwrap()
+        }
+        assert!(matches!(attempt(&before, &mut journal), Err(CommitError::Refused(_))));
         assert_eq!(journal.generation(), 0);
         let after = Window { admitted: true, expected };
-        let result = guard_journal(&after, &mut journal).unwrap().checkpoint(b"image");
+        let result = attempt(&after, &mut journal);
         assert!(matches!(result, Err(CommitError::Unknown(held, _)) if held.digest == <[u8; 32]>::from(Sha256::digest(b"image"))));
         assert_eq!(journal.generation(), 1);
         assert!(matches!(guard_journal(&after, &mut journal), Err(Refusal::GrantRevoked)));
@@ -336,7 +440,7 @@ mod tests {
         // The keeper receipt belongs to [2; 16], even when the image offered
         // by the provider claims an unrelated birth. Never mark it selected.
         let different = Window { admitted: true, expected: Destination::attachment(&other_birth).unwrap() };
-        let result = guard_journal(&different, &mut other_birth).unwrap().checkpoint(b"image");
+        let result = attempt(&different, &mut other_birth);
         assert!(matches!(result, Err(CommitError::Unknown(held, error))
             if held.incarnation == [2; 16] && error.kind() == io::ErrorKind::InvalidData));
     }

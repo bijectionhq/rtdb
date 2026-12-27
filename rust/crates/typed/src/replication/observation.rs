@@ -225,6 +225,19 @@ impl ClosureBasis {
 
 pub const CLOSURE_PAGE_UNITS: usize = 256;
 
+/// Signed by the custodian together with the immutable manifest and ledger.
+/// A local closure count permits a bounded independent proof of a stable prefix.
+/// An observed page instead requires the same revision across the whole pass.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClosureCursor {
+    pub ordinal: u64,
+    pub through: Digest,
+    pub revision: Digest,
+    pub lineage_count: Option<u64>,
+    pub revisit: bool,
+}
+
 /// One bounded part of a custodian's immutable manifest. A terminal
 /// empty page is valid only for the empty selection.
 #[derive(Clone, Serialize, Deserialize)]
@@ -258,6 +271,9 @@ pub enum Request {
     Resume { prior: SourceTip, through: Option<u64> },
     Reconcile { prior: SourceTip },
     ReconcilePage(ClosurePage),
+    /// Lend the current writer without reading a relation or requiring a
+    /// predecessor. Used to retire a publisher before its first poll.
+    Standing,
 }
 
 pub type Advancement = Continuation<SourceTip, (SourceTip, Vec<Turn>)>;
@@ -269,6 +285,7 @@ pub enum Observation {
     Resumed(Advancement),
     Reconciled { position: u64, closed: BTreeSet<Digest> },
     ReconciledPage { request: Digest, revision: Digest, closed: BTreeSet<Digest> },
+    Standing,
 }
 
 /// The current head and the requested view of history are sampled together.
@@ -299,6 +316,7 @@ impl HostedCapture {
     pub fn check(&self, request: &Request) -> Result<(), Refusal> {
         self.capture.check(request)?;
         let prior = match (request, &self.capture.observation) {
+            (Request::Standing, Observation::Standing) => return Ok(()),
             (Request::Baseline { .. }, Observation::Baseline { tip, .. }) => tip,
             (Request::Resume { .. }, Observation::Resumed(Continuation::Replaced)) => return Ok(()),
             (Request::Resume { prior, .. } | Request::Reconcile { prior }, _) => prior,
@@ -336,6 +354,7 @@ impl Captured {
             database: self.head.basis.database_id(), position: self.head.basis.position(), timestamp_us,
         };
         let matches = match (request, &self.observation) {
+            (Request::Standing, Observation::Standing) => true,
             (Request::Baseline { relations, dependencies }, Observation::Baseline { tip, .. }) =>
                 head.founds(relations, dependencies, tip),
             (Request::Resume { prior, through }, Observation::Resumed(plan)) =>
@@ -461,6 +480,7 @@ impl Request {
                 let result = resume(db, &prior, through.unwrap_or(frontier.head), bytes, turns.min(4096)).await?;
                 Ok(Observation::Resumed(result))
             }
+            Self::Standing => Ok(Observation::Standing),
             Self::Reconcile { prior } => reconciled(db, frontier, &prior).await,
             Self::ReconcilePage(page) => {
                 let request = page.commitment()?;
@@ -725,6 +745,10 @@ mod tests {
         };
         let request = Request::ReconcilePage(page.clone());
         answer.check(&request).unwrap();
+        assert_eq!(answer.check(&Request::Standing), Err(Refusal::Corrupt));
+        let standing = Captured { head: answer.capture.head, observation: Observation::Standing };
+        assert_eq!(standing.check(&request), Err(Refusal::Corrupt));
+        standing.check(&Request::Standing).unwrap();
         page.ordinal += 1;
         assert!(answer.check(&Request::ReconcilePage(page.clone())).is_err());
         answer.closure_revision = [6; 32];

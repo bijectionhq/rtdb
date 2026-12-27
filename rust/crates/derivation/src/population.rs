@@ -17,9 +17,9 @@ use rtdb_effects::journal::CommitError;
 use rtdb_history::archive::{Refusal, Relation, SourceTip};
 use rtdb_typed::{
     model::TableDef,
-    replication::observation::{continues, Edit, Observation, PublicationSource, Record, Request, Turn},
+    replication::observation::{continues, Edit, Observation, Record, Request, Turn},
 };
-use crate::{archive::codec, checkpoint::{self as derivation, PublicationJournal, Registration, Retirement}};
+use crate::{archive::codec, checkpoint::{self as derivation, JournalLoan, JournalSource, JournalWindow, PublicationJournal, Registration, Retirement}};
 use population_step::{Opening, Sum};
 
 /// A publisher supplies the allowed selection and its canonical identity.
@@ -124,20 +124,21 @@ fn add<K: Ord>(rows: &mut BTreeMap<K, i64>, key: K, change: i64, limit: usize) -
 }
 
 fn checkpoint<K: Contribution>(
-    journal: &mut dyn PublicationJournal, predecessor: Option<&SourceTip>, tip: &SourceTip, held: &Held<K>,
+    journal: &mut JournalWindow<'_, impl JournalSource + ?Sized>, predecessor: Option<&SourceTip>, tip: &SourceTip, held: &Held<K>,
 ) -> Result<(), Failure> {
     let mut image = codec().serialize(&held.image()).map_err(|_| Failure::Budget)?;
-    let result = derivation::checkpoint_held(journal, predecessor, tip, &image);
+    let result = derivation::checkpoint(journal, predecessor, tip, &image);
     image.fill(0);
     result.map(|_| ()).map_err(Failure::Publish)
 }
 
 /// Only the first complete answer reaches the caller.
 fn deliver<T, O, E: From<Failure>>(
+    window: JournalWindow<'_, impl JournalSource + ?Sized>,
     release: &mut Option<impl FnOnce(&SourceTip, O) -> Result<T, E>>, tip: &SourceTip, output: O,
 ) -> Result<Step<T>, E> {
     let publish = release.take().ok_or(Failure::Incomplete)?;
-    publish(tip, output).map(Step::Published)
+    window.release(|| publish(tip, output)).map_err(Failure::Read)?.map(Step::Published)
 }
 
 /// The selection of one attempt, with its scope as the image names it.
@@ -192,11 +193,11 @@ impl Goal {
     }
 
     async fn install<P: Projection, T>(
-        &self, owner: &(impl PublicationSource + ?Sized), projection: &P, journal: &mut dyn PublicationJournal,
+        &self, journal: &mut JournalLoan<'_, impl JournalSource + ?Sized>, projection: &P,
         release: impl FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>,
     ) -> Result<T, P::Error> {
         let request = Request::Baseline { relations: self.relations.clone(), dependencies: Default::default() };
-        owner.with_capture(request, |sample| -> Result<T, P::Error> {
+        journal.with_capture(request, |sample, mut window| -> Result<T, P::Error> {
             let Observation::Baseline { tip, baseline: base } = sample.observation else {
                 return Err(Failure::Incomplete.into());
             };
@@ -208,23 +209,23 @@ impl Goal {
             let mut state = P::State::default();
             projection.fold(&mut state, Input::Seed(held.weights().clone()))?;
             let answer = projection.result(state)?;
-            checkpoint(journal, None, &tip, &held)?;
-            release(&tip, answer)
+            checkpoint(&mut window, None, &tip, &held)?;
+            window.release(|| release(&tip, answer)).map_err(Failure::Read)?
         }).await.map_err(Failure::Read)?
     }
 
     async fn retire(
-        &self, owner: &(impl PublicationSource + ?Sized), journal: &mut dyn PublicationJournal,
+        &self, journal: &mut JournalLoan<'_, impl JournalSource + ?Sized>,
         predecessor: Option<&SourceTip>,
     ) -> Result<Retirement, Failure> {
         let expected = predecessor.ok_or(Failure::WrongPredecessor)?;
         let request = Request::Reconcile { prior: expected.clone() };
-        owner.with_capture(request, |sample| {
+        journal.with_capture(request, |sample, mut window| {
             let Observation::Reconciled { position, .. } = sample.observation else { return Err(Failure::Incomplete); };
             if !population_step::stands_at(sample.head == self.cut, position, self.head()) {
                 return Err(Failure::StaleSelection);
             }
-            derivation::retire(journal, expected, position).map_err(Failure::Publish)
+            derivation::retire(&mut window, expected, position).map_err(Failure::Publish)
         }).await.map_err(Failure::Read)?
     }
 }
@@ -264,16 +265,16 @@ impl<P: Projection> Advance<'_, P> {
     }
 
     async fn step<T, F: FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>>(
-        &mut self, owner: &(impl PublicationSource + ?Sized), journal: &mut dyn PublicationJournal,
+        &mut self, journal: &mut JournalLoan<'_, impl JournalSource + ?Sized>,
         predecessor: Option<&SourceTip>, release: &mut Option<F>,
     ) -> Result<Step<T>, P::Error> {
         let request = Request::Resume { prior: self.prior.clone(), through: Some(self.through) };
-        owner.with_capture(request, |sample| -> Result<Step<T>, P::Error> {
+        journal.with_capture(request, |sample, window| -> Result<Step<T>, P::Error> {
             if sample.head != self.goal.cut { return Err(Failure::StaleSelection.into()); }
             let Observation::Resumed(reply) = sample.observation else { return Err(Failure::Incomplete.into()); };
             match reply {
-                Continuation::Current(tip) => self.replay(&tip, release),
-                Continuation::Changes((tip, turns)) => self.follow(tip, turns, journal, predecessor, release),
+                Continuation::Current(tip) => self.replay(window, &tip, release),
+                Continuation::Changes((tip, turns)) => self.follow(tip, turns, window, predecessor, release),
                 Continuation::Invalidated { .. } | Continuation::Collected { .. } => Ok(Step::Retire),
                 Continuation::Replaced => Err(Failure::Replaced.into()),
                 Continuation::BudgetExceeded { through } => Ok(Step::Shorten(through)),
@@ -282,18 +283,18 @@ impl<P: Projection> Advance<'_, P> {
     }
 
     fn replay<T, F: FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>>(
-        &mut self, tip: &SourceTip, release: &mut Option<F>,
+        &mut self, window: JournalWindow<'_, impl JournalSource + ?Sized>, tip: &SourceTip, release: &mut Option<F>,
     ) -> Result<Step<T>, P::Error> {
         if !population_step::stands_at(*tip == self.prior, tip.position, self.goal.head()) {
             return Err(Failure::Incomplete.into());
         }
         self.seed()?;
         let answer = self.answer()?;
-        deliver(release, tip, answer)
+        deliver(window, release, tip, answer)
     }
 
     fn follow<T, F: FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>>(
-        &mut self, tip: SourceTip, turns: Vec<Turn>, journal: &mut dyn PublicationJournal,
+        &mut self, tip: SourceTip, turns: Vec<Turn>, mut window: JournalWindow<'_, impl JournalSource + ?Sized>,
         predecessor: Option<&SourceTip>, release: &mut Option<F>,
     ) -> Result<Step<T>, P::Error> {
         let continues = continues(&self.prior, &tip, self.through);
@@ -305,8 +306,8 @@ impl<P: Projection> Advance<'_, P> {
         if self.held.cursor() != &cursor(self.goal.scope, &tip) { return Err(Failure::Incomplete.into()); }
         if population_step::is_partial(self.through, self.goal.head()) { return Ok(Step::Continue(tip)); }
         let answer = self.answer()?;
-        checkpoint(journal, predecessor, &tip, &self.held)?;
-        deliver(release, &tip, answer)
+        checkpoint(&mut window, predecessor, &tip, &self.held)?;
+        deliver(window, release, &tip, answer)
     }
 
     fn correct(&mut self, turn: Turn) -> Result<(), P::Error> {
@@ -352,24 +353,20 @@ pub async fn maintain<P: Projection, T>(
     release: impl FnOnce(&SourceTip, P::Output) -> Result<T, P::Error>,
 ) -> Result<T, P::Error> {
     let mut admitted = derivation::guard_journal(owner, journal).map_err(Failure::Read)?;
-    let journal = &mut admitted;
-    let release = |tip: &SourceTip, output: P::Output| -> Result<T, P::Error> {
-        owner.release(|| release(tip, output)).map_err(Failure::Read)?
-    };
     let goal = Goal::of(selection)?;
-    let Some((prior, held)) = goal.registered(journal, predecessor)? else {
-        return goal.install(owner, projection, journal, release).await;
+    let Some((prior, held)) = goal.registered(admitted.view(), predecessor)? else {
+        return goal.install(&mut admitted, projection, release).await;
     };
     let through = goal.head();
     let mut advance = Advance { goal, projection, prior, held, state: P::State::default(), seeded: false, through };
     let mut release = Some(release);
     loop {
-        match advance.step(owner, journal, predecessor, &mut release).await? {
+        match advance.step(&mut admitted, predecessor, &mut release).await? {
             Step::Published(output) => return Ok(output),
             Step::Shorten(next) => advance.shorten(next)?,
             Step::Continue(tip) => advance.go_on(tip),
             Step::Retire => {
-                return Err(Failure::Retired(advance.goal.retire(owner, journal, predecessor).await?).into());
+                return Err(Failure::Retired(advance.goal.retire(&mut admitted, predecessor).await?).into());
             }
         }
     }

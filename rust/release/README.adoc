@@ -101,6 +101,7 @@ A member read delegated by a family scan or a descendant probe carries no client
 | `pool.follower-autoscaling` | A pool's read followers scale on the read demand its nodes publish (`rtdb.pool.bounded_reads.count`, namespace `rtdb.metrics`, dimensions `cell` and `pool`: every caller-bounded read a node routes and every head read its writer certifies) from `followers.min`, zero, to `followers.max`, one follower per `followers.target` band; no root input sets their count, and a follower scaled in drains its relayed reads.
 | `pool.read-followers` | A pool runs read followers under their own read-only role, certified as followers by the issuance function.
 | `route.moved` | A database addressed at a pool it left is refused `Moved{pool, route_generation}`.
+| `typed.observation-standing` | Transition observation admits a writer and its timed head without loading relations, rows, dependencies or a prior tip.
 | `typed.closure-page` | Transition observation accepts one page of at most 256 erasure units. The answer binds the manifest, ordinal, terminal marker, source basis and exact selection to the observed closure revision.
 |===
 

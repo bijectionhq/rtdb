@@ -70,6 +70,7 @@
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.named-global-changes",
+    "typed.observation-standing",
     "typed.on-expire-fold",
     "typed.ordered-unit-binding-adds",
     "typed.ordered-unit-binding-proposals",

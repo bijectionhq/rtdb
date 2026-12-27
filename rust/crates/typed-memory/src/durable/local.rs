@@ -1233,10 +1233,22 @@ mod tests {
         let private = path.with_extension("view");
         let dir = || rtdb_embedded::Directory::new(&private);
         let mut journal = AttachmentJournal::create(dir(), [31; 16], [41; 32], &[])?;
-        let Ok(source::Continuation::Current(export)) = complete(source::resume(&db, &last, 3)) else {
-            panic!("expected a current observation")
-        };
-        export.publish(|tip, ()| derivation::checkpoint(&db, &mut journal, None, &tip, b"private")).unwrap();
+        use rtdb_typed::replication::{Continuation, observation::{Observation, Request}};
+        let mut loan = derivation::guard_journal(&db, &mut journal).unwrap();
+        let initial = loan.view().generation();
+        assert!(complete(loan.with_capture(Request::Standing, |_, _| -> () {
+            panic!("a vacant retirement observation cannot issue a general publication window")
+        })).is_err());
+        let resume = Request::Resume { prior: last.clone(), through: Some(3) };
+        complete(loan.with_capture(resume, |capture, mut window| {
+            let Observation::Resumed(Continuation::Current(tip)) = capture.observation else {
+                panic!("expected a current observation")
+            };
+            derivation::checkpoint(&mut window, None, &tip, b"private").unwrap();
+            window.release(|| Ok::<_, ()>(())).unwrap().unwrap();
+        })).unwrap();
+        assert!(loan.retire_vacant_local(b"unused").is_err());
+        assert_eq!(loan.view().generation(), initial + 1);
         drop(journal);
         for (tag, unit) in [(4u8, 2u8), (5, 3)] {
             let erase = Mutation::Erase(EraseUnits {

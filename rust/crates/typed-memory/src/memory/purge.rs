@@ -162,6 +162,7 @@ impl<'c> EndedHere<'c> {
 pub(super) struct Family {
     members: Shared<BTreeMap<DatabaseId, Member>>,
     erases: Shared<BTreeMap<(DatabaseId, Version), CommittedErase>>,
+    recent: rtdb_derivation::closure::Recent,
     epoch: usize,
 }
 
@@ -392,7 +393,10 @@ impl Family {
         let lineage: BTreeSet<DatabaseId> = self.lineage(id).map(|(member_id, _)| member_id).collect();
         let members = self.detach_members(id, &lineage, &own_lease);
         let erases = self.detach_erases(id, &lineage, &own_lease);
-        Self { members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch: self.epoch }
+        Self {
+            members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch: self.epoch,
+            recent: self.recent.restrict(|issuer| lineage.contains(&DatabaseId(issuer))),
+        }
     }
 
     fn lineage(&self, id: DatabaseId) -> impl Iterator<Item = (DatabaseId, &Member)> {
@@ -542,14 +546,10 @@ impl Family {
     /// the member identity as well, so a changed lineage cannot reuse it.
     /// Snapshot the copy-on-write roots without walking any unit set.
     pub(super) fn closure_index(&self, id: DatabaseId) -> rtdb_derivation::closure::Index {
-        use sha2::{Digest as _, Sha256};
-        let mut hash = Sha256::new_with_prefix(b"rtdb/closure/lineage/v1");
-        let roots: Vec<_> = self.lineage(id).map(|(issuer, member)| {
-            hash.update(issuer.0);
-            hash.update((member.closed_units.len() as u64).to_be_bytes());
-            Arc::clone(&member.closed_units.0)
-        }).collect();
-        rtdb_derivation::closure::Index::new(hash.finalize().into(), move |unit|
+        let (lineage, roots): (Vec<_>, Vec<_>) = self.lineage(id).map(|(issuer, member)| {
+            ((issuer.0, member.closed_units.len() as u64), Arc::clone(&member.closed_units.0))
+        }).unzip();
+        rtdb_derivation::closure::Index::new(lineage, self.recent.clone(), move |unit|
             roots.iter().any(|root| root.contains(&KeyId(*unit))))
     }
 
@@ -842,7 +842,9 @@ impl Family {
         let issuer = DatabaseId(erased.basis.database_id());
         let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
         issuer_member.mask_cover = issuer_member.mask_cover.max(cover);
-        issuer_member.closed_units.extend(units.iter().copied());
+        for unit in &units {
+            if issuer_member.closed_units.insert(*unit) { self.recent.inserted(issuer.0, unit.0); }
+        }
         issuer_member.purged_generations.join(&purged);
         let members = self.members.iter().filter(|(id, member)| purge_step::history_retained(member.lease.strong_count())
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
@@ -1582,7 +1584,12 @@ impl Family {
                 return Err(super::snapshot::invalid());
             }
         }
-        Ok(Self { members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch })
+        // The authenticated issuer sets restore the revision. A cold suffix can
+        // only force another traversal if the revision has moved.
+        Ok(Self {
+            members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch,
+            recent: Default::default(),
+        })
     }
 
     pub(super) fn decode_cohort(

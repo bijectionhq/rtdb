@@ -4,7 +4,7 @@
 use std::io;
 
 use rtdb_derivation::{
-    checkpoint::{JournalSource, PublicationJournal, reconcile},
+    checkpoint::{JournalPermit, JournalSource, PublicationJournal, reconcile},
     lifecycle::{self, Opened, State},
 };
 pub use rtdb_derivation::lifecycle::Destination;
@@ -20,17 +20,17 @@ fn invalid() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, "invalid 
 
 fn rejected(reason: Rejection) -> CommitError { CommitError::Refused(io::Error::other(reason)) }
 
-// A local caller supplies the authenticated exclusive journal loan. Both
-// source forms enter transitions::capture, whose answer guard spans the
-// complete callback. No external authority can revoke that loan mid-call.
+// RTDB issues a permit only while the matching destination is exclusively
+// borrowed and transitions holds this writer's current answer guard.
+// Local providers need no additional network or custody round trip.
 macro_rules! local_publication {
     ($owner:ty) => {
         impl JournalSource for $owner {
             fn authorize(&self, _: Destination) -> Result<(), Refusal> { Ok(()) }
-            fn prepared(&self, _: Option<[u8; 32]>, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
-            fn selected(&self, _: Destination) -> Result<(), Refusal> { Ok(()) }
-            fn excluded(&self, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
-            fn release<T, E>(&self, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
+            fn prepared(&self, _: &JournalPermit<'_>, _: Option<[u8; 32]>, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
+            fn selected(&self, _: &JournalPermit<'_>, _: Destination) -> Result<(), Refusal> { Ok(()) }
+            fn excluded(&self, _: &JournalPermit<'_>, _: [u8; 32]) -> Result<(), Refusal> { Ok(()) }
+            fn release<T, E>(&self, _: &JournalPermit<'_>, send: impl FnOnce() -> Result<T, E>) -> Result<Result<T, E>, Refusal> {
                 Ok(send())
             }
         }

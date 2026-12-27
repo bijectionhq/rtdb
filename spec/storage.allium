@@ -2,6 +2,11 @@
 -- The published family member carries durable continuity from the store incarnation, scope, root, member and birth.
 -- Registration precedes publication. Failed visits remain pending. Acknowledgements cover one head and closure set only.
 -- An attached derivation checkpoints native dependencies and opaque bytes together. Its exact predecessor can be retired to a tombstone without serving the image.
+-- An authenticated destination loan alone may inspect the image but cannot select a successor or disclose an answer.
+-- The writer lends publication authority only inside an active observation of that loan.
+-- Each window permits at most one checkpoint attempt and one synchronous delivery.
+-- A failed or ambiguous selection closes the window to delivery.
+-- Retirement before a first checkpoint requires a standing observation of the writer without reading any relation.
 -- Byte payloads and opaque application labels use ordinary typed columns.
 -- Applications own label interpretation. The local writer owns unit closure and recovery.
 -- A single writer tracks one removal obligation per erased decision while a reachable checkpoint or WAL can name erased rows.
@@ -191,6 +196,10 @@
 -- A live predecessor visit cannot authorize a handoff, release or the removal of staged data.
 -- Selection transfers every staged object to live custody. A selected successor cannot authorize abandonment.
 -- Typed refusal survives restart. A closure page advances by inspected dependency even on an empty match.
+-- A family caches a bounded suffix of first insertions into each issuer's closure set.
+-- Reopening may discard the suffix without changing the authoritative revision or any durable denial.
+-- A live sweep never recounts the full selection at the terminal page.
+-- The custodian binds its marks to the precise denials of the current page and seals the continuation with the destination.
 -- Preparation precedes conditional send and names the exact predecessor and one exact next generation and digest.
 -- Once the custodian excludes further sends, only an authoritative observation of either endpoint can resolve the attempt.
 -- A change to the cut or linked closure ledger invalidates live acknowledgements.

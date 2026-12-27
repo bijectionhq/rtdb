@@ -128,7 +128,16 @@ fn with_index<T>(
     Ok(publish(observed.head, db.closure_index()))
 }
 
+fn standing<T>(owner: &dyn Source, publish: impl FnOnce(TimedCut) -> T) -> Result<T, Refusal> {
+    let (head, _guard) = step::owned(owner.guard_cut()).map_err(refusal)?;
+    Ok(publish(head))
+}
+
 impl rtdb_derivation::closure::Source for dyn Source + '_ {
+    fn with_standing<T>(&self, publish: impl FnOnce() -> T) -> Result<T, Refusal> {
+        standing(self, |_| publish())
+    }
+
     fn with_closure_index<T>(
         &self, prior: &SourceTip, publish: impl FnOnce(u64, rtdb_derivation::closure::Index) -> T,
     ) -> Result<T, Refusal> {
@@ -143,6 +152,10 @@ impl rtdb_derivation::closure::Source for dyn Source + '_ {
 }
 
 impl rtdb_derivation::closure::Source for LocalDatabase {
+    fn with_standing<T>(&self, publish: impl FnOnce() -> T) -> Result<T, Refusal> {
+        standing(self, |_| publish())
+    }
+
     fn with_closure_index<T>(
         &self, prior: &SourceTip, publish: impl FnOnce(u64, rtdb_derivation::closure::Index) -> T,
     ) -> Result<T, Refusal> {
@@ -203,6 +216,9 @@ impl Capture for LocalCapture<'_> {
 async fn capture<T>(
     owner: &dyn Source, request: Request, publish: impl FnOnce(Captured) -> T,
 ) -> Result<T, Refusal> {
+    if matches!(request, Request::Standing) {
+        return standing(owner, |head| publish(Captured { head, observation: Observation::Standing }));
+    }
     let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let guard = hold(owner, &db)?;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };

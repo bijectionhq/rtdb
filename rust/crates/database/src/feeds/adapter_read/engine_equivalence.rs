@@ -889,6 +889,8 @@ pub fn transition_observations<R: Reference>() {
         let Mutation::Put { table: name, mut row } = put(1, 10, None) else { unreachable!() };
         row.units.insert(b"unit/gone".to_vec());
         pair.apply(vec![Mutation::Put { table: name, row }]).await;
+        assert!(matches!(hosted(&pair.hosted, Request::Standing).await, Observation::Standing));
+        assert!(matches!(pair.embedded.observe(Request::Standing).await, Observation::Standing));
         let baseline = Request::Baseline {
             relations: vec![observation::relation(&table(), PLACE)], dependencies: BTreeSet::new(),
         };
