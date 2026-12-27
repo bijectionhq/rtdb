@@ -68,6 +68,41 @@ pub(super) enum Restored {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: history_slot = RTDB.Core.History.Slot.editable
+pub(super) open spec fn editable(at: Option<i64>, vacant: bool, full: bool) -> bool {
+    match at { None => true, Some(time) => time >= 0 && !(vacant && full) }
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.fresh
+pub(super) open spec fn fresh(event: u128, current: Option<u128>) -> bool {
+    event != 0 && current != Some(event)
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.due
+pub(super) open spec fn due(held: u128, at: i64, fired: Option<i64>, event: u128, now: i64) -> bool {
+    held == event && fired is None && at <= now
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.rearm
+pub(super) open spec fn rearm(current: Option<u128>, event: u128, again: bool) -> bool {
+    current == Some(event) && again
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.from_cut
+pub(super) open spec fn from_cut(arming: u128, marker: u64, event: u128, cap: u64) -> bool {
+    arming == event && marker <= cap
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.retained
+pub(super) open spec fn retained(fired: Option<i64>, cap: i64) -> bool {
+    match fired { None => true, Some(time) => time <= cap }
+}
+
+// lean-link: history_slot = RTDB.Core.History.Slot.reuse
+pub(super) open spec fn reuse(at: i64, fired: bool, now: i64) -> bool {
+    now < at && !fired
+}
+
 /// The event that the edit names is the one in the slot. An event that is gone can still be cancelled.
 pub(super) open spec fn names_current(asked: Asked, current: Option<u128>) -> bool {
     match asked {
@@ -92,13 +127,15 @@ pub(super) open spec fn fired_by(slot: Shown, cap: i64) -> bool { slot.fired mat
 /// The instant to which `asked` arms a slot, or `None` where it empties the slot. `current` is the event in the slot, and `full`
 /// says that the row has room for no other slot.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> (names_current(asked, current) && editable(asked_time(asked), current is None, full)),
     match out {
         // No edit reaches an event that it does not name.
         Ok(at) => names_current(asked, current) && at == asked_time(asked)
             && (at matches Some(at) ==> 0 <= at && (current is Some || !full)),
         Err(Refusal::StaleEvent) => !names_current(asked, current),
-        Err(Refusal::InvalidTime) => asked_time(asked) matches Some(at) && at < 0,
-        Err(Refusal::Limit) => asked_time(asked) is Some && current is None && full,
+        Err(Refusal::InvalidTime) => names_current(asked, current) && (asked_time(asked) matches Some(at) && at < 0),
+        Err(Refusal::Limit) => names_current(asked, current) && current is None && full
+            && (asked_time(asked) matches Some(at) && at >= 0),
         Err(Refusal::InvalidRole) => false,
     },
 ))]
@@ -120,13 +157,13 @@ pub(super) fn judge_edit(current: Option<u128>, asked: Asked, full: bool) -> Res
 }
 
 /// Whether a slot that has the event `current` may be armed with `event`: a real id, and another one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (event != 0 && current != Some(event))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh(event, current)))]
 pub(super) fn is_new_event(event: u128, current: Option<u128>) -> bool {
     event != 0 && match current { Some(held) => held != event, None => true }
 }
 
 /// Whether the slot fires `event` at `now`: it waits for that event, and its instant has come.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (slot.fired is None && slot.event == event && slot.at <= now)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == due(slot.event, slot.at, slot.fired, event, now)))]
 pub(super) fn fires(slot: Shown, event: u128, now: i64) -> bool {
     slot.fired.is_none() && slot.event == event && slot.at <= now
 }
@@ -134,6 +171,7 @@ pub(super) fn fires(slot: Shown, event: u128, now: i64) -> bool {
 /// What the end of `event` leaves in the slot of an interest that holds the event `current`. `again` says that a selected
 /// change was committed after the firing of `current`. An event that is gone can still be ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out matches Ok(InterestEnd::Again)) <==> rearm(current, event, again),
     match out {
         // No change that came after the firing is lost with its event.
         Ok(InterestEnd::Again) => again && current == Some(event),
@@ -154,7 +192,7 @@ pub(super) fn end_interest_event(current: Option<u128>, event: u128, again: bool
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (slot.at == at && match origin {
         Origin::Write => slot.event == event,
-        Origin::Restore { arming, marker } => arming == event && marker <= cap,
+        Origin::Restore { arming, marker } => from_cut(arming, marker, event, cap),
         Origin::Interest => false,
     }),
 ))]
@@ -169,6 +207,8 @@ pub(super) fn came_from(slot: Shown, origin: Origin, event: u128, at: i64, cap: 
 /// What a restore to `cap` does with an arming for `at`. `slot` is the slot that came from it, if one did ([`came_from`]),
 /// `fired` says that the row's slot has a firing that waits, and `now` is the latest time that the clock can show.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Survives <==> (slot matches Some(slot) && retained(slot.fired, cap)),
+    out is AsArmed <==> (!(out is Survives) && reuse(at, fired, now)),
     out is Survives <==> (slot matches Some(slot) && (slot.fired is None || fired_by(slot, cap))),
     // An event that somebody may have acted on after the cut never comes back under its own id.
     out is AsArmed ==> now < at && !fired,

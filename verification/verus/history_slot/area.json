@@ -1,0 +1,155 @@
+{
+  "summary": "Row deadline edits respect event identity and capacity. Firing and restore preserve changes and prevent reuse of exposed events.",
+  "caller_sources": [
+    "rust/crates/history/src/row_deadline.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::slot_step::judge_edit": "rust/crates/history/src/row_deadline/slot_step.rs",
+    "proof::slot_step::is_new_event": "rust/crates/history/src/row_deadline/slot_step.rs",
+    "proof::slot_step::fires": "rust/crates/history/src/row_deadline/slot_step.rs",
+    "proof::slot_step::end_interest_event": "rust/crates/history/src/row_deadline/slot_step.rs",
+    "proof::slot_step::came_from": "rust/crates/history/src/row_deadline/slot_step.rs",
+    "proof::slot_step::restored": "rust/crates/history/src/row_deadline/slot_step.rs"
+  },
+  "controls": {
+    "zero_refused": {
+      "defect": "A deadline at zero is rejected.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "if at < 0 {",
+          "replace": "if at <= 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "judge_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_move": {
+      "defect": "A move replaces a different event.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Some(held) if held == event => at",
+          "replace": "Some(held) if held != event => at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "judge_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nil_accepted": {
+      "defect": "The nil id can arm an empty slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "event != 0 && match",
+          "replace": "match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "is_new_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_fire": {
+      "defect": "A pending event fires before its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "slot.at <= now",
+          "replace": "slot.at >= now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "fires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_lost": {
+      "defect": "A later change is forgotten when the interest ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Ok(if again {",
+          "replace": "Ok(if !again {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "end_interest_event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_excluded": {
+      "defect": "A restore at the cut is treated as later.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "arming == event && marker <= cap,",
+          "replace": "arming == event && marker < cap,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "came_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "firing_replayed": {
+      "defect": "A firing at the cut is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Some(at) => at <= cap, None => true",
+          "replace": "Some(at) => at < cap, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "due_id_reused": {
+      "defect": "An event due now gets its old id.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "if at <= now || fired",
+          "replace": "if at < now || fired"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,7 @@ import RTDB.Core.WriteTold
 import RTDB.Core.KeyHorizon
 import RTDB.Core.PinSettlement
 import RTDB.Core.PinCharge
+import RTDB.Core.History.Slot
 import RTDB.Core.History.Time
 import RTDB.Core.Temporal
 import RTDB.Core.Timeline
