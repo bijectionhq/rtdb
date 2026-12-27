@@ -941,6 +941,10 @@ opening of the same bytes gets a separate membership and register version.
 Lend the authoritative engine and writer register together through `LifecycleWriter::from_standing`.
 The host authenticates the order, supplies creation custody and compares its own whole suspension receipt.
 RTDB checks the database, ordered epoch and held register under that loan.
+Suspend and Resume require the published member of that directory.
+They compare the requested database, position and optional time with the engine's own head under the writer borrow.
+An inherited erase can put that head beyond the held fence.
+A mismatch leaves the register and its grants unchanged.
 `restore_registered` publishes a fresh serving epoch with a rewind. A copy at the head preserves the suspension, even at the last epoch.
 `drop_registered` checks the disposal statement against the recorded parent and the fence taken from the register.
 A hold read on the target must reach that fence. The standalone custody exemption and parent retirement do not imply a hold read.

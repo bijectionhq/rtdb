@@ -762,6 +762,44 @@ theorem release_consumes_epoch {m out : Member} {old next : Link}
     simpa [changes, held] using h.2.2.2.2.1
   · contradiction
 
+/-- The engine supplies the opened head. An absent time differs from every
+present time, even at the same position. -/
+structure NativeHead where
+  database : Nat
+  position : Nat
+  time : Option Int
+  deriving DecidableEq
+
+structure Opening where
+  register : Member
+  published : Bool
+  terminal : Bool
+  head : NativeHead
+
+def orderedReplace (opened : Opening) (requested : NativeHead) (old next : Link) : Option Member :=
+  if opened.published = true ∧ opened.terminal = false ∧
+      old.image.member = opened.head.database ∧ opened.head = requested then
+    replace opened.register old next
+  else none
+
+theorem ordered_release_exact {opened : Opening} {requested : NativeHead}
+    {old next : Link} {out : Member}
+    (issued : orderedReplace opened requested old next = some out)
+    (held : old.image.held = true) :
+    opened.published = true ∧ opened.terminal = false ∧ old.image.member = opened.head.database ∧
+      opened.head = requested ∧ out.saved.held = false ∧ old.image.epoch < 2 ^ 64 - 1 ∧
+      out.saved.epoch = old.image.epoch + 1 := by
+  unfold orderedReplace at issued
+  split at issued
+  · rename_i h
+    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2, release_consumes_epoch issued held⟩
+  · contradiction
+
+theorem moved_head_rejected {opened : Opening} {requested : NativeHead}
+    (moved : opened.head ≠ requested) (old next : Link) :
+    orderedReplace opened requested old next = none := by
+  simp [orderedReplace, moved]
+
 theorem suspension_blocks_all {m out : Member} {old next : Link}
     (issued : replace m old next = some out) (active : old.image.held = false) :
     out.saved.epoch = old.image.epoch ∧ ∀ d l, ¬ fresh out d l := by

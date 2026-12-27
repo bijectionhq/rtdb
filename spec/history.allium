@@ -1660,6 +1660,8 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A new member accepts only the first serving epoch. Each opening lends its live register identity once, after comparing the saved state.
     -- Cloning the register, detaching the member or reopening the image never copies the live grant.
     -- Suspension, resume and rewind replace the grant with the new register state in one exclusive turn. Retired grants never revive.
+    -- Suspend and Resume require a published nonterminal member of this directory and compare the requested database, position and optional time with its native head.
+    -- A stale comparison leaves the standing register unchanged and issues no receipt. Resume checks the current head even if an inherited erase moved it beyond the fence.
     -- A fresh managed submission checks the current active grant before the host callback and again on the publishing member.
     -- Raw submission cannot order for managed members. Only the replay fold installs an already decided record.
     -- A managed pin, cursor or expiry order requires an active control turn. Its private journal candidate loses the loan on callback exit.

@@ -5,7 +5,7 @@ use std::{ops::Deref, sync::{Arc, Weak}};
 use rtdb_typed::suspension::{Lift, Receipt, Refused, RegisterStamp, Standing};
 use rtdb_value::error::Anomaly;
 
-use super::{MemoryDatabase, WriterImage, invalid, transition::MemberWriter};
+use super::{ManagedFamilies, MemoryDatabase, WriterImage, invalid, transition::{FamilyCut, MemberWriter}};
 
 pub struct WriterRegister<W, S, R> {
     value: Standing<W, S, R>,
@@ -163,8 +163,20 @@ impl<W: MemberWriter, S: Receipt, R: Receipt> WriterRegister<W, S, R> {
         m.control = Weak::new();
     }
 
-    pub fn suspend(&mut self, db: &mut MemoryDatabase, writer: W, receipt: S) -> Result<(), Refused> {
-        self.require(db, writer).map_err(|_| Refused::Replaced)?;
+    fn ordered_head(&self, families: &ManagedFamilies, db: &MemoryDatabase, writer: W) -> Result<FamilyCut, Refused> {
+        families.require_published(db.id)
+            .and_then(|()| families.check_member(db))
+            .and_then(|()| self.require(db, writer))
+            .map_err(|_| Refused::Replaced)?;
+        if db.is_terminal() { return Err(Refused::Replaced); }
+        Ok(db.family_cut())
+    }
+
+    /// The host attests the receipt. Only the installed engine can name the fence.
+    pub fn suspend(
+        &mut self, families: &ManagedFamilies, db: &mut MemoryDatabase, writer: W, fence: FamilyCut, receipt: S,
+    ) -> Result<(), Refused> {
+        if self.ordered_head(families, db, writer)? != fence { return Err(Refused::HeadMoved); }
         self.admit(writer)?;
         let mut next = Standing::serving(writer);
         next.suspend(writer, receipt)?;
@@ -173,13 +185,15 @@ impl<W: MemberWriter, S: Receipt, R: Receipt> WriterRegister<W, S, R> {
         Ok(())
     }
 
-    pub fn resume<C: Eq>(
-        &mut self, db: &mut MemoryDatabase, request: Lift<'_, W, C>, head: &C,
+    /// The current head can move under a suspension during inherited erasure.
+    /// Compare the requested cut with that head, independently of the older fence.
+    pub fn resume(
+        &mut self, families: &ManagedFamilies, db: &mut MemoryDatabase, request: Lift<'_, W, FamilyCut>,
         key: fn(&S) -> [u8; 32], issue: impl FnOnce(&S, W) -> R,
     ) -> Result<R, Refused> where S: Clone, R: Clone {
-        self.require(db, request.writer).map_err(|_| Refused::Replaced)?;
+        let head = self.ordered_head(families, db, request.writer)?;
         let mut next = self.value.clone();
-        let reply = next.resume(request, head, key, issue)?;
+        let reply = next.resume(request, &head, key, issue)?;
         if next.writer().database() != db.id || self.writer().epoch().checked_add(1) != Some(next.writer().epoch()) {
             return Err(Refused::Replaced);
         }
