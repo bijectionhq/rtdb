@@ -26,6 +26,25 @@ pub(crate) fn slot_for(op: EventOp, named: Option<Slot>, evidence: bool) -> Opti
     if bare { None } else { named }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if hidden { Some(Slot::Erased) } else { None },
+))]
+pub(super) fn erase_slot(hidden: bool) -> Option<Slot> {
+    if hidden { Some(Slot::Erased) } else { None }
+}
+
+/// Both slots clear identifying data. Only an erase replaces the valid-time interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 <==> kind is Some, out.1 <==> kind == Some(Slot::Erased),
+))]
+pub(super) fn slot_masks(kind: Option<Slot>) -> (bool, bool) {
+    match kind {
+        None => (false, false),
+        Some(Slot::Tombstone) => (true, false),
+        Some(Slot::Erased) => (true, true),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

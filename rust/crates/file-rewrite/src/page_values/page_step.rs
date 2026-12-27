@@ -57,6 +57,13 @@ pub(super) fn kept_evidence<T>(slotted: bool, held: Option<T>) -> Option<T> {
     if slotted { None } else { held }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures slotted ==> out@.len() == 0, !slotted ==> out@ == own@,
+))]
+pub(super) fn entity_key(slotted: bool, own: &[u8]) -> &[u8] {
+    if slotted { &[] } else { own }
+}
+
 /// The valid time of a row: that of its slot, or its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

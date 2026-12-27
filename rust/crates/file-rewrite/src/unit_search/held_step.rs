@@ -43,6 +43,12 @@ pub(super) fn candidate<E, F: FnOnce() -> Option<bool>>(filter: Result<bool, E>,
     }
 }
 
+/// A receipt asks only about membership, so every unit has the same deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.unit == unit, out.erase_by == 0))]
+pub(super) fn receipt_probe(unit: [u8; 32]) -> Due {
+    Due { unit, erase_by: 0 }
+}
+
 /// A deadline, including zero, witnesses a hit on either pass.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (deadline is Some),
@@ -91,6 +97,14 @@ pub fn earliest_due<F: Fn(&[u8; 32]) -> bool>(due: &[Due], asked: F) -> Option<i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receipt_probes_preserve_identity_at_deadline_zero() {
+        let probe = receipt_probe([7; 32]);
+        assert_eq!(probe, Due { unit: [7; 32], erase_by: 0 });
+        assert!(has_hit(earliest_due(&[probe], |unit| *unit == [7; 32])));
+        assert!(!has_hit(earliest_due(&[probe], |unit| *unit == [8; 32])));
+    }
 
     #[test]
     fn only_a_negative_answer_rules_out_a_unit() {

@@ -38,7 +38,7 @@ async fn file_hit(file: &publication::File, due: &[Due], store: &UnitStore, memo
 pub async fn may_hold_units(
     file: &rtdb_catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
-    let due: Vec<Due> = units.iter().map(|unit| Due { unit: *unit, erase_by: 0 }).collect();
+    let due: Vec<Due> = units.iter().copied().map(held_step::receipt_probe).collect();
     Ok(held_step::has_hit(file_hit(file, &due, store, memory).await?))
 }
 

@@ -52,7 +52,7 @@ pub fn redact_event_page(
     batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
-    slot_event_page(batch, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+    slot_event_page(batch, |iid, at, version, ordinal| slot_step::erase_slot(hides(iid, at, version, ordinal)), calculate_blooms, seed, memory)
 }
 
 /// `batch`, an event page, with each non-erase version `slot` names, by iid, system time and event ordinal, replaced by
@@ -65,8 +65,7 @@ pub fn slot_event_page(
     let events = EventBatch::new(batch.clone())?;
     let (slots, kinds) = named_slots(batch.num_rows(), &events, slot)?;
     if slots.is_empty() { return Ok(None); }
-    let slotted: Vec<bool> = kinds.iter().map(Option::is_some).collect();
-    let erased: Vec<bool> = kinds.iter().map(|kind| *kind == Some(Slot::Erased)).collect();
+    let (slotted, erased): (Vec<bool>, Vec<bool>) = kinds.iter().copied().map(slot_step::slot_masks).unzip();
 
     let schema = batch.schema();
     let mut columns: Vec<ArrayRef> = batch.columns().to_vec();
@@ -213,7 +212,7 @@ pub fn patch_block(
     decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
-    patch_block_slots(decoder, block, bytes, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), |_| (), calculate_blooms, seed, memory)
+    patch_block_slots(decoder, block, bytes, |iid, at, version, ordinal| slot_step::erase_slot(hides(iid, at, version, ordinal)), |_| (), calculate_blooms, seed, memory)
 }
 
 /// [`patch_block`] with every version `slot` names replaced by the slot it names ([`slot_event_page`]). `read` sees the page as stored.
@@ -392,7 +391,7 @@ fn with_slot_time(column: &dyn Array, slotted: &[bool], slot: Timestamp) -> Resu
 
 fn without_entity_keys(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
     let keys = column.as_any().downcast_ref::<BinaryArray>().ok_or_else(|| invalid("Entity keys must be binary"))?;
-    let values = slotted.iter().enumerate().map(|(row, slotted)| if *slotted { &[][..] } else { keys.value(row) });
+    let values = slotted.iter().enumerate().map(|(row, slotted)| page_step::entity_key(*slotted, keys.value(row)));
     Ok(Arc::new(BinaryArray::from_iter_values(values)))
 }
 

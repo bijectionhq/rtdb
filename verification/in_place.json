@@ -39889,7 +39889,12 @@
         "rtdb_file_rewrite::page_values::slot_step::slot_for": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::candidate": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
         "rtdb_file_rewrite::unit_search::held_step::earliest_due": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
-        "rtdb_file_rewrite::unit_search::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs"
+        "rtdb_file_rewrite::unit_search::held_step::has_hit": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+        "rtdb_file_rewrite::unit_search::held_step::receipt_probe": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+        "rtdb_file_rewrite::page_values::slot_step::erase_slot": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+        "rtdb_file_rewrite::page_values::slot_step::slot_masks": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+        "rtdb_file_rewrite::page_values::page_step::entity_key": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+        "rtdb_file_rewrite::findings::rewrite_text": "rust/crates/file-rewrite/src/findings.rs"
       },
       "controls": {
         "a_delete_of_an_erased_row_stays": {
@@ -40069,6 +40074,36 @@
           "file": "rust/crates/file-rewrite/src/held_units_step.rs",
           "find": "    count < limit\n",
           "replace": "    count <= limit\n"
+        },
+        "file_rewrite_receipt_probe": {
+          "function": "rtdb_file_rewrite::unit_search::held_step::receipt_probe",
+          "file": "rust/crates/file-rewrite/src/unit_search/held_step.rs",
+          "find": "Due { unit, erase_by: 0 }",
+          "replace": "Due { unit, erase_by: 1 }"
+        },
+        "file_rewrite_erase_slot": {
+          "function": "rtdb_file_rewrite::page_values::slot_step::erase_slot",
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "\n    if hidden { Some(Slot::Erased) }",
+          "replace": "\n    if hidden { Some(Slot::Tombstone) }"
+        },
+        "file_rewrite_slot_masks": {
+          "function": "rtdb_file_rewrite::page_values::slot_step::slot_masks",
+          "file": "rust/crates/file-rewrite/src/page_values/slot_step.rs",
+          "find": "Some(Slot::Tombstone) => (true, false)",
+          "replace": "Some(Slot::Tombstone) => (true, true)"
+        },
+        "file_rewrite_entity_key": {
+          "function": "rtdb_file_rewrite::page_values::page_step::entity_key",
+          "file": "rust/crates/file-rewrite/src/page_values/page_step.rs",
+          "find": "if slotted { &[] } else { own }",
+          "replace": "if slotted { own } else { &[] }"
+        },
+        "file_rewrite_rewrite_text": {
+          "function": "rtdb_file_rewrite::findings::rewrite_text",
+          "file": "rust/crates/file-rewrite/src/findings.rs",
+          "find": "EvidenceRewrite::Merge => merge, EvidenceRewrite::Erase => erase",
+          "replace": "EvidenceRewrite::Merge => erase, EvidenceRewrite::Erase => merge"
         }
       }
     },
