@@ -19,6 +19,7 @@
   "required_functions": {
     "proof::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
+    "proof::keyed_step::search_edges": "rust/crates/value/src/keyed_step.rs",
     "proof::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
     "proof::value_step::project": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
     "proof::audit_step::is_tree": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -193,15 +194,20 @@
         }
       ]
     },
+    "the_previous_erase_cut_passes_the_lower_edge": {
+      "defect": "The reader treats an instant at the previous cut as strictly later.",
+      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "starts_before(start, first < instant, first == instant)", "replace": "starts_before(start, first <= instant, first == instant)"}],
+      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "missed_erase_search", "category": "assertion failed"}]
+    },
     "equal_erase_cuts_open_a_search": {
       "defect": "The reader attempts to search above the last timestamp when the cuts coincide.",
-      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "Some(first >= latest)", "replace": "Some(first > latest)"}],
-      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "missed_erase_search", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/value/src/keyed_step.rs", "find": "PartialOrd::ge(lo, hi)", "replace": "PartialOrd::gt(lo, hi)"}],
+      "expect": [{"file": "rust/crates/value/src/keyed_step.rs", "function": "search_edges", "category": "postcondition not satisfied"}]
     },
     "a_missed_erase_search_drops_the_latest_instant": {
       "defect": "The upper cut uses the exclusive edge intended for the previous cut.",
-      "mutate": [{"file": "verification/verus/w19_c03_steps/laws.rs", "find": "keyed_step::upper_edge(Some(latest))", "replace": "keyed_step::lower_edge(Some(latest))"}],
-      "expect": [{"file": "verification/verus/w19_c03_steps/laws.rs", "function": "missed_erase_search", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/value/src/keyed_step.rs", "find": "lower_edge(after), upper_edge(through)", "replace": "lower_edge(after), lower_edge(through)"}],
+      "expect": [{"file": "rust/crates/value/src/keyed_step.rs", "function": "search_edges", "category": "postcondition not satisfied"}]
     },
     "an_open_key_range_is_empty": {
       "defect": "A missing endpoint is treated like a crossed pair of bounds.",

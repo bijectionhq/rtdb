@@ -35,26 +35,29 @@ fn crossed_bounds_are_empty(after: u64, through: u64) {
 /// A missed erase can have exactly the timestamps above the previous cut and at or below the latest.
 /// The existence of a record at such an instant remains a separate question for the map.
 fn missed_erase_search(previous: Option<i64>, latest: i64, instant: i64) {
-    let crossed = match previous {
-        Some(first) => Some(first >= latest),
-        None => None,
-    };
-    let room = keyed_step::leaves_room(crossed);
-    let start = keyed_step::lower_edge(previous);
-    let stop = keyed_step::upper_edge(Some(latest));
-    assert(stop == keyed_step::Edge::Upto(latest));
-    let ghost within = keyed_step::ends_after(stop, instant < latest, instant == latest);
-    assert(within == (instant <= latest));
-    match previous {
-        Some(first) => {
-            assert(start == keyed_step::Edge::Past(first));
-            let ghost past = keyed_step::starts_before(start, first < instant, first == instant);
-            assert(room == (first < latest));
-            assert((room && past && within) == (first < instant && instant <= latest));
-        },
+    let after = match &previous { Some(first) => Some(first), None => None };
+    let edges = keyed_step::search_edges(after, Some(&latest));
+    match edges {
         None => {
-            assert(start == keyed_step::Edge::Open);
-            assert(room && keyed_step::starts_before(start, false, false));
+            assert(previous matches Some(first) && first >= latest);
+            assert(!(previous matches Some(first) && first < instant && instant <= latest));
+        },
+        Some((start, stop)) => {
+            assert(stop == keyed_step::Edge::Upto(&latest));
+            let ghost within = keyed_step::ends_after(stop, instant < latest, instant == latest);
+            assert(within == (instant <= latest));
+            match previous {
+                Some(first) => {
+                    assert(first < latest);
+                    assert(start == keyed_step::Edge::Past(&first));
+                    let ghost past = keyed_step::starts_before(start, first < instant, first == instant);
+                    assert((past && within) == (first < instant && instant <= latest));
+                },
+                None => {
+                    assert(start == keyed_step::Edge::Open);
+                    assert(keyed_step::starts_before(start, false, false));
+                },
+            }
         },
     }
 }

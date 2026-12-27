@@ -66,7 +66,8 @@
     "proof::laws::a_later_attempt_ends_no_earlier": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::searches_that_meet_share_no_key": "verification/verus/w16_c04_steps/laws.rs",
     "proof::laws::a_widened_witness_stays_true": "verification/verus/w16_c04_steps/laws.rs",
-    "proof::laws::a_charge_grows_with_its_request": "verification/verus/w16_c04_steps/laws.rs"
+    "proof::laws::a_charge_grows_with_its_request": "verification/verus/w16_c04_steps/laws.rs",
+    "proof::keyed_step::was_present": "rust/crates/value/src/keyed_step.rs"
   },
   "controls": {
     "w16_c04_wkb_dimensions": {
@@ -499,8 +500,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "    !replaced\n",
-          "replace": "    replaced\n"
+          "find": "replaced.is_none()",
+          "replace": "replaced.is_some()"
         }
       ],
       "expect": [
@@ -830,6 +831,23 @@
         {
           "file": "rust/crates/restore-plan/src/admit_step.rs",
           "function": "looks_up_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successful_removal_reports_no_change": {
+      "defect": "A successful removal reports no change.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "removed.is_some()",
+          "replace": "removed.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "function": "was_present",
           "category": "postcondition not satisfied"
         }
       ]

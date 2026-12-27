@@ -110951,7 +110951,9 @@
         "rtdb_value::keyed::keyed_step::is_new": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::leaves_room": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::lower_edge": "rust/crates/value/src/keyed_step.rs",
+        "rtdb_value::keyed::keyed_step::search_edges": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::keyed_step::upper_edge": "rust/crates/value/src/keyed_step.rs",
+        "rtdb_value::keyed::keyed_step::was_present": "rust/crates/value/src/keyed_step.rs",
         "rtdb_value::keyed::map_probe": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::map_replace": "rust/crates/value/src/keyed.rs",
         "rtdb_value::keyed::set_enter": "rust/crates/value/src/keyed.rs",
@@ -114121,8 +114123,8 @@
         "w16_c04_keyed_is_new": {
           "function": "rtdb_value::keyed::keyed_step::is_new",
           "file": "rust/crates/value/src/keyed_step.rs",
-          "find": "    !replaced\n",
-          "replace": "    replaced\n"
+          "find": "replaced.is_none()",
+          "replace": "replaced.is_some()"
         },
         "w16_c04_keyed_leaves_room": {
           "function": "rtdb_value::keyed::keyed_step::leaves_room",
@@ -116869,6 +116871,24 @@
           "file": "rust/crates/value/src/sql_time/fields.rs",
           "find": "Some(([hour, minute, second, nanos], end))",
           "replace": "Some(([minute, hour, second, nanos], end))"
+        },
+        "a_missed_erase_search_drops_the_latest_instant": {
+          "function": "rtdb_value::keyed::keyed_step::search_edges",
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "lower_edge(after), upper_edge(through)",
+          "replace": "lower_edge(after), lower_edge(through)"
+        },
+        "a_successful_removal_reports_no_change": {
+          "function": "rtdb_value::keyed::keyed_step::was_present",
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "removed.is_some()",
+          "replace": "removed.is_none()"
+        },
+        "equal_erase_cuts_open_a_search": {
+          "function": "rtdb_value::keyed::keyed_step::search_edges",
+          "file": "rust/crates/value/src/keyed_step.rs",
+          "find": "PartialOrd::ge(lo, hi)",
+          "replace": "PartialOrd::gt(lo, hi)"
         }
       }
     },

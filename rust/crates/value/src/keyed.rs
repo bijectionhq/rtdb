@@ -374,8 +374,8 @@ mod believed {
 
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
-        if !keyed_step::leaves_room(after.zip(through).map(|(after, through)| after >= through)) { return None; }
-        Some((bound(keyed_step::lower_edge(after)), bound(keyed_step::upper_edge(through))))
+        let (lower, upper) = keyed_step::search_edges(after, through)?;
+        Some((bound(lower), bound(upper)))
     }
 
     fn bound<K>(edge: Edge<K>) -> Bound<K> {
@@ -417,8 +417,8 @@ mod believed {
     impl<S, T> Members<T> for imbl::OrdSet<S>
     where S: Ord + Clone, T: KeyOf<S> {
         fn holds(&self, item: &T) -> bool { item.with_ref(|k| self.contains(k)) }
-        fn enter(&mut self, item: T) -> bool { keyed_step::is_new(self.insert(item.into_stored()).is_some()) }
-        fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| self.remove(k)).is_some() }
+        fn enter(&mut self, item: T) -> bool { keyed_step::is_new(self.insert(item.into_stored())) }
+        fn leave(&mut self, item: &T) -> bool { keyed_step::was_present(item.with_ref(|k| self.remove(k))) }
     }
 
     impl<S, T> EmptyGroup<T> for imbl::OrdSet<S>

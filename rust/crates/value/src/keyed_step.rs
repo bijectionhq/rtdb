@@ -4,7 +4,9 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use std::cmp::Ordering;
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::cmp::PartialOrdSpec};
 
 /// One end of a search.
 #[derive(Clone, Copy)]
@@ -71,10 +73,38 @@ pub(super) fn upper_edge<K>(given: Option<K>) -> Edge<K> {
     }
 }
 
-/// Whether an item is new to a set that gives back the equal one it `replaced`.
+/// No search for coincident or crossed cuts. An absent cut leaves that side unbounded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !replaced,
+    ensures
+        after is None || through is None ==> out is Some,
+        out matches Some((lower, upper)) ==> {
+            &&& lower == match after { Some(k) => Edge::Past(k), None => Edge::Open }
+            &&& upper == match through { Some(k) => Edge::Upto(k), None => Edge::Open }
+        },
+        K::obeys_partial_cmp_spec() ==> match (after, through) {
+            (Some(lo), Some(hi)) => (out is None) == (
+                lo.partial_cmp_spec(hi) == Some(Ordering::Equal) || lo.partial_cmp_spec(hi) == Some(Ordering::Greater)
+            ),
+            _ => out is Some,
+        },
 ))]
-pub(super) fn is_new(replaced: bool) -> bool {
-    !replaced
+pub(super) fn search_edges<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Edge<&'k K>, Edge<&'k K>)> {
+    let crossed = match (after, through) {
+        (Some(lo), Some(hi)) => Some(PartialOrd::ge(lo, hi)),
+        _ => None,
+    };
+    if !leaves_room(crossed) { return None; }
+    Some((lower_edge(after), upper_edge(through)))
+}
+
+/// Insertion changes membership exactly when it displaced no item.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> replaced is None))]
+pub(super) fn is_new<T>(replaced: Option<T>) -> bool {
+    replaced.is_none()
+}
+
+/// Removal changes membership exactly when it returned an item.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> removed is Some))]
+pub(super) fn was_present<T>(removed: Option<T>) -> bool {
+    removed.is_some()
 }
