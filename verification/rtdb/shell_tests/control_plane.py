@@ -5883,7 +5883,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the staged Park cut binds the database revision root position chain and annex",
              "cut::prepare(parked.through.0, private, cut, &attachment)", "cut::prepare(0, private, cut, &attachment)"),
             ("park installs its cut under the same database version and through",
-             "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head.value, proof))).await?;", ""),
+             "registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;", ""),
             ("park installs its cut under the same database version and through",
              "Route::ParkFromFence(Box::new(kept.checkpoint().clone()))", "Route::Park"),
             ("publication only takes the parked time at the matching cut",

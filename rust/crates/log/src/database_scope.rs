@@ -152,6 +152,11 @@ pub enum SegmentRetirementProbe {
     Unresolved { key: SegmentKeyState, keeper: Option<Refusal> },
 }
 
+enum SealedProbe {
+    Deferred,
+    Read(Option<Refusal>),
+}
+
 impl SegmentRetirementProbe {
     fn observed(key: SegmentKeyState, opened: Option<SegmentRef>, keeper: Option<Refusal>) -> Self {
         match (key_step::probed(key.told(), opened.is_some()), opened) {
@@ -1725,69 +1730,15 @@ impl DatabaseLog {
     ) -> Result<Option<PreBarrierAuthorization>> {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref)).map_err(crate::log_error)?;
         let checkpoint = basis.checkpoint();
-        let Head::Open { genesis, .. } = &observed.head.value else {
-            return Ok(None);
-        };
-        let checkpoint_in_chain = std::iter::once(&genesis.predecessor)
-            .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
-            .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
-            .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
         let log = self.log_ref();
-        let seen = older_keys::Seen {
-            public: self.require_public_head().is_ok(),
-            lost: crate::lost_end::LostEnd::is_lost(&observed.head.value),
-            same_database: [&genesis.log_ref, &checkpoint.log_ref, &barrier_parent.genesis.log_ref].iter().all(|named| named.same_log(&log)),
-            whole: complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent),
-            root: match published {
-                Some(cut) => older_keys::Root::Registered { of_checkpoint: *cut == SealedCut {
-                    through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
-                } },
-                None => older_keys::Root::Unregistered { in_chain: checkpoint_in_chain },
-            },
-        };
-        if !older_keys::stands(seen) {
+        if !self.retirement_walk_stands(&observed, checkpoint, published, walked_live, walked_tombstoned, barrier_parent) {
             return Ok(None);
         }
-        for retired in walked_tombstoned {
-            if !self.log_key_state(retired.log_ref(), retired.id).await.retired()? {
-                return Ok(None);
-            }
-        }
-        let (segment, members, below) = match &barrier_parent.genesis.predecessor {
-            logkeeper_contract::Predecessor::Segment { id, base, end, members, .. } =>
-                (*id, members.as_slice(), older_keys::Below::Segment { base: base.0, end: end.0 }),
-            logkeeper_contract::Predecessor::Checkpoint(cp) => {
-                let header = cp.genesis();
-                (header.id(), header.members.as_slice(), older_keys::Below::Checkpoint {
-                    base: header.base.0, through: cp.through.0, same_database: cp.log_ref.same_log(&log),
-                })
-            }
-            _ => return Ok(None),
-        };
-        let Some(bounds) = older_keys::barrier(below, barrier_parent.genesis.base.0) else { return Ok(None) };
-        let barrier = PurgedBarrier { segment, base: Lsn(bounds.base), end: Lsn(bounds.end) };
-        // Recovery can stop on a tombstone even during a keeper outage. A
-        // destructive pass additionally needs evidence the walk really ended.
-        if !key_step::opens(
-            bounds, drop_limit.0, basis.covers(&log, drop_limit), accounted.covers(self.database(), barrier.end),
-        )
-            || !self.barrier_purged(barrier.segment, members).await?
-        {
-            return Ok(None);
-        }
-        let mut protected = vec![barrier.segment, checkpoint.genesis().id()];
-        if let Some(birth) = observed.birth(&self.db).map_err(crate::log_error)? {
-            protected.push(birth.witness.genesis.id());
-        }
-        if let Some(restore) = observed.last_restore(&self.db)? {
-            protected.push(restore.sealed.genesis.id());
-        }
-        protected.extend(held_segments);
-        let Some(reachability) =
-            LiveSegmentReachability::from_walked(&observed.head, walked_live, walked_tombstoned, protected)
-        else {
-            return Ok(None);
-        };
+        let Some(barrier) = self.purged_predecessor(walked_tombstoned, barrier_parent, basis, accounted, drop_limit).await?
+        else { return Ok(None) };
+        let Some(reachability) = self.protected_walk(
+            &observed, barrier.segment, checkpoint, walked_live, walked_tombstoned, held_segments,
+        )? else { return Ok(None) };
         let covered = match logkeeper_contract::admit_covered_keys(
             self.head_reads().as_ref(), self.segments().as_ref(), self.segment_keys.as_ref(), &log, drop_limit, basis.named(),
             unheld, self.verifier.as_ref(),
@@ -1808,6 +1759,89 @@ impl DatabaseLog {
             covered,
             observed,
         }))
+    }
+
+    fn protected_walk(
+        &self, observed: &HeadObservation, barrier: SegmentId, checkpoint: &Checkpoint, walked_live: &[SegmentRef],
+        walked_tombstoned: &[SegmentRef], held_segments: impl IntoIterator<Item = SegmentId>,
+    ) -> Result<Option<LiveSegmentReachability>> {
+        let mut protected = vec![barrier, checkpoint.genesis().id()];
+        if let Some(birth) = observed.birth(&self.db).map_err(crate::log_error)? {
+            protected.push(birth.witness.genesis.id());
+        }
+        if let Some(restore) = observed.last_restore(&self.db)? {
+            protected.push(restore.sealed.genesis.id());
+        }
+        protected.extend(held_segments);
+        Ok(LiveSegmentReachability::from_walked(&observed.head, walked_live, walked_tombstoned, protected))
+    }
+
+    async fn purged_predecessor(
+        &self, walked_tombstoned: &[SegmentRef], barrier_parent: &SegmentRef, basis: &crate::TrimBasis,
+        accounted: &crate::AccountedHistory, drop_limit: Lsn,
+    ) -> Result<Option<PurgedBarrier>> {
+        let log = self.log_ref();
+        for retired in walked_tombstoned {
+            if !self.log_key_state(retired.log_ref(), retired.id).await.retired()? {
+                return Ok(None);
+            }
+        }
+        let Some((segment, members, below)) = Self::barrier_link(barrier_parent, &log) else { return Ok(None) };
+        let Some(bounds) = older_keys::barrier(below, barrier_parent.genesis.base.0) else { return Ok(None) };
+        let barrier = PurgedBarrier { segment, base: Lsn(bounds.base), end: Lsn(bounds.end) };
+        // Recovery can stop on a tombstone even during a keeper outage. A
+        // destructive pass additionally needs evidence the walk really ended.
+        if !key_step::opens(
+            bounds, drop_limit.0, basis.covers(&log, drop_limit), accounted.covers(self.database(), barrier.end),
+        )
+            || !self.barrier_purged(barrier.segment, members).await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(barrier))
+    }
+
+    fn barrier_link<'a>(
+        barrier_parent: &'a SegmentRef, log: &LogRef,
+    ) -> Option<(SegmentId, &'a [logkeeper_contract::Member], older_keys::Below)> {
+        Some(match &barrier_parent.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { id, base, end, members, .. } =>
+                (*id, members.as_slice(), older_keys::Below::Segment { base: base.0, end: end.0 }),
+            logkeeper_contract::Predecessor::Checkpoint(cp) => {
+                let header = cp.genesis();
+                (header.id(), header.members.as_slice(), older_keys::Below::Checkpoint {
+                    base: header.base.0, through: cp.through.0, same_database: cp.log_ref.same_log(log),
+                })
+            }
+            _ => return None,
+        })
+    }
+
+    fn retirement_walk_stands(
+        &self, observed: &HeadObservation, checkpoint: &Checkpoint, published: Option<&SealedCut>,
+        walked_live: &[SegmentRef], walked_tombstoned: &[SegmentRef], barrier_parent: &SegmentRef,
+    ) -> bool {
+        let Head::Open { genesis, .. } = &observed.head.value else {
+            return false;
+        };
+        let checkpoint_in_chain = std::iter::once(&genesis.predecessor)
+            .chain(walked_live.iter().map(|seg| &seg.genesis.predecessor))
+            .chain(walked_tombstoned.iter().map(|seg| &seg.genesis.predecessor))
+            .any(|pred| matches!(pred, logkeeper_contract::Predecessor::Checkpoint(cp) if cp.as_ref() == checkpoint));
+        let log = self.log_ref();
+        let seen = older_keys::Seen {
+            public: self.require_public_head().is_ok(),
+            lost: crate::lost_end::LostEnd::is_lost(&observed.head.value),
+            same_database: [&genesis.log_ref, &checkpoint.log_ref, &barrier_parent.genesis.log_ref].iter().all(|named| named.same_log(&log)),
+            whole: complete_walk(self.verifier.as_ref(), genesis, walked_live, walked_tombstoned, barrier_parent),
+            root: match published {
+                Some(cut) => older_keys::Root::Registered { of_checkpoint: *cut == SealedCut {
+                    through: checkpoint.through, chain: checkpoint.chain, opaque_root_digest: checkpoint.opaque_root_digest,
+                } },
+                None => older_keys::Root::Unregistered { in_chain: checkpoint_in_chain },
+            },
+        };
+        older_keys::stands(seen)
     }
 
     fn collect_pre_barrier_work(
@@ -2080,7 +2114,7 @@ impl DatabaseLog {
     /// closed the segment over the record, or the word that the restore was given up. Either is written once and stays, so
     /// the fence of that restore has nothing left to decide and its keepers are not asked.
     pub async fn end_unrecorded_restore(&self, decided: Option<[u8; 32]>) -> Result<Option<CommittedRestore<'_>>> {
-        use crate::scoped_head::{RestoreEnd, StandingRestore};
+        use crate::scoped_head::StandingRestore;
 
         let Some(registers) = self.scoped_heads() else { return Ok(None) };
         let Some(standing) = registers.standing_restore(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None) };
@@ -2088,28 +2122,41 @@ impl DatabaseLog {
         self.check_head(&base.value).map_err(crate::log_anomaly)?;
         self.check_head(&working.value).map_err(crate::log_anomaly)?;
         let open = working.value.segment();
-        let left = match &working.value {
-            Head::Ended { .. } => end_step::Working::Ended,
-            _ if open.is_some() => end_step::Working::Open { decided: decided == Some(retry) },
-            _ => end_step::Working::Parked,
-        };
-        let stands = end_step::standing(unstarted, left);
-        if matches!(stands, end_step::Standing::Withdraw) {
-            claim.cancel_unstarted().await.map_err(crate::log_anomaly)?;
-            return Ok(None);
-        }
-        if matches!(stands, end_step::Standing::Corrupt) { return Err(crate::log_anomaly(Refusal::Corrupted)); }
-        if let (end_step::Standing::AskFence, Some(segment)) = (stands, open) {
-            let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
-            let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
-            let (end, chain, certificate) = private.restore_end(&segment).await?;
-            let fence = RestoreFence { owner, segment: &segment, end, chain, certificate };
-            if fence.settled()? == RestoreEnd::Empty {
-                fence.cancel_empty().await.map_err(crate::log_anomaly)?;
+        let stands = Self::standing_decision(&working.value, open.is_some(), unstarted, decided == Some(retry));
+        match (stands, open) {
+            (end_step::Standing::Withdraw, _) => {
+                claim.cancel_unstarted().await.map_err(crate::log_anomaly)?;
                 return Ok(None);
             }
+            (end_step::Standing::Corrupt, _) | (end_step::Standing::AskFence, None) =>
+                return Err(crate::log_anomaly(Refusal::Corrupted)),
+            (end_step::Standing::AskFence, Some(segment)) => {
+                if self.cancel_empty_restore(&claim, &segment).await? { return Ok(None); }
+            }
+            (end_step::Standing::Committed, _) => {}
         }
         Ok(Some(CommittedRestore { retry, predecessor_epoch, base, working, claim, decided: Decided(()) }))
+    }
+
+    async fn cancel_empty_restore(&self, claim: &RestoreClaim<'_>, segment: &SegmentRef) -> Result<bool> {
+        let private = self.for_restore(claim).map_err(crate::log_anomaly)?;
+        let owner = Some(private.restore_owner().map_err(crate::log_anomaly)?);
+        let (end, chain, certificate) = private.restore_end(segment).await?;
+        let fence = RestoreFence { owner, segment, end, chain, certificate };
+        if fence.settled()? == crate::scoped_head::RestoreEnd::Empty {
+            fence.cancel_empty().await.map_err(crate::log_anomaly)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn standing_decision(working: &Head, open: bool, unstarted: bool, decided: bool) -> end_step::Standing {
+        let left = match working {
+            Head::Ended { .. } => end_step::Working::Ended,
+            _ if open => end_step::Working::Open { decided },
+            _ => end_step::Working::Parked,
+        };
+        end_step::standing(unstarted, left)
     }
 
     /// The retry of the restore that hides this database's head.
@@ -2299,57 +2346,79 @@ impl DatabaseLog {
         row_deadlines: Option<RootsStep>, birth: Option<&crate::sealed_frame::SealedBirth>, kept: Option<&crate::KeptEnd>,
     ) -> WriteResult<Versioned<Head>> {
         let (through, last_masking, next) = (next.through(), next.last_masking(), next.into_next());
-        let decides = match end_step::parks(selection.standing(), self.restore_turn().is_some()) {
-            end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
-            end_step::Park::Exact => true,
-            end_step::Park::Follows => false,
-        };
+        let decides = self.park_exact(&selection)?;
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
-            if decides {
-                check_seal_predecessor(&observed.head, version)?;
-            } else {
-                Self::require_same_seal(&observed, version)?;
-            }
-            self.require_open_seal(&observed.head).await?;
-            if decides { Self::require_move_room(&observed.head)?; }
+            self.check_park_predecessor(&observed, version, decides).await?;
             let expected = observed.head.version;
-            let mut envelope = self.seal_envelope(expected, next.clone());
-            let mut annex = self.read_annex(&observed.head).await?;
-            annex.last_masking = annex.last_masking.max(last_masking);
-            if let Some(registers) = self.scoped_heads() {
-                let decided = crate::deadline::decided_row_deadline_roots(
-                    self.segments().as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
-                ).await?;
-                annex.row_deadlines = match row_deadlines {
-                    None => decided,
-                    Some(step) => crate::deadline::step_over(step, decided).ok_or(Refusal::InvalidBasis)?,
-                };
-                annex.row_deadline_append = None;
-                match &selection {
-                    Selection::Kept => {}
-                    Selection::Standing(standing) => annex.control = Control::standing(standing.clone()),
-                    Selection::Move(control) => annex.control = Some(control.clone()),
-                }
-                envelope = envelope.with_annex(annex.encode()?);
-                envelope.check()?;
-                registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;
-            } else {
-                envelope = envelope.with_annex(annex.encode()?);
-            }
-            let route = match (kept, self.scoped_heads()) {
-                (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
-                _ => Route::Park,
-            };
+            let envelope = self.prepare_park(
+                &observed, self.seal_envelope(expected, next.clone()), last_masking, through, row_deadlines, &selection, cut, birth,
+            ).await?;
+            let route = self.park_route(kept);
             let parked = self.heads().replace(route, envelope).await.map(Sealed::into_head);
             match parked {
-                Err(WriteError::Definite(Refusal::HeadMoved { current })) if !decides => {
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) if crate::scope_step::park_retries_move(true, decides) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
                 result => return result,
             }
         }
         Err(Refusal::Busy.into())
+    }
+
+    fn park_route(&self, kept: Option<&crate::KeptEnd>) -> Route {
+        match (kept, self.scoped_heads()) {
+            (Some(kept), Some(_)) => Route::ParkFromFence(Box::new(kept.checkpoint().clone())),
+            _ => Route::Park,
+        }
+    }
+
+    fn park_exact(&self, selection: &Selection) -> WriteResult<bool> {
+        match end_step::parks(selection.standing(), self.restore_turn().is_some()) {
+            end_step::Park::Refused => return Err(Refusal::InvalidBasis.into()),
+            end_step::Park::Exact => Ok(true),
+            end_step::Park::Follows => Ok(false),
+        }
+    }
+
+    async fn prepare_park(
+        &self, observed: &HeadObservation, mut envelope: SealEnvelope, last_masking: Lsn, through: Lsn,
+        row_deadlines: Option<RootsStep>, selection: &Selection, cut: RecordedCut, birth: Option<&crate::sealed_frame::SealedBirth>,
+    ) -> WriteResult<SealEnvelope> {
+        let mut annex = self.read_annex(&observed.head).await?;
+        annex.last_masking = annex.last_masking.max(last_masking);
+        if let Some(registers) = self.scoped_heads() {
+            let decided = crate::deadline::decided_row_deadline_roots(
+                self.segments().as_ref(), &self.db, &observed.head.value, Some(through), &annex, self.verifier.now().replication(),
+            ).await?;
+            annex.row_deadlines = match row_deadlines {
+                None => decided,
+                Some(step) => crate::deadline::step_over(step, decided).ok_or(Refusal::InvalidBasis)?,
+            };
+            annex.row_deadline_append = None;
+            match selection {
+                Selection::Kept => {}
+                Selection::Standing(standing) => annex.control = Control::standing(standing.clone()),
+                Selection::Move(control) => annex.control = Some(control.clone()),
+            }
+            envelope = envelope.with_annex(annex.encode()?);
+            envelope.check()?;
+            registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;
+        } else {
+            envelope = envelope.with_annex(annex.encode()?);
+        }
+        Ok(envelope)
+    }
+
+    async fn check_park_predecessor(&self, observed: &HeadObservation, version: HeadVersion, decides: bool) -> WriteResult<()> {
+        if decides {
+            check_seal_predecessor(&observed.head, version)?;
+        } else {
+            Self::require_same_seal(observed, version)?;
+        }
+        self.require_open_seal(&observed.head).await?;
+        if decides { Self::require_move_room(&observed.head)?; }
+        Ok(())
     }
 
     pub async fn begin_resume(&self, observed: &HeadObservation, standing: Bytes) -> WriteResult<Versioned<Head>> {
@@ -2385,14 +2454,7 @@ impl DatabaseLog {
         observed.require_source(&self.db, self.scoped_heads().map(Arc::as_ref))?;
         let registers = self.scoped_heads().ok_or(Refusal::InvalidBasis)?;
         let predecessor = &observed.head;
-        if matches!(&predecessor.value, Head::Open { .. }) {
-            return Err(crate::scoped_head::resume_refusal().into());
-        }
-        let annex = HeadAnnex::decode(&predecessor.annex).ok_or(Refusal::Corrupted)?;
-        let control = annex.selected_control(ControlKind::Resume).ok_or(Refusal::InvalidBasis)?;
-        if !crate::scoped_head::resume_basis(matches!(&predecessor.value, Head::Sealed { .. }), self.holds_pool(predecessor)) {
-            return Err(Refusal::InvalidBasis.into());
-        }
+        let control = self.resume_control(predecessor)?;
         let next = Next::Open { checkpoint: None, last_allowed: None };
         let envelope = self.seal_envelope(predecessor.version, next.clone()).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(next_u64(predecessor.version.0, || Refusal::Exhausted)?);
@@ -2407,22 +2469,41 @@ impl DatabaseLog {
             // (`Resend`, `Stale`, `Superseded` and an unreadable head decide nothing), and a definite `HeadMoved` is
             // this send's own refusal, with no send of this call in doubt.
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
-                if let Ok(current) = self.observe_head().await
-                    && end_step::is_this_wake(
-                        current.writer_epoch.0, installed.0, self.holds_pool(&current.head),
-                        next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed,
-                    )
-                    && registers.prepared_resume(&envelope, control).await.unwrap_or(false)
-                {
-                    let mut replayed = current.into_head();
-                    replayed.version = installed;
-                    replayed.annex = predecessor.annex.clone();
-                    return Ok(ResumeSeat::Replayed(replayed));
-                }
-                Err(error)
+                self.replayed_resume(predecessor, installed, next, &envelope, registers, &control).await.ok_or(error)
             }
             Err(error) => Err(error),
         }
+    }
+
+    async fn replayed_resume(
+        &self, predecessor: &Versioned<Head>, installed: HeadVersion, next: Next, envelope: &SealEnvelope,
+        registers: &ScopedHeadRegisters, control: &Control,
+    ) -> Option<ResumeSeat> {
+        if let Ok(current) = self.observe_head().await
+            && end_step::is_this_wake(
+                current.writer_epoch.0, installed.0, self.holds_pool(&current.head),
+                next.settle_unknown(predecessor.version, &current.head, current.last_seal) == SealSettlement::Landed,
+            )
+            && registers.prepared_resume(envelope, control).await.unwrap_or(false)
+        {
+            let mut replayed = current.into_head();
+            replayed.version = installed;
+            replayed.annex = predecessor.annex.clone();
+            return Some(ResumeSeat::Replayed(replayed));
+        }
+        None
+    }
+
+    fn resume_control(&self, predecessor: &Versioned<Head>) -> WriteResult<Control> {
+        if matches!(&predecessor.value, Head::Open { .. }) {
+            return Err(crate::scoped_head::resume_refusal().into());
+        }
+        let annex = HeadAnnex::decode(&predecessor.annex).ok_or(Refusal::Corrupted)?;
+        let control = annex.selected_control(ControlKind::Resume).ok_or(Refusal::InvalidBasis)?;
+        if !crate::scoped_head::resume_basis(matches!(&predecessor.value, Head::Sealed { .. }), self.holds_pool(predecessor)) {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        Ok(control.clone())
     }
 
     pub async fn move_control(&self, head: &Versioned<Head>) -> ReadResult<Option<(Uuid, Bytes)>> {
@@ -3025,6 +3106,12 @@ impl DatabaseLog {
                 key_step::Description::Nothing,
             Err(_) => key_step::Description::Fault,
         };
+        self.probe_described_key(log, id, told, description).await
+    }
+
+    async fn probe_described_key(
+        &self, log: &LogRef, id: SegmentId, told: key_step::Description, description: ReadResult<Option<SegmentRef>>,
+    ) -> ReadResult<SegmentRetirementProbe> {
         let (opened, keeper) = match (key_step::described(told), description) {
             (key_step::Described::Foreign, _) => return Err(Refusal::Corrupted),
             (key_step::Described::Opened | key_step::Described::Nothing, Ok(opened)) => (opened, None),
@@ -3089,30 +3176,12 @@ impl DatabaseLog {
         }
         let description = self.segments().genesis(&genesis.log_ref, id, &genesis.members).await.map(Some);
         let probe = self.retirement_after_description(&genesis.log_ref, id, description).await?;
-        let SegmentRetirementProbe::Undropped { segment, key } = probe else {
+        let Some(root) = root else { return Ok(Some(probe)) };
+        let SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live } = probe else {
             return Ok(Some(probe));
         };
-        if key != SegmentKeyState::Live {
-            return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
-        }
-        // A newer root replaced this one, or a segment above it is gone. The parked segment goes under the newer root.
-        let Some(root) = root else { return Ok(Some(SegmentRetirementProbe::Undropped { segment, key })) };
-        let sealed = self.sealed_read_basis(&segment, checkpoint).await?;
-        let sealed = match self.name_checkpoint_past(&sealed, root, unheld).await {
-            Ok(sealed) => sealed,
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
-                return Ok(Some(SegmentRetirementProbe::Undropped { segment, key }));
-            }
-            Err(error) => return Err(error),
-        };
-        let missing = match self.segments().read_sealed(&segment, &sealed, segment.genesis.base, 1).await {
-            Ok(_) | Err(Refusal::Lapsed) => None,
-            Err(Refusal::Trimmed { base }) => {
-                trimmed_release(segment.genesis.base, base)?;
-                None
-            }
-            Err(reason @ (Refusal::Punctured | Refusal::NotFound)) => Some(reason),
-            Err(error) => return Err(error),
+        let SealedProbe::Read(missing) = self.probe_sealed_segment(&segment, checkpoint, root, unheld).await? else {
+            return Ok(Some(SegmentRetirementProbe::Undropped { segment, key: SegmentKeyState::Live }));
         };
         // Even a successful payload can come from a cached lease. A trim
         // or empty page need not touch the key at all.
@@ -3121,6 +3190,29 @@ impl DatabaseLog {
             return Err(SegmentRetirementProbe::unresolved_refusal(&latest, missing.as_ref()));
         }
         Ok(Some(SegmentRetirementProbe::observed(latest, Some(segment), None)))
+    }
+
+    async fn probe_sealed_segment(
+        &self, segment: &SegmentRef, checkpoint: &Checkpoint, root: &ProvenRoot, unheld: &dyn logkeeper_contract::UnheldSource,
+    ) -> ReadResult<SealedProbe> {
+        let sealed = self.sealed_read_basis(segment, checkpoint).await?;
+        let sealed = match self.name_checkpoint_past(&sealed, root, unheld).await {
+            Ok(sealed) => sealed,
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => {
+                return Ok(SealedProbe::Deferred);
+            }
+            Err(error) => return Err(error),
+        };
+        let missing = match self.segments().read_sealed(segment, &sealed, segment.genesis.base, 1).await {
+            Ok(_) | Err(Refusal::Lapsed) => None,
+            Err(Refusal::Trimmed { base }) => {
+                trimmed_release(segment.genesis.base, base)?;
+                None
+            }
+            Err(reason @ (Refusal::Punctured | Refusal::NotFound)) => Some(reason),
+            Err(error) => return Err(error),
+        };
+        Ok(SealedProbe::Read(missing))
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, classified by authentic keeper and

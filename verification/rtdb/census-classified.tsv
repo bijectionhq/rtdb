@@ -23578,15 +23578,19 @@ rust/crates/log/src/database_scope.rs	append_ceiling	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	ask_read_end_or_missing	shell	history_step::beyond, history_step::read_refused decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	assemble	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	authenticated_clock_bounds	shell	Reads authenticated observations from the current pool envelope.
+rust/crates/log/src/database_scope.rs	authorize_pre_barrier_retirement	shell	Collects the checked walk, purged barrier and protected reachability before asking Logkeeper for coverage.
+rust/crates/log/src/database_scope.rs	barrier_link	shell	Borrows the predecessor keeper set and projects the segment or checkpoint fields consumed by older_keys::barrier.
 rust/crates/log/src/database_scope.rs	barrier_purged	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	begin_resume	shell	end_step::takes decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	birth_feed_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	bounded_append	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	cancel_empty	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	cancel_empty_restore	shell	Obtains the private fence and cancels only on its empty settlement.
 rust/crates/log/src/database_scope.rs	certified_end	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	check_cell_writer	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	check_head	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	check_head_identity	shell	Checks hot_identity for an open head and asks same_log about a closed predecessor.
+rust/crates/log/src/database_scope.rs	check_park_predecessor	shell	Runs the exact or following predecessor checks selected by end_step::parks and validates the open seal.
 rust/crates/log/src/database_scope.rs	check_retirement_head	shell	thin predicate/accessor over log state
 rust/crates/log/src/database_scope.rs	checked_quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	checkpoint_genesis	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23611,6 +23615,7 @@ rust/crates/log/src/database_scope.rs	delete_pre_barrier_dead_key	shell	thin asy
 rust/crates/log/src/database_scope.rs	drop_covered_segment	shell	key_step::done decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	drop_segment_fixture	shell	forwards the drop to the maintenance port, in test fixtures alone
 rust/crates/log/src/database_scope.rs	drop_terminal_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	end_unrecorded_restore	shell	Reads and checks both restore heads then carries out the standing verdict and optional fence.
 rust/crates/log/src/database_scope.rs	erase_fence_refused	shell	thin predicate/accessor over log state
 rust/crates/log/src/database_scope.rs	evidence	shell	Reads the requested kind and digest from the database's scoped register.
 rust/crates/log/src/database_scope.rs	expose_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23683,15 +23688,23 @@ rust/crates/log/src/database_scope.rs	open	shell	thin adapter delegating to log 
 rust/crates/log/src/database_scope.rs	open_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	over	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	owns	shell	Asks Logkeeper for same_log on the segment and the bound database across placements.
+rust/crates/log/src/database_scope.rs	park_exact	shell	Translates end_step::parks into a refusal or the required predecessor check.
+rust/crates/log/src/database_scope.rs	park_route	shell	Routes scoped parks carrying a kept checkpoint to the fenced park port.
 rust/crates/log/src/database_scope.rs	policy_floor	shell	Projects the required floor of the pool clock envelope.
 rust/crates/log/src/database_scope.rs	pool	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	predecessor_evidence	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	prepare_park	shell	Reads the annex, applies decided deadline roots and stages the selected control and cut for scoped heads.
 rust/crates/log/src/database_scope.rs	prepare_seal_over_annex	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	prepare_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	probe_described_key	shell	Translates key_step::described into keeper evidence before querying the exact segment key.
 rust/crates/log/src/database_scope.rs	probe_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	probe_parked_retirement	shell	forwards to probe_parked_retirement_past with no unheld segment
+rust/crates/log/src/database_scope.rs	probe_parked_retirement_past	shell	Reads the parked genesis, probes the sealed segment for live keys and rechecks the key home with key_step::undecided.
 rust/crates/log/src/database_scope.rs	probe_predecessor_retirement	shell	refusal::unread_evidence decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	probe_sealed_segment	shell	Obtains a named checkpoint and translates a sealed read into missing evidence or a deferred probe.
+rust/crates/log/src/database_scope.rs	protected_walk	shell	Collects birth, restore and held segment identities for LiveSegmentReachability::from_walked.
 rust/crates/log/src/database_scope.rs	protects	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	purged_predecessor	shell	Reads tombstones and purge evidence around older_keys::barrier and key_step::opens.
 rust/crates/log/src/database_scope.rs	quarantine_resume	shell	end_step::is_this_wake decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	quarantined	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23708,6 +23721,7 @@ rust/crates/log/src/database_scope.rs	region	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	region_coverage	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	register_pre_barrier_key	shell	registers the retirement, refuses a receipt that does not cover it, and checks the head again
 rust/crates/log/src/database_scope.rs	release	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	replayed_resume	shell	Reobserves a refused wake and reconstructs its installed head from is_this_wake and the preparation register.
 rust/crates/log/src/database_scope.rs	require_end_envelope	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	require_move_room	shell	passes the observed version and the initial cold Move to control::has_room and maps insufficient space to Exhausted
 rust/crates/log/src/database_scope.rs	require_not_moving	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -23724,6 +23738,8 @@ rust/crates/log/src/database_scope.rs	restore_fence_refused	shell	thin structura
 rust/crates/log/src/database_scope.rs	restore_owner	shell	thin predicate/accessor over log state
 rust/crates/log/src/database_scope.rs	restore_segment	shell	refusal::unread_evidence decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	restore_turn	shell	lends the turn of the view where it is one of this database
+rust/crates/log/src/database_scope.rs	resume_control	shell	Reads the selected Resume from the annex and validates its predecessor with resume_basis.
+rust/crates/log/src/database_scope.rs	resume_seat_at	shell	Checks the source, sends the resume envelope and resolves an ambiguous send against the prepared resume.
 rust/crates/log/src/database_scope.rs	retire_pre_barrier_keys	shell	scope_step::pre_barrier_gate, key_step::resumes_after, key_step::left decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	retire_remaining_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	retire_remaining_keys_page	shell	scope_step::terminal_sweep_gate, scope_step::sweep_limits, scope_step::terminal_page_action decides; thin async I/O shell over log ports
@@ -23731,8 +23747,10 @@ rust/crates/log/src/database_scope.rs	retire_segment_recovery	shell	thin async I
 rust/crates/log/src/database_scope.rs	retire_terminal_segment_batch	shell	key_step::resumes_after, scope_step::terminal_sweep_gate, scope_step::sweep_limits decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	retire_unborn	shell	Checks the order's database through same_database before forwarding to the scoped register.
 rust/crates/log/src/database_scope.rs	retired	shell	key_step::after, key_step::probed decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	retirement_after_description	shell	Projects keeper descriptions and writer bindings into key_step::Description before probing the key home.
 rust/crates/log/src/database_scope.rs	retirement_error	shell	renders a typed segment retirement refusal as a log anomaly
 rust/crates/log/src/database_scope.rs	retirement_inventory	shell	binds discovery to the log's key authority and exact storage domain
+rust/crates/log/src/database_scope.rs	retirement_walk_stands	shell	Projects the checkpoint, publication and walk evidence for older_keys::stands.
 rust/crates/log/src/database_scope.rs	revise_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	routed_to	shell	rerouted decides; a move drops the keepers and the append capacity of the old pool
 rust/crates/log/src/database_scope.rs	run_pre_barrier_entry	shell	scope_step::pre_barrier_item_step decides; thin async I/O shell over log ports
@@ -23749,6 +23767,7 @@ rust/crates/log/src/database_scope.rs	seal_holding_on	shell	thin async I/O shell
 rust/crates/log/src/database_scope.rs	seal_hot_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	seal_hot_decided	shell	end_step::takes decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	seal_over_annex_changes	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_park	shell	Sends the prepared park and refreshes the predecessor on the retry outcome of park_retries_move.
 rust/crates/log/src/database_scope.rs	seal_parked	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	seal_parked_for_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	seal_parked_rewind	shell	end_step::parks decides; thin async I/O shell over log ports
@@ -23773,6 +23792,7 @@ rust/crates/log/src/database_scope.rs	settle_private_rewind	shell	thin async I/O
 rust/crates/log/src/database_scope.rs	settled	shell	thin log engine shell
 rust/crates/log/src/database_scope.rs	sibling	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/database_scope.rs	standing	shell	Projects the selected control as kept, standing or moving for the seal step.
+rust/crates/log/src/database_scope.rs	standing_decision	shell	Projects working head evidence into end_step::standing.
 rust/crates/log/src/database_scope.rs	standing_retry	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope.rs	state	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/database_scope.rs	step_held_predecessor	shell	terminal_segments::undescribed, scope_step::walk_descends decides; thin async I/O shell over log ports
@@ -23845,8 +23865,14 @@ rust/crates/log/src/database_scope/terminal_segments.rs	evidence	shell	projects 
 rust/crates/log/src/database_scope/terminal_segments.rs	id	shell	wraps the identity selected from terminal evidence
 rust/crates/log/src/database_scope/terminal_segments.rs	keepers	shell	borrows the opened keeper set or copies the membership and issue time from the checked successor
 rust/crates/log/src/database_scope/terminal_segments.rs	log_ref	shell	borrows the log that the ended keys or the link name
+rust/crates/log/src/database_scope/terminal_segments.rs	newest_terminal_link	shell	Follows the newest verdict to the last segment, checkpoint, loss evidence or empty local history.
 rust/crates/log/src/database_scope/terminal_segments.rs	opened	shell	borrows the genesis only when the projected evidence carries it
+rust/crates/log/src/database_scope/terminal_segments.rs	read_terminal_predecessor	shell	Reads and matches a predecessor using release_step::predecessor and terminal_segments_step::fallback for keeper silence.
+rust/crates/log/src/database_scope/terminal_segments.rs	terminal_predecessor	shell	Checks the opened genesis and release_step::local_extent before reading the predecessor.
+rust/crates/log/src/database_scope/terminal_segments.rs	terminal_segments	shell	Obtains a checked end and settled children, gathers the local links and asks the key authority for ended keys.
+rust/crates/log/src/database_scope/terminal_segments.rs	terminal_start	shell	Projects the end cause and durable point into release_step::newest.
 rust/crates/log/src/database_scope/terminal_segments.rs	undescribed	shell	projects missing and silent keeper refusals into no_description
+rust/crates/log/src/database_scope/terminal_segments.rs	walk_terminal_links	shell	Checks the keeper policy and collects terminal extents, stopping at a named predecessor after ends_after_base.
 rust/crates/log/src/deadline.rs	at_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	cancel_over_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	cancel_unwritten_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become

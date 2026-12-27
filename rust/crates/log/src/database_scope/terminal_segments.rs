@@ -86,6 +86,11 @@ impl TerminalSegment {
     }
 }
 
+enum TerminalStart {
+    Unconfirmed,
+    Confirmed(Option<LocalLink>),
+}
+
 impl DatabaseLog {
     /// Opens the local chain of the ending that `given_up` records. Refuses [`Refusal::InvalidBasis`] where `children` was judged
     /// on another database or another head.
@@ -101,6 +106,14 @@ impl DatabaseLog {
         self.check_head(&head.value)?;
         let Head::Ended { cut, cause } = &head.value else { return Ok(TerminalSegments::Unconfirmed) };
         if !children.settles(self.database(), &head) { return Err(Refusal::InvalidBasis); }
+        let TerminalStart::Confirmed(segment) = self.newest_terminal_link(&head, cause, end, cut.through).await? else {
+            return Ok(TerminalSegments::Unconfirmed);
+        };
+        let local = self.walk_terminal_links(segment, end).await?;
+        Ok(TerminalSegments::Local { segments: local, ended: self.admit_ended().await? })
+    }
+
+    fn terminal_start(&self, cause: &EndCause, end: Lsn, through: Lsn) -> release_step::Newest {
         let ended = match cause {
             EndCause::Closed { last: Some(_), .. } => release_step::Ended::Opened,
             EndCause::Closed { last: None, .. } => release_step::Ended::Parked,
@@ -113,7 +126,13 @@ impl DatabaseLog {
             },
             EndCause::Lost { .. } => release_step::Rests::Lost,
         };
-        let mut segment = match (release_step::newest(ended, rests, end.0, cut.through.0), cause) {
+        release_step::newest(ended, rests, end.0, through.0)
+    }
+
+    async fn newest_terminal_link(
+        &self, head: &logkeeper_contract::Versioned<Head>, cause: &EndCause, end: Lsn, through: Lsn,
+    ) -> ReadResult<TerminalStart> {
+        let segment = match (self.terminal_start(cause, end, through), cause) {
             (release_step::Newest::Last, EndCause::Closed { last: Some(last), .. }) =>
                 Some(LocalLink::Opened(SegmentRef::new((**last).clone()))),
             // The chain has no segment of its own, but the database can still have keys: a restore of the parked birth that was
@@ -122,13 +141,17 @@ impl DatabaseLog {
             (release_step::Newest::OfCheckpoint, EndCause::Closed { proof: DurablePoint::Checkpoint(checkpoint), .. }) =>
                 Some(self.describe_terminal_segment(checkpoint.genesis()).await?),
             // The lost segment may hold frames past `end`. They were given up with it, and its one key covers them all.
-            (release_step::Newest::OfLoss, _) => match self.lost_segment(&head).await? {
+            (release_step::Newest::OfLoss, _) => match self.lost_segment(head).await? {
                 Some(lost) => Some(LocalLink::Opened(lost)),
-                None => return Ok(TerminalSegments::Unconfirmed),
+                None => return Ok(TerminalStart::Unconfirmed),
             },
             (release_step::Newest::Unconfirmed | release_step::Newest::Last | release_step::Newest::OfCheckpoint, _) =>
-                return Ok(TerminalSegments::Unconfirmed),
+                return Ok(TerminalStart::Unconfirmed),
         };
+        Ok(TerminalStart::Confirmed(segment))
+    }
+
+    async fn walk_terminal_links(&self, mut segment: Option<LocalLink>, end: Lsn) -> ReadResult<Vec<TerminalSegment>> {
         // One log has one replication policy, so only the newest segment can tell that another one wrote this log.
         if let Some(LocalLink::Opened(newest)) = &segment { self.verifier.now().replication().refuse_other(newest.members())?; }
         let mut through = end;
@@ -142,37 +165,46 @@ impl DatabaseLog {
                     break;
                 }
             };
-            if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
-                || !release_step::local_extent(log_address::names(current.log_ref(), &self.db), current.genesis.predecessor_end().0, through.0)
-            {
-                return Err(Refusal::Corrupted);
-            }
-            let previous = match &current.genesis.predecessor {
-                Predecessor::Segment { id, members, base, end, header, .. } => {
-                    let older = match self.segments().genesis(current.log_ref(), *id, members).await {
-                        Ok(older) => LocalLink::Opened(release_step::predecessor(
-                            id.0, base.0, older.id.0, older.genesis.base.0, older.members() == members.as_slice(), older,
-                        ).ok_or(Refusal::Corrupted)?),
-                        Err(error) => {
-                            let missing = undescribed(&error);
-                            terminal_segments_step::fallback(error, missing)?;
-                            LocalLink::Named {
-                                log_ref: current.log_ref().clone(), id: *id, members: members.clone(), base: *base,
-                                issued_by_ms: header.issued_ms(),
-                            }
-                        }
-                    };
-                    (Some(older), *end)
-                }
-                Predecessor::Checkpoint(checkpoint) if log_address::names(&checkpoint.log_ref, &self.db) => {
-                    (Some(self.describe_terminal_segment(checkpoint.genesis()).await?), checkpoint.through)
-                }
-                _ => (None, through),
-            };
+            let previous = self.terminal_predecessor(&current, through).await?;
             local.push(TerminalSegment { link: LocalLink::Opened(current), end: through });
             (segment, through) = previous;
         }
-        Ok(TerminalSegments::Local { segments: local, ended: self.admit_ended().await? })
+        Ok(local)
+    }
+
+    async fn terminal_predecessor(&self, current: &SegmentRef, through: Lsn) -> ReadResult<(Option<LocalLink>, Lsn)> {
+        if !current.consistent() || !current.genesis.well_formed_with_replication(self.verifier.now().replication())
+            || !release_step::local_extent(log_address::names(current.log_ref(), &self.db), current.genesis.predecessor_end().0, through.0)
+        {
+            return Err(Refusal::Corrupted);
+        }
+        self.read_terminal_predecessor(current, through).await
+    }
+
+    async fn read_terminal_predecessor(&self, current: &SegmentRef, through: Lsn) -> ReadResult<(Option<LocalLink>, Lsn)> {
+        let previous = match &current.genesis.predecessor {
+            Predecessor::Segment { id, members, base, end, header, .. } => {
+                let older = match self.segments().genesis(current.log_ref(), *id, members).await {
+                    Ok(older) => LocalLink::Opened(release_step::predecessor(
+                        id.0, base.0, older.id.0, older.genesis.base.0, older.members() == members.as_slice(), older,
+                    ).ok_or(Refusal::Corrupted)?),
+                    Err(error) => {
+                        let missing = undescribed(&error);
+                        terminal_segments_step::fallback(error, missing)?;
+                        LocalLink::Named {
+                            log_ref: current.log_ref().clone(), id: *id, members: members.clone(), base: *base,
+                            issued_by_ms: header.issued_ms(),
+                        }
+                    }
+                };
+                (Some(older), *end)
+            }
+            Predecessor::Checkpoint(checkpoint) if log_address::names(&checkpoint.log_ref, &self.db) => {
+                (Some(self.describe_terminal_segment(checkpoint.genesis()).await?), checkpoint.through)
+            }
+            _ => (None, through),
+        };
+        Ok(previous)
     }
 
     /// For a log whose segments nothing needs once its public head is a final `End` ([`Self::ended_own_log`]).
