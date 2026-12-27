@@ -1685,6 +1685,7 @@ guarantee LogicalErasure {
     -- A fork that trained a vector model before it knew of an erase by row id in its parent erases the model by a record of its own, before it records that it knows the erase. The parent's receipt waits until the model is gone there (reclamation.allium EraseImageRetirement).
     -- Open: the name of an erasure unit must not be guessable, so it holds no e-mail address and no phone number. A name that BoundUnit::new_dated makes has 10 random bytes and is enough. A name that the caller chooses holds at least 10 random bytes. A plain digest of it lies where no key protects it: in the custody of a staged payload until its key is settled, and in an imported root that still owes erases. Whoever reads that storage can test a guess.
     -- premises: LogSegment.PrefixDurable, StoredObject.ImmutablePublication, ClockInterval.RateBounded, ClockInterval.CountsSuspension, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound.
+    -- class: safety.
     -- The safety claim covers admission of the database answer.
     -- Work in flight is served only while a keeper witness's upper bound lies before its missed erases' in-flight deadline (Lean RTDB.System.Assumptions.inflight_served_round_began_before_deadline, late_erasure_gate_exact).
     -- law: C7 logical_erasure from C2 + C3; erasure, read, index.
