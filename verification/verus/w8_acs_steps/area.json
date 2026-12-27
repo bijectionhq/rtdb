@@ -68,7 +68,6 @@
     "proof::pool_heads_step::resume_complete_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::resume_withdraw_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::incident_quarantine_unseated_resume": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-    "proof::pool_heads_step::retire_unborn_occupied_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::routes_step::import_reference_admitted": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
     "proof::routes_step::route_pool_is_open": "rust/crates/cell-registers/src/records/routes/routes_step.rs",
@@ -84,7 +83,8 @@
     "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
     "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
-    "proof::pool_heads_step::predecessor_gone": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
+    "proof::pool_heads_step::predecessor_gone": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::fenced_batch": "rust/crates/cell/src/lifecycle/pool_heads_step.rs"
   },
   "controls": {
     "nonzero_frame_omits_seal": {
@@ -903,19 +903,19 @@
         }
       ]
     },
-    "w8_pool_heads_retire_occupied_ignores_feed_key": {
-      "defect": "Retire unborn occupied check ignores feed key match.",
+    "fenced_batch_ignores_chain": {
+      "defect": "The expected end of another chain satisfies the fence.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "find": "    same_db && same_feed_key\n}",
-          "replace": "    same_db\n}"
+          "find": "    last == end && same_chain\n}",
+          "replace": "    last == end\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
-          "function": "retire_unborn_occupied_matches",
+          "function": "fenced_batch",
           "category": "postcondition not satisfied"
         }
       ]

@@ -570,12 +570,12 @@
       ]
     },
     "w20_c03_receipt_names_birth": {
-      "defect": "Takes the birth of another placement.",
+      "defect": "The birth receipt may name a different placement.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/verbs/lifecycle/receipt_step.rs",
-          "find": "&& same_place\n}",
-          "replace": "\n}"
+          "find": "same_subject && epoch_serves(born, serving) && same_place",
+          "replace": "same_subject && epoch_serves(born, serving)"
         }
       ],
       "expect": [

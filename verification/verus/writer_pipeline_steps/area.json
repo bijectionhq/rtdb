@@ -10,7 +10,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::writer_plan::allows_append_witness": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::next_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -69,19 +68,19 @@
     "proof::flush_plan::sweep_evidence_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs"
   },
   "controls": {
-    "append_witness_ignores_round_requirement": {
-      "defect": "A mutation requiring a witness round still uses an append witness.",
+    "permit_matches_another_request": {
+      "defect": "A maintenance permit matches another request on the same database.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "find": "!force_stamped && batchable && open_time && !needs_round\n}",
-          "replace": "!force_stamped && batchable && open_time\n}"
+          "find": "    same_database && same_request\n}",
+          "replace": "    same_database\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
-          "function": "allows_append_witness",
+          "function": "permit_target_matches",
           "category": "postcondition not satisfied"
         }
       ]
