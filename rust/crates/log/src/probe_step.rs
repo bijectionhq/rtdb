@@ -48,27 +48,27 @@ pub(crate) fn installed(named: Option<u128>, writer: Option<u128>) -> Option<u12
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == age(elapsed),
 ))]
-pub(crate) fn millis(elapsed: u128) -> u64 {
+pub fn millis(elapsed: u128) -> u64 {
     if elapsed > u64::MAX as u128 { u64::MAX } else { elapsed as u64 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if took { last } else { None },
 ))]
-pub(crate) fn repeat<T>(took: bool, last: Option<T>) -> Option<T> {
+pub fn repeat<T>(took: bool, last: Option<T>) -> Option<T> {
     if took { last } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (began, false),
 ))]
-pub(crate) fn started<T>(began: T) -> (T, bool) {
+pub fn started<T>(began: T) -> (T, bool) {
     (began, false)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (began, true),
 ))]
-pub(crate) fn confirmed<T>(began: T) -> (T, bool) {
+pub fn confirmed<T>(began: T) -> (T, bool) {
     (began, true)
 }

@@ -22,7 +22,7 @@ use rtdb_log::{CellLimits, PoolLog, head_annex::{ControlKind, HeadAnnex}, log_ad
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, retirement_error};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
-use rtdb_log::probe::{NodeProbe, ProbeLog};
+use crate::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_log::node_heads::NodeHeads;
 use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};

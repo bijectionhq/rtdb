@@ -3108,7 +3108,7 @@ rust/crates/log/src/parked_root.rs	rust/crates/log	kernel+test	22	0	0	10	0	0	0	9
 rust/crates/log/src/parked_root/closing.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	compared_end
 rust/crates/log/src/parked_root/rewind_step.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c03_steps
 rust/crates/log/src/probe.rs	rust/crates/log	kernel+test	7	0	0	1	0	0	1	4	1	0	0	0	-
-rust/crates/log/src/probe/pace.rs	rust/crates/log	kernel	2	1	0	0	0	0	0	0	0	1	1	0	served_exit
+rust/crates/cell/src/probe/pace.rs	rust/crates/log	kernel	2	1	0	0	0	0	0	0	0	1	1	0	served_exit
 rust/crates/log/src/probe_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
 rust/crates/log/src/recovery_history.rs	rust/crates/log	kernel	9	0	0	0	0	0	0	9	0	0	0	0	-
 rust/crates/log/src/recovery_history/segments.rs	rust/crates/log	kernel	7	0	0	1	0	1	0	5	0	0	0	0	-

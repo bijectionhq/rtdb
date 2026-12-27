@@ -1,7 +1,7 @@
 //! What another node of the pool says about the keepers, for a node whose served log is broken.
 //!
 //! The node can't tell from its own log whether its segment lost its keepers or the keepers take nothing at all. Another
-//! node can: it places an empty segment of its own ([`rtdb_log::probe`]) and says how long ago it began to.
+//! node can: it places an empty segment of its own ([`crate::probe`]) and says how long ago it began to.
 
 #[path = "keeper_probes_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

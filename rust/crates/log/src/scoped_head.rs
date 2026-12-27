@@ -2926,12 +2926,12 @@ mod tests {
             ledger.open().await.unwrap();
             let serving = registers.read(&served, None).await.unwrap();
 
-            let prober = crate::probe::ProbeLog::of(
-                Arc::new(crate::node_heads::NodeHeads::running(log.clone(), Arc::new(NoRow), scope.cell, scope.pool, NodeId(1))), log.clone(),
+            let prober = crate::node_heads::NodeHeads::running(
+                log.clone(), Arc::new(NoRow), scope.cell, scope.pool, NodeId(1),
             );
-            let first = prober.roll().await.unwrap();
+            let first = prober.roll_probe(log.as_ref()).await.unwrap();
             tokio::time::advance(cell.quiet() * 2).await;
-            let second = prober.roll().await.unwrap();
+            let second = prober.roll_probe(log.as_ref()).await.unwrap();
             assert_ne!(first, second);
             let observed = registers.read(&probe, None).await.unwrap();
             assert_eq!(observed.head.value.recorded(), Lsn(0));

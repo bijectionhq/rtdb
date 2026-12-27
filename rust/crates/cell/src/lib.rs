@@ -70,6 +70,7 @@ pub mod pool_kek;
 pub mod pool_reads;
 pub mod read_only_reclaim;
 pub mod peer;
+pub mod probe;
 pub mod residency;
 pub mod store_admission;
 pub mod zone_peers;

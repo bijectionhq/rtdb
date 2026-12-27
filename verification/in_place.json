@@ -75089,7 +75089,7 @@
         "rtdb_log::parked_root::closing::ends_there": "rust/crates/log/src/parked_root/closing.rs",
         "rtdb_log::parked_root::closing::is_the_packet": "rust/crates/log/src/parked_root/closing.rs",
         "rtdb_log::parked_root::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
-        "rtdb_log::probe::pace::reply": "rust/crates/log/src/probe/pace.rs",
+        "rtdb_log::probe::pace::reply": "rust/crates/cell/src/probe/pace.rs",
         "rtdb_log::probe::probe_step::after_birth": "rust/crates/log/src/probe_step.rs",
         "rtdb_log::probe::probe_step::confirmed": "rust/crates/log/src/probe_step.rs",
         "rtdb_log::probe::probe_step::empty_end": "rust/crates/log/src/probe_step.rs",

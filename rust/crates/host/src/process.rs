@@ -420,7 +420,7 @@ struct NodeSettings {
     /// Watches this node's served log. `None` in a process that keeps none.
     served_watch: Option<Arc<rtdb_cell::logkeeper_logs::ServedLogWatch>>,
     /// Shows other nodes of the pool that its keepers take a new segment.
-    keeper_probe: Option<Arc<rtdb_log::probe::NodeProbe>>,
+    keeper_probe: Option<Arc<rtdb_cell::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,

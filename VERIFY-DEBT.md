@@ -961,6 +961,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - **refactor(history): own the committed row deadline roots beside deadline slots (unverified)**
   Owes row deadline staging, log annex, writer restore, fold read-set and cell birth tests and the affected static and proof gates.
+
+- **refactor(cell): own keeper probe pacing and health at the node (unverified)**
+  Owes targeted cell probe and log scoped head tests plus the served exit proof and the affected static and proof gates.
 - **refactor(maintenance): remove job owner and report failures through observe (unverified)**
   Owes `cargo test --locked -p rtdb-maintenance --test failures`, JobRoot decoding tests and host incident registration checks and the affected static and proof gates.
 
