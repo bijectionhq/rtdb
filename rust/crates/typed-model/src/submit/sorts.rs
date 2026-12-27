@@ -30,6 +30,30 @@ pub(crate) enum Sort {
     ExpireStage,
 }
 
+/// Which writer-owned page the operation carries, if any.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Upkeep { Sweep, Reclaim, Seed, ExpireStage }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Plain) == (page is None),
+    (out is Sweep) == (page == Some(Upkeep::Sweep)),
+    (out is Reclaim) == (page == Some(Upkeep::Reclaim)),
+    (out is Seed) == (page == Some(Upkeep::Seed)),
+    (out is ExpireStage) == (page == Some(Upkeep::ExpireStage)),
+    is_upkeep(out) == (page is Some),
+    !answered(out, Ask::Round) && !answered(out, Ask::Append),
+))]
+pub(crate) fn writer_sort(page: Option<Upkeep>) -> Sort {
+    match page {
+        None => Sort::Plain,
+        Some(Upkeep::Sweep) => Sort::Sweep,
+        Some(Upkeep::Reclaim) => Sort::Reclaim,
+        Some(Upkeep::Seed) => Sort::Seed,
+        Some(Upkeep::ExpireStage) => Sort::ExpireStage,
+    }
+}
+
 /// What a caller asks about an operation.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
@@ -116,6 +140,20 @@ mod tests {
     use super::*;
 
     /// Unrun.
+    #[test]
+    fn each_page_answers_only_its_own_upkeep_request() {
+        let pages = [
+            (Upkeep::Sweep, Ask::Sweep), (Upkeep::Reclaim, Ask::Reclaim),
+            (Upkeep::Seed, Ask::Seed), (Upkeep::ExpireStage, Ask::ExpireStage),
+        ];
+        for (page, expected) in pages {
+            for (_, ask) in pages {
+                assert_eq!(answers(writer_sort(Some(page)), ask), ask == expected);
+                assert!(!answers(writer_sort(None), ask));
+            }
+        }
+    }
+
     #[test]
     fn an_erase_waits_for_a_round() {
         for held in [false, true] {

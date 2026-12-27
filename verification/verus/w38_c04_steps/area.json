@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sorts::writer_sort": "rust/crates/typed-model/src/submit/sorts.rs",
     "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
     "proof::sorts::answers": "rust/crates/typed-model/src/submit/sorts.rs",
     "proof::sorts::sorts_agree": "rust/crates/typed-model/src/submit/sorts.rs",
@@ -21,6 +22,23 @@
     "proof::laws::upkeep_writes_nothing_of_a_caller": "verification/verus/w38_c04_steps/laws.rs"
   },
   "controls": {
+    "w38_c04_steps_writer_sort": {
+      "defect": "A seeding page is treated as reclamation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "find": "Some(Upkeep::Seed) => Sort::Seed,",
+          "replace": "Some(Upkeep::Seed) => Sort::Reclaim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "function": "writer_sort",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w38_c04_plain_code_of": {
       "defect": "Takes a number that no code has for success.",
       "mutate": [

@@ -379,20 +379,21 @@ impl Mutation {
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_)
-            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ExpireIndexStage(_) => self.upkeep_or_plain(),
+            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::ExpireIndexStage(_) => sorts::writer_sort(self.upkeep()),
         }
     }
 
-    fn upkeep_or_plain(&self) -> Sort {
+    fn upkeep(&self) -> Option<sorts::Upkeep> {
+        use sorts::Upkeep;
         match self {
-            Self::SweepExpired(_) => Sort::Sweep,
-            Self::ReclaimBounds(_) => Sort::Reclaim,
-            Self::SeedBound(_) => Sort::Seed,
-            Self::ExpireIndexStage(_) => Sort::ExpireStage,
+            Self::SweepExpired(_) => Some(Upkeep::Sweep),
+            Self::ReclaimBounds(_) => Some(Upkeep::Reclaim),
+            Self::SeedBound(_) => Some(Upkeep::Seed),
+            Self::ExpireIndexStage(_) => Some(Upkeep::ExpireStage),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
             | Self::RequireUnique(_) | Self::AtomicAdd(_) | Self::PutBound { .. } | Self::InstantSeries(_) | Self::Erase(_)
-            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => Sort::Plain,
+            | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Fence(_) | Self::SetGlobal { .. } => None,
         }
     }
 

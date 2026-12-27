@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::premise::fold_kind": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::expiry_order": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::ordered_expiry_range": "rust/crates/typed-model/src/query/premise.rs",
     "proof::premise::filter_scope": "rust/crates/typed-model/src/query/premise.rs",
@@ -16,6 +17,23 @@
     "proof::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed-model/src/query/premise.rs"
   },
   "controls": {
+    "read_premises_fold_kind": {
+      "defect": "A complete group read can resume inside a partial aggregate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "(true, true) => Kind::CompleteGroups,",
+          "replace": "(true, true) => Kind::Aggregate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "function": "fold_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "read_premises_expiry_order": {
       "defect": "A primary walk is denied its expiry order.",
       "mutate": [

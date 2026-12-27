@@ -42,6 +42,33 @@ pub(super) enum Kind {
     Composed,
 }
 
+/// Only a partial fold can resume inside a section and merge staged rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Count) == (!grouped && !complete),
+    (out is CompleteCount) == (!grouped && complete),
+    (out is Aggregate) == (grouped && !complete),
+    (out is CompleteGroups) == (grouped && complete),
+    reads_committed_only(out) == complete,
+    goes_on_inside(out, Inside::Aggregate) == !complete,
+))]
+pub(super) fn fold_kind(grouped: bool, complete: bool) -> Kind {
+    match (grouped, complete) {
+        (false, false) => Kind::Count,
+        (false, true) => Kind::CompleteCount,
+        (true, false) => Kind::Aggregate,
+        (true, true) => Kind::CompleteGroups,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_fragmented_folds_resume_inside_an_aggregate() {
+    for grouped in [false, true] {
+        assert!(may_go_on(fold_kind(grouped, false), Inside::Aggregate));
+        assert!(!may_go_on(fold_kind(grouped, true), Inside::Aggregate));
+    }
+}
+
 /// The operator whose section position the request goes on at.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

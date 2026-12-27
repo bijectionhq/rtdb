@@ -39145,6 +39145,7 @@ rust/crates/typed-model/src/query.rs	expiry_range	shell	Lazily calls the filter 
 rust/crates/typed-model/src/query.rs	finish	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	finish_fragment	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	finish_releasing	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	fold_kind	shell	Supplies grouping and completeness tags to premise::fold_kind.
 rust/crates/typed-model/src/query.rs	format_unserved_column	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	fragment	shell	keeps an integer sum whole for the merge and finishes every other measure
 rust/crates/typed-model/src/query.rs	fresh_sum	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39158,6 +39159,7 @@ rust/crates/typed-model/src/query.rs	is_all_place_series	shell	thin query shell 
 rust/crates/typed-model/src/query.rs	is_describe	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	is_strict_scan	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	keeps	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	kind	shell	Dispatches the exhaustive Shape projection to the row and fold classifiers or the corresponding payload-free premise kind.
 rust/crates/typed-model/src/query.rs	kind_tag	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	narrow_vector	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	new	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39175,6 +39177,7 @@ rust/crates/typed-model/src/query.rs	push_sum	shell	thin query shell delegating 
 rust/crates/typed-model/src/query.rs	ranked_digest	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	reads_expiry	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	release_transient	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	row_page_kind	shell	Projects the traversal of a row page into primary, unit, strict or logical row order.
 rust/crates/typed-model/src/query.rs	same_section_keys	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	shown	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	spatial_ranking	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
@@ -39862,14 +39865,14 @@ rust/crates/typed-model/src/submit.rs	row_addresses	shell	collects the rows that
 rust/crates/typed-model/src/submit.rs	row_key	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	sets_global	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-model/src/submit.rs	sort	shell	Projects write variants and the fence issuer into Sort for sorts::answers and delegates upkeep and plain operations to upkeep_or_plain.
+rust/crates/typed-model/src/submit.rs	sort	shell	Projects the operation and fence issuer for sorts::answers and delegates ordinary and maintenance pages to writer_sort.
 rust/crates/typed-model/src/submit.rs	supplied_units	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	sweep	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	sweep_entries	shell	delegates sweep page validation to submit_step::admits_canonical_page and valid_sweep_key_parts
 rust/crates/typed-model/src/submit.rs	tables	shell	collects the tables that each operation names
 rust/crates/typed-model/src/submit.rs	taken	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	untold	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-model/src/submit.rs	upkeep_or_plain	shell	Projects each maintenance page onto its own Sort and ordinary mutations onto Plain for sorts::answers.
+rust/crates/typed-model/src/submit.rs	upkeep	shell	Projects the writer maintenance page tag, if present, without carrying row or stage payloads.
 rust/crates/typed-model/src/submit.rs	valid	shell	delegates bound seed page bounds check to submit_step::valid_seed_page and page::lies_between
 rust/crates/typed-model/src/submit.rs	validate_unit_ids	shell	thin collection traversal shell over bounded entries
 rust/crates/typed-model/src/submit.rs	with_contributors	shell	thin forwarding shell delegating to its underlying helper or verified rule

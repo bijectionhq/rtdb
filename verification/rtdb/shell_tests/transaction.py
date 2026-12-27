@@ -5554,7 +5554,7 @@ class TransactionShellTests(ShellCase):
             )
         append = "an accepted declared interest appends even without row writes or results"
         sorted_as = "every operation has the sort that tells whether a record must hold it"
-        for sort in ("Self::Interest(_) => Sort::Interest,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
+        for sort in ("Self::InstantSeries(_) => Sort::Series,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
                      "Self::SettleOwnerCounter(_) => Sort::SettleCounter,"):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(

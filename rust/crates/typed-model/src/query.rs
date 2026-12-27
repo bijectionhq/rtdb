@@ -436,19 +436,31 @@ impl Query {
         match &self.shape {
             Shape::Describe => Kind::Describe,
             Shape::InstantSeries { .. } => Kind::Series,
-            Shape::Rows { .. } => Kind::Rows,
-            Shape::PrimaryRows { .. } => Kind::PrimaryRows,
-            Shape::UnitRows { .. } => Kind::UnitRows,
-            Shape::StrictScan { .. } => Kind::StrictScan,
-            Shape::Count => Kind::Count,
-            Shape::CompleteCount => Kind::CompleteCount,
+            Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::UnitRows { .. } | Shape::StrictScan { .. } =>
+                self.row_page_kind(),
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
+                self.fold_kind(),
             Shape::CountContributors(_) => Kind::CountContributors,
-            Shape::Aggregate { .. } => Kind::Aggregate,
-            Shape::CompleteGroups { .. } => Kind::CompleteGroups,
             Shape::Total { .. } => Kind::Total,
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } => Kind::Ranked,
             Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. } => Kind::Composed,
         }
+    }
+
+    /// A row page without a physical traversal uses the logical row order.
+    fn row_page_kind(&self) -> Kind {
+        match self.shape {
+            Shape::PrimaryRows { .. } => Kind::PrimaryRows,
+            Shape::UnitRows { .. } => Kind::UnitRows,
+            Shape::StrictScan { .. } => Kind::StrictScan,
+            _ => Kind::Rows,
+        }
+    }
+
+    fn fold_kind(&self) -> Kind {
+        let grouped = matches!(self.shape, Shape::Aggregate { .. } | Shape::CompleteGroups { .. });
+        let complete = matches!(self.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
+        premise::fold_kind(grouped, complete)
     }
 
     fn expiry_range(&self) -> bool {

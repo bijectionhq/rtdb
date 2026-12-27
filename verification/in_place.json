@@ -127744,6 +127744,7 @@
         "rtdb_typed_model::query::premise::a_page_inside_a_section_reads_committed_rows": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::expiry_order": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::filter_scope": "rust/crates/typed-model/src/query/premise.rs",
+        "rtdb_typed_model::query::premise::fold_kind": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::may_go_on": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::ordered_expiry_range": "rust/crates/typed-model/src/query/premise.rs",
         "rtdb_typed_model::query::premise::position_fits": "rust/crates/typed-model/src/query/premise.rs",
@@ -128221,6 +128222,7 @@
         "rtdb_typed_model::submit::scope_ceiling::admits": "rust/crates/typed-model/src/submit/scope_ceiling.rs",
         "rtdb_typed_model::submit::sorts::answers": "rust/crates/typed-model/src/submit/sorts.rs",
         "rtdb_typed_model::submit::sorts::sorts_agree": "rust/crates/typed-model/src/submit/sorts.rs",
+        "rtdb_typed_model::submit::sorts::writer_sort": "rust/crates/typed-model/src/submit/sorts.rs",
         "rtdb_typed_model::submit::submit_step::admits_canonical_page": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
         "rtdb_typed_model::submit::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
@@ -129100,6 +129102,13 @@
           "replace": "else if one_id { Filtered::BySystemColumn }",
           "defect": "An ordered expiry range is mistaken for a filter on user data."
         },
+        "premise_fold_kind": {
+          "function": "rtdb_typed_model::query::premise::fold_kind",
+          "file": "rust/crates/typed-model/src/query/premise.rs",
+          "find": "(true, true) => Kind::CompleteGroups,",
+          "replace": "(true, true) => Kind::Aggregate,",
+          "defect": "A complete group read can resume inside a partial aggregate."
+        },
         "premise_ordered_expiry_range": {
           "function": "rtdb_typed_model::query::premise::ordered_expiry_range",
           "file": "rust/crates/typed-model/src/query/premise.rs",
@@ -129422,6 +129431,13 @@
           "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "    entries == samples\n}",
           "replace": "    entries <= samples\n}"
+        },
+        "sorts_writer_sort": {
+          "function": "rtdb_typed_model::submit::sorts::writer_sort",
+          "file": "rust/crates/typed-model/src/submit/sorts.rs",
+          "find": "Some(Upkeep::Seed) => Sort::Seed,",
+          "replace": "Some(Upkeep::Seed) => Sort::Reclaim,",
+          "defect": "A seeding page is treated as reclamation."
         },
         "spatial_distance_allows_infinity": {
           "function": "rtdb_typed_model::query::answer_admission::valid_distance",
