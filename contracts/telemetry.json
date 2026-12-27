@@ -973,7 +973,6 @@
           "dispose",
           "erasure",
           "fork_edge",
-          "index_expiry",
           "late_birth",
           "maintenance",
           "pin_expiry",
