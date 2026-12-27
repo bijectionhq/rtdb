@@ -30244,8 +30244,8 @@ rust/crates/row-deadlines/src/lib.rs	folded_table_range	shell	thin row-deadline 
 rust/crates/row-deadlines/src/lib.rs	get	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	get_page	shell	one read; the subkeys open the page; open callees: subkeys (this file)
 rust/crates/row-deadlines/src/lib.rs	inherited	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	interests	shell	passes cloned inherited declarations to InterestRegistry::new for validation
 rust/crates/row-deadlines/src/lib.rs	invalid	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
-rust/crates/row-deadlines/src/lib.rs	is_unsharded	shell	deadline_step::target_is_unsharded decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	masked_arming_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	masked_armings	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
@@ -30299,6 +30299,7 @@ rust/crates/row-deadlines/src/lib.rs	table_rows	shell	thin row-deadline CoW inde
 rust/crates/row-deadlines/src/lib.rs	time_key	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	visit_armed	shell	thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
 rust/crates/row-deadlines/src/lib.rs	visit_fired	shell	deadline_step::fired_visit_action decides; thin row-deadline CoW index shell delegating slot/fired/expiry decisions to deadline_step
+rust/crates/row-deadlines/src/lib.rs	with_interests	shell	copies the standing registry declarations into the inherited value and preserves its version, floor and masks
 rust/crates/row-deadlines/src/lib.rs	written_names	shell	takes the written subkeys of the pages
 rust/crates/row-deadlines/src/lib.rs	written_subkeys	shell	passes the call to ensure of the secrets; open callees: secrets (this file)
 rust/crates/row-deadlines/src/lost_page.rs	judged	shell	reads the head again; is_lost decides
@@ -30316,8 +30317,6 @@ rust/crates/row-deadlines/src/page_sweep.rs	read_named	shell	reads live and reta
 rust/crates/row-deadlines/src/page_sweep.rs	scan	shell	is_full ends the listing; lists the objects that nothing names
 rust/crates/row-deadlines/src/page_sweep.rs	step	shell	dispatches the saved round using its wake time and reader grace
 rust/crates/row-deadlines/src/page_sweep.rs	sweep_act	shell	carries out one act of sweep_run
-rust/crates/row-deadlines/src/store.rs	first	shell	wraps the nil UUID as the start of the ordered walk
-rust/crates/row-deadlines/src/store.rs	fmt	shell	uses the simple UUID formatter
 rust/crates/row-deadlines/src/store.rs	id	shell	frames the slot and asks the database subkeys for its keyed name
 rust/crates/row-deadlines/src/store.rs	in_memory	shell	opens an in-memory register store and delegates to memory_over
 rust/crates/row-deadlines/src/store.rs	memory_over	shell	wires memory secrets to the supplied registers
